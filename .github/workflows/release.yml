@@ -1,13 +1,13 @@
 name: release
 
-# Tagging `v0.1.0` builds installers on all three platforms and publishes them
+# Pushing a version tag builds installers on all three platforms and publishes them
 # as a GitHub release. Nothing here signs anything: the binaries are unsigned,
 # which is what the download section of the README warns users about.
 on:
   push:
     tags: ["v*"]
   # Lets a release be rehearsed from the Actions tab without moving a tag.
-  # A manual run uploads nothing; it only proves the three builds still work.
+  # A manual run uploads workflow artifacts without publishing a release.
   workflow_dispatch:
 
 # Needed to create the release and attach the installers to it.
@@ -59,8 +59,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: frontend/src-tauri
-      - run: npm install
-      - run: npm --prefix frontend install
+      - run: npm ci
+      - run: npm --prefix frontend ci
       # app:build already points tauri at frontend/src-tauri/tauri.conf.json and
       # runs the frontend build first, so this is the same command used locally.
       - name: Build installers
@@ -77,6 +77,37 @@ jobs:
             -o -name '*.deb' -o -name '*.rpm' -o -name '*.AppImage' \) \
             -exec cp {} "$GITHUB_WORKSPACE/artifacts/" \;
           ls -la "$GITHUB_WORKSPACE/artifacts/"
+      - name: Check macOS installation
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          dmg=(artifacts/*.dmg)
+          mount_dir=$(mktemp -d)
+          install_dir=$(mktemp -d)
+          hdiutil attach "${dmg[0]}" -readonly -nobrowse -mountpoint "$mount_dir"
+          trap 'hdiutil detach "$mount_dir"' EXIT
+          ditto "$mount_dir/guvercin.app" "$install_dir/guvercin.app"
+          contents="$install_dir/guvercin.app/Contents"
+          executable=$(/usr/libexec/PlistBuddy -c 'Print CFBundleExecutable' "$contents/Info.plist")
+          lipo -verify_arch arm64 x86_64 "$contents/MacOS/$executable"
+      - name: Check Windows installation
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $installer = Get-ChildItem artifacts/*-setup.exe | Select-Object -First 1
+          if (!$installer) { throw 'Missing NSIS installer' }
+          $installDir = Join-Path $env:RUNNER_TEMP guvercin-install
+          $process = Start-Process -FilePath $installer.FullName -ArgumentList '/S', "/D=$installDir" -PassThru -Wait
+          if ($process.ExitCode -ne 0) { throw "Installer exited with $($process.ExitCode)" }
+          $app = Get-ChildItem $installDir -File | Where-Object { $_.Name -in 'app.exe', 'guvercin.exe' }
+          if (!$app) { throw 'Missing installed executable' }
+      - name: Check Linux installation
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          deb=(artifacts/*.deb)
+          sudo apt-get install -y "$(realpath "${deb[0]}")"
+          test -x /usr/bin/guvercin
       - uses: actions/upload-artifact@v4
         with:
           name: installers-${{ matrix.os }}

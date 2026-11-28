@@ -23,7 +23,7 @@ export default defineConfig({
           // Only reached from the "export as PDF" path, which imports them
           // dynamically — keep them off the startup path.
           documents: ['pdf-lib', 'html2canvas'],
-          i18n: ['i18next', 'i18next-http-backend', 'react-i18next'],
+          i18n: ['i18next', 'react-i18next'],
           react: ['react', 'react-dom', 'react-router-dom'],
         },
       },

@@ -1,6 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import Editor from '@monaco-editor/react'
 import ComposeEditor from './ComposeEditor.jsx'
 import ComposeIcon from './ComposeIcon.jsx'
 import { OfficeAttachmentContents } from './OfficeAttachmentPreview.jsx'
@@ -9,6 +8,8 @@ import { buildComposePreviewDocument, escapeHtml, seedHtmlFromPlainText } from '
 import { composeRecipientsToString, ensureHtmlDraftSeed } from '../utils/compose.js'
 import { fetchContacts, displayNameOf } from '../utils/contactsApi.js'
 import './ComposeView.css'
+
+const ComposeSourceEditor = lazy(() => import('./ComposeSourceEditor.jsx'))
 
 // The queue accepts 32 MiB JSON. Base64 expands attachments by roughly 4/3.
 const ATTACHMENT_LIMIT = 20 * 1024 * 1024
@@ -901,23 +902,25 @@ export default function ComposeView({ draft, onDraftChange, onSend, onDiscard, a
                         srcDoc={previewDocument}
                     />
                 ) : (
-                    <Editor
-                        height="100%"
-                        defaultLanguage="html"
-                        value={draft?.htmlBody || ''}
-                        onChange={(value) => patchDraft({ htmlBody: value || '' })}
-                        onMount={(editor) => {
-                            monacoRef.current = editor
-                        }}
-                        options={{
-                            automaticLayout: true,
-                            wordWrap: 'on',
-                            minimap: { enabled: false },
-                            lineNumbers: 'on',
-                            scrollBeyondLastLine: false,
-                            tabSize: 2,
-                        }}
-                    />
+                    <Suspense fallback={<div role="status">{t('Loading...')}</div>}>
+                        <ComposeSourceEditor
+                            height="100%"
+                            defaultLanguage="html"
+                            value={draft?.htmlBody || ''}
+                            onChange={(value) => patchDraft({ htmlBody: value || '' })}
+                            onMount={(editor) => {
+                                monacoRef.current = editor
+                            }}
+                            options={{
+                                automaticLayout: true,
+                                wordWrap: 'on',
+                                minimap: { enabled: false },
+                                lineNumbers: 'on',
+                                scrollBeyondLastLine: false,
+                                tabSize: 2,
+                            }}
+                        />
+                    </Suspense>
                 )}
             </div>
 
