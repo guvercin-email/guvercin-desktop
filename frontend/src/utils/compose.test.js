@@ -17,6 +17,36 @@ const {
 
 const { queueComposeSend } = await import('./composeSend.js')
 
+test('scheduled sending and receipts are retained as draft changes', () => {
+  const baseline = { plainBody: 'Message' }
+  for (const option of [
+    { scheduledSendAt: '2099-01-01T12:00:00Z' },
+    { requestReadReceipt: true },
+    { requestDeliveryReceipt: true },
+  ]) {
+    assert.equal(isComposeDraftDirty(option), true)
+    assert.equal(isComposeDraftModified(normalizeComposeDraft({ ...baseline, ...option }), baseline), true)
+  }
+})
+
+test('queueComposeSend accepts a Bcc-only message with delivery options', async () => {
+  const actions = []
+  const scheduledSendAt = '2099-01-01T12:00:00Z'
+  const sent = await queueComposeSend({
+    draft: { bcc: 'recipient@example.com', scheduledSendAt, requestDeliveryReceipt: true },
+    accountEmail: 'sender@example.com',
+    queueAction: async (...action) => actions.push(action),
+  })
+  assert.equal(sent, true)
+  assert.equal(actions.length, 1)
+  assert.equal(actions[0][0], 'send')
+  const payload = actions[0][2]
+  assert.deepEqual(payload.to, [])
+  assert.deepEqual(payload.bcc, ['recipient@example.com'])
+  assert.equal(payload.scheduled_send_at, scheduledSendAt)
+  assert.equal(payload.request_delivery_receipt, true)
+})
+
 test('normalizeComposeDraft hydrates recipient arrays from legacy strings', () => {
   const draft = normalizeComposeDraft({
     to: 'a@example.com; b@example.com',
@@ -125,12 +155,20 @@ test('buildDraftSavePayload preserves draft id and serializes recipients', () =>
     toRecipients: ['a@example.com'],
     ccRecipients: ['cc@example.com'],
     plainBody: 'hello',
+    scheduledSendAt: '2099-01-01T12:00:00Z',
+    requestReadReceipt: true,
+    requestDeliveryReceipt: true,
   }, 'from@example.com')
 
   assert.equal(payload.draft_id, 'draft-1')
   assert.deepEqual(payload.to, ['a@example.com'])
   assert.deepEqual(payload.cc, ['cc@example.com'])
   assert.equal(payload.from, 'from@example.com')
+  assert.deepEqual(payload.draft_send_options, {
+    scheduled_send_at: '2099-01-01T12:00:00Z',
+    request_read_receipt: true,
+    request_delivery_receipt: true,
+  })
 })
 
 test('isComposeDraftDirty ignores empty mode-only changes and detects content', () => {

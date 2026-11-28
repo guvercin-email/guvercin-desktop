@@ -172,6 +172,7 @@ pub async fn post_import_preview(
                 html_body,
                 plain_body,
                 attachments,
+                draft_send_options: None,
             }
         }
     };

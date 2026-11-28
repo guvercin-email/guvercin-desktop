@@ -9,6 +9,8 @@ import React, {
     useContext,
 } from 'react'
 import { useNavigate } from 'react-router-dom'
+import { useTranslation } from 'react-i18next'
+import MailReadingControls, { useMailReadingSettings } from '../components/MailReadingControls.jsx'
 import { useTheme } from '../context/ThemeContext.jsx'
 import { apiUrl } from '../utils/api'
 import { hydrateAccountSession, clearAccountSession } from '../utils/accountStorage.js'
@@ -46,6 +48,7 @@ import {
 import {
     getGeneralSettings,
     saveGeneralSettings,
+    applyMailSyncInterval,
     getLaunchAtLogin,
     getAvailableLanguages,
 } from '../utils/generalSettings.js'
@@ -168,6 +171,7 @@ const CATEGORIES = [
             { id: 'toolbar', label: 'Toolbar', parentId: 'appearance' },
             { id: 'mailbox_label_list', label: 'Mailbox & Label List', parentId: 'appearance' },
             { id: 'list_display', label: 'Message List & Preview', parentId: 'appearance' },
+            { id: 'mail_reading', label: 'Message Reading', parentId: 'appearance' },
             { id: 'thread_view', label: 'Conversation View', parentId: 'appearance' },
         ],
     },
@@ -184,6 +188,7 @@ const CATEGORIES = [
             { id: 'smtp', label: 'SMTP', parentId: 'email' },
             { id: 'links', label: 'Links', parentId: 'email' },
             { id: 'blocked', label: 'Blocked Senders', parentId: 'email' },
+            { id: 'spam_filter', label: 'Spam Filter', parentId: 'email' },
         ],
     },
     {
@@ -215,6 +220,7 @@ const PANEL_SEARCH_INDEX = {
     toolbar: 'toolbar ribbon submenu icon text button style compact large vertical appearance',
     mailbox_label_list: 'sidebar mail counts unread total both none mailbox label list order reorder arrows folders',
     list_display: 'message list density compact normal preview panel position right bottom conversation layout display',
+    mail_reading: 'message reading zoom plain-text size font mesaj okuma yakınlaştırma yazı boyutu',
     thread_view: 'conversation thread view grouped messages discussion mail conversation grouped',
     compose: 'compose send signature html font size plain rich text format undo send delay autosave draft interval reply quote top bottom position cc myself self writing',
     notifications: 'notifications notify native desktop alert sound mute silent preview show hide privacy do not disturb dnd quiet hours vip senders badge count unread total dock tray',
@@ -225,11 +231,13 @@ const PANEL_SEARCH_INDEX = {
     smtp: 'smtp outgoing mail server port password ssl starttls',
     links: 'links link click open browser copy clipboard external url mailto tel',
     blocked: 'blocked senders block delete spam archive email addresses automatically moved',
+    spam_filter: 'spam filter junk automatically move suspected spam otomatik şüpheli posta spam filtresi',
     encryption: 'encryption encrypt stored data sqlite decrypt plaintext AES-256 SQLCipher XChaCha20',
     uninstall: 'uninstall remove delete app application data local data wipe erase clean reset kaldır sil',
 }
 
 function SearchResultsPage({ filteredCategories, searchQuery, onSelectPanel, onSelectCategory, accountId, onClose, onRefreshAccount, appearance }) {
+    const { t } = useTranslation()
     const q = searchQuery.trim().toLowerCase()
     if (!q || filteredCategories.length === 0) {
         return (
@@ -258,7 +266,7 @@ function SearchResultsPage({ filteredCategories, searchQuery, onSelectPanel, onS
                                 className="sp-search-results__item-title"
                                 onClick={() => onSelectPanel(child.id)}
                             >
-                                <HighlightMatch text={child.label} query={q} />
+                                <HighlightMatch text={t(child.label)} query={q} />
                             </button>
                             <div className="sp-search-results__item-body">
                                 {renderSinglePanel(child.id, accountId, onClose, onRefreshAccount, searchQuery, appearance)}
@@ -3467,7 +3475,9 @@ function SyncSettings({ searchQuery = '' }) {
         setSaving(true)
         setMessage(null)
         try {
-            const saved = saveGeneralSettings(null, settingsRef.current)
+            const pending = settingsRef.current
+            await applyMailSyncInterval(pending.autoSyncInterval)
+            const saved = saveGeneralSettings(null, pending)
             baselineRef.current = saved
             setSettings(saved)
             setMessage({ type: 'success', text: 'Sync preferences saved.' })
@@ -3494,7 +3504,7 @@ function SyncSettings({ searchQuery = '' }) {
         <div className="sp-section">
             <h2 className="sp-section__title"><HighlightMatch text="Auto-sync" query={searchQuery} /></h2>
             <p className="sp-section__desc">
-                <HighlightMatch text="Configure automatic email synchronization in the background." query={searchQuery} />
+                <HighlightMatch text="Set the polling interval for background mail sync. Accounts that support push updates may sync sooner." query={searchQuery} />
             </p>
 
             <div className="sp-form-field">
@@ -3513,7 +3523,7 @@ function SyncSettings({ searchQuery = '' }) {
                     {settings.autoSyncInterval === 0 ? (
                         <HighlightMatch text="Auto-sync is disabled." query={searchQuery} />
                     ) : (
-                        <HighlightMatch text={`Emails sync every ${settings.autoSyncInterval} minutes.`} query={searchQuery} />
+                        <HighlightMatch text={`Mailboxes are polled every ${settings.autoSyncInterval} minutes.`} query={searchQuery} />
                     )}
                 </p>
             </div>
@@ -3522,7 +3532,9 @@ function SyncSettings({ searchQuery = '' }) {
                 <input type="checkbox" checked={settings.showSyncNotifications} onChange={(e) => update({ showSyncNotifications: e.target.checked })} />
                 <span>
                     <HighlightMatch text="Show sync notifications" query={searchQuery} />
-                    <div className="sp-section__hint">Get notified when sync starts and completes</div>
+                    <div className="sp-section__hint">
+                        <HighlightMatch text="Get notified when a mailbox download starts or ends while the app is in the background." query={searchQuery} />
+                    </div>
                 </span>
             </label>
 
@@ -3778,6 +3790,90 @@ function RemoteImagesSettings({ accountId, searchQuery = '' }) {
             <button type="button" className="sp-save-btn" style={{ marginTop: 20 }} onClick={() => void persist().catch(() => {})} disabled={saving || !dirty}>
                 {saving ? 'Saving…' : 'Save'}
             </button>
+        </div>
+    )
+}
+
+function MailReadingSettings({ searchQuery }) {
+    const { t } = useTranslation()
+    const settings = useMailReadingSettings()
+    return (
+        <div className="sp-section">
+            <h2 className="sp-section__title"><HighlightMatch text={t('Message Reading')} query={searchQuery} /></h2>
+            <p className="sp-section__desc">{t('These choices apply to all accounts and message windows.')}</p>
+            <MailReadingControls settings={settings} />
+        </div>
+    )
+}
+
+function SpamFilterSettings({ accountId, searchQuery }) {
+    const { t } = useTranslation()
+    const [saved, setSaved] = useState(null)
+    const [enabled, setEnabled] = useState(false)
+    const [saving, setSaving] = useState(false)
+    const [error, setError] = useState('')
+    const endpoint = apiUrl(`/api/offline/${accountId}/spam-settings`)
+
+    useEffect(() => {
+        if (!accountId) return
+        const controller = new AbortController()
+        fetch(endpoint, { signal: controller.signal })
+            .then((response) => {
+                if (!response.ok) throw new Error()
+                return response.json()
+            })
+            .then((data) => {
+                setSaved(data.enabled)
+                setEnabled(data.enabled)
+            })
+            .catch(() => {
+                if (!controller.signal.aborted) setError('Could not load spam settings.')
+            })
+        return () => controller.abort()
+    }, [accountId, endpoint])
+
+    const persist = async () => {
+        setSaving(true)
+        setError('')
+        try {
+            const response = await fetch(endpoint, {
+                method: 'PUT',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ enabled }),
+            })
+            if (!response.ok) throw new Error()
+            const data = await response.json()
+            setSaved(data.enabled)
+            setEnabled(data.enabled)
+        } catch (error) {
+            setError('Could not update spam settings.')
+            throw error
+        } finally {
+            setSaving(false)
+        }
+    }
+
+    const dirty = saved !== null && enabled !== saved
+    useSettingsDraft('spam-filter', 'Spam Filter', {
+        isDirty: dirty,
+        save: persist,
+        revert: () => setEnabled(saved),
+    })
+
+    return (
+        <div className="sp-section">
+            <h2 className="sp-section__title"><HighlightMatch text={t('Spam Filter')} query={searchQuery} /></h2>
+            <p className="sp-section__desc">{t('Apply the trained spam filter to incoming mail for this account.')}</p>
+            <label className="sp-radio-label">
+                <input type="checkbox" checked={enabled} disabled={saved === null || saving}
+                    onChange={(event) => setEnabled(event.target.checked)} />
+                <span>{t('Automatically move suspected spam')}</span>
+            </label>
+            {!accountId && <p role="status">{t('Select an account to change its spam settings.')}</p>}
+            {accountId && saved === null && !error && <p role="status">{t('Loading…')}</p>}
+            {error && <p className="sp-form-message sp-form-message--error" role="alert">{t(error)}</p>}
+            <button type="button" className="sp-save-btn" style={{ marginTop: 20 }} disabled={saving || !dirty}
+                onClick={() => void persist().catch(() => {})}>{saving ? t('Saving…') : t('Save')}</button>
         </div>
     )
 }
@@ -4474,6 +4570,7 @@ function renderSinglePanel(id, accountId, onClose, onRefreshAccount, searchQuery
             </>
         )
         case 'list_display': return <ListDisplaySettings accountId={accountId} key={`list-display-${accountId}`} searchQuery={q} />
+        case 'mail_reading': return <MailReadingSettings searchQuery={q} />
         case 'thread_view': return <ThreadViewSettings accountId={accountId} key={`thread-view-${accountId}`} searchQuery={q} />
         case 'imap': return <ServerSettings accountId={accountId} type="imap" key={`imap-${accountId}`} searchQuery={q} />
         case 'smtp': return <ServerSettings accountId={accountId} type="smtp" key={`smtp-${accountId}`} searchQuery={q} />
@@ -4484,6 +4581,7 @@ function renderSinglePanel(id, accountId, onClose, onRefreshAccount, searchQuery
         case 'offline': return <OfflineSettings accountId={accountId} key={`offline-${accountId}`} searchQuery={q} />
         case 'links': return <LinksSettings key="links" searchQuery={q} />
         case 'blocked': return <BlockedSendersSettings accountId={accountId} key={`blocked-${accountId}`} searchQuery={q} />
+        case 'spam_filter': return <SpamFilterSettings accountId={accountId} key={`spam-filter-${accountId}`} searchQuery={q} />
         case 'encryption': return <EncryptionSettings searchQuery={q} />
         case 'uninstall': return <UninstallSettings key="uninstall" searchQuery={q} />
         case 'accounts_manage': return <AccountsSettings accountId={accountId} onClose={onClose} searchQuery={q} />
@@ -4494,6 +4592,7 @@ function renderSinglePanel(id, accountId, onClose, onRefreshAccount, searchQuery
 /* ─── Main component ────────────────────────────────────────────── */
 function SettingsPage(props) {
     const { onClose, onRefreshAccount } = props
+    const { t } = useTranslation()
     const [search, setSearch] = useState('')
     const searchQuery = search.trim().toLowerCase()
     const filteredCategories = useMemo(() => {
@@ -4502,7 +4601,7 @@ function SettingsPage(props) {
             .map((cat) => {
                 const catMatches = cat.label.toLowerCase().includes(searchQuery)
                 const filteredChildren = cat.children.filter((ch) => {
-                    const labelMatches = ch.label.toLowerCase().includes(searchQuery)
+                    const labelMatches = t(ch.label).toLowerCase().includes(searchQuery)
                     const contentMatches = panelMatchesSearch(ch.id, searchQuery)
                     return labelMatches || contentMatches
                 })
@@ -4512,7 +4611,7 @@ function SettingsPage(props) {
                 return null
             })
             .filter(Boolean)
-    }, [searchQuery])
+    }, [searchQuery, t])
     const [expanded, setExpanded] = useState({ accounts: false, general: false, appearance: false, email: false, security: false })
     const [selected, setSelected] = useState('appearance')
     const searchRef = useRef(null)
@@ -4892,7 +4991,7 @@ function SettingsPage(props) {
                                                 onKeyDown={(e) => e.key === 'Enter' && setSelected(child.id)}
                                             >
                                                 <span className="sp-tree__child-dot" aria-hidden="true" />
-                                                <HighlightMatch text={child.label} query={searchQuery} />
+                                                <HighlightMatch text={t(child.label)} query={searchQuery} />
                                             </div>
                                         ))}
                                     </div>

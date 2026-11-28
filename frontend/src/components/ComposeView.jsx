@@ -14,6 +14,12 @@ import './ComposeView.css'
 const ATTACHMENT_LIMIT = 20 * 1024 * 1024
 const PREVIEW_IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/avif'])
 
+function toDateTimeInput(isoDate) {
+    const date = new Date(isoDate)
+    if (!Number.isFinite(date.getTime())) return ''
+    return new Date(date.getTime() - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 16)
+}
+
 function readSnippets(accountId, kind) {
     try {
         const entries = JSON.parse(localStorage.getItem(`compose_${kind}_${accountId}`) || '[]')
@@ -467,11 +473,10 @@ export default function ComposeView({ draft, onDraftChange, onSend, onDiscard, a
         patchDraft(patch)
     }, [draft?.showBcc, draft?.showCc, patchDraft])
 
-    const [scheduleDate, setScheduleDate] = useState('')
-    const [requestReceipt, setRequestReceipt] = useState(false)
-    const [requestDeliveryReceipt, setRequestDeliveryReceipt] = useState(false)
+    const canSetSendOptions = !isBulkReplyMode && !isForwardMode
+    const scheduleDate = toDateTimeInput(draft?.scheduledSendAt)
     const handleSend = useCallback(async () => {
-        const scheduled = scheduleDate && !isBulkReplyMode && !isForwardMode ? new Date(scheduleDate) : null
+        const scheduled = canSetSendOptions && draft?.scheduledSendAt ? new Date(draft.scheduledSendAt) : null
         if (scheduled && !(scheduled.getTime() > Date.now())) {
             window.alert(t('Choose a future sending time.'))
             return
@@ -502,8 +507,8 @@ export default function ComposeView({ draft, onDraftChange, onSend, onDiscard, a
             ...draft,
             from: from || '',
             scheduledSendAt: scheduled ? scheduled.toISOString() : '',
-            requestDeliveryReceipt: requestDeliveryReceipt && !isBulkReplyMode && !isForwardMode,
-            requestReadReceipt: requestReceipt && !isBulkReplyMode && !isForwardMode,
+            requestDeliveryReceipt: canSetSendOptions && draft?.requestDeliveryReceipt === true,
+            requestReadReceipt: canSetSendOptions && draft?.requestReadReceipt === true,
         })
         if (sent && accountId) {
             try {
@@ -519,7 +524,7 @@ export default function ComposeView({ draft, onDraftChange, onSend, onDiscard, a
                 }).slice(0, 30)))
             } catch { /* recent recipient history is best effort */ }
         }
-    }, [accountEmail, accountId, draft, isBulkReplyMode, isForwardMode, onSend, recipientCount, recipients, requestDeliveryReceipt, requestReceipt, scheduleDate, t])
+    }, [accountEmail, accountId, canSetSendOptions, draft, isBulkReplyMode, isForwardMode, onSend, recipientCount, recipients, t])
 
     const previewDocument = useMemo(
         () => buildComposePreviewDocument(draft?.htmlBody || ''),
@@ -919,25 +924,29 @@ export default function ComposeView({ draft, onDraftChange, onSend, onDiscard, a
             <ComposeAttachmentList attachments={manualAttachments} onRemove={handleRemoveAttachment} />
 
             <div className="cv-actions">
-                {!linkedEditor && !isBulkReplyMode && !isForwardMode && (
+                {!linkedEditor && canSetSendOptions && (
                     <label>
-                        <input type="checkbox" checked={requestReceipt} onChange={(event) => setRequestReceipt(event.target.checked)} />
+                        <input type="checkbox" checked={draft?.requestReadReceipt === true}
+                            onChange={(event) => patchDraft({ requestReadReceipt: event.target.checked })} />
                         {t('Request read receipt')}
                     </label>
                 )}
-                {!linkedEditor && !isBulkReplyMode && !isForwardMode && (
+                {!linkedEditor && canSetSendOptions && (
                     <label>
-                        <input type="checkbox" checked={requestDeliveryReceipt}
-                            onChange={(event) => setRequestDeliveryReceipt(event.target.checked)} />
+                        <input type="checkbox" checked={draft?.requestDeliveryReceipt === true}
+                            onChange={(event) => patchDraft({ requestDeliveryReceipt: event.target.checked })} />
                         {t('Request delivery receipt')}
                     </label>
                 )}
-                {!linkedEditor && !isBulkReplyMode && !isForwardMode && (
+                {!linkedEditor && canSetSendOptions && (
                     <label>
                         {t('Schedule send')}
                         {' '}
                         <input type="datetime-local" value={scheduleDate}
-                            onChange={(event) => setScheduleDate(event.target.value)} />
+                            onChange={(event) => {
+                                const date = new Date(event.target.value)
+                                patchDraft({ scheduledSendAt: Number.isFinite(date.getTime()) ? date.toISOString() : '' })
+                            }} />
                     </label>
                 )}
                 <button

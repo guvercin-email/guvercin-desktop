@@ -200,6 +200,18 @@ export async function notifyReminder(reminder = {}) {
   }
 }
 
+export async function notifyMailSync(message) {
+  if (!isTauri() || !permissionGranted) return
+  try {
+    const { getCurrentWindow } = await import('@tauri-apps/api/window')
+    if (await getCurrentWindow().isFocused()) return
+    const { sendNotification } = await import('@tauri-apps/plugin-notification')
+    sendNotification({ title: 'guvercin', body: message })
+  } catch (error) {
+    console.error('Failed to send sync notification:', error)
+  }
+}
+
 // Updates the OS unread badge and the tray tooltip. The badge is whatever the
 // platform offers: the dock badge on macOS, the launcher badge on Linux, and a
 // taskbar overlay icon on Windows (which has no numeric badge, so the count is

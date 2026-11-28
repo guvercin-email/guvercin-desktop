@@ -314,6 +314,22 @@ body.resizing * {
   border-color: var(--border-inverse-3);
 }
 
+.db-section-search {
+  position: relative;
+}
+
+.db-section-search__input {
+  position: absolute;
+  top: 0;
+  left: calc(100% + 8px);
+  width: 240px;
+}
+
+.db-navbar--right .db-section-search__input {
+  left: auto;
+  right: calc(100% + 8px);
+}
+
 .db-clock {
   display: flex;
   gap: 10px;

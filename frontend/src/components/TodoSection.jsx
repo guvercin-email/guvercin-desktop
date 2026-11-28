@@ -313,10 +313,10 @@ export default function TodoSection({ accountId, toolbarStyle = 'icon_text_small
     return order.map((key) => ({ key, items: map[key] })).filter((b) => b.items.length)
   }, [active, canReorder])
 
-  const moveTaskBefore = async (source, before) => {
-    if (!canReorder || source === before) return
+  const moveTask = async (source, target, after = false) => {
+    if (!canReorder || source === target) return
     try {
-      await reorderTask(accountId, view.listId, source, before)
+      await reorderTask(accountId, view.listId, source, target, after)
       await reload({ silent: true })
     } catch (error) {
       pushToast(error.message || t('Could not reorder tasks.'), 'error')
@@ -547,8 +547,8 @@ export default function TodoSection({ accountId, toolbarStyle = 'icon_text_small
               <InlineNameInput key={l.listId} initial={l.name} onSubmit={(name) => submitRenameList(l.listId, name)} onCancel={() => setRenamingId(null)} />
             ) : (
               <div key={l.listId} className={`td-nav-item td-list-row ${view.kind === 'list' && view.listId === l.listId ? 'active' : ''}`}>
-                <button className="td-list-row-main" onClick={() => setView({ kind: 'list', listId: l.listId })}>
-                  <ColorDot color={l.color} onPick={(c) => recolorList(l, c)} />
+                <ColorDot color={l.color} label={t('Change list color')} onPick={(c) => recolorList(l, c)} />
+                <button type="button" className="td-list-row-main" onClick={() => setView({ kind: 'list', listId: l.listId })}>
                   <span className="td-nav-label">{l.name}</span>
                   <span className="td-nav-count">{l.count}</span>
                 </button>
@@ -604,12 +604,13 @@ export default function TodoSection({ accountId, toolbarStyle = 'icon_text_small
                         if (source == null) return
                         event.preventDefault()
                         draggedTask.current = null
-                        void moveTaskBefore(source, rec.id)
+                        const row = event.currentTarget.getBoundingClientRect()
+                        void moveTask(source, rec.id, event.clientY >= row.top + row.height / 2)
                       },
                       onDragEnd: () => { draggedTask.current = null },
                     } : undefined}
-                    onMoveUp={canReorder && index > 0 ? () => moveTaskBefore(rec.id, b.items[index - 1].id) : undefined}
-                    onMoveDown={canReorder && index + 1 < b.items.length ? () => moveTaskBefore(b.items[index + 1].id, rec.id) : undefined}
+                    onMoveUp={canReorder && index > 0 ? () => moveTask(rec.id, b.items[index - 1].id) : undefined}
+                    onMoveDown={canReorder && index + 1 < b.items.length ? () => moveTask(rec.id, b.items[index + 1].id, true) : undefined}
                     onToggle={() => toggleComplete(rec)} onStar={() => toggleStar(rec)} onOpen={() => openEditor(rec)} />
                 ))}
               </div>
@@ -617,11 +618,13 @@ export default function TodoSection({ accountId, toolbarStyle = 'icon_text_small
 
             {completed.length > 0 && (
               <div className="td-bucket td-completed">
-                <button className="td-bucket-head td-completed-head" onClick={() => setShowCompleted((s) => !s)}>
-                  <span>{showCompleted ? '▾' : collapsedGlyph} {t('Completed')}</span>
-                  <span className="td-bucket-count">{completed.length}</span>
-                  <button className="td-clear-btn" onClick={(e) => { e.stopPropagation(); handleClearCompleted() }}>{t('Clear')}</button>
-                </button>
+                <div className="td-bucket-head">
+                  <button type="button" className="td-completed-head" aria-expanded={showCompleted} onClick={() => setShowCompleted((s) => !s)}>
+                    <span>{showCompleted ? '▾' : collapsedGlyph} {t('Completed')}</span>
+                    <span className="td-bucket-count">{completed.length}</span>
+                  </button>
+                  <button type="button" className="td-clear-btn" onClick={handleClearCompleted}>{t('Clear')}</button>
+                </div>
                 {showCompleted && completed.map((rec) => (
                   <TaskRow key={rec.id} rec={rec} locale={locale} t={t} showList={view.kind !== 'list'} lists={lists}
                     onToggle={() => toggleComplete(rec)} onStar={() => toggleStar(rec)} onOpen={() => openEditor(rec)} />
@@ -884,16 +887,17 @@ function InlineNameInput({ initial = '', placeholder, onSubmit, onCancel }) {
   )
 }
 
-function ColorDot({ color, onPick }) {
+function ColorDot({ color, label, onPick }) {
   const [open, setOpen] = useState(false)
   return (
-    <span className="td-colordot-wrap" onClick={(e) => e.preventDefault()}>
-      <button type="button" className="td-colordot" style={{ background: color }} onClick={(e) => { e.preventDefault(); e.stopPropagation(); setOpen((o) => !o) }} />
+    <span className="td-colordot-wrap">
+      <button type="button" className="td-colordot" aria-label={label} aria-expanded={open}
+        style={{ background: color }} onClick={() => setOpen((o) => !o)} />
       {open && (
         <span className="td-colorpop" onMouseLeave={() => setOpen(false)}>
           {LIST_COLORS.map((c) => (
-            <button key={c} type="button" className="td-colorpop-swatch" style={{ background: c }}
-              onClick={(e) => { e.preventDefault(); e.stopPropagation(); onPick(c); setOpen(false) }} />
+            <button key={c} type="button" className="td-colorpop-swatch" aria-label={c}
+              style={{ background: c }} onClick={() => { onPick(c); setOpen(false) }} />
           ))}
         </span>
       )}

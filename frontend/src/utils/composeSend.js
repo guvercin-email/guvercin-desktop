@@ -140,7 +140,7 @@ export async function queueComposeSend({
   }
 
   const payload = parseComposeBody(normalized, accountEmail)
-  if (payload.to.length === 0) {
+  if (payload.to.length + payload.cc.length + payload.bcc.length === 0) {
     throw new Error('Please add at least one recipient.')
   }
 

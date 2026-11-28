@@ -400,6 +400,8 @@ pub struct ListQuery {
 pub struct ReorderTask {
     source: i64,
     before: i64,
+    #[serde(default)]
+    after: bool,
 }
 
 pub async fn reorder_task(
@@ -418,7 +420,7 @@ pub async fn reorder_task(
     }
     ids.retain(|id| *id != order.source);
     let target = ids.iter().position(|id| *id == order.before).unwrap_or(ids.len());
-    ids.insert(target, order.source);
+    ids.insert(target + usize::from(order.after), order.source);
     for (position, id) in ids.into_iter().enumerate() {
         sqlx::query("UPDATE tasks SET position = ? WHERE task_id = ?")
             .bind(position as i64)

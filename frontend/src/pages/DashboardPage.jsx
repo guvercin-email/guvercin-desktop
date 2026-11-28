@@ -65,9 +65,11 @@ import { clearAccountSession } from '../utils/accountStorage.js'
 import { subscribeMailto, requestNewCompose } from '../utils/mailtoInbox.js'
 import { subscribeNavigate, requestNewEvent, requestNewTask } from '../utils/crossLinks.js'
 import { subscribeEml } from '../utils/emlInbox.js'
-import { notifyNewMail, notifyReminder, setUnreadBadge, subscribeNotificationOpen, dismissNotificationForMail } from '../utils/notifications.js'
+import { notifyMailSync, notifyNewMail, notifyReminder, setUnreadBadge, subscribeNotificationOpen, dismissNotificationForMail } from '../utils/notifications.js'
+import { getGeneralSettings } from '../utils/generalSettings.js'
 import { dedupeMailboxes, mailboxIdentity, mailKey, mailQuery, sameMail, queueMailActions } from '../utils/mailIdentity.js'
 import { getNotificationSettings, isWithinQuietHours, shouldNotifyForMail } from '../utils/notificationSettings.js'
+import { readSnoozedMail } from '../utils/snoozedMail.js'
 import {
     isDefaultMailClient,
     setAsDefaultMailClient,
@@ -1257,6 +1259,54 @@ async function buildVisualPdfBytesFromHtml(html, { accountId } = {}) {
     }
 }
 
+function useSnoozedMail(accountId, t) {
+    const snoozeKey = `snoozed_mail_${accountId}`
+    const [snoozeState, setSnoozeState] = useState(null)
+    const snoozedMessages = useMemo(() => {
+        if (snoozeState?.key === snoozeKey) return snoozeState.entries
+        return readSnoozedMail(accountId)
+    }, [accountId, snoozeKey, snoozeState])
+    const [snoozeClock, setSnoozeClock] = useState(null)
+    useEffect(() => {
+        setSnoozeClock({ key: snoozeKey, now: Date.now() })
+    }, [snoozeKey])
+    const activeSnoozes = useMemo(() => snoozeClock?.key === snoozeKey
+        ? snoozedMessages.filter(({ until }) => until > snoozeClock.now) : [],
+        [snoozedMessages, snoozeClock, snoozeKey])
+    useEffect(() => {
+        if (!accountId || !activeSnoozes.length) return
+        const next = Math.min(...activeSnoozes.map(({ until }) => until))
+        const timer = window.setTimeout(() => {
+            const now = Date.now()
+            const prefs = getNotificationSettings(accountId)
+            if (prefs.enabled && !isWithinQuietHours(prefs)) {
+                for (const entry of activeSnoozes.filter(({ until }) => until <= now)) {
+                    void notifyReminder({
+                        kind: 'snooze',
+                        title: t('Snoozed message returned'),
+                        body: prefs.showPreview ? entry.subject : '',
+                        sound: prefs.soundMode !== 'none',
+                    })
+                }
+            }
+            setSnoozeClock({ key: snoozeKey, now })
+        }, Math.min(2_147_483_647, Math.max(1, next - Date.now())))
+        return () => window.clearTimeout(timer)
+    }, [accountId, activeSnoozes, snoozeKey, t])
+    const saveSnoozes = (entries) => {
+        try {
+            localStorage.setItem(snoozeKey, JSON.stringify(entries))
+            setSnoozeState({ key: snoozeKey, entries })
+            setSnoozeClock({ key: snoozeKey, now: Date.now() })
+            return true
+        } catch {
+            window.alert(t('Could not save the snooze.'))
+            return false
+        }
+    }
+    return { activeSnoozes, saveSnoozes }
+}
+
 const DashboardPage = () => {
     const { t } = useTranslation()
     const navigate = useNavigate()
@@ -1297,6 +1347,8 @@ const DashboardPage = () => {
     // Shared search box for the non-mail workspaces (Contacts / Calendar / Todo).
     // The main navbar search drives this so it searches whatever page you're on.
     const [sectionSearch, setSectionSearch] = useState('')
+    const [compactSearchOpen, setCompactSearchOpen] = useState(false)
+    const compactSearchButton = useRef(null)
     const [appLayout, setAppLayout] = useState({
         top: ['tools', 'main', 'tabs'],
         bottom: [],
@@ -1304,6 +1356,19 @@ const DashboardPage = () => {
         right: []
     })
     const [accountId, setAccountId] = useState(null)
+    const { activeSnoozes, saveSnoozes } = useSnoozedMail(accountId, t)
+    const mailDownload = useRef(null)
+    const downloadingMail = Boolean(transfer?.receiving)
+    useEffect(() => {
+        const previous = mailDownload.current
+        mailDownload.current = backendReachable ? { accountId, downloadingMail } : null
+        if (!accountId || !backendReachable || previous?.accountId !== accountId ||
+            previous.downloadingMail === downloadingMail || !getGeneralSettings().showSyncNotifications) return
+        const preferences = getNotificationSettings(accountId)
+        if (preferences.enabled && !isWithinQuietHours(preferences)) {
+            void notifyMailSync(t(downloadingMail ? 'Mailbox download started' : 'Mailbox download ended'))
+        }
+    }, [accountId, backendReachable, downloadingMail, t])
     const [accountForm, setAccountForm] = useState({})
     const [outboxOpen, setOutboxOpen] = useState(false)
     const [outboxResult, setOutboxResult] = useState(null)
@@ -1629,7 +1694,10 @@ const DashboardPage = () => {
 
     // Clear the workspace search when moving between sections so a query typed
     // on one page doesn't leak into the next.
-    useEffect(() => { setSectionSearch('') }, [activeSection])
+    useEffect(() => {
+        setSectionSearch('')
+        setCompactSearchOpen(false)
+    }, [activeSection])
 
     useEffect(() => {
         const onKeyDown = (event) => {
@@ -2289,7 +2357,7 @@ const DashboardPage = () => {
     // Tray menu actions (New Mail / Settings) and mail-notification clicks.
     // Handled here in DashboardPage so they work from any section: "New Mail"
     // routes through the compose queue (drained by the mail UI whenever it
-    // mounts), "Settings" navigates, and a notification click opens the mail.
+    // mounts), "Settings" opens the overlay, and a notification click opens the mail.
     useEffect(() => {
         let active = true
         let unlistenNewMail = () => {}
@@ -2305,7 +2373,7 @@ const DashboardPage = () => {
                     requestNewCompose()
                 })
                 const u2 = await listen('tray://settings', () => {
-                    navigate('/settings')
+                    setSettingsPageOpen(true)
                 })
                 const u3 = await listen('tray://workspace', ({ payload }) => {
                     if (payload === 'calendar' || payload === 'todo') setActiveSection(payload)
@@ -2350,7 +2418,7 @@ const DashboardPage = () => {
             unlistenQuickReply()
             unsubscribeOpen()
         }
-    }, [handleSelectFolder, navigate])
+    }, [handleSelectFolder])
 
 
     const executeAdvancedSearch = useCallback(async (options = {}) => {
@@ -3029,34 +3097,42 @@ const DashboardPage = () => {
                 {!isMailSection ? (
                     // Non-mail workspaces: a live filter over the current page's content.
                     isMainBarVertical ? (
-                        <button
-                            type="button"
-                            className="db-search-compact-btn"
-                            onClick={() => {
-                                const input = document.querySelector('.db-search input')
-                                if (input) input.focus()
-                            }}
-                            title={t('Search')}
-                            aria-label={t('Search')}
-                        >
-                            <img src="/img/icons/search.svg" className="svg-icon-inline" />
-                        </button>
+                        <div className="db-section-search">
+                            <button
+                                ref={compactSearchButton}
+                                type="button"
+                                className="db-search-compact-btn"
+                                onClick={() => setCompactSearchOpen((open) => !open)}
+                                title={t('Search')}
+                                aria-label={t('Search')}
+                                aria-expanded={compactSearchOpen}
+                            >
+                                <img src="/img/icons/search.svg" alt="" className="svg-icon-inline" />
+                            </button>
+                            {compactSearchOpen && (
+                                <div className="db-search db-section-search__input">
+                                    <input type="search" autoFocus aria-label={t('Search')}
+                                        placeholder={t('Search')} value={sectionSearch}
+                                        onChange={(event) => setSectionSearch(event.target.value)}
+                                        onKeyDown={(event) => {
+                                            if (event.key !== 'Escape') return
+                                            event.preventDefault()
+                                            event.stopPropagation()
+                                            setCompactSearchOpen(false)
+                                            compactSearchButton.current?.focus()
+                                        }} />
+                                </div>
+                            )}
+                        </div>
                     ) : (
                         <div className="db-search">
                             <input
                                 type="search"
-                                placeholder="Search..."
+                                placeholder={t('Search')}
+                                aria-label={t('Search')}
                                 value={sectionSearch}
                                 onChange={(e) => setSectionSearch(e.target.value)}
                             />
-                            <button
-                                type="button"
-                                className="db-search-btn"
-                                aria-label={t('Search')}
-                                title={t('Search')}
-                            >
-                                <img src="/img/icons/search.svg" className="svg-icon-inline" />
-                            </button>
                         </div>
                     )
                 ) : isMainBarVertical ? (
@@ -3361,6 +3437,8 @@ const DashboardPage = () => {
                             key={item.key}
                             className={`db-sidebar-btn ${activeSection === item.key ? 'active' : ''}`}
                             title={item.label}
+                            aria-label={item.label}
+                            aria-pressed={activeSection === item.key}
                             onClick={() => setActiveSection(item.key)}
                         >
                             {item.icon}
@@ -3380,6 +3458,8 @@ const DashboardPage = () => {
                                 shortcutsBlocked={settingsPageOpen || isAdvancedSearchOpen || !!externalLinkPromptUrl}
                                 accountId={accountId}
                                 accountEmail={accountEmailLabel}
+                                activeSnoozes={activeSnoozes}
+                                saveSnoozes={saveSnoozes}
                                 backendReachable={backendReachable}
                                 networkOnline={networkOnline}
                                 listMode={listMode}
@@ -3458,7 +3538,8 @@ const DashboardPage = () => {
                     <div className="db-content-area">
                         <div className="db-section-area">
                             <Suspense fallback={null}>
-                                {activeSection === 'unified' && <UnifiedInbox onOpen={openUnifiedMessage} online={networkOnline && backendReachable} />}
+                                {activeSection === 'unified' && <UnifiedInbox onOpen={openUnifiedMessage}
+                                    online={networkOnline && backendReachable} searchQuery={sectionSearch} />}
                                 {activeSection === 'calendar' && <CalendarSection accountId={accountId} toolbarStyle={toolbarStyle} searchQuery={sectionSearch} />}
                                 {activeSection === 'contacts' && <ContactsSection accountId={accountId} toolbarStyle={toolbarStyle} searchQuery={sectionSearch} />}
                                 {activeSection === 'todo' && <TodoSection accountId={accountId} toolbarStyle={toolbarStyle} searchQuery={sectionSearch} />}
@@ -3797,6 +3878,8 @@ function MailSection({
     onExternalLink,
     accountId,
     accountEmail,
+    activeSnoozes,
+    saveSnoozes,
     backendReachable,
     networkOnline,
     listMode,
@@ -3968,51 +4051,6 @@ function MailSection({
     const isMailboxesRight = layoutRegions.mailboxes === 'right'
     const isMaillistRight = layoutRegions.maillist === 'right'
 
-    const snoozeKey = `snoozed_mail_${accountId}`
-    const [snoozeState, setSnoozeState] = useState(null)
-    const snoozedMessages = useMemo(() => {
-        if (snoozeState?.key === snoozeKey) return snoozeState.entries
-        try {
-            const entries = JSON.parse(localStorage.getItem(snoozeKey) || '[]')
-            return Array.isArray(entries) ? entries : []
-        } catch {
-            return []
-        }
-    }, [snoozeKey, snoozeState])
-    const [snoozeClock, setSnoozeClock] = useState(Date.now)
-    const activeSnoozes = useMemo(() => snoozedMessages.filter(({ until }) => until > snoozeClock),
-        [snoozedMessages, snoozeClock])
-    useEffect(() => {
-        if (!activeSnoozes.length) return
-        const next = Math.min(...activeSnoozes.map(({ until }) => until))
-        const timer = window.setTimeout(() => {
-            const now = Date.now()
-            const prefs = getNotificationSettings(accountId)
-            if (prefs.enabled && !isWithinQuietHours(prefs)) {
-                for (const entry of activeSnoozes.filter(({ until }) => until <= now)) {
-                    void notifyReminder({
-                        kind: 'snooze',
-                        title: t('Snoozed message returned'),
-                        body: prefs.showPreview ? entry.subject : '',
-                        sound: prefs.soundMode !== 'none',
-                    })
-                }
-            }
-            setSnoozeClock(now)
-        }, Math.min(2_147_483_647, Math.max(1, next - Date.now())))
-        return () => window.clearTimeout(timer)
-    }, [accountId, activeSnoozes, t])
-    const saveSnoozes = (entries) => {
-        try {
-            localStorage.setItem(snoozeKey, JSON.stringify(entries))
-            setSnoozeState({ key: snoozeKey, entries })
-            setSnoozeClock(Date.now())
-            return true
-        } catch {
-            window.alert(t('Could not save the snooze.'))
-            return false
-        }
-    }
     const [snoozeDraft, setSnoozeDraft] = useState(null)
     const snoozeDialog = useRef(null)
     useEffect(() => {
@@ -4053,33 +4091,6 @@ function MailSection({
     }, [spamFeedback, spamStorageKey])
     const spamLabels = useMemo(() => new Map(spamExamples.map((entry) => [entry.key, entry])), [spamExamples])
     const spamModel = useMemo(() => buildSpamModel(spamExamples), [spamExamples])
-    const [spamAuto, setSpamAuto] = useState(null)
-    const [spamError, setSpamError] = useState(null)
-    useEffect(() => {
-        if (!accountId) return
-        const controller = new AbortController()
-        fetch(apiUrl(`/api/offline/${accountId}/spam-settings`), { signal: controller.signal })
-            .then((response) => { if (!response.ok) throw new Error(); return response.json() })
-            .then((data) => setSpamAuto({ accountId, enabled: data.enabled }))
-            .catch(() => { /* Training still works when the preference is unavailable. */ })
-        return () => controller.abort()
-    }, [accountId])
-    const autoMoveSpam = spamAuto?.accountId === accountId && spamAuto.enabled
-    const changeAutoSpam = async () => {
-        setSpamError(null)
-        try {
-            const response = await fetch(apiUrl(`/api/offline/${accountId}/spam-settings`), {
-                method: 'PUT',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ enabled: !autoMoveSpam }),
-            })
-            if (!response.ok) throw new Error()
-            const { enabled } = await response.json()
-            setSpamAuto({ accountId, enabled })
-        } catch {
-            setSpamError(accountId)
-        }
-    }
     const trainSpamFilter = async (mail, label) => {
         const key = mailKey(mail, selectedFolder)
         const mailbox = mail.mailbox || selectedFolder || 'INBOX'
@@ -4416,6 +4427,9 @@ function MailSection({
         draftId: content?.id || mail?.id,
         draftMailbox: mail?.mailbox || selectedFolder,
         draftUidValidity: mail?.uid_validity,
+        scheduledSendAt: content?.draft_send_options?.scheduled_send_at,
+        requestReadReceipt: content?.draft_send_options?.request_read_receipt,
+        requestDeliveryReceipt: content?.draft_send_options?.request_delivery_receipt,
         source: 'draft',
         composeSurface: 'inline',
         from: content?.from_address || accountEmail || '',
@@ -4754,14 +4768,18 @@ function MailSection({
         const isDraftMailbox = mailboxRoles[mailbox] === 'drafts' || folderInfo(mailbox).label === 'Drafts'
         if (isDraftMailbox) {
             const content = await loadMailContentForDraft(mail)
+            if (!content) {
+                window.alert(t('Could not load the saved draft.'))
+                return
+            }
             openInlineCompose({
                 source: 'draft',
                 draft: hydrateComposeDraftFromSavedMail(mail, content),
-            }, { preserveExisting: false })
+            })
             return
         }
         await openMail(mail)
-    }, [hydrateComposeDraftFromSavedMail, loadMailContentForDraft, mailboxRoles, openInlineCompose, openMail, selectedFolder])
+    }, [hydrateComposeDraftFromSavedMail, loadMailContentForDraft, mailboxRoles, openInlineCompose, openMail, selectedFolder, t])
 
     const enqueueDelayedSend = useCallback(({ draft, target, onAfterClose, onUndoRestore, onCommitted }) => {
         let payload
@@ -5696,6 +5714,10 @@ function MailSection({
         const isDraftMailbox = mailboxRoles[mailbox] === 'drafts' || folderInfo(mailbox).label === 'Drafts'
         if (isDraftMailbox) {
             const content = existingContent || await loadMailContentForDraft(mail)
+            if (!content) {
+                window.alert(t('Could not load the saved draft.'))
+                return
+            }
             openComposeInTab({
                 source: 'draft',
                 draft: hydrateComposeDraftFromSavedMail(mail, content),
@@ -7979,12 +8001,6 @@ function MailSection({
                                                         <span>{t(option.label)}</span>
                                                     </button>
                                                 ))}
-                                                <button type="button" role="menuitemcheckbox" aria-checked={autoMoveSpam}
-                                                    disabled={spamAuto?.accountId !== accountId}
-                                                    className="db-toolbar-popover__item" onClick={() => void changeAutoSpam()}>
-                                                    {t('Automatically move suspected spam')}
-                                                </button>
-                                                {spamError === accountId && <span role="alert">{t('Could not update spam settings.')}</span>}
                                             </div>
                                         )}
                                     </div>

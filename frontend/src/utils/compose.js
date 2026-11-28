@@ -303,6 +303,11 @@ export function buildDraftSavePayload(draft = {}, fromAddress = '') {
         content_id: attachment.contentId || null,
       })),
     draft_id: normalized.draftId || null,
+    draft_send_options: {
+      scheduled_send_at: normalized.scheduledSendAt || null,
+      request_read_receipt: normalized.requestReadReceipt,
+      request_delivery_receipt: normalized.requestDeliveryReceipt,
+    },
   }
 }
 
@@ -313,6 +318,9 @@ export function isComposeDraftDirty(draft = {}) {
     normalized.ccRecipients.length > 0 ||
     normalized.bccRecipients.length > 0 ||
     normalized.subject.trim() !== '' ||
+    normalized.scheduledSendAt !== '' ||
+    normalized.requestReadReceipt ||
+    normalized.requestDeliveryReceipt ||
     normalized.plainBody.trim() !== '' ||
     normalized.htmlBody.trim() !== '' ||
     normalized.attachments.length > 0
@@ -342,6 +350,9 @@ function composeDraftSignature(draft = {}) {
     forwardOptions: normalized.forwardOptions || null,
     format: normalized.format,
     from: normalized.from,
+    scheduledSendAt: normalized.scheduledSendAt,
+    requestReadReceipt: normalized.requestReadReceipt,
+    requestDeliveryReceipt: normalized.requestDeliveryReceipt,
     toRecipients: normalized.toRecipients,
     ccRecipients: normalized.ccRecipients,
     bccRecipients: normalized.bccRecipients,

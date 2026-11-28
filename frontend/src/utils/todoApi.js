@@ -73,11 +73,11 @@ export async function createTask(accountId, card) {
   return jsonOrThrow(res)
 }
 
-export async function reorderTask(accountId, listId, source, before) {
+export async function reorderTask(accountId, listId, source, target, after = false) {
   const response = await fetch(apiUrl(`/api/tasks/${accountId}/lists/${listId}/reorder`), {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ source, before }),
+    body: JSON.stringify({ source, before: target, after }),
   })
   return jsonOrThrow(response)
 }

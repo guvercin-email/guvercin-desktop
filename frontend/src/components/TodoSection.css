@@ -47,7 +47,7 @@
 .td-icon-plus { border: none; background: transparent; color: var(--c-text-2); font-size: 16px; cursor: pointer; border-radius: 6px; width: 22px; height: 22px; line-height: 1; }
 .td-icon-plus:hover { background: var(--c-surface-3); color: var(--c-text-1); }
 
-.td-list-row { padding: 0; }
+.td-list-row { padding: 0; padding-inline-start: 9px; gap: 0; }
 .td-list-row-main {
   display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0;
   border: none; background: transparent; color: inherit;
@@ -99,7 +99,7 @@
 }
 .td-bucket-head.overdue { color: var(--c-danger); }
 .td-bucket-count { font-size: 11px; font-weight: 600; color: var(--c-text-3); background: var(--c-surface-3); border-radius: 999px; padding: 1px 8px; }
-.td-completed-head { width: 100%; border: none; background: transparent; cursor: pointer; text-transform: uppercase; }
+.td-completed-head { display: flex; flex: 1; align-items: center; gap: 8px; padding: 0; border: none; background: transparent; color: inherit; font: inherit; cursor: pointer; text-transform: inherit; }
 .td-clear-btn { margin-inline-start: auto; border: none; background: transparent; color: var(--c-accent-2); cursor: pointer; font-size: 11px; font-weight: 600; text-transform: none; }
 .td-clear-btn:hover { text-decoration: underline; }
 

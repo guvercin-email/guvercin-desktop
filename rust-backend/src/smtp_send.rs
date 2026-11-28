@@ -1,6 +1,7 @@
 use base64::{engine::general_purpose::STANDARD as BASE64_STANDARD, Engine as _};
 use lettre::{
-    message::{header, header::ContentType, Attachment, MultiPart, SinglePart},
+    address::Envelope,
+    message::{header, header::ContentType, Attachment, Mailbox, MultiPart, SinglePart},
     transport::smtp::authentication::{Credentials, Mechanism, DEFAULT_MECHANISMS},
     transport::smtp::{
         client::{AsyncSmtpConnection, TlsParameters},
@@ -211,13 +212,22 @@ pub struct SmtpServer<'a> {
 }
 
 fn build_message(msg: OutgoingMessage<'_>) -> Result<Message, String> {
-    let mut builder = Message::builder()
-        .from(
-            msg.from
-                .parse()
-                .map_err(|e| format!("Invalid 'from' address: {}", e))?,
-        )
-        .subject(msg.subject);
+    build_message_with_bcc(msg, false)
+}
+
+fn build_message_with_bcc(msg: OutgoingMessage<'_>, draft: bool) -> Result<Message, String> {
+    let from: Mailbox = msg.from.parse().map_err(|e| format!("Invalid 'from' address: {}", e))?;
+    let mut builder = Message::builder().subject(msg.subject);
+    if draft {
+        builder = builder.keep_bcc();
+        if msg.to.is_empty() && msg.cc.is_empty() && msg.bcc.is_empty() {
+            // Lettre requires an envelope even when only the draft bytes are needed.
+            let envelope = Envelope::new(None, vec![from.email.clone()])
+                .map_err(|e| format!("Failed to build draft: {}", e))?;
+            builder = builder.envelope(envelope);
+        }
+    }
+    builder = builder.from(from);
 
     for addr_str in msg.to {
         let addr = addr_str
@@ -256,8 +266,8 @@ fn build_message(msg: OutgoingMessage<'_>) -> Result<Message, String> {
     }
 }
 
-pub fn build_rfc822_message(msg: OutgoingMessage<'_>) -> Result<Vec<u8>, String> {
-    Ok(build_message(msg)?.formatted())
+pub fn build_rfc822_draft(msg: OutgoingMessage<'_>) -> Result<Vec<u8>, String> {
+    Ok(build_message_with_bcc(msg, true)?.formatted())
 }
 
 pub struct SmtpSendError {
@@ -447,7 +457,7 @@ pub async fn send_mail_with_delivery_receipt(
 #[cfg(test)]
 mod tests {
     use super::{
-        build_message, OutgoingAttachment, OutgoingAttachmentDisposition, OutgoingMailFormat,
+        build_message, build_rfc822_draft, OutgoingAttachment, OutgoingAttachmentDisposition, OutgoingMailFormat,
         OutgoingMessage,
     };
 
@@ -657,6 +667,39 @@ mod tests {
         assert!(formatted.contains("multipart/mixed"));
         assert!(formatted.contains("multipart/related"));
         assert!(formatted.contains("filename=\"doc.pdf\""));
+    }
+
+    #[test]
+    fn recipient_is_kept_only_in_the_draft_bcc_header() {
+        use mailparse::MailHeaderMap;
+
+        let make_message = |bcc: Vec<String>| OutgoingMessage {
+            from: "sender@example.com",
+            to: vec![],
+            cc: vec![],
+            bcc,
+            subject: "Draft",
+            format: OutgoingMailFormat::Plain,
+            html_body: "",
+            plain_body: "Body",
+            attachments: &[],
+            raw_headers: &[],
+        };
+        let empty_draft = build_rfc822_draft(make_message(vec![])).unwrap();
+        let empty_headers = mailparse::parse_mail(&empty_draft).unwrap();
+        assert!(empty_headers.headers.get_first_value("To").is_none());
+        assert!(empty_headers.headers.get_first_value("Bcc").is_none());
+
+        let address = "blind@example.com".to_string();
+        let draft = build_rfc822_draft(make_message(vec![address.clone()])).unwrap();
+        let parsed = mailparse::parse_mail(&draft).unwrap();
+        assert_eq!(parsed.headers.get_first_value("Bcc").as_deref(), Some(address.as_str()));
+
+        let outbound = build_message(make_message(vec![address.clone()])).unwrap();
+        let outbound_bytes = outbound.formatted();
+        let parsed = mailparse::parse_mail(&outbound_bytes).unwrap();
+        assert!(parsed.headers.get_first_value("Bcc").is_none());
+        assert_eq!(outbound.envelope().to()[0].to_string(), address);
     }
 
     #[test]

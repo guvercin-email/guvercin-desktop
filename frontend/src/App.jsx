@@ -21,6 +21,7 @@ import { initMailtoInbox } from './utils/mailtoInbox.js'
 import { initEmlInbox } from './utils/emlInbox.js'
 import { initAttachmentInbox } from './utils/attachmentInbox.js'
 import { initNotifications } from './utils/notifications.js'
+import { applyMailSyncInterval, getGeneralSettings } from './utils/generalSettings.js'
 const ThemePage = lazy(() => import('./pages/ThemePage.jsx'))
 const SettingsPage = lazy(() => import('./pages/SettingsPage.jsx'))
 const AccountSettingsPage = lazy(() => import('./pages/AccountSettingsPage.jsx'))
@@ -174,6 +175,7 @@ function StartupRouter() {
         setError(null)
 
         await apiReady
+        await applyMailSyncInterval(getGeneralSettings().autoSyncInterval).catch(() => {})
         const response = await fetch(apiUrl('/api/auth/accounts'))
         if (!response.ok) {
           throw new Error('Failed to load accounts')

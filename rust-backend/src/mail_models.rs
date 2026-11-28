@@ -179,6 +179,18 @@ pub struct MailContent {
     pub html_body: String,
     pub plain_body: String,
     pub attachments: Vec<AttachmentInfo>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub draft_send_options: Option<DraftSendOptions>,
+}
+
+#[derive(Debug, Default, Deserialize, Serialize)]
+pub struct DraftSendOptions {
+    #[serde(default)]
+    pub scheduled_send_at: Option<String>,
+    #[serde(default)]
+    pub request_read_receipt: bool,
+    #[serde(default)]
+    pub request_delivery_receipt: bool,
 }
 
 #[derive(Serialize, Clone)]

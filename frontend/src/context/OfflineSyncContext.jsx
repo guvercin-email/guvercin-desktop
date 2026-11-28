@@ -19,9 +19,7 @@ export function OfflineSyncProvider({ children }) {
   const [transfer, setTransfer] = useState(null)
   const activeAccountIdRef = useRef(activeAccountId)
   const statusRequestIdRef = useRef(0)
-  const lastFlushAtRef = useRef(0)
   const pollInFlightRef = useRef(false)
-  const lastSyncAttemptAtRef = useRef(0)
 
   useEffect(() => {
     const onOnline = () => setNetworkOnline(true)
@@ -39,11 +37,10 @@ export function OfflineSyncProvider({ children }) {
       const next = event?.detail?.accountId
       activeAccountIdRef.current = next ? next.toString() : null
       statusRequestIdRef.current += 1
-      lastFlushAtRef.current = 0
-      lastSyncAttemptAtRef.current = 0
       setRetryableFailures(0)
       setStoppedActions(0)
       setLastError(null)
+      setTransfer(null)
       setActiveAccountId(activeAccountIdRef.current)
     }
     window.addEventListener('guvercin-account-session-changed', onSessionChanged)
@@ -104,10 +101,7 @@ export function OfflineSyncProvider({ children }) {
   const flushQueue = useCallback(async (accountId) => {
     if (!accountId) return
     try {
-      const ok = await runSyncNow(accountId)
-      if (ok && String(accountId) === activeAccountIdRef.current) {
-        lastFlushAtRef.current = Date.now()
-      }
+      await runSyncNow(accountId)
       await refreshStatus(accountId)
     } catch {
 
@@ -132,35 +126,12 @@ export function OfflineSyncProvider({ children }) {
     const accountId = activeAccountId
     if (!accountId) return
     const STATUS_POLL_INTERVAL_MS = 1_000
-    const SYNC_COOLDOWN_MS = 15_000
-    const STALE_FLUSH_MS = 2 * 60_000
 
     const pollOnce = async () => {
       if (pollInFlightRef.current) return
       pollInFlightRef.current = true
       try {
-        const data = await refreshStatus(accountId)
-        if (accountId !== activeAccountIdRef.current) return
-        const depth = Number(data?.queue_depth || 0)
-        const lastFlushAt = lastFlushAtRef.current
-        const isStale = lastFlushAt > 0 && Date.now() - lastFlushAt > STALE_FLUSH_MS
-        const cooldownOk = Date.now() - lastSyncAttemptAtRef.current >= SYNC_COOLDOWN_MS
-
-        // Consider the server reported last_sync_at stale if absent or older than STALE_FLUSH_MS.
-        let lastSyncAtMs = 0
-        if (data?.last_sync_at) {
-          const parsed = Date.parse(data.last_sync_at)
-          if (!Number.isNaN(parsed)) lastSyncAtMs = parsed
-        }
-        const lastSyncStale = lastSyncAtMs === 0 || (Date.now() - lastSyncAtMs > STALE_FLUSH_MS)
-
-        const shouldFlush = networkOnline && cooldownOk && (depth > 0 || isStale || (data?.imap_reachable && lastSyncStale))
-        if (shouldFlush) {
-          lastSyncAttemptAtRef.current = Date.now()
-          const ok = await runSyncNow(accountId)
-          if (ok && accountId === activeAccountIdRef.current) lastFlushAtRef.current = Date.now()
-          await refreshStatus(accountId)
-        }
+        await refreshStatus(accountId)
       } finally {
         pollInFlightRef.current = false
       }
@@ -169,7 +140,7 @@ export function OfflineSyncProvider({ children }) {
     pollOnce()
     const timer = setInterval(pollOnce, STATUS_POLL_INTERVAL_MS)
     return () => clearInterval(timer)
-  }, [activeAccountId, networkOnline, refreshStatus, runSyncNow])
+  }, [activeAccountId, refreshStatus])
 
   useEffect(() => {
     const accountId = activeAccountId

@@ -424,6 +424,10 @@ pub async fn run(db_dir: Option<PathBuf>, token: String, port: u16) -> Result<u1
             get(offline_routes::get_offline_config).put(offline_routes::put_offline_config),
         )
         .route(
+            "/api/mail-sync/settings",
+            axum::routing::put(offline_routes::put_mail_sync_settings),
+        )
+        .route(
             "/api/offline/:account_id/status",
             get(offline_routes::get_offline_status),
         )

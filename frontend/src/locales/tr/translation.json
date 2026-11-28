@@ -685,5 +685,18 @@
   "Remove calendar access for {{email}}?": "{{email}} için takvim erişimi kaldırılsın mı?",
   "Remove access": "Erişimi kaldır",
   "Access level": "Erişim düzeyi",
-  "Save access": "Erişimi kaydet"
+  "Save access": "Erişimi kaydet",
+  "Message Reading": "Mesaj Okuma",
+  "These choices apply to all accounts and message windows.": "Bu tercihler tüm hesaplar ve mesaj pencereleri için geçerlidir.",
+  "Spam Filter": "Spam Filtresi",
+  "Apply the trained spam filter to incoming mail for this account.": "Eğitilen spam filtresini bu hesaba gelen postalara uygula.",
+  "Could not load spam settings.": "Spam ayarları yüklenemedi.",
+  "Select an account to change its spam settings.": "Spam ayarlarını değiştirmek için bir hesap seç.",
+  "No matching messages in the loaded inboxes.": "Yüklenen gelen kutularında eşleşen mesaj yok.",
+  "Select all matching messages": "Eşleşen tüm mesajları seç",
+  "Mailbox download started": "Posta kutusu indirilmeye başladı",
+  "Mailbox download ended": "Posta kutusu indirme işlemi sona erdi",
+  "Could not load the saved draft.": "Kayıtlı taslak yüklenemedi.",
+  "Change list color": "Liste rengini değiştir",
+  "Get notified when a mailbox download starts or ends while the app is in the background.": "Uygulama arka plandayken posta kutusu indirme işlemi başladığında veya sona erdiğinde bildirim al."
 }

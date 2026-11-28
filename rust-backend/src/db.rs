@@ -1,4 +1,5 @@
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 use std::{collections::HashMap, sync::Arc};
 
@@ -22,6 +23,7 @@ pub struct AppState {
     /// true = SQLCipher (default), false = plaintext SQLite
     pub encryption_enabled: bool,
     pub transfer_progress: Arc<Mutex<HashMap<i64, TransferSnapshot>>>,
+    mail_sync_minutes: Arc<AtomicU32>,
     user_db_pools: Arc<Mutex<UserDbPools>>,
     workspace_sync: Arc<Mutex<WorkspaceSyncLocks>>,
     inner: Arc<RwLock<Option<Arc<AppStateInner>>>>,
@@ -126,11 +128,20 @@ impl AppState {
             databases_dir,
             encryption_enabled,
             transfer_progress: Arc::new(Mutex::new(HashMap::new())),
+            mail_sync_minutes: Arc::new(AtomicU32::new(5)),
             user_db_pools: Arc::new(Mutex::new(HashMap::new())),
             workspace_sync: Default::default(),
             inner: Arc::new(RwLock::new(inner)),
             init_lock: Arc::new(Mutex::new(())),
         })
+    }
+
+    pub(crate) fn mail_sync_minutes(&self) -> u32 {
+        self.mail_sync_minutes.load(Ordering::Relaxed)
+    }
+
+    pub(crate) fn set_mail_sync_minutes(&self, minutes: u32) {
+        self.mail_sync_minutes.store(minutes, Ordering::Relaxed);
     }
 
     pub(crate) async fn workspace_sync_lock(&self, account: i64, workspace: &'static str) -> Arc<Mutex<()>> {
@@ -1056,6 +1067,10 @@ async fn init_user_db(pool: &SqlitePool) -> Result<(), sqlx::Error> {
         .await;
 
     let _ = sqlx::query("ALTER TABLE local_mail_cache ADD COLUMN raw_rfc822 BLOB")
+        .execute(pool)
+        .await;
+
+    let _ = sqlx::query("ALTER TABLE local_mail_cache ADD COLUMN draft_send_options TEXT")
         .execute(pool)
         .await;
 

@@ -1588,6 +1588,7 @@ fn build_mail_content_with_options(
         html_body: html.unwrap_or_default(),
         plain_body: plain.unwrap_or_default(),
         attachments: collect_attachment_infos(parsed, include_attachment_data),
+        draft_send_options: None,
     }
 }
 
@@ -1791,6 +1792,7 @@ fn fallback_parse_rfc822(uid: String, raw: &[u8]) -> MailContent {
         html_body: String::new(),
         plain_body: body_part.chars().take(10000).collect(),
         attachments: vec![],
+        draft_send_options: None,
     }
 }
 
