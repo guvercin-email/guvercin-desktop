@@ -103,12 +103,15 @@ bir yükleyiciyi
 al: macos'ta `.dmg`, windows'ta `.exe`, linux'ta `.deb`, `.rpm` ya da `.appimage`.
 ayrıca kurulacak veya çalıştırılacak bir arka uç yok — ikilinin içine derleniyor.
 
-paketler **imzasız** — kod imzalama sertifikası bu projenin henüz taşımadığı yıllık
-bir masraf — bu yüzden ilk açılış reddediliyor. macos uygulamayı "zarar görmüş"
-diye bildirir: Applications içinde sağ tıkla, **aç** de, sonra tekrar **aç**;
-macos bunu hatırlar. windows'ta smartscreen **daha fazla bilgi** → **yine de
-çalıştır** sunar. linux şikâyet etmez. bu takası yapmak istemiyorsan
-[kaynaktan derle](#kaynaktan-derleme).
+paketler **imzasız**. macOS, resmî sürümden indirdiğin uygulamanın ilk açılışını
+engellerse Apple’ın **Sistem Ayarları → Gizlilik ve Güvenlik → Yine de Aç**
+talimatlarını izle. Windows’ta SmartScreen **Daha fazla bilgi → Yine de çalıştır**
+seçeneğini sunabilir. [Apple’ın kılavuzu](https://support.apple.com/tr-tr/102445)
+
+0.1.0’dan yükseltmek için Güvercin’den çık ve yeni paketi mevcut kurulumun
+üzerine kur. AppImage kullanıyorsan dosyayı değiştir. Güncellemeler elle kurulur.
+Linux’ta Güvercin’in şifreli postayı açması ve eski veritabanı anahtarını taşıması
+için Secret Service sağlayıcısı çalışmalı ve sistem anahtarlığı açık olmalı.
 
 aynı masaüstü bütünleşmeleri üçünde de kuruluyor: guvercin varsayılan `mailto:` ve
 `.eml` işleyicin olabilir, ilk açılışta dosya yöneticisine *guvercin ile gönder*

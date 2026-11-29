@@ -142,21 +142,19 @@ jobs:
           body: |
             ## installing
 
-            these builds are **unsigned** — guvercin is an open-source project
-            and code-signing certificates are a recurring cost it does not carry
-            yet. your operating system will warn you the first time you open it.
+            These builds are **unsigned**. Only use packages from this repository.
 
-            **macOS** — the first launch is refused with "guvercin is damaged and
-            can't be opened". it is not damaged; macOS refuses unsigned apps that
-            arrived from a browser. right-click the app in Applications, choose
-            **Open**, then **Open** again in the dialog. macOS remembers the
-            choice, so this is once per install.
+            **macOS** — copy the app from the DMG to Applications. If macOS blocks
+            the first launch, follow [Apple’s guide](https://support.apple.com/en-us/102445)
+            for **System Settings → Privacy & Security → Open Anyway**.
 
-            **Windows** — SmartScreen shows "Windows protected your PC". click
-            **More info**, then **Run anyway**.
+            **Windows** — run the installer. If SmartScreen prompts, choose
+            **More info → Run anyway** for the package you downloaded here.
 
-            **Linux** — no warning. make the .AppImage executable
-            (`chmod +x`), or install the .deb / .rpm with your package manager.
+            **Linux** — install the .deb or .rpm with your package manager, or
+            make the AppImage executable. Encrypted mail requires a running
+            Secret Service provider and an unlocked keyring.
 
-            if that trade is not one you want to make, you can always
-            [build from source](https://github.com/guvercin-email/guvercin-desktop#build-from-source).
+            To upgrade, quit guvercin and install the new package over the existing
+            installation. Replace the file if you use the AppImage. Updates are
+            installed manually.
