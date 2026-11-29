@@ -89,7 +89,9 @@ jobs:
           ditto "$mount_dir/guvercin.app" "$install_dir/guvercin.app"
           contents="$install_dir/guvercin.app/Contents"
           executable=$(/usr/libexec/PlistBuddy -c 'Print CFBundleExecutable' "$contents/Info.plist")
-          lipo -verify_arch arm64 x86_64 "$contents/MacOS/$executable"
+          architectures=$(lipo -archs "$contents/MacOS/$executable")
+          echo "Installer architectures: $architectures"
+          [[ " $architectures " == *" arm64 "* && " $architectures " == *" x86_64 "* ]]
       - name: Check Windows installation
         if: runner.os == 'Windows'
         shell: pwsh
