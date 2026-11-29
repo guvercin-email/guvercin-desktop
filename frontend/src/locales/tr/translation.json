@@ -603,6 +603,8 @@
   "Sync and network status: {{status}}": "Eşitleme ve ağ durumu: {{status}}",
   "Network details": "Ağ ayrıntıları",
   "Mail server connection unavailable. Check account settings or reconnect.": "Posta sunucusu bağlantısı kullanılamıyor. Hesap ayarlarını kontrol edin veya yeniden bağlanın.",
+  "Start or unlock your system keyring (Secret Service) to open your encrypted mail.": "Şifreli postalarınızı açmak için sistem anahtarlığınızı (Secret Service) başlatın veya kilidini açın.",
+  "Unlock your system keyring to open your encrypted mail.": "Şifreli postalarınızı açmak için sistem anahtarlığınızın kilidini açın.",
   "Mail will be sent in {{count}} seconds.": "İleti {{count}} saniye içinde gönderilecek.",
   "Attachments": "Ekler",
   "Add attachment": "Dosya ekle",

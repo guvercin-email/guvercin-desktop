@@ -65,7 +65,7 @@ import { clearAccountSession } from '../utils/accountStorage.js'
 import { subscribeMailto, requestNewCompose } from '../utils/mailtoInbox.js'
 import { subscribeNavigate, requestNewEvent, requestNewTask } from '../utils/crossLinks.js'
 import { subscribeEml } from '../utils/emlInbox.js'
-import { notifyMailSync, notifyNewMail, notifyReminder, setUnreadBadge, subscribeNotificationOpen, dismissNotificationForMail } from '../utils/notifications.js'
+import { currentPlatform, notifyMailSync, notifyNewMail, notifyReminder, setUnreadBadge, subscribeNotificationOpen, dismissNotificationForMail } from '../utils/notifications.js'
 import { getGeneralSettings } from '../utils/generalSettings.js'
 import { dedupeMailboxes, mailboxIdentity, mailKey, mailQuery, sameMail, queueMailActions } from '../utils/mailIdentity.js'
 import { getNotificationSettings, isWithinQuietHours, shouldNotifyForMail } from '../utils/notificationSettings.js'
@@ -140,7 +140,7 @@ function MarkOpenThreadMessageRead({ mail, mailId, delaySeconds, markSeen }) {
 
     useEffect(() => {
         if (seen) handled.current = true
-        if (handled.current || !mailId) return
+        if (handled.current || !mailId || !(uidValidity > 0)) return
         const timer = window.setTimeout(() => {
             handled.current = true
             void markSeen([mailId], true, uidValidity)
@@ -1324,11 +1324,15 @@ const DashboardPage = () => {
         syncState,
         lastSyncAt,
         lastError,
+        keyringBlocked,
         transfer,
         refreshStatus,
         flushQueue,
     } = useOfflineSync()
-    const syncSummary = !networkOnline
+    const keyringHelp = keyringBlocked && t(currentPlatform() === 'linux'
+        ? 'Start or unlock your system keyring (Secret Service) to open your encrypted mail.'
+        : 'Unlock your system keyring to open your encrypted mail.')
+    const syncSummary = keyringHelp || (!networkOnline
         ? t('Offline. Check your internet connection.')
         : /auth|credential|token|password/i.test(lastError || '')
             ? t('Sign in to your account again.')
@@ -1340,7 +1344,7 @@ const DashboardPage = () => {
                         ? t('{{count}} messages are waiting to sync.', { count: queueDepth })
                         : stoppedActions > 0
                             ? t('Some mail actions could not be synchronized.')
-                            : t('Messages are up to date.')
+                            : t('Messages are up to date.'))
 
     const [activeSection, setActiveSection] = useState('mail')
     const [quickReplyRequested, setQuickReplyRequested] = useState(false)
@@ -2781,7 +2785,8 @@ const DashboardPage = () => {
         }
         const visit = readingVisit.current
         if (readingSeen) visit.handled = true
-        if (visit.handled || !readingVisible) return
+        // Older cached messages can be read before a sync verifies their IMAP identity.
+        if (visit.handled || !readingVisible || !(readingValidity > 0)) return
         const timer = window.setTimeout(() => {
             visit.handled = true
             void setMailsSeenState([readingKey], true, readingValidity)
@@ -3461,6 +3466,7 @@ const DashboardPage = () => {
                                 activeSnoozes={activeSnoozes}
                                 saveSnoozes={saveSnoozes}
                                 backendReachable={backendReachable}
+                                keyringBlocked={keyringBlocked}
                                 networkOnline={networkOnline}
                                 listMode={listMode}
                                 threadViewEnabled={threadViewEnabled}
@@ -3559,6 +3565,9 @@ const DashboardPage = () => {
                 onCancel={closeExternalLinkPrompt}
                 onSelect={onExternalLinkPromptSelect}
             />
+            {keyringHelp && (
+                <div className="db-keyring-alert" role="alert">{keyringHelp}</div>
+            )}
             {dashboardContent}
             {outboxOpen && (
                 <dialog ref={outboxDialogRef} className="db-compose-exit-panel" aria-label={t('Outbox')}
@@ -3881,6 +3890,7 @@ function MailSection({
     activeSnoozes,
     saveSnoozes,
     backendReachable,
+    keyringBlocked,
     networkOnline,
     listMode,
     activeSearch,
@@ -7803,7 +7813,7 @@ function MailSection({
                                             {labelTree.length > 0 && renderFolderSection(t('Labels'), labelTree, folderTree.length > 0)}
                                         </ul>
                                     </div>
-                                ) : (
+                                ) : !keyringBlocked && (
                                     <div className="db-empty-muted">
                                         {connecting
                                             ? 'Connecting...'
@@ -7854,7 +7864,7 @@ function MailSection({
                                         {labelTree.length > 0 && renderFolderSection(t('Labels'), labelTree, folderTree.length > 0)}
                                     </ul>
                                 </div>
-                            ) : (
+                            ) : !keyringBlocked && (
                                 <div className="db-empty-muted">
                                     {connecting ? 'Connecting...' : canUseRemoteMail ? 'No mailboxes available.' : 'No offline mailboxes cached yet.'}
                                 </div>
@@ -8192,7 +8202,7 @@ function MailSection({
                                         </button>
                                     </div>
                                 )}
-                                {!hasMailSource ? (
+                                {keyringBlocked ? null : !hasMailSource ? (
                                     <div className="db-empty-state">
                                         <div className="db-empty-icon"><img src="/img/icons/inbox.svg" style={{ width: '240px', height: 'auto' }} /></div>
                                         <div className="db-empty-text">
@@ -8669,7 +8679,7 @@ function MailSection({
         <React.Fragment>
                         {!isMailFullscreen && (
                             <div className="db-right-panel">
-                                {!hasMailSource ? (
+                                {keyringBlocked ? null : !hasMailSource ? (
                                     <div className="db-empty-state" style={{ paddingTop: 100 }}>
                                         <div className="db-empty-icon"><img src="/img/logo/guvercin-notext-nobackground.svg" alt="guvercin" className="db-empty-logo-img" /></div>
                                         <div className="db-empty-text">

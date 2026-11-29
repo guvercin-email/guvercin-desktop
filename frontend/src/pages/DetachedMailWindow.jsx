@@ -424,14 +424,14 @@ export default function DetachedMailWindow({ initialLabel = '' } = {}) {
   }, [accountId])
 
   useEffect(() => {
-    if (isImported || !mailContent || mail?.seen === true || loading || readHandledRef.current) return
+    if (isImported || !mailContent || mail?.seen === true || !(mail?.uid_validity > 0) || loading || readHandledRef.current) return
     const timer = window.setTimeout(async () => {
       if (readHandledRef.current) return
       readHandledRef.current = true
       if (await queueAction('mark_read', {}, false)) patchMail({ seen: true })
     }, markAsReadDelaySeconds * 1000)
     return () => window.clearTimeout(timer)
-  }, [isImported, loading, mail?.seen, mailContent, markAsReadDelaySeconds, patchMail, queueAction])
+  }, [isImported, loading, mail?.seen, mail?.uid_validity, mailContent, markAsReadDelaySeconds, patchMail, queueAction])
 
   useEffect(() => {
     if (!isMoveMenuOpen) {

@@ -16,6 +16,7 @@ export function OfflineSyncProvider({ children }) {
   const [stoppedActions, setStoppedActions] = useState(0)
   const [lastSyncAt, setLastSyncAt] = useState(null)
   const [lastError, setLastError] = useState(null)
+  const [keyringBlocked, setKeyringBlocked] = useState(false)
   const [transfer, setTransfer] = useState(null)
   const activeAccountIdRef = useRef(activeAccountId)
   const statusRequestIdRef = useRef(0)
@@ -40,6 +41,7 @@ export function OfflineSyncProvider({ children }) {
       setRetryableFailures(0)
       setStoppedActions(0)
       setLastError(null)
+      setKeyringBlocked(false)
       setTransfer(null)
       setActiveAccountId(activeAccountIdRef.current)
     }
@@ -50,9 +52,11 @@ export function OfflineSyncProvider({ children }) {
   const refreshStatus = useCallback(async (accountId) => {
     if (!accountId || (activeAccountIdRef.current && String(accountId) !== activeAccountIdRef.current)) return null
     const requestId = ++statusRequestIdRef.current
+    let blockedByKeyring = false
     try {
       const response = await fetch(apiUrl(`/api/offline/${accountId}/status`), { cache: 'no-store' })
       if (!response.ok) {
+        blockedByKeyring = response.status === 428 || response.status === 403
         throw new Error('Status endpoint failed')
       }
       const data = await response.json()
@@ -67,6 +71,7 @@ export function OfflineSyncProvider({ children }) {
       setQueueDepth(prev => prev === Number(data.queue_depth || 0) ? prev : Number(data.queue_depth || 0))
       setLastSyncAt(prev => prev === (data.last_sync_at || null) ? prev : (data.last_sync_at || null))
       setLastError(prev => prev === (data.last_error || null) ? prev : (data.last_error || null))
+      setKeyringBlocked(false)
       
       setTransfer(prev => {
          const next = data.transfer || null
@@ -82,7 +87,8 @@ export function OfflineSyncProvider({ children }) {
       setImapReachable(false)
       setSmtpReachable(false)
       setSyncState('offline')
-      setLastError(err?.message || 'Unable to reach backend')
+      setLastError(blockedByKeyring ? null : err?.message || 'Unable to reach backend')
+      setKeyringBlocked(blockedByKeyring)
       setTransfer(null)
       return null
     }
@@ -169,6 +175,7 @@ export function OfflineSyncProvider({ children }) {
       stoppedActions,
       lastSyncAt,
       lastError,
+      keyringBlocked,
       transfer,
       refreshStatus,
       flushQueue,
@@ -185,6 +192,7 @@ export function OfflineSyncProvider({ children }) {
       stoppedActions,
       lastSyncAt,
       lastError,
+      keyringBlocked,
       transfer,
       refreshStatus,
       flushQueue,

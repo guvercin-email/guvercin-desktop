@@ -24,6 +24,14 @@
   opacity: 0.92;
 }
 
+.db-keyring-alert {
+  flex: none;
+  padding: 10px 16px;
+  background: var(--c-surface-2);
+  border-bottom: 1px solid var(--c-border-1);
+  color: var(--c-text-1);
+}
+
 .db-action-notices {
   position: fixed;
   inset-inline-end: 18px;

@@ -506,6 +506,8 @@
   "Sync and network status: {{status}}": "Sync and network status: {{status}}",
   "Network details": "Network details",
   "Mail server connection unavailable. Check account settings or reconnect.": "Mail server connection unavailable. Check account settings or reconnect.",
+  "Start or unlock your system keyring (Secret Service) to open your encrypted mail.": "Start or unlock your system keyring (Secret Service) to open your encrypted mail.",
+  "Unlock your system keyring to open your encrypted mail.": "Unlock your system keyring to open your encrypted mail.",
   "Mail will be sent in {{count}} seconds.": "Mail will be sent in {{count}} seconds.",
   "Mail will be sent in {{count}} seconds._one": "Mail will be sent in {{count}} second.",
   "Attachments": "Attachments",
