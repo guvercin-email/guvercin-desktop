@@ -75,6 +75,7 @@ function parseSavedOrderFromSettings(setData, camelKey, snakeKey) {
     }
 }
 
+import { checkForUpdate } from '../utils/updater.js'
 import './SettingsPage.css'
 import { invoke } from '@tauri-apps/api/core'
 
@@ -3277,6 +3278,19 @@ function GeneralBehaviorSettings({ searchQuery = '' }) {
 
     const update = (patch) => setSettings((prev) => ({ ...prev, ...patch }))
 
+    const [updateCheck, setUpdateCheck] = useState(null)
+    const handleCheckNow = async () => {
+        setUpdateCheck({ type: 'info', text: 'Checking for updates…' })
+        try {
+            const found = await checkForUpdate()
+            setUpdateCheck(found
+                ? { type: 'success', text: `guvercin ${found.version} is available. Restart guvercin to see the install prompt, or download it from the release page.` }
+                : { type: 'success', text: 'guvercin is up to date.' })
+        } catch {
+            setUpdateCheck({ type: 'error', text: 'Could not reach the update server.' })
+        }
+    }
+
     const handleLaunchToggle = async (enabled) => {
         setLaunchAtLogin(enabled)
         const success = await setLaunchAtLogin(enabled)
@@ -3340,6 +3354,31 @@ function GeneralBehaviorSettings({ searchQuery = '' }) {
                     </button>
                 )}
             </div>
+
+            {/* Updates */}
+            <div className="sp-toggle-row">
+                <div className="sp-toggle-row__info">
+                    <span className="sp-toggle-row__label"><HighlightMatch text="Check for updates automatically" query={searchQuery} /></span>
+                    <span className="sp-toggle-row__sub"><HighlightMatch text="Once a day, guvercin asks GitHub whether a newer release exists. Nothing else is sent." query={searchQuery} /></span>
+                </div>
+                <button
+                    type="button"
+                    role="switch"
+                    aria-checked={settings.autoCheckUpdates}
+                    className={`sp-toggle ${settings.autoCheckUpdates ? 'on' : ''}`}
+                    onClick={() => update({ autoCheckUpdates: !settings.autoCheckUpdates })}
+                >
+                    <span className="sp-toggle__knob" />
+                </button>
+            </div>
+            <button type="button" className="sp-save-btn" style={{ marginTop: 8 }} onClick={() => void handleCheckNow()}>
+                Check now
+            </button>
+            {updateCheck && (
+                <div className={`sp-form-message sp-form-message--${updateCheck.type}`} style={{ marginTop: 8 }}>
+                    {updateCheck.text}
+                </div>
+            )}
 
             <div className="sp-section-divider" style={{ margin: '20px 0' }} />
 

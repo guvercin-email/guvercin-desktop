@@ -63,8 +63,22 @@ jobs:
       - run: npm --prefix frontend ci
       # app:build already points tauri at frontend/src-tauri/tauri.conf.json and
       # runs the frontend build first, so this is the same command used locally.
+      # With the updater key present, the build also signs an update bundle per
+      # platform (.app.tar.gz, the NSIS installer, the AppImage) and writes a
+      # .sig beside it; the publish job turns those into latest.json. Without
+      # the secret the release still builds, just without in-app updates.
       - name: Build installers
-        run: npm run app:build -- ${{ matrix.args }}
+        shell: bash
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          if [ -n "$TAURI_SIGNING_PRIVATE_KEY" ]; then
+            npm run app:build -- ${{ matrix.args }} --config '{"bundle":{"createUpdaterArtifacts":true}}'
+          else
+            echo "::warning::TAURI_SIGNING_PRIVATE_KEY is not set; building without update signatures."
+            npm run app:build -- ${{ matrix.args }}
+          fi
 
       # Only the installers are kept. The raw .app and the unpacked linux tree
       # are build intermediates and would double the size of every release.
@@ -74,8 +88,16 @@ jobs:
           mkdir -p artifacts
           cd "frontend/src-tauri/${{ matrix.bundle }}"
           find . -type f \( -name '*.dmg' -o -name '*.exe' -o -name '*.msi' \
-            -o -name '*.deb' -o -name '*.rpm' -o -name '*.AppImage' \) \
+            -o -name '*.deb' -o -name '*.rpm' -o -name '*.AppImage' -o -name '*.sig' \) \
             -exec cp {} "$GITHUB_WORKSPACE/artifacts/" \;
+          # The macOS update bundle is named after the app alone; give it the
+          # version and architecture so it cannot clash between releases.
+          if [ -f macos/guvercin.app.tar.gz ]; then
+            version=$(node -p "require('$GITHUB_WORKSPACE/frontend/src-tauri/tauri.conf.json').version")
+            cp macos/guvercin.app.tar.gz "$GITHUB_WORKSPACE/artifacts/guvercin_${version}_universal.app.tar.gz"
+            cp macos/guvercin.app.tar.gz.sig "$GITHUB_WORKSPACE/artifacts/guvercin_${version}_universal.app.tar.gz.sig"
+            rm -f "$GITHUB_WORKSPACE/artifacts/guvercin.app.tar.gz.sig"
+          fi
           ls -la "$GITHUB_WORKSPACE/artifacts/"
       - name: Check macOS installation
         if: runner.os == 'macOS'
@@ -129,6 +151,46 @@ jobs:
           path: artifacts
           merge-multiple: true
       - run: ls -la artifacts/
+      # latest.json is what installed copies poll for updates. It is written
+      # only when the builds produced signatures (see "Build installers").
+      - name: Write the update manifest
+        shell: bash
+        env:
+          TAG: ${{ github.ref_name }}
+          REPO: ${{ github.repository }}
+        run: |
+          cd artifacts
+          ls *.sig >/dev/null 2>&1 || { echo "No signatures; skipping latest.json"; exit 0; }
+          python3 - <<'PY'
+          import glob, json, os
+          tag, repo = os.environ["TAG"], os.environ["REPO"]
+          base = f"https://github.com/{repo}/releases/download/{tag}/"
+          def entry(pattern):
+              files = [f for f in glob.glob(pattern) if not f.endswith(".sig")]
+              if not files:
+                  return None
+              name = files[0]
+              return {"signature": open(name + ".sig").read().strip(), "url": base + name}
+          platforms = {}
+          mac = entry("*_universal.app.tar.gz")
+          if mac:
+              platforms["darwin-aarch64"] = mac
+              platforms["darwin-x86_64"] = mac
+          win = entry("*-setup.exe")
+          if win:
+              platforms["windows-x86_64"] = win
+          linux = entry("*.AppImage")
+          if linux:
+              platforms["linux-x86_64"] = linux
+          manifest = {
+              "version": tag.lstrip("v"),
+              "notes": f"https://github.com/{repo}/releases/tag/{tag}",
+              "pub_date": __import__("datetime").datetime.now(__import__("datetime").timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+              "platforms": platforms,
+          }
+          json.dump(manifest, open("latest.json", "w"), indent=2)
+          print(json.dumps(manifest, indent=2))
+          PY
       - uses: softprops/action-gh-release@v2
         with:
           files: artifacts/*
@@ -155,6 +217,6 @@ jobs:
             make the AppImage executable. Encrypted mail requires a running
             Secret Service provider and an unlocked keyring.
 
-            To upgrade, quit guvercin and install the new package over the existing
-            installation. Replace the file if you use the AppImage. Updates are
-            installed manually.
+            From this release on, guvercin offers new versions itself on macOS,
+            Windows and the AppImage (Settings → General controls the daily check).
+            With the .deb or .rpm, install the new package over the existing one.

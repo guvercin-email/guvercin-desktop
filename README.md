@@ -50,7 +50,8 @@ before you rely on it.
 
 **no cloud in the middle.** the app talks straight to your provider. no telemetry,
 no crash reporting, no account to create, nothing of yours passes through a server
-of ours.
+of ours. the only request the app makes on its own is a once-a-day look at
+github for a newer release, which you can switch off in settings → general.
 
 ---
 
@@ -108,7 +109,10 @@ downloaded from the official release, follow Apple’s instructions for
 may offer **More info → Run anyway**. [Apple’s guide](https://support.apple.com/en-us/102445)
 
 to upgrade from 0.1.0, quit guvercin and install the new package over the old
-one. for an AppImage, replace the file. updates are installed manually. on Linux,
+one. for an AppImage, replace the file. later releases are offered inside the
+app on macos, windows and the appimage: guvercin checks github once a day,
+verifies the download's signature and installs it on request. with the `.deb` or
+`.rpm`, install the new package over the old one. on Linux,
 keep a Secret Service provider running and the keyring unlocked so guvercin
 can open encrypted mail and migrate the old database key.
 

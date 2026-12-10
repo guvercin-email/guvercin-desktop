@@ -15,6 +15,8 @@ const TAURI_STUBS = {
   '@tauri-apps/plugin-dialog': 'plugin-dialog',
   '@tauri-apps/plugin-log': 'plugin-log',
   '@tauri-apps/plugin-notification': 'plugin-notification',
+  '@tauri-apps/plugin-process': 'plugin-process',
+  '@tauri-apps/plugin-updater': 'plugin-updater',
 }
 
 // `vite --mode demo` builds the same UI as a plain website over an in-memory
