@@ -67,6 +67,13 @@ jobs:
       # platform (.app.tar.gz, the NSIS installer, the AppImage) and writes a
       # .sig beside it; the publish job turns those into latest.json. Without
       # the secret the release still builds, just without in-app updates.
+      # The build step runs under bash, and Git Bash's perl lacks the modules
+      # OpenSSL's Configure needs (OpenSSL is vendored with SQLCipher). Point the
+      # build at the runner's Strawberry Perl instead.
+      - name: Use Strawberry Perl for OpenSSL
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: echo "PERL=C:\Strawberry\perl\bin\perl.exe" >> $env:GITHUB_ENV
       - name: Build installers
         shell: bash
         env:
