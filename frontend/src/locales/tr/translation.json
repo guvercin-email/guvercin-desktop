@@ -706,5 +706,8 @@
   "Open release page": "Sürüm sayfasını aç",
   "Install and restart": "Kur ve yeniden başlat",
   "Installing…": "Kuruluyor…",
-  "Later": "Sonra"
+  "Later": "Sonra",
+  "Demo data stays in this tab. No email is sent.": "Demo verileri bu sekmede kalır. Hiçbir e-posta gönderilmez.",
+  "Refresh": "Yenile",
+  "Reset": "Sıfırla"
 }
