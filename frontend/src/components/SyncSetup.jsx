@@ -161,7 +161,7 @@ export function DavAccountModal({
           </label>
           <label className="sync-field">
             <span>{t('Username')}</span>
-            <input className="sync-input" type="text" autoComplete="username" placeholder="you@example.com"
+            <input className="sync-input" type="text" autoComplete="username" placeholder={t('you@example.com')}
               value={username} onChange={(e) => setUsername(e.target.value)} />
           </label>
           <label className="sync-field">

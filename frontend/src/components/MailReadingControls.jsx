@@ -61,7 +61,7 @@ export default function MailReadingControls({ settings }) {
             <label>
                 {t('Plain-text size')}
                 <select value={settings.fontSize} onChange={(event) => settings.changeFontSize(Number(event.target.value))}>
-                    {FONT_SIZES.map((value) => <option key={value} value={value}>{value} px</option>)}
+                    {FONT_SIZES.map((value) => <option key={value} value={value}>{value} {t('px')}</option>)}
                 </select>
             </label>
         </div>

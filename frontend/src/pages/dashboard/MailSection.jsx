@@ -1526,7 +1526,7 @@ export function MailSection({
                 onWheel={(e) => e.stopPropagation()}
             >
                 {states.length === 0 ? (
-                    <div className="db-label-popover__empty">No labels yet.</div>
+                    <div className="db-label-popover__empty">{t('No labels yet.')}</div>
                 ) : (
                     states.map((option) => (
                         <button
@@ -1542,11 +1542,11 @@ export function MailSection({
                 )}
                 <div className="db-submenu-popover__divider" />
                 <button type="button" className="db-submenu-popover__item" onClick={onCreateLabel}>
-                    <img src="/img/icons/plus.svg" className="svg-icon-inline" /> New Label
+                    <img src="/img/icons/plus.svg" className="svg-icon-inline" /> {t('New Label')}
                 </button>
             </div>
         )
-    }, [buildLabelSelectionStates])
+    }, [buildLabelSelectionStates, t])
 
     const closeMailItemMenu = useCallback(() => {
         setMailItemMenu(null)
@@ -2504,12 +2504,12 @@ export function MailSection({
         return (
             <span className="db-folder-counts">
                 {showUnread && (
-                    <span className="db-folder-count-pill db-folder-count-pill--unread" title="Unread">
+                    <span className="db-folder-count-pill db-folder-count-pill--unread" title={t('Unread')}>
                         {unread}
                     </span>
                 )}
                 {showTotal && (
-                    <span className="db-folder-count-pill db-folder-count-pill--total" title="Total">
+                    <span className="db-folder-count-pill db-folder-count-pill--total" title={t('Total')}>
                         {total}
                     </span>
                 )}
@@ -2594,7 +2594,7 @@ export function MailSection({
                             {labelKey && getLabelColor(labelKey) && (
                                 <span className="db-label-color-dot" style={{ backgroundColor: getLabelColor(labelKey) }} />
                             )}
-                            <span className="db-folder-text">{info.label}</span>
+                            <span className="db-folder-text">{t(info.label)}</span>
                         </div>
                         {renderFolderCountBadges(node.fullPath)}
                     </div>
@@ -2622,7 +2622,7 @@ export function MailSection({
                             const mailboxName = applyMailboxNamespace(name, getMailboxNamespacePrefix(folders, ['Folders']))
                             await createMailbox(mailboxName)
                         }}
-                        title="New folder"
+                        title={t('New folder')}
                     >
                         <img src="/img/icons/plus.svg" className="svg-icon-inline" />
                     </button>
@@ -2636,7 +2636,7 @@ export function MailSection({
                             if (!labelKey) return
                             await createLabel(labelKey)
                         }}
-                        title="New label"
+                        title={t('New label')}
                     >
                         <img src="/img/icons/plus.svg" className="svg-icon-inline" />
                     </button>
@@ -3326,7 +3326,7 @@ export function MailSection({
         return (
             <>
                 {showIcon && <span className="db-submenu-main-btn__icon">{iconNode}</span>}
-                {showLabel && <span className="db-submenu-main-btn__text">{labelNode}</span>}
+                {showLabel && <span className="db-submenu-main-btn__text">{typeof labelNode === 'string' ? t(labelNode) : labelNode}</span>}
             </>
         )
     }
@@ -3336,7 +3336,7 @@ export function MailSection({
                     className={`mail-tab-item main-tab ${!activeTabId ? 'active' : ''}`}
                     onClick={() => setActiveTabId(null)}
                 >
-                    {activeFolderInfo.icon} {activeFolderInfo.label}
+                    {activeFolderInfo.icon} {t(activeFolderInfo.label)}
                 </button>
                 {tabs.map(tab => (
                     <button
@@ -3460,12 +3460,12 @@ export function MailSection({
                                                             className="db-submenu-popover__item"
                                                             onClick={() => handleActiveTabMoveAction(folder)}
                                                         >
-                                                            {folderInfo(folder).label}
+                                                            {t(folderInfo(folder).label)}
                                                         </button>
                                                     ))}
                                                     <div className="db-submenu-popover__divider" />
                                                     <button type="button" className="db-submenu-popover__item" onClick={handleCreateFolderAndMoveFromTab}>
-                                                        <img src="/img/icons/plus.svg" className="svg-icon-inline" /> New Folder
+                                                        <img src="/img/icons/plus.svg" className="svg-icon-inline" /> {t('New Folder')}
                                                     </button>
                                                 </div>
                                             )}
@@ -3566,12 +3566,12 @@ export function MailSection({
                                                     className="db-submenu-popover__item"
                                                     onClick={() => handleMoveAction(folder)}
                                                 >
-                                                    {folderInfo(folder).label}
+                                                    {t(folderInfo(folder).label)}
                                                 </button>
                                             ))}
                                             <div className="db-submenu-popover__divider" />
                                             <button type="button" className="db-submenu-popover__item" onClick={handleCreateFolderAndMove}>
-                                                <img src="/img/icons/plus.svg" className="svg-icon-inline" /> New Folder
+                                                <img src="/img/icons/plus.svg" className="svg-icon-inline" /> {t('New Folder')}
                                             </button>
                                         </div>
                                     )}
@@ -3656,7 +3656,7 @@ export function MailSection({
                                                 className="db-submenu-popover__item"
                                                 onClick={handleDownloadHtml}
                                             >
-                                                <img src="/img/icons/save.svg" className="svg-icon-inline" /> {fileActionLoading === 'html' ? 'Saving HTML...' : 'HTML'}
+                                                <img src="/img/icons/save.svg" className="svg-icon-inline" /> {fileActionLoading === 'html' ? t('Saving HTML...') : t('HTML')}
                                             </button>
                                             <button
                                                 type="button"
@@ -3664,7 +3664,7 @@ export function MailSection({
                                                 className="db-submenu-popover__item"
                                                 onClick={handleDownloadMsg}
                                             >
-                                                <img src="/img/icons/mail.svg" className="svg-icon-inline" /> {fileActionLoading === 'msg' ? 'Saving MSG...' : 'MSG'}
+                                                <img src="/img/icons/mail.svg" className="svg-icon-inline" /> {fileActionLoading === 'msg' ? t('Saving MSG...') : t('MSG')}
                                             </button>
                                             <button
                                                 type="button"
@@ -3672,7 +3672,7 @@ export function MailSection({
                                                 className="db-submenu-popover__item"
                                                 onClick={handleDownloadEml}
                                             >
-                                                <img src="/img/icons/mail.svg" className="svg-icon-inline" /> {fileActionLoading === 'eml' ? 'Saving EML...' : 'EML'}
+                                                <img src="/img/icons/mail.svg" className="svg-icon-inline" /> {fileActionLoading === 'eml' ? t('Saving EML...') : t('EML')}
                                             </button>
                                             <button
                                                 type="button"
@@ -3680,7 +3680,7 @@ export function MailSection({
                                                 className="db-submenu-popover__item"
                                                 onClick={handleDownloadPdf}
                                             >
-                                                <img src="/img/icons/all-mails.svg" className="svg-icon-inline" /> {fileActionLoading === 'pdf' ? 'Saving PDF...' : 'PDF'}
+                                                <img src="/img/icons/all-mails.svg" className="svg-icon-inline" /> {fileActionLoading === 'pdf' ? t('Saving PDF...') : t('PDF')}
                                             </button>
                                         </div>
                                     )}
@@ -3774,7 +3774,7 @@ export function MailSection({
     ) : activeTabId ? (
                 <div className="mail-tab-content">
                     {activeTab?.kind === 'mail' && !Object.hasOwn(tabContents, activeTabId) ? (
-                        <div className="db-loading" style={{ paddingTop: 60 }}><div className="db-spinner" />Loading...</div>
+                        <div className="db-loading" style={{ paddingTop: 60 }}><div className="db-spinner" />{t('Loading...')}</div>
                     ) : activeComposeTab ? (
                         <ComposeMailContent
                             draft={activeComposeTab.draft}
@@ -3800,20 +3800,20 @@ export function MailSection({
                         <div className="db-mail-content" style={readingSettings.style}>
                             <MailReadingControls settings={readingSettings} />
                             <div className="db-mail-content-header">
-                                <div className="db-mail-content-subject">{activeTabContent?.subject || activeTabMail?.subject || '(No Subject)'}</div>
+                                <div className="db-mail-content-subject">{activeTabContent?.subject || activeTabMail?.subject || t('(No Subject)')}</div>
                                 <div className="db-mail-content-actions">
                                     <button
                                         className="db-mail-action-btn"
                                         onClick={() => closeTab({ stopPropagation: () => { } }, activeTabId)}
-                                        title="Close tab"
+                                        title={t('Close tab')}
                                     ><img src="/img/icons/close.svg" className="svg-icon-inline" /></button>
                                 </div>
                             </div>
                             {renderHeadersPanelFor(activeTabMail, activeTabContent, activeTab?.mailbox || activeTabMail?.mailbox || selectedFolder || 'INBOX')}
-                            <div className="db-mail-meta"><strong>From:</strong> {activeTabContent?.from_name ? `${activeTabContent.from_name} <${activeTabContent.from_address}>` : activeTabMail?.address}</div>
-                            {!!(activeTabContent?.cc || '').trim() && <div className="db-mail-meta"><strong>CC:</strong> {activeTabContent.cc}</div>}
-                            {!!(activeTabContent?.bcc || '').trim() && <div className="db-mail-meta"><strong>BCC:</strong> {activeTabContent.bcc}</div>}
-                            <div className="db-mail-meta"><strong>Date:</strong> {formatMailDateLong(activeTabContent?.date || activeTabMail?.date)}</div>
+                            <div className="db-mail-meta"><strong>{t('From:')}</strong> {activeTabContent?.from_name ? `${activeTabContent.from_name} <${activeTabContent.from_address}>` : activeTabMail?.address}</div>
+                            {!!(activeTabContent?.cc || '').trim() && <div className="db-mail-meta"><strong>{t('CC:')}</strong> {activeTabContent.cc}</div>}
+                            {!!(activeTabContent?.bcc || '').trim() && <div className="db-mail-meta"><strong>{t('BCC:')}</strong> {activeTabContent.bcc}</div>}
+                            <div className="db-mail-meta"><strong>{t('Date:')}</strong> {formatMailDateLong(activeTabContent?.date || activeTabMail?.date)}</div>
                             <hr className="db-mail-divider" />
                             {!activeTabContent ? (
                                 <div className="db-mail-body">
@@ -3835,11 +3835,11 @@ export function MailSection({
                                     />
                                 </div>
                             ) : (
-                                <div className="db-mail-body">{activeTabContent.plain_body || '(No content)'}</div>
+                                <div className="db-mail-body">{activeTabContent.plain_body || t('(No content)')}</div>
                             )}
                             {activeTabContent?.attachments?.length > 0 && (
                                 <div className="db-attachments">
-                                    <div className="db-attachments__header">Attachments ({activeTabContent.attachments.length})</div>
+                                    <div className="db-attachments__header">{t('Attachments (')}{activeTabContent.attachments.length})</div>
                                     <ul className="db-attachments__list">
                                         {activeTabContent.attachments.map((at) => (
                                             <li key={at.id} className="db-attachments__item">
@@ -3855,14 +3855,14 @@ export function MailSection({
                                                         className="db-attachments__link"
                                                         onClick={() => downloadAttachmentFromBase64(at)}
                                                     >
-                                                        Download
+                                                        {t('Download')}
                                                     </button>
                                                 ) : (
                                                     <a
                                                         className="db-attachments__link"
                                                         href={attachmentUrl(accountId, activeTabContent.id, at.id, activeTab.mailbox, canUseRemoteMail, activeTab.mail?.uid_validity)}
                                                         download={at.filename}
-                                                    >Download</a>
+                                                    >{t('Download')}</a>
                                                 )}
                                             </li>
                                         ))}
@@ -3924,7 +3924,7 @@ export function MailSection({
                                 <div
                                     className="db-resizer"
                                     onMouseDown={() => { isResizingFolder.current = true; document.body.classList.add('resizing') }}
-                                    title="Resize mailboxes"
+                                    title={t('Resize mailboxes')}
                                 />
                             )}
                             <div className={`db-folder-panel${isMailboxesRight ? ' db-folder-panel--right' : ''}`} style={{ width: folderWidth }}>
@@ -3966,10 +3966,10 @@ export function MailSection({
                                 ) : !keyringBlocked && (
                                     <div className="db-empty-muted">
                                         {connecting
-                                            ? 'Connecting...'
+                                            ? t('Connecting...')
                                             : canUseRemoteMail
-                                                ? 'No mailboxes available.'
-                                                : 'No offline mailboxes cached yet.'}
+                                                ? t('No mailboxes available.')
+                                                : t('No offline mailboxes cached yet.')}
                                     </div>
                                 )}
                             </div>
@@ -3977,7 +3977,7 @@ export function MailSection({
                                 <div
                                     className="db-resizer"
                                     onMouseDown={() => { isResizingFolder.current = true; document.body.classList.add('resizing') }}
-                                    title="Resize mailboxes"
+                                    title={t('Resize mailboxes')}
                                 />
                             )}
                         </>
@@ -4016,7 +4016,7 @@ export function MailSection({
                                 </div>
                             ) : !keyringBlocked && (
                                 <div className="db-empty-muted">
-                                    {connecting ? 'Connecting...' : canUseRemoteMail ? 'No mailboxes available.' : 'No offline mailboxes cached yet.'}
+                                    {connecting ? t('Connecting...') : canUseRemoteMail ? t('No mailboxes available.') : t('No offline mailboxes cached yet.')}
                                 </div>
                             )}
                         </div>
@@ -4032,7 +4032,7 @@ export function MailSection({
                                     <div
                                         className="db-resizer"
                                         onMouseDown={() => { isResizingList.current = true; document.body.classList.add('resizing') }}
-                                        title="Resize mails"
+                                        title={t('Resize mails')}
                                     />
                                 )}
                                 <div
@@ -4089,7 +4089,7 @@ export function MailSection({
                                                     return next
                                                 })
                                             }}
-                                            title="Select"
+                                            title={t('Select')}
                                         >
                                             <img src="/img/icons/choice-choosen.svg" className="svg-icon-inline" />
                                         </button>
@@ -4099,8 +4099,8 @@ export function MailSection({
                                             onClick={() => setIsSelectionMenuOpen((prev) => !prev)}
                                             aria-haspopup="menu"
                                             aria-expanded={isSelectionMenuOpen}
-                                            aria-label="Open selection options"
-                                            title="Selection options"
+                                            aria-label={t('Open selection options')}
+                                            title={t('Selection options')}
                                         >
                                             <img src="/img/icons/arrow-no-tail.svg" className="svg-icon-inline" style={{ transform: 'rotate(90deg)' }} />
                                         </button>
@@ -4108,17 +4108,17 @@ export function MailSection({
                                             <div
                                                 className="db-toolbar-dropdown"
                                                 role="menu"
-                                                aria-label="Selection options"
+                                                aria-label={t('Selection options')}
                                                 onWheel={(e) => e.stopPropagation()}
                                             >
                                                 <button type="button" className="db-toolbar-dropdown__item" role="menuitem" onClick={() => applyBulkSelection('all')}>
-                                                    Select all
+                                                    {t('Select all')}
                                                 </button>
                                                 <button type="button" className="db-toolbar-dropdown__item" role="menuitem" onClick={() => applyBulkSelection('read')}>
-                                                    All read
+                                                    {t('All read')}
                                                 </button>
                                                 <button type="button" className="db-toolbar-dropdown__item" role="menuitem" onClick={() => applyBulkSelection('unread')}>
-                                                    All unread
+                                                    {t('All unread')}
                                                 </button>
                                             </div>
                                         )}
@@ -4127,7 +4127,7 @@ export function MailSection({
                                         <button
                                             type="button"
                                             className={`db-mail-toolbar-btn ${isFilterMenuOpen ? 'menu-open' : ''}`}
-                                            title="Filter"
+                                            title={t('Filter')}
                                             onClick={() => {
                                                 setIsSortMenuOpen(false)
                                                 setIsFilterMenuOpen((prev) => !prev)
@@ -4141,7 +4141,7 @@ export function MailSection({
                                             <div
                                                 className="db-toolbar-popover"
                                                 role="menu"
-                                                aria-label="Filter mails"
+                                                aria-label={t('Filter mails')}
                                                 onWheel={(e) => e.stopPropagation()}
                                             >
                                                 {MAIL_FILTER_OPTIONS.map((option) => (
@@ -4168,7 +4168,7 @@ export function MailSection({
                                         <button
                                             type="button"
                                             className={`db-mail-toolbar-btn ${isSortMenuOpen ? 'menu-open' : ''}`}
-                                            title="Sort"
+                                            title={t('Sort')}
                                             onClick={() => {
                                                 setIsFilterMenuOpen(false)
                                                 setIsSortMenuOpen((prev) => !prev)
@@ -4182,10 +4182,10 @@ export function MailSection({
                                             <div
                                                 className="db-toolbar-popover db-toolbar-popover--sort"
                                                 role="menu"
-                                                aria-label="Sort mails"
+                                                aria-label={t('Sort mails')}
                                                 onWheel={(e) => e.stopPropagation()}
                                             >
-                                                <div className="db-toolbar-popover__section-title">Sort by</div>
+                                                <div className="db-toolbar-popover__section-title">{t('Sort by')}</div>
                                                 {MAIL_SORT_OPTIONS.map((option) => (
                                                     <button
                                                         key={option.key}
@@ -4196,11 +4196,11 @@ export function MailSection({
                                                         onClick={() => setSortBy(option.key)}
                                                     >
                                                         <span className="db-toolbar-popover__check">{sortBy === option.key ? <img src="/img/icons/choice-choosen.svg" className="svg-icon-inline" /> : ''}</span>
-                                                        <span>{option.label}</span>
+                                                        <span>{t(option.label)}</span>
                                                     </button>
                                                 ))}
                                                 <div className="db-toolbar-popover__divider" />
-                                                <div className="db-toolbar-popover__section-title">Sort order</div>
+                                                <div className="db-toolbar-popover__section-title">{t('Sort order')}</div>
                                                 {(['desc', 'asc']).map((direction) => (
                                                     <button
                                                         key={direction}
@@ -4267,7 +4267,7 @@ export function MailSection({
                                                         e.target.blur()
                                                     }
                                                 }}
-                                                placeholder="Count"
+                                                placeholder={t('Count')}
                                             />
                                             {isPerPageOpen && (
                                                 <div
@@ -4308,22 +4308,22 @@ export function MailSection({
                                                 <button
                                                     className={`db-mail-toolbar-btn ${layoutCols === 1 ? 'active' : ''}`}
                                                     onClick={() => setLayoutCols(1)}
-                                                    title="1 Column"
+                                                    title={t('1 Column')}
                                                 ><img src="/img/icons/columns-1.svg" className="svg-icon-inline" /></button>
                                                 <button
                                                     className={`db-mail-toolbar-btn ${layoutCols === 2 ? 'active' : ''}`}
                                                     onClick={() => setLayoutCols(2)}
-                                                    title="2 Columns"
+                                                    title={t('2 Columns')}
                                                 ><img src="/img/icons/columns-2.svg" className="svg-icon-inline" /></button>
                                                 <button
                                                     className={`db-mail-toolbar-btn ${layoutCols === 3 ? 'active' : ''}`}
                                                     onClick={() => setLayoutCols(3)}
-                                                    title="3 Columns"
+                                                    title={t('3 Columns')}
                                                 ><img src="/img/icons/columns-3.svg" className="svg-icon-inline" /></button>
                                                 <button
                                                     className={`db-mail-toolbar-btn ${layoutCols === 4 ? 'active' : ''}`}
                                                     onClick={() => setLayoutCols(4)}
-                                                    title="4 Columns"
+                                                    title={t('4 Columns')}
                                                 ><img src="/img/icons/columns-4.svg" className="svg-icon-inline" /></button>
                                             </div>
                                         </>
@@ -4357,25 +4357,25 @@ export function MailSection({
                                         <div className="db-empty-icon"><img src="/img/icons/inbox.svg" style={{ width: '240px', height: 'auto' }} /></div>
                                         <div className="db-empty-text">
                                             {connecting
-                                                ? 'Connecting...'
+                                                ? t('Connecting...')
                                                 : canUseRemoteMail
-                                                    ? 'No messages available.'
-                                                    : 'No offline cache available for this account yet.'}
+                                                    ? t('No messages available.')
+                                                    : t('No offline cache available for this account yet.')}
                                         </div>
                                     </div>
                                 ) : loadingMails ? (
-                                    <div className="db-loading"><div className="db-spinner" />Loading...</div>
+                                    <div className="db-loading"><div className="db-spinner" />{t('Loading...')}</div>
                                 ) : mails.length === 0 ? (
                                     <div className="db-empty-state">
                                         <div className="db-empty-icon">{listMode === 'search' ? <img src="/img/icons/search.svg" style={{ width: '240px', height: 'auto' }} /> : <img src="/img/icons/inbox.svg" style={{ width: '240px', height: 'auto' }} />}</div>
                                         <div className="db-empty-text">
-                                            {listMode === 'search' ? (activeSearch?.failed ? null : t('No results found.')) : 'This folder is empty'}
+                                            {listMode === 'search' ? (activeSearch?.failed ? null : t('No results found.')) : t('This folder is empty')}
                                         </div>
                                     </div>
                                 ) : visibleMails.length === 0 ? (
                                     <div className="db-empty-state">
                                         <div className="db-empty-icon"><img src="/img/icons/search.svg" style={{ width: '240px', height: 'auto' }} /></div>
-                                        <div className="db-empty-text">No mails match the current filter.</div>
+                                        <div className="db-empty-text">{t('No mails match the current filter.')}</div>
                                     </div>
                                 ) : (
                                     <>
@@ -4507,7 +4507,7 @@ export function MailSection({
 	                                                                        <button
 	                                                                            type="button"
 	                                                                            className="db-mail-hover-action-btn"
-	                                                                            title="More actions"
+	                                                                            title={t('More actions')}
 	                                                                            onClick={(event) => openMailItemMenuFromButton(event, latestMail)}
 	                                                                        >
 	                                                                            <img src="/img/icons/three-point.svg" className="svg-icon-inline" />
@@ -4552,16 +4552,16 @@ export function MailSection({
                                                                         </div>
 	                                                                        <div className="db-mail-item-content">
 	                                                                            <div className="db-mail-item-head">
-	                                                                                <span className="db-mail-sender">{mail.name || mail.address || 'Unknown'}</span>
+	                                                                                <span className="db-mail-sender">{mail.name || mail.address || t('Unknown')}</span>
 	                                                                                <span className="db-mail-time">{getShortTime(mail.date)}</span>
 	                                                                            </div>
-	                                                                            <span className="db-mail-subject">{mail.flagged && <span title={t('Starred')}>★ </span>}{mail.subject || '(No Subject)'}</span>
+	                                                                            <span className="db-mail-subject">{mail.flagged && <span title={t('Starred')}>★ </span>}{mail.subject || t('(No Subject)')}</span>
 	                                                                        </div>
 	                                                                        <div className="db-mail-hover-actions">
 	                                                                            <button
 	                                                                                type="button"
 	                                                                                className="db-mail-hover-action-btn"
-	                                                                                title="More actions"
+	                                                                                title={t('More actions')}
 	                                                                                onClick={(event) => openMailItemMenuFromButton(event, mail)}
 	                                                                            >
 	                                                                                <img src="/img/icons/three-point.svg" className="svg-icon-inline" />
@@ -4614,10 +4614,10 @@ export function MailSection({
                                                             </div>
 	                                                            <div className="db-mail-item-content">
 	                                                                <div className="db-mail-item-head">
-	                                                                    <span className="db-mail-sender">{mail.name || mail.address || 'Unknown'}</span>
+	                                                                    <span className="db-mail-sender">{mail.name || mail.address || t('Unknown')}</span>
 	                                                                    <span className="db-mail-time">{getShortTime(mail.date)}</span>
 	                                                                </div>
-	                                                                <span className="db-mail-subject">{mail.flagged && <span title={t('Starred')}>★ </span>}{mail.subject || '(No Subject)'}</span>
+	                                                                <span className="db-mail-subject">{mail.flagged && <span title={t('Starred')}>★ </span>}{mail.subject || t('(No Subject)')}</span>
 	                                                                {mailLabels.length > 0 && (
 	                                                                    <div className="db-mail-labels" title={mailLabels.join(', ')}>
 	                                                                        {visibleMailLabels.map((label) => (
@@ -4637,7 +4637,7 @@ export function MailSection({
 	                                                                <button
 	                                                                    type="button"
 	                                                                    className="db-mail-hover-action-btn"
-	                                                                    title="More actions"
+	                                                                    title={t('More actions')}
 	                                                                    onClick={(event) => openMailItemMenuFromButton(event, mail)}
 	                                                                >
 	                                                                    <img src="/img/icons/three-point.svg" className="svg-icon-inline" />
@@ -4656,13 +4656,13 @@ export function MailSection({
                                                     onWheel={(e) => e.stopPropagation()}
                                                 >
                                                     <button type="button" className="db-submenu-popover__item" onClick={handleMailItemMenuDelete}>
-                                                        <img src="/img/icons/recycle-bin.svg" className="svg-icon-inline" /> Delete
+                                                        <img src="/img/icons/recycle-bin.svg" className="svg-icon-inline" /> {t('Delete')}
                                                     </button>
                                                     <button type="button" className="db-submenu-popover__item" onClick={handleMailItemMenuMoveToTrash}>
-                                                        <img src="/img/icons/move-to-folder.svg" className="svg-icon-inline" /> Move to Trash
+                                                        <img src="/img/icons/move-to-folder.svg" className="svg-icon-inline" /> {t('Move to Trash')}
                                                     </button>
                                                     <button type="button" className="db-submenu-popover__item" onClick={handleMailItemMenuArchive}>
-                                                        <img src="/img/icons/archive.svg" className="svg-icon-inline" /> Archive
+                                                        <img src="/img/icons/archive.svg" className="svg-icon-inline" /> {t('Archive')}
                                                     </button>
                                                     {mailItemMenuMail.address?.trim() && (
                                                         <button
@@ -4681,10 +4681,10 @@ export function MailSection({
                                                         </button>
                                                     )}
                                                     <button type="button" className="db-submenu-popover__item" onClick={handleMailItemMenuReply}>
-                                                        <img src="/img/icons/reply.svg" className="svg-icon-inline" /> Reply
+                                                        <img src="/img/icons/reply.svg" className="svg-icon-inline" /> {t('Reply')}
                                                     </button>
 	                                                    <button type="button" className="db-submenu-popover__item" onClick={handleMailItemMenuForward}>
-	                                                        <img src="/img/icons/forward.svg" className="svg-icon-inline" /> Forward
+	                                                        <img src="/img/icons/forward.svg" className="svg-icon-inline" /> {t('Forward')}
 	                                                    </button>
 	                                                    <button
 	                                                        type="button"
@@ -4695,7 +4695,7 @@ export function MailSection({
 	                                                            await openMailInTab(mailItemMenuMail)
 	                                                        }}
 	                                                    >
-	                                                        <img src="/img/icons/open-in-new-tab.svg" className="svg-icon-inline" /> Open in new tab
+	                                                        <img src="/img/icons/open-in-new-tab.svg" className="svg-icon-inline" /> {t('Open in new tab')}
 	                                                    </button>
 	                                                    <button
 	                                                        type="button"
@@ -4706,14 +4706,14 @@ export function MailSection({
 	                                                            await detachMailToWindowFromList({ stopPropagation: () => {} }, mailItemMenuMail)
 	                                                        }}
 	                                                    >
-	                                                        <img src="/img/icons/open-in-new-window.svg" className="svg-icon-inline" /> Open in new window
+	                                                        <img src="/img/icons/open-in-new-window.svg" className="svg-icon-inline" /> {t('Open in new window')}
 	                                                    </button>
 	                                                    <button
 	                                                        type="button"
 	                                                        className="db-submenu-popover__item db-mail-item-menu__submenu-trigger"
 	                                                        onClick={toggleMailItemMoveMenu}
                                                     >
-                                                        <span><img src="/img/icons/folder.svg" className="svg-icon-inline" /> Move</span>
+                                                        <span><img src="/img/icons/folder.svg" className="svg-icon-inline" /> {t('Move')}</span>
                                                         <span className="db-mail-item-menu__chevron">›</span>
                                                     </button>
                                                     <button
@@ -4721,7 +4721,7 @@ export function MailSection({
                                                         className="db-submenu-popover__item db-mail-item-menu__submenu-trigger"
                                                         onClick={toggleMailItemLabelMenu}
                                                     >
-                                                        <span><img src="/img/icons/label.svg" className="svg-icon-inline" /> Labels</span>
+                                                        <span><img src="/img/icons/label.svg" className="svg-icon-inline" /> {t('Labels')}</span>
                                                         <span className="db-mail-item-menu__chevron">›</span>
                                                     </button>
                                                     <button type="button" className="db-submenu-popover__item" onClick={() => {
@@ -4761,7 +4761,7 @@ export function MailSection({
                                                             closeMailItemMenu()
                                                         }}
                                                     >
-                                                        <img src="/img/icons/close.svg" className="svg-icon-inline" /> Block Sender
+                                                        <img src="/img/icons/close.svg" className="svg-icon-inline" /> {t('Block Sender')}
                                                     </button>
                                                 </div>
                                                 {mailItemMenu.moveMenuOpen && (
@@ -4777,7 +4777,7 @@ export function MailSection({
                                                                 className="db-submenu-popover__item"
                                                                 onClick={() => handleMailItemMenuMove(folder)}
                                                             >
-                                                                {folderInfo(folder).label}
+                                                                {t(folderInfo(folder).label)}
                                                             </button>
                                                         ))}
                                                         <div className="db-submenu-popover__divider" />
@@ -4795,7 +4795,7 @@ export function MailSection({
                                                                 }
                                                             }}
                                                         >
-                                                            <img src="/img/icons/plus.svg" className="svg-icon-inline" /> New Folder
+                                                            <img src="/img/icons/plus.svg" className="svg-icon-inline" /> {t('New Folder')}
                                                         </button>
                                                     </div>
                                                 )}
@@ -4817,7 +4817,7 @@ export function MailSection({
                                     <div
                                         className="db-resizer"
                                         onMouseDown={() => { isResizingList.current = true; document.body.classList.add('resizing') }}
-                                        title="Resize mails"
+                                        title={t('Resize mails')}
                                     />
                                 )}
                             </>
@@ -4834,10 +4834,10 @@ export function MailSection({
                                         <div className="db-empty-icon"><img src="/img/logo/guvercin-notext-nobackground.svg" alt="guvercin" className="db-empty-logo-img" /></div>
                                         <div className="db-empty-text">
                                             {connecting
-                                                ? 'Connecting...'
+                                                ? t('Connecting...')
                                                 : canUseRemoteMail
-                                                    ? 'No messages loaded yet.'
-                                                    : 'Offline cache is not available yet.'}
+                                                    ? t('No messages loaded yet.')
+                                                    : t('Offline cache is not available yet.')}
                                         </div>
                                     </div>
                                 ) : inlineComposeSession ? (
@@ -4860,7 +4860,7 @@ export function MailSection({
                                         <MailReadingControls settings={readingSettings} />
                                         <div className="db-mail-content-header">
                                             <div className="db-mail-content-subject">
-                                                {importPreview?.content?.subject || importPreview?.mail?.subject || importPreview?.fileName || '(Imported mail)'}
+                                                {importPreview?.content?.subject || importPreview?.mail?.subject || importPreview?.fileName || t('(Imported mail)')}
                                             </div>
                                             <div className="db-mail-content-actions">
                                                 <button
@@ -4897,14 +4897,14 @@ export function MailSection({
                                             </div>
                                         </div>
                                         <div className="db-mail-meta">
-                                            <strong>From:</strong>{' '}
+                                            <strong>{t('From:')}</strong>{' '}
                                             {importPreview?.content?.from_name
                                                 ? `${importPreview.content.from_name} <${importPreview.content.from_address}>`
                                                 : (importPreview?.mail?.address || '')}
                                         </div>
-                                        {!!(importPreview?.content?.cc || '').trim() && <div className="db-mail-meta"><strong>CC:</strong> {importPreview.content.cc}</div>}
-                                        {!!(importPreview?.content?.bcc || '').trim() && <div className="db-mail-meta"><strong>BCC:</strong> {importPreview.content.bcc}</div>}
-                                        <div className="db-mail-meta"><strong>Date:</strong> {formatMailDateLong(importPreview?.content?.date || importPreview?.mail?.date)}</div>
+                                        {!!(importPreview?.content?.cc || '').trim() && <div className="db-mail-meta"><strong>{t('CC:')}</strong> {importPreview.content.cc}</div>}
+                                        {!!(importPreview?.content?.bcc || '').trim() && <div className="db-mail-meta"><strong>{t('BCC:')}</strong> {importPreview.content.bcc}</div>}
+                                        <div className="db-mail-meta"><strong>{t('Date:')}</strong> {formatMailDateLong(importPreview?.content?.date || importPreview?.mail?.date)}</div>
                                         {!!importError && (
                                             <div className="db-mail-meta" style={{ color: '#c0392b' }}>
                                                 {importError}
@@ -4913,14 +4913,14 @@ export function MailSection({
                                         <hr className="db-mail-divider" />
 	                                        {importPreview?.content?.html_body ? (
 	                                            <div className="db-mail-body-html">
-	                                                <ResizableHtmlIframe title="imported-mail-content" html={importPreview.content.html_body} onLinkClick={onExternalLink} accountId={accountId} />
+	                                                <ResizableHtmlIframe title={t('imported-mail-content')} html={importPreview.content.html_body} onLinkClick={onExternalLink} accountId={accountId} />
 	                                            </div>
 	                                        ) : (
-	                                            <div className="db-mail-body">{importPreview?.content?.plain_body || '(No content)'}</div>
+	                                            <div className="db-mail-body">{importPreview?.content?.plain_body || t('(No content)')}</div>
 	                                        )}
                                         {importPreview?.content?.attachments?.length > 0 && (
                                             <div className="db-attachments">
-                                                <div className="db-attachments__header">Attachments ({importPreview.content.attachments.length})</div>
+                                                <div className="db-attachments__header">{t('Attachments (')}{importPreview.content.attachments.length})</div>
                                                 <ul className="db-attachments__list">
                                                     {importPreview.content.attachments.map((at) => (
                                                         <li key={at.id} className="db-attachments__item">
@@ -4936,7 +4936,7 @@ export function MailSection({
                                                                     className="db-attachments__link"
                                                                     onClick={() => downloadAttachmentFromBase64(at)}
                                                                 >
-                                                                    Download
+                                                                    {t('Download')}
                                                                 </button>
                                                             ) : null}
                                                         </li>
@@ -4948,18 +4948,18 @@ export function MailSection({
                                 ) : !selectedMail ? (
                                     <div className="db-empty-state">
                                         <div className="db-empty-icon"><img src="/img/logo/guvercin-notext-nobackground.svg" alt="guvercin" className="db-empty-logo-img" /></div>
-                                        <div className="db-empty-text">Select an email</div>
+                                        <div className="db-empty-text">{t('Select an email')}</div>
                                     </div>
                                 ) : loadingContent ? (
-                                    <div className="db-loading" style={{ paddingTop: 60 }}><div className="db-spinner" />Loading content...</div>
+                                    <div className="db-loading" style={{ paddingTop: 60 }}><div className="db-spinner" />{t('Loading content...')}</div>
                                 ) : (
                                     <div className="db-mail-content" style={readingSettings.style}>
                                         <MailReadingControls settings={readingSettings} />
 	                                        <div className="db-mail-content-header">
 	                                            <div className="db-mail-content-subject">
 	                                                {(showThreadReader && selectedThread)
-	                                                    ? (selectedThread.subject_display || '(No Subject)')
-	                                                    : (mailContent?.subject || selectedMail.subject || '(No Subject)')}
+	                                                    ? (selectedThread.subject_display || t('(No Subject)'))
+	                                                    : (mailContent?.subject || selectedMail.subject || t('(No Subject)'))}
 	                                            </div>
                                                 <div className="db-mail-content-actions">
                                                     <button
@@ -4990,7 +4990,7 @@ export function MailSection({
 	                                        </div>
                                             {renderHeadersPanelFor(selectedMail, mailContent, selectedMail?.mailbox || selectedFolder || 'INBOX')}
 	                                        {showThreadReader && selectedThread ? (
-	                                            <div className="db-thread-reader" aria-label="Conversation">
+	                                            <div className="db-thread-reader" aria-label={t('Conversation')}>
 	                                                {(selectedThread.mails || []).slice().reverse().map((m) => {
 	                                                    const id = mailKey(m, selectedFolder)
 	                                                    const isOpen = threadReaderOpenIds.has(id)
@@ -5010,10 +5010,10 @@ export function MailSection({
                                                                 aria-expanded={isOpen}
                                                             >
                                                                 <div className="db-thread-reader-head-left">
-                                                                    <div className="db-thread-reader-from">{fromLabel || 'Unknown'}</div>
+                                                                    <div className="db-thread-reader-from">{fromLabel || t('Unknown')}</div>
                                                                     {!!previewTo && (
                                                                         <div className="db-thread-reader-to">
-                                                                            To: {previewTo}
+                                                                            {t('To:')} {previewTo}
                                                                         </div>
                                                                     )}
                                                                 </div>
@@ -5033,12 +5033,12 @@ export function MailSection({
                                                                         />
                                                                     )}
                                                                     {isLoading && !content ? (
-                                                                        <div className="db-thread-reader-loading">Loading...</div>
+                                                                        <div className="db-thread-reader-loading">{t('Loading...')}</div>
                                                                     ) : !content ? (
                                                                         <div className="db-mail-body">
                                                                             <div style={{ textAlign: 'center', padding: '2rem', color: 'var(--text-tertiary, #888)' }}>
                                                                                 <img src="/img/icons/offline.svg" style={{ width: 48, height: 48, opacity: 0.5, marginBottom: '1rem' }} alt="" />
-                                                                                <div>{remoteMailAvailable ? 'Failed to load message content.' : 'Message not downloaded for offline use.'}</div>
+                                                                                <div>{remoteMailAvailable ? t('Failed to load message content.') : t('Message not downloaded for offline use.')}</div>
                                                                             </div>
                                                                         </div>
                                                                     ) : content.html_body ? (
@@ -5046,7 +5046,7 @@ export function MailSection({
                                                                             <ResizableHtmlIframe title={`mail-content-${id}`} html={content.html_body} onLinkClick={onExternalLink} accountId={accountId} />
                                                                         </div>
                                                                     ) : (
-                                                                        <div className="db-mail-body">{content.plain_body || '(No content)'}</div>
+                                                                        <div className="db-mail-body">{content.plain_body || t('(No content)')}</div>
                                                                     )}
                                                                 </div>
                                                             )}
@@ -5056,10 +5056,10 @@ export function MailSection({
                                             </div>
                                         ) : (
                                             <>
-                                                <div className="db-mail-meta"><strong>From:</strong> {mailContent?.from_name ? `${mailContent.from_name} <${mailContent.from_address}>` : selectedMail.address}</div>
-                                                {!!(mailContent?.cc || '').trim() && <div className="db-mail-meta"><strong>CC:</strong> {mailContent.cc}</div>}
-                                                {!!(mailContent?.bcc || '').trim() && <div className="db-mail-meta"><strong>BCC:</strong> {mailContent.bcc}</div>}
-                                                <div className="db-mail-meta"><strong>Date:</strong> {formatMailDateLong(mailContent?.date || selectedMail.date)}</div>
+                                                <div className="db-mail-meta"><strong>{t('From:')}</strong> {mailContent?.from_name ? `${mailContent.from_name} <${mailContent.from_address}>` : selectedMail.address}</div>
+                                                {!!(mailContent?.cc || '').trim() && <div className="db-mail-meta"><strong>{t('CC:')}</strong> {mailContent.cc}</div>}
+                                                {!!(mailContent?.bcc || '').trim() && <div className="db-mail-meta"><strong>{t('BCC:')}</strong> {mailContent.bcc}</div>}
+                                                <div className="db-mail-meta"><strong>{t('Date:')}</strong> {formatMailDateLong(mailContent?.date || selectedMail.date)}</div>
                                                 <hr className="db-mail-divider" />
                                                 {!mailContent ? (
                                                     <div className="db-mail-body">
@@ -5074,7 +5074,7 @@ export function MailSection({
                                                 ) : mailContent.html_body ? (
                                                     <div className="db-mail-body-html"><iframe ref={iframeRef} title="mail-content" sandbox="allow-same-origin" /></div>
                                                 ) : (
-                                                    <div className="db-mail-body">{mailContent.plain_body || '(No content)'}</div>
+                                                    <div className="db-mail-body">{mailContent.plain_body || t('(No content)')}</div>
                                                 )}
                                                 {mailContent?.attachments?.length > 0 && (
                                                     <div className="db-attachments">
@@ -5084,7 +5084,7 @@ export function MailSection({
                                                             style={{ cursor: 'pointer', display: 'flex', alignItems: 'center', userSelect: 'none' }}
                                                         >
                                                             {attachmentsExpanded ? <img src="/img/icons/dock-shown.svg" className="svg-icon-inline" style={{ marginRight: "6px" }} /> : <img src="/img/icons/dock-hidden.svg" className="svg-icon-inline" style={{ marginRight: "6px" }} />}
-                                                            Attachments ({mailContent.attachments.length})
+                                                            {t('Attachments (')}{mailContent.attachments.length})
                                                         </div>
                                                         {attachmentsExpanded && (
                                                             <ul className="db-attachments__list">
@@ -5101,7 +5101,7 @@ export function MailSection({
                                                                             href={attachmentUrl(accountId, mailContent.id, at.id, selectedMail?.mailbox || selectedFolder || 'INBOX', canUseRemoteMail, selectedMail?.uid_validity)}
                                                                             download={at.filename}
                                                                         >
-                                                                            Download
+                                                                            {t('Download')}
                                                                         </a>
                                                                     </li>
                                                                 ))}
@@ -5169,13 +5169,13 @@ export function MailSection({
                         onMouseDown={(event) => event.stopPropagation()}
                         role="dialog"
                         aria-modal="true"
-                        aria-label="Leave message"
+                        aria-label={t('Leave message')}
                     >
                         <div className="db-compose-exit-panel__header">
-                            <div className="db-compose-exit-panel__title">Unsaved Changes</div>
+                            <div className="db-compose-exit-panel__title">{t('Unsaved Changes')}</div>
                         </div>
                         <div className="db-compose-exit-panel__body">
-                            This message has unsaved changes. Do you want to save it to drafts or discard?
+                            {t('This message has unsaved changes. Do you want to save it to drafts or discard?')}
                         </div>
                         <div className="db-compose-exit-panel__actions">
                             <button
@@ -5184,7 +5184,7 @@ export function MailSection({
                                 onClick={() => handleComposeExitAction('send')}
                                 disabled={composeActionBusy}
                             >
-                                {composeActionBusy ? 'Working...' : 'Send'}
+                                {composeActionBusy ? t('Working...') : t('Send')}
                             </button>
                             <button
                                 type="button"
@@ -5192,7 +5192,7 @@ export function MailSection({
                                 onClick={() => handleComposeExitAction('save')}
                                 disabled={composeActionBusy}
                             >
-                                {composeActionBusy ? 'Working...' : 'Save to Drafts'}
+                                {composeActionBusy ? t('Working...') : t('Save to Drafts')}
                             </button>
                             <button
                                 type="button"
@@ -5200,7 +5200,7 @@ export function MailSection({
                                 onClick={() => handleComposeExitAction('discard')}
                                 disabled={composeActionBusy}
                             >
-                                Discard
+                                {t('Discard')}
                             </button>
                             <button
                                 type="button"
@@ -5208,7 +5208,7 @@ export function MailSection({
                                 onClick={() => handleComposeExitAction('cancel')}
                                 disabled={composeActionBusy}
                             >
-                                Continue Editing
+                                {t('Continue Editing')}
                             </button>
                         </div>
                     </div>
@@ -5224,20 +5224,20 @@ export function MailSection({
                         style={{ minWidth: '400px' }}
                     >
                         <div className="db-compose-exit-panel__header">
-                            <div className="db-compose-exit-panel__title">Block Sender</div>
+                            <div className="db-compose-exit-panel__title">{t('Block Sender')}</div>
                             <button type="button" className="db-advanced-search-panel__close" onClick={() => setBlockSenderModal(null)}>
                                 <img src="/img/icons/close.svg" className="svg-icon-inline" />
                             </button>
                         </div>
                         <div className="db-compose-exit-panel__body" style={{ paddingBottom: '8px' }}>
-                            <p style={{ margin: '0 0 12px 0' }}>What would you like to do with emails from this sender?</p>
+                            <p style={{ margin: '0 0 12px 0' }}>{t('What would you like to do with emails from this sender?')}</p>
                             <label style={{ display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer', fontSize: '13px', color: 'var(--text-color)' }}>
                                 <input 
                                     type="checkbox" 
                                     checked={blockSenderApplyExisting}
                                     onChange={e => setBlockSenderApplyExisting(e.target.checked)}
                                 />
-                                Apply to all existing emails from this sender
+                                {t('Apply to all existing emails from this sender')}
                             </label>
                         </div>
                         <div className="db-compose-exit-panel__actions" style={{ flexDirection: 'column', alignItems: 'stretch', gap: '8px', padding: '16px' }}>
@@ -5246,28 +5246,28 @@ export function MailSection({
                                 className="db-advanced-search-btn db-advanced-search-btn--secondary"
                                 onClick={() => handleBlockSenderAction(blockSenderModal, 'Spam')}
                             >
-                                Move to Spam
+                                {t('Move to Spam')}
                             </button>
                             <button
                                 type="button"
                                 className="db-advanced-search-btn db-advanced-search-btn--secondary"
                                 onClick={() => handleBlockSenderAction(blockSenderModal, 'Trash')}
                             >
-                                Move to Trash
+                                {t('Move to Trash')}
                             </button>
                             <button
                                 type="button"
                                 className="db-advanced-search-btn db-advanced-search-btn--secondary"
                                 onClick={() => handleBlockSenderAction(blockSenderModal, 'Delete')}
                             >
-                                Delete Completely
+                                {t('Delete Completely')}
                             </button>
                             <button
                                 type="button"
                                 className="db-advanced-search-btn db-advanced-search-btn--secondary"
                                 onClick={() => handleBlockSenderAction(blockSenderModal, 'Archive')}
                             >
-                                Archive
+                                {t('Archive')}
                             </button>
                             <div style={{ display: 'flex', gap: '8px' }}>
                                 <select 
@@ -5276,9 +5276,9 @@ export function MailSection({
                                     value={blockSenderSelectedFolder}
                                     onChange={e => setBlockSenderSelectedFolder(e.target.value)}
                                 >
-                                    <option value="" disabled>Select Folder...</option>
+                                    <option value="" disabled>{t('Select Folder...')}</option>
                                     {folders.map(f => (
-                                        <option key={f} value={f}>{folderInfo(f).label}</option>
+                                        <option key={f} value={f}>{t(folderInfo(f).label)}</option>
                                     ))}
                                 </select>
                                 <button
@@ -5286,7 +5286,7 @@ export function MailSection({
                                     className="db-advanced-search-btn db-advanced-search-btn--secondary"
                                     onClick={() => handleBlockSenderAction(blockSenderModal, 'Folder')}
                                 >
-                                    Move
+                                    {t('Move')}
                                 </button>
                             </div>
                         </div>

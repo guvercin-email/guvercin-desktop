@@ -90,6 +90,10 @@ i18n
         resources: { en: { translation: enTranslation } },
         lng: initialLang,
         fallbackLng: "en",
+        // Keys are the English sentences themselves, so ':' and '.' are text,
+        // not namespace or nesting separators (same as i18next-scanner.config).
+        nsSeparator: false,
+        keySeparator: false,
         interpolation: {
             escapeValue: false
         }

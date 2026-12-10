@@ -788,7 +788,7 @@ export default function ComposeView({ draft, onDraftChange, onSend, onDiscard, a
                                 value={draft?.bulkReplyOptions?.mode || 'reply'}
                                 onChange={(e) => patchBulkReplyOptions({ mode: e.target.value })}
                             >
-                                <option value="reply">Reply</option>
+                                <option value="reply">{t('Reply')}</option>
                             </select>
                         </label>
                         <label className="cv-banner__label cv-banner__checkbox">
@@ -820,15 +820,15 @@ export default function ComposeView({ draft, onDraftChange, onSend, onDiscard, a
                             label={t('To')}
                             recipients={draft?.toRecipients || []}
                             onChange={(recipients) => patchRecipients('to', recipients)}
-                            placeholder="recipient@example.com"
+                            placeholder={t('recipient@example.com')}
                             suggestions={addressSuggestions}
                             trailingActions={(
                                 <>
                                     {!draft?.showCc && (
-                                        <button type="button" className="cv-toggle-btn" onClick={() => patchDraft({ showCc: true })}>CC</button>
+                                        <button type="button" className="cv-toggle-btn" onClick={() => patchDraft({ showCc: true })}>{t('CC')}</button>
                                     )}
                                     {!draft?.showBcc && (
-                                        <button type="button" className="cv-toggle-btn" onClick={() => patchDraft({ showBcc: true })}>BCC</button>
+                                        <button type="button" className="cv-toggle-btn" onClick={() => patchDraft({ showBcc: true })}>{t('BCC')}</button>
                                     )}
                                 </>
                             )}
@@ -838,7 +838,7 @@ export default function ComposeView({ draft, onDraftChange, onSend, onDiscard, a
                                 label={t('CC')}
                                 recipients={draft?.ccRecipients || []}
                                 onChange={(recipients) => patchRecipients('cc', recipients)}
-                                placeholder="cc@example.com"
+                                placeholder={t('cc@example.com')}
                                 suggestions={addressSuggestions}
                             />
                         )}
@@ -847,7 +847,7 @@ export default function ComposeView({ draft, onDraftChange, onSend, onDiscard, a
                                 label={t('BCC')}
                                 recipients={draft?.bccRecipients || []}
                                 onChange={(recipients) => patchRecipients('bcc', recipients)}
-                                placeholder="bcc@example.com"
+                                placeholder={t('bcc@example.com')}
                                 suggestions={addressSuggestions}
                             />
                         )}
@@ -890,7 +890,7 @@ export default function ComposeView({ draft, onDraftChange, onSend, onDiscard, a
                     />
                 ) : draft?.htmlMode === 'preview' ? (
                     <iframe
-                        title="compose-preview"
+                        title={t('compose-preview')}
                         className="cv-preview-frame"
                         /* No `allow-scripts`, so nothing in the previewed HTML
                            can run. `allow-same-origin` only lets the app reach

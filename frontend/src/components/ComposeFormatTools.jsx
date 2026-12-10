@@ -237,7 +237,7 @@ export default function ComposeFormatTools() {
             {/* Link dialog (fixed, anchored to trigger) */}
             {linkPos && (
                 <div className="ce-link-dialog cf-popup" style={{ top: linkPos.top, left: linkPos.left }}>
-                    <input type="url" placeholder="https://example.com" value={linkUrl} autoFocus
+                    <input type="url" placeholder={t('https://example.com')} value={linkUrl} autoFocus
                         onChange={(e) => setLinkUrl(e.target.value)}
                         onKeyDown={(e) => e.key === 'Enter' && handleInsertLink()} />
                     <input type="text" placeholder={t('Link title (optional)')} value={linkTitle}

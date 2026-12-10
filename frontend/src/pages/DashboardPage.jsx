@@ -1887,7 +1887,7 @@ const DashboardPage = () => {
                     <div className="db-search">
                         <input
                             type="text"
-                            placeholder="Search..."
+                            placeholder={t('Search...')}
                             value={searchText}
                             onChange={(e) => setSearchText(e.target.value)}
                             onKeyDown={(e) => {
@@ -1957,17 +1957,17 @@ const DashboardPage = () => {
                                 <div className="db-sync-popover__row">{t('Sync')}: {t(syncState)}</div>
                                 <div className="db-sync-popover__row">{t('Queue')}: {queueDepth}</div>
                                 <div className="db-sync-popover__row">{t('Backend')}: {backendReachable ? t('Reachable') : t('Unavailable')}</div>
-                                <div className="db-sync-popover__row">IMAP: {imapReachable ? t('Reachable') : t('Unavailable')}</div>
-                                <div className="db-sync-popover__row">SMTP: {smtpReachable ? t('Configured') : t('Not configured')}</div>
+                                <div className="db-sync-popover__row">{t('IMAP:')} {imapReachable ? t('Reachable') : t('Unavailable')}</div>
+                                <div className="db-sync-popover__row">{t('SMTP:')} {smtpReachable ? t('Configured') : t('Not configured')}</div>
                                 <button
                                     type="button"
                                     className="db-sync-popover__action"
                                     onClick={handleReconnectImap}
                                     disabled={!networkOnline || !backendReachable || connecting}
                                 >
-                                    {connecting ? 'Reconnecting...' : 'Reconnect'}
+                                    {connecting ? t('Reconnecting...') : t('Reconnect')}
                                 </button>
-                                {lastSyncAt && <div className="db-sync-popover__row">Last sync: {lastSyncAt}</div>}
+                                {lastSyncAt && <div className="db-sync-popover__row">{t('Last sync:')} {lastSyncAt}</div>}
                                 {formatTransfer(transfer?.receiving) && <div className="db-sync-popover__row">{formatTransfer(transfer.receiving)}</div>}
                                 {formatTransfer(transfer?.sending) && <div className="db-sync-popover__row">{formatTransfer(transfer.sending)}</div>}
                                 {stoppedActions > 0 && (
@@ -1988,7 +1988,7 @@ const DashboardPage = () => {
                                     setOutboxError(false)
                                     setOutboxOpen(true)
                                 }}>{t('Outbox')}</button>
-                                {lastError && <div className="db-sync-popover__error">Error: {lastError}</div>}
+                                {lastError && <div className="db-sync-popover__error">{t('Error:')} {lastError}</div>}
                             </div>
                         </div>
                         <div className="db-notif-wrapper" ref={notifWrapperRef} style={{ position: 'relative' }}>
@@ -2322,7 +2322,7 @@ const DashboardPage = () => {
                                         <div>{t(entry.status)} · {t('Attempts')}: {entry.attempt_count}</div>
                                         {entry.scheduled_at && <div>{t('Scheduled time')}: {new Date(entry.scheduled_at).toLocaleString()}</div>}
                                         {entry.next_retry_at && (!entry.scheduled_at || entry.last_error) &&
-                                            <div>{t('Next retry')}: {entry.next_retry_at} UTC</div>}
+                                            <div>{t('Next retry')}: {entry.next_retry_at} {t('UTC')}</div>}
                                         {entry.can_cancel && <button type="button" className="db-advanced-search-btn"
                                             onClick={() => cancelScheduledSend(entry.id)}>{t('Cancel scheduled send')}</button>}
                                         {entry.last_error && <div>{entry.last_error}</div>}
@@ -2391,8 +2391,8 @@ const DashboardPage = () => {
                                 type="button"
                                 className="db-advanced-search-panel__close"
                                 onClick={() => setIsAdvancedSearchOpen(false)}
-                                aria-label="Close"
-                                title="Close"
+                                aria-label={t('Close')}
+                                title={t('Close')}
                             >
                                 <img src="/img/icons/close.svg" className="svg-icon-inline" />
                             </button>
@@ -2402,7 +2402,7 @@ const DashboardPage = () => {
                             <div className="db-search db-search--advanced">
                                 <input
                                     type="text"
-                                    placeholder="Search..."
+                                    placeholder={t('Search...')}
                                     value={searchText}
                                     onChange={(e) => setSearchText(e.target.value)}
                                     onKeyDown={(e) => {
@@ -2531,7 +2531,7 @@ const DashboardPage = () => {
                                     className="db-advanced-search-input"
                                     type="text"
                                     aria-label={t('Keywords')}
-                                    placeholder='from:alice AND text:"weekly report"'
+                                    placeholder={t('from:alice AND text:"weekly report"')}
                                     value={advancedSearchDraft.keywords}
                                     onChange={(e) => setAdvancedSearchDraft((prev) => ({ ...prev, keywords: e.target.value }))}
                                 />

@@ -1004,12 +1004,12 @@ function CalDavSettings({ t, accountId, onClose, onChanged, pushToast }) {
           </p>
           <label className="cal-caldav-field">
             <span>{t('Server URL')}</span>
-            <input className="cal-input" type="url" inputMode="url" autoFocus placeholder="https://caldav.example.com/"
+            <input className="cal-input" type="url" inputMode="url" autoFocus placeholder={t('https://caldav.example.com/')}
               value={url} onChange={(e) => setUrl(e.target.value)} />
           </label>
           <label className="cal-caldav-field">
             <span>{t('Username')}</span>
-            <input className="cal-input" type="text" autoComplete="username" placeholder="you@example.com"
+            <input className="cal-input" type="text" autoComplete="username" placeholder={t('you@example.com')}
               value={username} onChange={(e) => setUsername(e.target.value)} />
           </label>
           <label className="cal-caldav-field">

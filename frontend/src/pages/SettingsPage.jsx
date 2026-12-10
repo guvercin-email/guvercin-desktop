@@ -243,14 +243,14 @@ function SearchResultsPage({ filteredCategories, searchQuery, onSelectPanel, onS
     if (!q || filteredCategories.length === 0) {
         return (
             <div className="sp-section">
-                <h2 className="sp-search-results__main-title">Search Results</h2>
-                <p className="sp-section__desc">No results found.</p>
+                <h2 className="sp-search-results__main-title">{t('Search Results')}</h2>
+                <p className="sp-section__desc">{t('No results found.')}</p>
             </div>
         )
     }
     return (
         <div className="sp-section sp-search-results">
-            <h2 className="sp-search-results__main-title">Search Results</h2>
+            <h2 className="sp-search-results__main-title">{t('Search Results')}</h2>
             {filteredCategories.map((cat) => (
                 <div key={cat.id} className="sp-search-results__category">
                     <button
@@ -258,7 +258,7 @@ function SearchResultsPage({ filteredCategories, searchQuery, onSelectPanel, onS
                         className="sp-search-results__category-title"
                         onClick={() => onSelectCategory(cat.id)}
                     >
-                        <HighlightMatch text={cat.label} query={q} />
+                        <HighlightMatch text={t(cat.label)} query={q} />
                     </button>
                     {cat.children.map((child) => (
                         <div key={child.id} className="sp-search-results__item">
@@ -328,6 +328,7 @@ function FontSettings({
     fontBaselineRef,
     fontReady,
 }) {
+    const { t } = useTranslation()
     const [fonts, setFonts] = useState(FONT_FALLBACK_OPTIONS)
     const [saving, setSaving] = useState(false)
     const [persistError, setPersistError] = useState(null)
@@ -408,10 +409,10 @@ function FontSettings({
     if (!fontReady) {
         return (
             <div className="sp-section">
-                <h2 className="sp-section__title"><HighlightMatch text="Font" query={searchQuery} /></h2>
+                <h2 className="sp-section__title"><HighlightMatch text={t('Font')} query={searchQuery} /></h2>
                 <div className="sp-loading-row">
                     <div className="sp-spinner" />
-                    <span>Loading…</span>
+                    <span>{t('Loading…')}</span>
                 </div>
             </div>
         )
@@ -419,13 +420,13 @@ function FontSettings({
 
     return (
         <div className="sp-section">
-            <h2 className="sp-section__title"><HighlightMatch text="Font" query={searchQuery} /></h2>
+            <h2 className="sp-section__title"><HighlightMatch text={t('Font')} query={searchQuery} /></h2>
             <p className="sp-section__desc">
-                <HighlightMatch text="Choose the typeface used across the application. Changes apply as a preview until you save." query={searchQuery} />
+                <HighlightMatch text={t('Choose the typeface used across the application. Changes apply as a preview until you save.')} query={searchQuery} />
             </p>
 
             <div className="sp-form-field sp-font-field">
-                <label htmlFor="sp-font-select"><HighlightMatch text="Font family" query={searchQuery} /></label>
+                <label htmlFor="sp-font-select"><HighlightMatch text={t('Font family')} query={searchQuery} /></label>
                 <select
                     id="sp-font-select"
                     className="sp-font-select"
@@ -440,7 +441,7 @@ function FontSettings({
                 </select>
                 <p className="sp-section__hint">
                     <HighlightMatch
-                        text="If your browser supports it, local fonts are listed. Allow font access when prompted to see all installed families."
+                        text={t('If your browser supports it, local fonts are listed. Allow font access when prompted to see all installed families.')}
                         query={searchQuery}
                     />
                 </p>
@@ -450,7 +451,7 @@ function FontSettings({
                 className="sp-font-preview"
                 style={{ fontFamily: `"${fontDraft}", sans-serif` }}
             >
-                <HighlightMatch text="The quick brown fox jumps over the lazy dog." query={searchQuery} />
+                <HighlightMatch text={t('The quick brown fox jumps over the lazy dog.')} query={searchQuery} />
             </div>
 
             {persistError && (
@@ -466,7 +467,7 @@ function FontSettings({
                 onClick={() => saveFontDraft().catch(() => {})}
                 disabled={saving || !fontDirty}
             >
-                {saving ? 'Saving…' : 'Save'}
+                {saving ? t('Saving…') : t('Save')}
             </button>
         </div>
     )
@@ -480,6 +481,7 @@ function LayoutSettings({
     layoutBaselineRef,
     layoutReady,
 }) {
+    const { t } = useTranslation()
     const [saving, setSaving] = useState(false)
     const [persistError, setPersistError] = useState(null)
     const [draggedItem, setDraggedItem] = useState(null)
@@ -638,10 +640,10 @@ function LayoutSettings({
     if (!layoutReady || !layoutDraft) {
         return (
             <div className="sp-section">
-                <h2 className="sp-section__title"><HighlightMatch text="Layout" query={searchQuery} /></h2>
+                <h2 className="sp-section__title"><HighlightMatch text={t('Layout')} query={searchQuery} /></h2>
                 <div className="sp-loading-row">
                     <div className="sp-spinner" />
-                    <span>Loading…</span>
+                    <span>{t('Loading…')}</span>
                 </div>
             </div>
         )
@@ -649,9 +651,9 @@ function LayoutSettings({
 
     return (
         <div className="sp-section">
-            <h2 className="sp-section__title"><HighlightMatch text="Layout" query={searchQuery} /></h2>
+            <h2 className="sp-section__title"><HighlightMatch text={t('Layout')} query={searchQuery} /></h2>
             <p className="sp-section__desc">
-                <HighlightMatch text="Drag and drop bars to configure your layout. Changes apply visually; save to keep them." query={searchQuery} />
+                <HighlightMatch text={t('Drag and drop bars to configure your layout. Changes apply visually; save to keep them.')} query={searchQuery} />
             </p>
 
             <div className="ls-container">
@@ -660,7 +662,7 @@ function LayoutSettings({
                         {['top', 'left', 'center', 'right', 'bottom'].map(zone => (
                             zone === 'center' ? (
                                 <div key={zone} className="ls-center">
-                                    <div className="ls-center-label">Reading Pane</div>
+                                    <div className="ls-center-label">{t('Reading Pane')}</div>
                                 </div>
                             ) : (
                                 <div 
@@ -696,7 +698,7 @@ function LayoutSettings({
                     </div>
                 </div>
                 <div className="ls-info">
-                    Kurallar: Main Bar dış katman, Apps Bar ikinci katman; diğer bar'lar içeride. Apps Bar solda/sağda iken üst/alt bar'lar ondan sonra başlar. Tools Bar sadece Top/Bottom. Mailboxes & Mail List sadece Left/Right. Sıralama: dıştan içe.
+                    {t('Rules: the Main Bar is the outer layer and the Apps Bar the second; the other bars sit inside them. When the Apps Bar is on the left or right, the top and bottom bars start after it. The Tools Bar goes only top or bottom; Mailboxes and Mail List only left or right. Order runs from the outside in.')}
                 </div>
             </div>
 
@@ -713,7 +715,7 @@ function LayoutSettings({
                 onClick={() => saveLayoutDraft().catch(() => {})}
                 disabled={saving || !layoutDirty}
             >
-                {saving ? 'Saving…' : 'Save'}
+                {saving ? t('Saving…') : t('Save')}
             </button>
         </div>
     )
@@ -754,6 +756,7 @@ function ToolbarSettings({
     toolbarStyleBaselineRef,
     toolbarStyleReady,
 }) {
+    const { t } = useTranslation()
     const [saving, setSaving] = useState(false)
     const [persistError, setPersistError] = useState(null)
     const normalizedDraft = normalizeToolbarStyle(toolbarStyleDraft)
@@ -806,10 +809,10 @@ function ToolbarSettings({
     if (!toolbarStyleReady) {
         return (
             <div className="sp-section">
-                <h2 className="sp-section__title"><HighlightMatch text="Toolbar" query={searchQuery} /></h2>
+                <h2 className="sp-section__title"><HighlightMatch text={t('Toolbar')} query={searchQuery} /></h2>
                 <div className="sp-loading-row">
                     <div className="sp-spinner" />
-                    <span>Loading…</span>
+                    <span>{t('Loading…')}</span>
                 </div>
             </div>
         )
@@ -817,9 +820,9 @@ function ToolbarSettings({
 
     return (
         <div className="sp-section">
-            <h2 className="sp-section__title"><HighlightMatch text="Toolbar" query={searchQuery} /></h2>
+            <h2 className="sp-section__title"><HighlightMatch text={t('Toolbar')} query={searchQuery} /></h2>
             <p className="sp-section__desc">
-                <HighlightMatch text="Choose how ribbon toolbar buttons look in Dashboard." query={searchQuery} />
+                <HighlightMatch text={t('Choose how ribbon toolbar buttons look in Dashboard.')} query={searchQuery} />
             </p>
 
             <div className="sp-toolbar-style-grid">
@@ -832,11 +835,11 @@ function ToolbarSettings({
                             checked={normalizedDraft === option.value}
                             onChange={(e) => setToolbarStyleDraft(e.target.value)}
                         />
-                        <div className="sp-toolbar-style-card__label">{option.label}</div>
+                        <div className="sp-toolbar-style-card__label">{t(option.label)}</div>
                         <div className="sp-toolbar-preview">
-                            <ToolbarPreviewButton styleValue={option.value} icon={<img src="/img/icons/mail.svg" className="svg-icon-inline" />} label="New" />
-                            <ToolbarPreviewButton styleValue={option.value} icon={<img src="/img/icons/move-to-folder.svg" className="svg-icon-inline" />} label="Move" />
-                            <ToolbarPreviewButton styleValue={option.value} icon={<img src="/img/icons/label.svg" className="svg-icon-inline" />} label="Label" />
+                            <ToolbarPreviewButton styleValue={option.value} icon={<img src="/img/icons/mail.svg" className="svg-icon-inline" />} label={t('New')} />
+                            <ToolbarPreviewButton styleValue={option.value} icon={<img src="/img/icons/move-to-folder.svg" className="svg-icon-inline" />} label={t('Move')} />
+                            <ToolbarPreviewButton styleValue={option.value} icon={<img src="/img/icons/label.svg" className="svg-icon-inline" />} label={t('Label')} />
                         </div>
                     </label>
                 ))}
@@ -855,7 +858,7 @@ function ToolbarSettings({
                 onClick={() => saveToolbarDraft().catch(() => {})}
                 disabled={saving || !toolbarStyleDirty}
             >
-                {saving ? 'Saving…' : 'Save'}
+                {saving ? t('Saving…') : t('Save')}
             </button>
         </div>
     )
@@ -868,6 +871,7 @@ function ThemeSettings({
     setThemeDraft,
     themeBaselineRef,
 }) {
+    const { t } = useTranslation()
     const { availableThemes, refreshThemes } = useTheme()
     const themeImportInputRef = useRef(null)
     const [importThemeBusy, setImportThemeBusy] = useState(false)
@@ -966,9 +970,9 @@ function ThemeSettings({
 
     return (
         <div className="sp-section">
-            <h2 className="sp-section__title"><HighlightMatch text="Theme" query={searchQuery} /></h2>
+            <h2 className="sp-section__title"><HighlightMatch text={t('Theme')} query={searchQuery} /></h2>
             <p className="sp-section__desc">
-                <HighlightMatch text="Choose the appearance for the application. Preview updates immediately; save to keep your choice." query={searchQuery} />
+                <HighlightMatch text={t('Choose the appearance for the application. Preview updates immediately; save to keep your choice.')} query={searchQuery} />
             </p>
 
             <div className="sp-theme-grid">
@@ -989,7 +993,7 @@ function ThemeSettings({
                                 />
                             ))}
                         </div>
-                        <div className="sp-theme-card__label"><HighlightMatch text={theme.label} query={searchQuery} /></div>
+                        <div className="sp-theme-card__label"><HighlightMatch text={t(theme.label)} query={searchQuery} /></div>
                         {themeDraft.mode === 'manual' && themeDraft.name === theme.name && (
                             <span className="sp-theme-card__check">✓</span>
                         )}
@@ -999,7 +1003,7 @@ function ThemeSettings({
 
             {availableThemes.filter((n) => n !== 'light' && n !== 'dark').length > 0 && (
                 <div className="sp-theme-extra-list">
-                    <h4 className="sp-theme-extra-title">Other Themes</h4>
+                    <h4 className="sp-theme-extra-title">{t('Other Themes')}</h4>
                     <div className="sp-theme-grid">
                         {availableThemes.filter((n) => n !== 'light' && n !== 'dark').map((name) => (
                             <button
@@ -1036,8 +1040,8 @@ function ThemeSettings({
                             <line x1="4.22" y1="19.78" x2="7.05" y2="16.95" /><line x1="16.95" y1="7.05" x2="19.78" y2="4.22" />
                         </svg>
                     </span>
-                    <HighlightMatch text="System" query={searchQuery} />
-                    {themeDraft.mode !== 'manual' && <span className="sp-system-btn__badge">Active</span>}
+                    <HighlightMatch text={t('System')} query={searchQuery} />
+                    {themeDraft.mode !== 'manual' && <span className="sp-system-btn__badge">{t('Active')}</span>}
                 </button>
 
                 <input
@@ -1058,7 +1062,7 @@ function ThemeSettings({
                     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                         <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" /><polyline points="17 8 12 3 7 8" /><line x1="12" y1="3" x2="12" y2="15" />
                     </svg>
-                    <HighlightMatch text="Import Theme" query={searchQuery} />
+                    <HighlightMatch text={t('Import Theme')} query={searchQuery} />
                 </button>
             </div>
             {importThemeMessage && (
@@ -1074,7 +1078,7 @@ function ThemeSettings({
                 onClick={() => saveThemeDraft().catch(() => {})}
                 disabled={saving || !themeDirty}
             >
-                {saving ? 'Saving…' : 'Save'}
+                {saving ? t('Saving…') : t('Save')}
             </button>
         </div>
     )
@@ -1082,6 +1086,7 @@ function ThemeSettings({
 
 /* ─── Server settings (shared by IMAP and SMTP) ─────────────────── */
 function ServerSettings({ accountId, type, searchQuery = '' }) {
+    const { t } = useTranslation()
     const isImap = type === 'imap'
     const draftId = isImap ? 'imap-server' : 'smtp-server'
     const draftLabel = isImap ? 'IMAP server' : 'SMTP server'
@@ -1199,7 +1204,7 @@ function ServerSettings({ accountId, type, searchQuery = '' }) {
                 <h2 className="sp-section__title"><HighlightMatch text={isImap ? 'IMAP' : 'SMTP'} query={searchQuery} /></h2>
                 <div className="sp-loading-row">
                     <div className="sp-spinner" />
-                    <span>Loading settings…</span>
+                    <span>{t('Loading settings…')}</span>
                 </div>
             </div>
         )
@@ -1246,19 +1251,19 @@ function ServerSettings({ accountId, type, searchQuery = '' }) {
                 </div>
 
                 <div className="sp-form-field">
-                    <label htmlFor={`${type}-password`}><HighlightMatch text="Password" query={searchQuery} /></label>
+                    <label htmlFor={`${type}-password`}><HighlightMatch text={t('Password')} query={searchQuery} /></label>
                     <input
                         id={`${type}-password`}
                         type="password"
                         name="password"
-                        placeholder="Leave blank to keep current password"
+                        placeholder={t('Leave blank to keep current password')}
                         value={form.password}
                         onChange={handleChange}
                     />
                 </div>
 
                 <div className="sp-form-field">
-                    <label><HighlightMatch text="Connection Encryption Mode" query={searchQuery} /></label>
+                    <label><HighlightMatch text={t('Connection Encryption Mode')} query={searchQuery} /></label>
                     <div className="sp-radio-group">
                         {['STARTTLS', 'SSL', 'NONE'].map((mode) => (
                             <label key={mode} className="sp-radio-label">
@@ -1286,7 +1291,7 @@ function ServerSettings({ accountId, type, searchQuery = '' }) {
                     className="sp-save-btn"
                     disabled={saving || !serverDirty}
                 >
-                    {saving ? 'Saving…' : 'Save Settings'}
+                    {saving ? t('Saving…') : t('Save Settings')}
                 </button>
             </form>
         </div>
@@ -1336,6 +1341,7 @@ function buildTreeNodes(paths, nodeType) {
 }
 
 function OfflineSettings({ accountId, searchQuery = '' }) {
+    const { t } = useTranslation()
     const [offlineEnabled, setOfflineEnabled] = useState(false)
     const [loading, setLoading] = useState(true)
     const [mailboxLoading, setMailboxLoading] = useState(false)
@@ -1612,22 +1618,22 @@ function OfflineSettings({ accountId, searchQuery = '' }) {
     if (loading) {
         return (
             <div className="sp-section">
-                <h2 className="sp-section__title"><HighlightMatch text="Offline" query={searchQuery} /></h2>
-                <div className="sp-loading-row"><div className="sp-spinner" /><span>Loading…</span></div>
+                <h2 className="sp-section__title"><HighlightMatch text={t('Offline')} query={searchQuery} /></h2>
+                <div className="sp-loading-row"><div className="sp-spinner" /><span>{t('Loading…')}</span></div>
             </div>
         )
     }
 
     return (
         <div className="sp-section">
-            <h2 className="sp-section__title"><HighlightMatch text="Offline" query={searchQuery} /></h2>
-            <p className="sp-section__desc"><HighlightMatch text="Configure offline sync and email caching." query={searchQuery} /></p>
+            <h2 className="sp-section__title"><HighlightMatch text={t('Offline')} query={searchQuery} /></h2>
+            <p className="sp-section__desc"><HighlightMatch text={t('Configure offline sync and email caching.')} query={searchQuery} /></p>
 
             {/* Toggle */}
             <div className="sp-toggle-row">
                 <div className="sp-toggle-row__info">
-                    <span className="sp-toggle-row__label"><HighlightMatch text="Enable Offline Mode" query={searchQuery} /></span>
-                    <span className="sp-toggle-row__sub"><HighlightMatch text="Download emails locally for offline access" query={searchQuery} /></span>
+                    <span className="sp-toggle-row__label"><HighlightMatch text={t('Enable Offline Mode')} query={searchQuery} /></span>
+                    <span className="sp-toggle-row__sub"><HighlightMatch text={t('Download emails locally for offline access')} query={searchQuery} /></span>
                 </div>
                 <button
                     type="button"
@@ -1646,13 +1652,13 @@ function OfflineSettings({ accountId, searchQuery = '' }) {
 
                     {/* Mailbox selector */}
                     <div className="sp-off-section">
-                        <h3 className="sp-off-section__title"><HighlightMatch text="Folders & Labels to Sync" query={searchQuery} /></h3>
+                        <h3 className="sp-off-section__title"><HighlightMatch text={t('Folders & Labels to Sync')} query={searchQuery} /></h3>
                         {mailboxLoading ? (
-                            <div className="sp-loading-row"><div className="sp-spinner" /><span>Loading mailboxes…</span></div>
+                            <div className="sp-loading-row"><div className="sp-spinner" /><span>{t('Loading mailboxes…')}</span></div>
                         ) : mailboxError ? (
                             <div className="sp-off-error">
                                 <p>{mailboxError}</p>
-                                <button type="button" className="sp-ghost-btn" onClick={fetchMailboxes}>Try again</button>
+                                <button type="button" className="sp-ghost-btn" onClick={fetchMailboxes}>{t('Try again')}</button>
                             </div>
                         ) : (
                             <div className="sp-off-tree">{tree.map((node) => renderNode(node))}</div>
@@ -1663,7 +1669,7 @@ function OfflineSettings({ accountId, searchQuery = '' }) {
 
                     {/* Download policy */}
                     <div className="sp-off-section">
-                        <h3 className="sp-off-section__title"><HighlightMatch text="Initial Download Policy" query={searchQuery} /></h3>
+                        <h3 className="sp-off-section__title"><HighlightMatch text={t('Initial Download Policy')} query={searchQuery} /></h3>
                         <div className="sp-radio-group">
                             {[
                                 { value: 'all', label: 'All Emails' },
@@ -1698,7 +1704,7 @@ function OfflineSettings({ accountId, searchQuery = '' }) {
                                 checked={cacheRawRfc822}
                                 onChange={(e) => setCacheRawRfc822(e.target.checked)}
                             />
-                            <span><HighlightMatch text="Cache attachments for offline use" query={searchQuery} /></span>
+                            <span><HighlightMatch text={t('Cache attachments for offline use')} query={searchQuery} /></span>
                         </label>
                     </div>
                 </>
@@ -1717,7 +1723,7 @@ function OfflineSettings({ accountId, searchQuery = '' }) {
                 disabled={saving || !offlineDirty}
                 onClick={handleSave}
             >
-                {saving ? 'Saving…' : 'Save Offline Settings'}
+                {saving ? t('Saving…') : t('Save Offline Settings')}
             </button>
         </div>
     )
@@ -1725,6 +1731,7 @@ function OfflineSettings({ accountId, searchQuery = '' }) {
 
 /* ─── Links settings panel ──────────────────────────────────────── */
 function LinksSettings({ searchQuery = '' }) {
+    const { t } = useTranslation()
     const [behavior, setBehavior] = useState('ask')
     const [domainBehaviors, setDomainBehaviors] = useState({})
     const [loading, setLoading] = useState(true)
@@ -1838,10 +1845,10 @@ function LinksSettings({ searchQuery = '' }) {
     if (loading) {
         return (
             <div className="sp-section">
-                <h2 className="sp-section__title"><HighlightMatch text="Links" query={searchQuery} /></h2>
+                <h2 className="sp-section__title"><HighlightMatch text={t('Links')} query={searchQuery} /></h2>
                 <div className="sp-loading-row">
                     <div className="sp-spinner" />
-                    <span>Loading…</span>
+                    <span>{t('Loading…')}</span>
                 </div>
             </div>
         )
@@ -1851,22 +1858,22 @@ function LinksSettings({ searchQuery = '' }) {
 
     return (
         <div className="sp-section">
-            <h2 className="sp-section__title"><HighlightMatch text="Links" query={searchQuery} /></h2>
+            <h2 className="sp-section__title"><HighlightMatch text={t('Links')} query={searchQuery} /></h2>
             <p className="sp-section__desc">
-                <HighlightMatch text="Manage how external links are handled when clicked inside an email body." query={searchQuery} />
+                <HighlightMatch text={t('Manage how external links are handled when clicked inside an email body.')} query={searchQuery} />
             </p>
 
             <div className="sp-form-field">
-                <label htmlFor="sp-link-behavior"><HighlightMatch text="Global Default" query={searchQuery} /></label>
+                <label htmlFor="sp-link-behavior"><HighlightMatch text={t('Global Default')} query={searchQuery} /></label>
                 <select
                     id="sp-link-behavior"
                     value={behavior}
                     onChange={(e) => setBehavior(e.target.value)}
                     disabled={saving}
                 >
-                    <option value="ask">Ask every time</option>
-                    <option value="open">Open in default browser</option>
-                    <option value="copy">Copy link to clipboard</option>
+                    <option value="ask">{t('Ask every time')}</option>
+                    <option value="open">{t('Open in default browser')}</option>
+                    <option value="copy">{t('Copy link to clipboard')}</option>
                 </select>
             </div>
 
@@ -1883,21 +1890,21 @@ function LinksSettings({ searchQuery = '' }) {
                 borderRadius: 12,
                 border: '1px solid rgba(0,0,0,0.08)'
             }}>
-                <h3 className="sp-section__subtitle" style={{ fontSize: '0.9rem', fontWeight: 600, marginBottom: 16 }}>Add Website Exception</h3>
+                <h3 className="sp-section__subtitle" style={{ fontSize: '0.9rem', fontWeight: 600, marginBottom: 16 }}>{t('Add Website Exception')}</h3>
                 <div style={{ display: 'flex', gap: 12, alignItems: 'flex-end', flexWrap: 'wrap' }}>
                     <div className="sp-form-field" style={{ margin: 0, flex: 1, minWidth: 200 }}>
-                        <label style={{ fontSize: '0.75rem', textTransform: 'uppercase', opacity: 0.6, marginBottom: 6, fontWeight: 600 }}>Domain</label>
+                        <label style={{ fontSize: '0.75rem', textTransform: 'uppercase', opacity: 0.6, marginBottom: 6, fontWeight: 600 }}>{t('Domain')}</label>
                         <input 
                             type="text" 
                             className="sp-input" 
-                            placeholder="e.g. example.com"
+                            placeholder={t('e.g. example.com')}
                             value={newDomain}
                             onChange={(e) => setNewDomain(e.target.value)}
                             onKeyDown={(e) => e.key === 'Enter' && handleAddDomainRule()}
                         />
                     </div>
                     <div className="sp-form-field" style={{ margin: 0 }}>
-                        <label style={{ fontSize: '0.75rem', textTransform: 'uppercase', opacity: 0.6, marginBottom: 6, fontWeight: 600 }}>Action</label>
+                        <label style={{ fontSize: '0.75rem', textTransform: 'uppercase', opacity: 0.6, marginBottom: 6, fontWeight: 600 }}>{t('Action')}</label>
                         <select 
                             value={newDomainBehavior}
                             onChange={(e) => setNewDomainBehavior(e.target.value)}
@@ -1910,8 +1917,8 @@ function LinksSettings({ searchQuery = '' }) {
                                 fontSize: '0.85rem'
                             }}
                         >
-                            <option value="open">Always Open</option>
-                            <option value="copy">Always Copy</option>
+                            <option value="open">{t('Always Open')}</option>
+                            <option value="copy">{t('Always Copy')}</option>
                         </select>
                     </div>
                     <button 
@@ -1928,14 +1935,14 @@ function LinksSettings({ searchQuery = '' }) {
                             justifyContent: 'center'
                         }}
                     >
-                        Add
+                        {t('Add')}
                     </button>
                 </div>
             </div>
 
             {domainEntries.length > 0 && (
                 <div className="sp-domain-behaviors-section" style={{ marginTop: 32 }}>
-                    <h3 className="sp-section__subtitle" style={{ fontSize: '0.9rem', fontWeight: 600, marginBottom: 16 }}>Customized Website Behaviors</h3>
+                    <h3 className="sp-section__subtitle" style={{ fontSize: '0.9rem', fontWeight: 600, marginBottom: 16 }}>{t('Customized Website Behaviors')}</h3>
                     <div className="sp-domain-list" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                         {domainEntries.map(([domain, db]) => (
                             <div key={domain} className="sp-domain-item" style={{ 
@@ -1965,15 +1972,15 @@ function LinksSettings({ searchQuery = '' }) {
                                             cursor: 'pointer'
                                         }}
                                     >
-                                        <option value="open">Open in browser</option>
-                                        <option value="copy">Copy to clipboard</option>
-                                        <option value="ask">Ask every time</option>
+                                        <option value="open">{t('Open in browser')}</option>
+                                        <option value="copy">{t('Copy to clipboard')}</option>
+                                        <option value="ask">{t('Ask every time')}</option>
                                     </select>
                                     <button
                                         type="button"
                                         className="sp-btn-icon"
                                         onClick={() => handleRemoveDomainRule(domain)}
-                                        title="Remove exception"
+                                        title={t('Remove exception')}
                                         style={{ 
                                             padding: 8,
                                             background: 'transparent',
@@ -2005,7 +2012,7 @@ function LinksSettings({ searchQuery = '' }) {
                 disabled={saving || !isDirty}
                 onClick={handleSave}
             >
-                {saving ? 'Saving…' : 'Save Link Settings'}
+                {saving ? t('Saving…') : t('Save Link Settings')}
             </button>
         </div>
     )
@@ -2013,6 +2020,7 @@ function LinksSettings({ searchQuery = '' }) {
 
 /* ─── Encryption settings panel ─────────────────────────────────── */
 function EncryptionSettings({ searchQuery = '' }) {
+    const { t } = useTranslation()
     const [dataEncrypted, setDataEncrypted] = useState(true)
     const [loading, setLoading] = useState(true)
     const [saving, setSaving] = useState(false)
@@ -2104,17 +2112,17 @@ function EncryptionSettings({ searchQuery = '' }) {
     if (loading) {
         return (
             <div className="sp-section">
-                <h2 className="sp-section__title"><HighlightMatch text="Encryption" query={searchQuery} /></h2>
-                <div className="sp-loading-row"><div className="sp-spinner" /><span>Loading…</span></div>
+                <h2 className="sp-section__title"><HighlightMatch text={t('Encryption')} query={searchQuery} /></h2>
+                <div className="sp-loading-row"><div className="sp-spinner" /><span>{t('Loading…')}</span></div>
             </div>
         )
     }
 
     return (
         <div className="sp-section">
-            <h2 className="sp-section__title"><HighlightMatch text="Encryption" query={searchQuery} /></h2>
+            <h2 className="sp-section__title"><HighlightMatch text={t('Encryption')} query={searchQuery} /></h2>
             <p className="sp-section__desc">
-                <HighlightMatch text="Control how your data is protected at rest." query={searchQuery} />
+                <HighlightMatch text={t('Control how your data is protected at rest.')} query={searchQuery} />
             </p>
 
             {/* Disable-encryption confirmation dialog */}
@@ -2122,11 +2130,9 @@ function EncryptionSettings({ searchQuery = '' }) {
                 <div className="sp-confirm-box sp-confirm-box--warn">
                     <div className="sp-confirm-box__icon" aria-hidden="true"></div>
                     <div className="sp-confirm-box__body">
-                        <p className="sp-confirm-box__title">Disable encryption?</p>
+                        <p className="sp-confirm-box__title">{t('Disable encryption?')}</p>
                         <p className="sp-confirm-box__desc">
-                            This will decrypt all locally stored emails and credentials on the next app
-                            restart. Your data will be stored as plain SQLite — anyone with file access
-                            can read it. <strong>Not recommended.</strong>
+                            {t('This will decrypt all locally stored emails and credentials on the next app restart. Your data will be stored as plain SQLite — anyone with file access can read it.')} <strong>{t('Not recommended.')}</strong>
                         </p>
                         <div className="sp-confirm-box__actions">
                             <button
@@ -2134,14 +2140,14 @@ function EncryptionSettings({ searchQuery = '' }) {
                                 className="sp-confirm-btn sp-confirm-btn--danger"
                                 onClick={confirmDisableEncryption}
                             >
-                                Disable encryption (not recommended)
+                                {t('Disable encryption (not recommended)')}
                             </button>
                             <button
                                 type="button"
                                 className="sp-ghost-btn"
                                 onClick={() => setConfirmDisable(false)}
                             >
-                                Cancel
+                                {t('Cancel')}
                             </button>
                         </div>
                     </div>
@@ -2152,10 +2158,10 @@ function EncryptionSettings({ searchQuery = '' }) {
             <div className="sp-toggle-row" style={{ marginBottom: '20px' }}>
                 <div className="sp-toggle-row__info">
                     <span className="sp-toggle-row__label">
-                        <HighlightMatch text="Encrypt stored data" query={searchQuery} />
+                        <HighlightMatch text={t('Encrypt stored data')} query={searchQuery} />
                         {dataEncrypted
-                            ? <span className="sp-badge sp-badge--recommended">Recommended</span>
-                            : <span className="sp-badge sp-badge--warn">Not recommended</span>}
+                            ? <span className="sp-badge sp-badge--recommended">{t('Recommended')}</span>
+                            : <span className="sp-badge sp-badge--warn">{t('Not recommended')}</span>}
                     </span>
                     <span className="sp-toggle-row__sub">
                         <HighlightMatch
@@ -2190,7 +2196,7 @@ function EncryptionSettings({ searchQuery = '' }) {
                 onClick={handleSave}
                 disabled={saving || !encDirty}
             >
-                {saving ? 'Saving…' : 'Save Settings'}
+                {saving ? t('Saving…') : t('Save Settings')}
             </button>
         </div>
     )
@@ -2225,6 +2231,7 @@ function buildBlockedSenderActionPayload(actionKey, folderWhenFolderOption) {
 }
 
 function BlockedSendersSettings({ accountId, searchQuery = '' }) {
+    const { t } = useTranslation()
     const [rules, setRules] = useState([])
     const [loading, setLoading] = useState(true)
     const [actioning, setActioning] = useState(false)
@@ -2362,8 +2369,8 @@ function BlockedSendersSettings({ accountId, searchQuery = '' }) {
     if (loading) {
         return (
             <div className="sp-section">
-                <h2 className="sp-section__title"><HighlightMatch text="Blocked Senders" query={searchQuery} /></h2>
-                <div className="sp-loading-row"><div className="sp-spinner" /><span>Loading…</span></div>
+                <h2 className="sp-section__title"><HighlightMatch text={t('Blocked Senders')} query={searchQuery} /></h2>
+                <div className="sp-loading-row"><div className="sp-spinner" /><span>{t('Loading…')}</span></div>
             </div>
         )
     }
@@ -2380,14 +2387,14 @@ function BlockedSendersSettings({ accountId, searchQuery = '' }) {
 
     return (
         <div className="sp-section">
-            <h2 className="sp-section__title"><HighlightMatch text="Blocked Senders" query={searchQuery} /></h2>
-            <p className="sp-section__desc"><HighlightMatch text="Manage email addresses that are automatically deleted, moved to spam, or archived." query={searchQuery} /></p>
+            <h2 className="sp-section__title"><HighlightMatch text={t('Blocked Senders')} query={searchQuery} /></h2>
+            <p className="sp-section__desc"><HighlightMatch text={t('Manage email addresses that are automatically deleted, moved to spam, or archived.')} query={searchQuery} /></p>
 
             <form onSubmit={addRule} className="sp-add-block-form" style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', marginBottom: '20px' }}>
                 <input
                     type="text"
                     className="sp-search-input"
-                    placeholder="example@spam.com"
+                    placeholder={t('example@spam.com')}
                     value={newSender}
                     onChange={(e) => setNewSender(e.target.value)}
                     style={{ flex: '1 1 180px', border: '1px solid var(--border-color)', padding: '0 12px', borderRadius: '6px', backgroundColor: 'var(--bg-secondary)', color: 'var(--text-color)' }}
@@ -2399,11 +2406,11 @@ function BlockedSendersSettings({ accountId, searchQuery = '' }) {
                     onChange={(e) => setNewAction(e.target.value)}
                     style={selectStyle}
                 >
-                    <option value="Trash">Move to Trash</option>
-                    <option value="Spam">Move to Spam</option>
-                    <option value="Delete">Delete</option>
-                    <option value="Archive">Archive</option>
-                    <option value="Folder">Move to Folder...</option>
+                    <option value="Trash">{t('Move to Trash')}</option>
+                    <option value="Spam">{t('Move to Spam')}</option>
+                    <option value="Delete">{t('Delete')}</option>
+                    <option value="Archive">{t('Archive')}</option>
+                    <option value="Folder">{t('Move to Folder...')}</option>
                 </select>
 
                 {newAction === 'Folder' && (
@@ -2413,20 +2420,20 @@ function BlockedSendersSettings({ accountId, searchQuery = '' }) {
                         onChange={(e) => setNewTargetFolder(e.target.value)}
                         style={selectStyle}
                     >
-                        <option value="" disabled>Select Folder...</option>
+                        <option value="" disabled>{t('Select Folder...')}</option>
                         {folders.map((f) => (
                             <option key={f} value={f}>{f.split('/').pop() || f}</option>
                         ))}
                     </select>
                 )}
 
-                <button type="submit" className="sp-save-btn" disabled={actioning} style={{ padding: '0 16px', margin: 0, height: '36px' }}>Add</button>
+                <button type="submit" className="sp-save-btn" disabled={actioning} style={{ padding: '0 16px', margin: 0, height: '36px' }}>{t('Add')}</button>
             </form>
 
             <div className="sp-block-list" style={{ border: '1px solid var(--border-color)', borderRadius: '6px', overflow: 'hidden' }}>
                 {rules.length === 0 ? (
                     <div style={{ padding: '16px', textAlign: 'center', color: 'var(--text-muted)', fontSize: '13px' }}>
-                        No blocked senders.
+                        {t('No blocked senders.')}
                     </div>
                 ) : (
                     rules.map((r) => {
@@ -2449,7 +2456,7 @@ function BlockedSendersSettings({ accountId, searchQuery = '' }) {
                                 <div style={{ flex: '1 1 160px', minWidth: 0 }}>
                                     <div style={{ fontWeight: 500, color: 'var(--text-color)' }}>{r.sender}</div>
                                     <div style={{ color: 'var(--text-muted)', fontSize: '12px', marginTop: '2px' }}>
-                                        {r.action_type === 'delete' ? 'Delete immediately' : `Move to ${r.target_folder || '—'}`}
+                                        {r.action_type === 'delete' ? t('Delete immediately') : `Move to ${r.target_folder || '—'}`}
                                     </div>
                                 </div>
                                 <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '8px' }}>
@@ -2469,13 +2476,13 @@ function BlockedSendersSettings({ accountId, searchQuery = '' }) {
                                             void patchRuleAction(r, next, undefined)
                                         }}
                                         style={selectStyle}
-                                        aria-label="Action for blocked sender"
+                                        aria-label={t('Action for blocked sender')}
                                     >
-                                        <option value="Trash">Move to Trash</option>
-                                        <option value="Spam">Move to Spam</option>
-                                        <option value="Delete">Delete</option>
-                                        <option value="Archive">Archive</option>
-                                        <option value="Folder">Move to Folder...</option>
+                                        <option value="Trash">{t('Move to Trash')}</option>
+                                        <option value="Spam">{t('Move to Spam')}</option>
+                                        <option value="Delete">{t('Delete')}</option>
+                                        <option value="Archive">{t('Archive')}</option>
+                                        <option value="Folder">{t('Move to Folder...')}</option>
                                     </select>
                                     {currentActionKey === 'Folder' && (() => {
                                         const tf = r.target_folder || ''
@@ -2492,10 +2499,10 @@ function BlockedSendersSettings({ accountId, searchQuery = '' }) {
                                                     void patchRuleAction(r, 'Folder', e.target.value)
                                                 }}
                                                 style={selectStyle}
-                                                aria-label="Target folder"
+                                                aria-label={t('Target folder')}
                                             >
                                                 {rowFolderOpts.length === 0 ? (
-                                                    <option value="">No folders</option>
+                                                    <option value="">{t('No folders')}</option>
                                                 ) : (
                                                     rowFolderOpts.map((f) => (
                                                         <option key={f} value={f}>{f.split('/').pop() || f}</option>
@@ -2511,7 +2518,7 @@ function BlockedSendersSettings({ accountId, searchQuery = '' }) {
                                         className="sp-save-btn"
                                         style={{ padding: '0 16px', margin: 0, height: '36px', backgroundColor: '#ffdd6e', borderColor: '#ffc107' }}
                                     >
-                                        Unblock
+                                        {t('Unblock')}
                                     </button>
                                 </div>
                             </div>
@@ -2543,6 +2550,7 @@ const MAILBOX_COUNT_DISPLAY_OPTIONS = [
 ]
 
 function MailboxListCountDisplaySettings({ accountId, onRefreshAccount, searchQuery = '' }) {
+    const { t } = useTranslation()
     const [mode, setMode] = useState('both')
     const [loading, setLoading] = useState(true)
     const [saving, setSaving] = useState(false)
@@ -2619,7 +2627,7 @@ function MailboxListCountDisplaySettings({ accountId, onRefreshAccount, searchQu
             <div className="sp-section">
                 <div className="sp-loading-row">
                     <div className="sp-spinner" />
-                    <span>Loading…</span>
+                    <span>{t('Loading…')}</span>
                 </div>
             </div>
         )
@@ -2627,9 +2635,9 @@ function MailboxListCountDisplaySettings({ accountId, onRefreshAccount, searchQu
 
     return (
         <div className="sp-section">
-            <h2 className="sp-section__title"><HighlightMatch text="Sidebar mail counts" query={searchQuery} /></h2>
+            <h2 className="sp-section__title"><HighlightMatch text={t('Sidebar mail counts')} query={searchQuery} /></h2>
             <p className="sp-section__desc">
-                <HighlightMatch text="Choose how unread and total message counts appear next to each mailbox and label in the sidebar." query={searchQuery} />
+                <HighlightMatch text={t('Choose how unread and total message counts appear next to each mailbox and label in the sidebar.')} query={searchQuery} />
             </p>
             <div className="sp-radio-group sp-radio-group--stacked">
                 {MAILBOX_COUNT_DISPLAY_OPTIONS.map((opt) => (
@@ -2641,7 +2649,7 @@ function MailboxListCountDisplaySettings({ accountId, onRefreshAccount, searchQu
                             checked={mode === opt.value}
                             onChange={() => setMode(opt.value)}
                         />
-                        <HighlightMatch text={opt.label} query={searchQuery} />
+                        <HighlightMatch text={t(opt.label)} query={searchQuery} />
                     </label>
                 ))}
             </div>
@@ -2651,7 +2659,7 @@ function MailboxListCountDisplaySettings({ accountId, onRefreshAccount, searchQu
                 </div>
             )}
             <button type="button" className="sp-save-btn" style={{ marginTop: 20 }} onClick={handleSave} disabled={saving || !countDirty}>
-                {saving ? 'Saving…' : 'Save'}
+                {saving ? t('Saving…') : t('Save')}
             </button>
         </div>
     )
@@ -2659,6 +2667,7 @@ function MailboxListCountDisplaySettings({ accountId, onRefreshAccount, searchQu
 
 /* ─── Mailbox and Label list (order) settings ────────────────────────── */
 function MailboxOrderSettings({ accountId, onRefreshAccount, searchQuery = '' }) {
+    const { t } = useTranslation()
     const [mailboxes, setMailboxes] = useState([])
     const [loading, setLoading] = useState(true)
     const [saving, setSaving] = useState(false)
@@ -2752,12 +2761,12 @@ function MailboxOrderSettings({ accountId, onRefreshAccount, searchQuery = '' })
         setMailboxes((prev) => sortWithSavedOrder([...prev], [], compareMailboxesDefaultOrder))
     }
 
-    if (loading) return <div className="sp-section"><div className="sp-loading-row"><div className="sp-spinner" /><span>Loading…</span></div></div>
+    if (loading) return <div className="sp-section"><div className="sp-loading-row"><div className="sp-spinner" /><span>{t('Loading…')}</span></div></div>
 
     return (
         <div className="sp-section">
-            <h2 className="sp-section__title"><HighlightMatch text="Mailbox list" query={searchQuery} /></h2>
-            <p className="sp-section__desc"><HighlightMatch text="Use the arrows to reorder mailboxes in the sidebar." query={searchQuery} /></p>
+            <h2 className="sp-section__title"><HighlightMatch text={t('Mailbox list')} query={searchQuery} /></h2>
+            <p className="sp-section__desc"><HighlightMatch text={t('Use the arrows to reorder mailboxes in the sidebar.')} query={searchQuery} /></p>
             <div className="sp-order-list">
                 {mailboxes.map((m, i) => (
                     <div key={m} className="sp-order-item">
@@ -2771,14 +2780,15 @@ function MailboxOrderSettings({ accountId, onRefreshAccount, searchQuery = '' })
             </div>
             {message && <div className={`sp-form-message sp-form-message--${message.type}`} style={{marginTop: 16}}>{message.text}</div>}
             <div style={{display: 'flex', gap: 12, marginTop: 20}}>
-                <button className="sp-save-btn" onClick={handleSave} disabled={saving || !orderDirty}>Save Order</button>
-                <button className="sp-save-btn" style={{background: 'var(--c-surface-3)', color: 'var(--c-text-1)'}} onClick={handleReset} disabled={saving}>Reset to Default</button>
+                <button className="sp-save-btn" onClick={handleSave} disabled={saving || !orderDirty}>{t('Save Order')}</button>
+                <button className="sp-save-btn" style={{background: 'var(--c-surface-3)', color: 'var(--c-text-1)'}} onClick={handleReset} disabled={saving}>{t('Reset to Default')}</button>
             </div>
         </div>
     )
 }
 
 function LabelOrderSettings({ accountId, onRefreshAccount, searchQuery = '' }) {
+    const { t } = useTranslation()
     const [labels, setLabels] = useState([])
     const [loading, setLoading] = useState(true)
     const [saving, setSaving] = useState(false)
@@ -2870,14 +2880,14 @@ function LabelOrderSettings({ accountId, onRefreshAccount, searchQuery = '' }) {
         setLabels((prev) => sortWithSavedOrder([...prev], [], (a, b) => a.localeCompare(b)))
     }
 
-    if (loading) return <div className="sp-section"><div className="sp-loading-row"><div className="sp-spinner" /><span>Loading…</span></div></div>
+    if (loading) return <div className="sp-section"><div className="sp-loading-row"><div className="sp-spinner" /><span>{t('Loading…')}</span></div></div>
 
     return (
         <div className="sp-section">
-            <h2 className="sp-section__title"><HighlightMatch text="Label list" query={searchQuery} /></h2>
-            <p className="sp-section__desc"><HighlightMatch text="Reorder labels in the sidebar using the arrows below." query={searchQuery} /></p>
+            <h2 className="sp-section__title"><HighlightMatch text={t('Label list')} query={searchQuery} /></h2>
+            <p className="sp-section__desc"><HighlightMatch text={t('Reorder labels in the sidebar using the arrows below.')} query={searchQuery} /></p>
             <div className="sp-order-list">
-                {labels.length === 0 && <div className="sp-empty-row">No labels found.</div>}
+                {labels.length === 0 && <div className="sp-empty-row">{t('No labels found.')}</div>}
                 {labels.map((m, i) => (
                     <div key={m} className="sp-order-item">
                         <span className="sp-order-item__label"><HighlightMatch text={m.split('/').pop() || m} query={searchQuery} /></span>
@@ -2890,8 +2900,8 @@ function LabelOrderSettings({ accountId, onRefreshAccount, searchQuery = '' }) {
             </div>
             {message && <div className={`sp-form-message sp-form-message--${message.type}`} style={{marginTop: 16}}>{message.text}</div>}
             <div style={{display: 'flex', gap: 12, marginTop: 20}}>
-                <button className="sp-save-btn" onClick={handleSave} disabled={saving || !labelOrderDirty}>Save Order</button>
-                <button className="sp-save-btn" style={{background: 'var(--c-surface-3)', color: 'var(--c-text-1)'}} onClick={handleReset} disabled={saving}>Reset to Default</button>
+                <button className="sp-save-btn" onClick={handleSave} disabled={saving || !labelOrderDirty}>{t('Save Order')}</button>
+                <button className="sp-save-btn" style={{background: 'var(--c-surface-3)', color: 'var(--c-text-1)'}} onClick={handleReset} disabled={saving}>{t('Reset to Default')}</button>
             </div>
         </div>
     )
@@ -2899,6 +2909,7 @@ function LabelOrderSettings({ accountId, onRefreshAccount, searchQuery = '' }) {
 /* ─── Content renderer ──────────────────────────────────────────── */
 /* ─── Compose & Send settings panel ─────────────────────────────── */
 function ComposeSettings({ accountId, searchQuery = '' }) {
+    const { t } = useTranslation()
     const [settings, setSettings] = useState(() => getComposeSettings(accountId))
     const [saving, setSaving] = useState(false)
     const [message, setMessage] = useState(null)
@@ -2947,47 +2958,47 @@ function ComposeSettings({ accountId, searchQuery = '' }) {
 
     return (
         <div className="sp-section">
-            <h2 className="sp-section__title"><HighlightMatch text="Compose & Send" query={searchQuery} /></h2>
+            <h2 className="sp-section__title"><HighlightMatch text={t('Compose & Send')} query={searchQuery} /></h2>
             <p className="sp-section__desc">
-                <HighlightMatch text="Preferences applied to new messages, replies and forwards." query={searchQuery} />
+                <HighlightMatch text={t('Preferences applied to new messages, replies and forwards.')} query={searchQuery} />
             </p>
 
             {/* Default format */}
             <h4 className="sp-section__title" style={{ fontSize: '1rem', marginTop: 8 }}>
-                <HighlightMatch text="Default format" query={searchQuery} />
+                <HighlightMatch text={t('Default format')} query={searchQuery} />
             </h4>
             <div className="sp-radio-group sp-radio-group--stacked">
                 <label className="sp-radio-label">
                     <input type="radio" name="composeFormat" checked={settings.defaultFormat === 'plain'} onChange={() => update({ defaultFormat: 'plain' })} />
-                    <HighlightMatch text="Plain text" query={searchQuery} />
+                    <HighlightMatch text={t('Plain text')} query={searchQuery} />
                 </label>
                 <label className="sp-radio-label">
                     <input type="radio" name="composeFormat" checked={settings.defaultFormat === 'html'} onChange={() => update({ defaultFormat: 'html' })} />
-                    <HighlightMatch text="Rich text (HTML)" query={searchQuery} />
+                    <HighlightMatch text={t('Rich text (HTML)')} query={searchQuery} />
                 </label>
             </div>
 
             {/* Default font (HTML) */}
             <h4 className="sp-section__title" style={{ fontSize: '1rem', marginTop: 20 }}>
-                <HighlightMatch text="Default font (HTML messages)" query={searchQuery} />
+                <HighlightMatch text={t('Default font (HTML messages)')} query={searchQuery} />
             </h4>
             <div className="sp-form-field" style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
                 <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-                    <span className="sp-section__hint">Font family</span>
+                    <span className="sp-section__hint">{t('Font family')}</span>
                     <input
                         type="text"
                         className="sp-font-select"
-                        placeholder="e.g. Arial (default)"
+                        placeholder={t('e.g. Arial (default)')}
                         value={settings.fontFamily}
                         onChange={(e) => update({ fontFamily: e.target.value })}
                     />
                 </label>
                 <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-                    <span className="sp-section__hint">Font size</span>
+                    <span className="sp-section__hint">{t('Font size')}</span>
                     <input
                         type="text"
                         className="sp-font-select"
-                        placeholder="e.g. 14px (default)"
+                        placeholder={t('e.g. 14px (default)')}
                         value={settings.fontSize}
                         onChange={(e) => update({ fontSize: e.target.value })}
                     />
@@ -2996,43 +3007,43 @@ function ComposeSettings({ accountId, searchQuery = '' }) {
 
             {/* Signature */}
             <h4 className="sp-section__title" style={{ fontSize: '1rem', marginTop: 20 }}>
-                <HighlightMatch text="Signature" query={searchQuery} />
+                <HighlightMatch text={t('Signature')} query={searchQuery} />
             </h4>
-            <p className="sp-section__hint">HTML is supported. Added to new messages, replies and forwards.</p>
+            <p className="sp-section__hint">{t('HTML is supported. Added to new messages, replies and forwards.')}</p>
             <textarea
                 className="sp-font-select"
                 style={{ width: '100%', minHeight: 120, fontFamily: 'monospace', resize: 'vertical' }}
-                placeholder="<p>Best regards,<br>Your Name</p>"
+                placeholder={t('<p>Best regards,<br>Your Name</p>')}
                 value={settings.signature}
                 onChange={(e) => update({ signature: e.target.value })}
             />
 
             {/* Reply quote position */}
             <h4 className="sp-section__title" style={{ fontSize: '1rem', marginTop: 20 }}>
-                <HighlightMatch text="When replying" query={searchQuery} />
+                <HighlightMatch text={t('When replying')} query={searchQuery} />
             </h4>
             <div className="sp-radio-group sp-radio-group--stacked">
                 <label className="sp-radio-label">
                     <input type="radio" name="quotePosition" checked={settings.replyQuotePosition === 'top'} onChange={() => update({ replyQuotePosition: 'top' })} />
-                    <HighlightMatch text="Type above the quoted text (top)" query={searchQuery} />
+                    <HighlightMatch text={t('Type above the quoted text (top)')} query={searchQuery} />
                 </label>
                 <label className="sp-radio-label">
                     <input type="radio" name="quotePosition" checked={settings.replyQuotePosition === 'bottom'} onChange={() => update({ replyQuotePosition: 'bottom' })} />
-                    <HighlightMatch text="Type below the quoted text (bottom)" query={searchQuery} />
+                    <HighlightMatch text={t('Type below the quoted text (bottom)')} query={searchQuery} />
                 </label>
             </div>
             <label className="sp-radio-label" style={{ marginTop: 12 }}>
                 <input type="checkbox" checked={settings.autoCcSelf} onChange={(e) => update({ autoCcSelf: e.target.checked })} />
-                <HighlightMatch text="Always Cc myself" query={searchQuery} />
+                <HighlightMatch text={t('Always Cc myself')} query={searchQuery} />
             </label>
 
             {/* Undo send + autosave */}
             <h4 className="sp-section__title" style={{ fontSize: '1rem', marginTop: 20 }}>
-                <HighlightMatch text="Sending & drafts" query={searchQuery} />
+                <HighlightMatch text={t('Sending & drafts')} query={searchQuery} />
             </h4>
             <div className="sp-form-field" style={{ display: 'flex', gap: 24, flexWrap: 'wrap' }}>
                 <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-                    <span className="sp-section__hint">Undo send window (seconds, 0 = off)</span>
+                    <span className="sp-section__hint">{t('Undo send window (seconds, 0 = off)')}</span>
                     <input
                         type="number"
                         min={0}
@@ -3043,7 +3054,7 @@ function ComposeSettings({ accountId, searchQuery = '' }) {
                     />
                 </label>
                 <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-                    <span className="sp-section__hint">Auto-save drafts every (seconds, 0 = off)</span>
+                    <span className="sp-section__hint">{t('Auto-save drafts every (seconds, 0 = off)')}</span>
                     <input
                         type="number"
                         min={0}
@@ -3061,7 +3072,7 @@ function ComposeSettings({ accountId, searchQuery = '' }) {
                 </div>
             )}
             <button type="button" className="sp-save-btn" style={{ marginTop: 20 }} onClick={() => void persist().catch(() => {})} disabled={saving || !dirty}>
-                {saving ? 'Saving…' : 'Save'}
+                {saving ? t('Saving…') : t('Save')}
             </button>
         </div>
     )
@@ -3069,6 +3080,7 @@ function ComposeSettings({ accountId, searchQuery = '' }) {
 
 /* ─── Notifications settings panel ──────────────────────────────── */
 function NotificationSettings({ accountId, searchQuery = '' }) {
+    const { t } = useTranslation()
     const [settings, setSettings] = useState(() => getNotificationSettings(accountId))
     const [vipInput, setVipInput] = useState('')
     const [saving, setSaving] = useState(false)
@@ -3136,60 +3148,60 @@ function NotificationSettings({ accountId, searchQuery = '' }) {
 
     return (
         <div className="sp-section">
-            <h2 className="sp-section__title"><HighlightMatch text="Notifications" query={searchQuery} /></h2>
+            <h2 className="sp-section__title"><HighlightMatch text={t('Notifications')} query={searchQuery} /></h2>
             <p className="sp-section__desc">
-                <HighlightMatch text="Control native desktop notifications for new mail and the app badge." query={searchQuery} />
+                <HighlightMatch text={t('Control native desktop notifications for new mail and the app badge.')} query={searchQuery} />
             </p>
 
             <label className="sp-radio-label">
                 <input type="checkbox" checked={settings.enabled} onChange={(e) => update({ enabled: e.target.checked })} />
-                <HighlightMatch text="Enable desktop notifications" query={searchQuery} />
+                <HighlightMatch text={t('Enable desktop notifications')} query={searchQuery} />
             </label>
 
             {/* Sound + preview */}
             <h4 className="sp-section__title" style={{ fontSize: '1rem', marginTop: 20, opacity: disabled ? 0.5 : 1 }}>
-                <HighlightMatch text="Alerts" query={searchQuery} />
+                <HighlightMatch text={t('Alerts')} query={searchQuery} />
             </h4>
             <label className="sp-radio-label" style={{ opacity: disabled ? 0.5 : 1 }}>
                 <input type="checkbox" disabled={disabled} checked={settings.soundMode === 'default'} onChange={(e) => update({ soundMode: e.target.checked ? 'default' : 'none' })} />
-                <HighlightMatch text="Play a sound" query={searchQuery} />
+                <HighlightMatch text={t('Play a sound')} query={searchQuery} />
             </label>
             <label className="sp-radio-label" style={{ opacity: disabled ? 0.5 : 1 }}>
                 <input type="checkbox" disabled={disabled} checked={settings.showPreview} onChange={(e) => update({ showPreview: e.target.checked })} />
-                <HighlightMatch text="Show sender and subject in the notification" query={searchQuery} />
+                <HighlightMatch text={t('Show sender and subject in the notification')} query={searchQuery} />
             </label>
 
             {/* Do Not Disturb */}
             <h4 className="sp-section__title" style={{ fontSize: '1rem', marginTop: 20, opacity: disabled ? 0.5 : 1 }}>
-                <HighlightMatch text="Do Not Disturb" query={searchQuery} />
+                <HighlightMatch text={t('Do Not Disturb')} query={searchQuery} />
             </h4>
             <label className="sp-radio-label" style={{ opacity: disabled ? 0.5 : 1 }}>
                 <input type="checkbox" disabled={disabled} checked={settings.dndEnabled} onChange={(e) => update({ dndEnabled: e.target.checked })} />
-                <HighlightMatch text="Silence notifications during quiet hours" query={searchQuery} />
+                <HighlightMatch text={t('Silence notifications during quiet hours')} query={searchQuery} />
             </label>
             <div className="sp-form-field" style={{ display: 'flex', gap: 24, flexWrap: 'wrap', opacity: (disabled || !settings.dndEnabled) ? 0.5 : 1 }}>
                 <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-                    <span className="sp-section__hint">From</span>
+                    <span className="sp-section__hint">{t('From')}</span>
                     <input type="time" className="sp-font-select" disabled={disabled || !settings.dndEnabled} value={settings.quietStart} onChange={(e) => update({ quietStart: e.target.value })} />
                 </label>
                 <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-                    <span className="sp-section__hint">To</span>
+                    <span className="sp-section__hint">{t('To')}</span>
                     <input type="time" className="sp-font-select" disabled={disabled || !settings.dndEnabled} value={settings.quietEnd} onChange={(e) => update({ quietEnd: e.target.value })} />
                 </label>
             </div>
 
             {/* Sender filter */}
             <h4 className="sp-section__title" style={{ fontSize: '1rem', marginTop: 20, opacity: disabled ? 0.5 : 1 }}>
-                <HighlightMatch text="Which senders" query={searchQuery} />
+                <HighlightMatch text={t('Which senders')} query={searchQuery} />
             </h4>
             <div className="sp-radio-group sp-radio-group--stacked" style={{ opacity: disabled ? 0.5 : 1 }}>
                 <label className="sp-radio-label">
                     <input type="radio" name="senderMode" disabled={disabled} checked={settings.senderMode === 'all'} onChange={() => update({ senderMode: 'all' })} />
-                    <HighlightMatch text="Notify for all new mail" query={searchQuery} />
+                    <HighlightMatch text={t('Notify for all new mail')} query={searchQuery} />
                 </label>
                 <label className="sp-radio-label">
                     <input type="radio" name="senderMode" disabled={disabled} checked={settings.senderMode === 'vip'} onChange={() => update({ senderMode: 'vip' })} />
-                    <HighlightMatch text="Only from VIP senders" query={searchQuery} />
+                    <HighlightMatch text={t('Only from VIP senders')} query={searchQuery} />
                 </label>
             </div>
             {settings.senderMode === 'vip' && !disabled && (
@@ -3199,19 +3211,19 @@ function NotificationSettings({ accountId, searchQuery = '' }) {
                             type="email"
                             className="sp-font-select"
                             style={{ flex: 1 }}
-                            placeholder="name@example.com"
+                            placeholder={t('name@example.com')}
                             value={vipInput}
                             onChange={(e) => setVipInput(e.target.value)}
                             onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); addVip() } }}
                         />
-                        <button type="button" className="sp-save-btn" onClick={addVip} disabled={!vipInput.trim()}>Add</button>
+                        <button type="button" className="sp-save-btn" onClick={addVip} disabled={!vipInput.trim()}>{t('Add')}</button>
                     </div>
                     {settings.vipSenders.length > 0 && (
                         <ul style={{ listStyle: 'none', padding: 0, margin: '12px 0 0', display: 'flex', flexDirection: 'column', gap: 6 }}>
                             {settings.vipSenders.map((addr) => (
                                 <li key={addr} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
                                     <span>{addr}</span>
-                                    <button type="button" className="sp-save-btn" style={{ padding: '4px 10px' }} onClick={() => removeVip(addr)}>Remove</button>
+                                    <button type="button" className="sp-save-btn" style={{ padding: '4px 10px' }} onClick={() => removeVip(addr)}>{t('Remove')}</button>
                                 </li>
                             ))}
                         </ul>
@@ -3221,20 +3233,20 @@ function NotificationSettings({ accountId, searchQuery = '' }) {
 
             {/* Badge */}
             <h4 className="sp-section__title" style={{ fontSize: '1rem', marginTop: 20 }}>
-                <HighlightMatch text="App badge" query={searchQuery} />
+                <HighlightMatch text={t('App badge')} query={searchQuery} />
             </h4>
             <div className="sp-radio-group sp-radio-group--stacked">
                 <label className="sp-radio-label">
                     <input type="radio" name="badgeMode" checked={settings.badgeMode === 'unread'} onChange={() => update({ badgeMode: 'unread' })} />
-                    <HighlightMatch text="Show unread count" query={searchQuery} />
+                    <HighlightMatch text={t('Show unread count')} query={searchQuery} />
                 </label>
                 <label className="sp-radio-label">
                     <input type="radio" name="badgeMode" checked={settings.badgeMode === 'total'} onChange={() => update({ badgeMode: 'total' })} />
-                    <HighlightMatch text="Show total count" query={searchQuery} />
+                    <HighlightMatch text={t('Show total count')} query={searchQuery} />
                 </label>
                 <label className="sp-radio-label">
                     <input type="radio" name="badgeMode" checked={settings.badgeMode === 'off'} onChange={() => update({ badgeMode: 'off' })} />
-                    <HighlightMatch text="Hide the badge" query={searchQuery} />
+                    <HighlightMatch text={t('Hide the badge')} query={searchQuery} />
                 </label>
             </div>
 
@@ -3244,7 +3256,7 @@ function NotificationSettings({ accountId, searchQuery = '' }) {
                 </div>
             )}
             <button type="button" className="sp-save-btn" style={{ marginTop: 20 }} onClick={() => void persist().catch(() => {})} disabled={saving || !dirty}>
-                {saving ? 'Saving…' : 'Save'}
+                {saving ? t('Saving…') : t('Save')}
             </button>
         </div>
     )
@@ -3252,6 +3264,7 @@ function NotificationSettings({ accountId, searchQuery = '' }) {
 
 /* ─── General / Behavior settings panel ────────────────────────── */
 function GeneralBehaviorSettings({ searchQuery = '' }) {
+    const { t } = useTranslation()
     const [settings, setSettings] = useState(() => getGeneralSettings())
     const [launchAtLogin, setLaunchAtLogin] = useState(false)
     const [launchLoading, setLaunchLoading] = useState(true)
@@ -3329,16 +3342,16 @@ function GeneralBehaviorSettings({ searchQuery = '' }) {
 
     return (
         <div className="sp-section">
-            <h2 className="sp-section__title"><HighlightMatch text="Behavior & Startup" query={searchQuery} /></h2>
+            <h2 className="sp-section__title"><HighlightMatch text={t('Behavior & Startup')} query={searchQuery} /></h2>
             <p className="sp-section__desc">
-                <HighlightMatch text="Control how the application starts and closes." query={searchQuery} />
+                <HighlightMatch text={t('Control how the application starts and closes.')} query={searchQuery} />
             </p>
 
             {/* Launch at login */}
             <div className="sp-toggle-row">
                 <div className="sp-toggle-row__info">
-                    <span className="sp-toggle-row__label"><HighlightMatch text="Launch at login" query={searchQuery} /></span>
-                    <span className="sp-toggle-row__sub"><HighlightMatch text="Start guvercin automatically when you log in" query={searchQuery} /></span>
+                    <span className="sp-toggle-row__label"><HighlightMatch text={t('Launch at login')} query={searchQuery} /></span>
+                    <span className="sp-toggle-row__sub"><HighlightMatch text={t('Start guvercin automatically when you log in')} query={searchQuery} /></span>
                 </div>
                 {launchLoading ? (
                     <div className="sp-spinner" style={{ width: 24, height: 24 }} />
@@ -3358,8 +3371,8 @@ function GeneralBehaviorSettings({ searchQuery = '' }) {
             {/* Updates */}
             <div className="sp-toggle-row">
                 <div className="sp-toggle-row__info">
-                    <span className="sp-toggle-row__label"><HighlightMatch text="Check for updates automatically" query={searchQuery} /></span>
-                    <span className="sp-toggle-row__sub"><HighlightMatch text="Once a day, guvercin asks GitHub whether a newer release exists. Nothing else is sent." query={searchQuery} /></span>
+                    <span className="sp-toggle-row__label"><HighlightMatch text={t('Check for updates automatically')} query={searchQuery} /></span>
+                    <span className="sp-toggle-row__sub"><HighlightMatch text={t('Once a day, guvercin asks GitHub whether a newer release exists. Nothing else is sent.')} query={searchQuery} /></span>
                 </div>
                 <button
                     type="button"
@@ -3372,7 +3385,7 @@ function GeneralBehaviorSettings({ searchQuery = '' }) {
                 </button>
             </div>
             <button type="button" className="sp-save-btn" style={{ marginTop: 8 }} onClick={() => void handleCheckNow()}>
-                Check now
+                {t('Check now')}
             </button>
             {updateCheck && (
                 <div className={`sp-form-message sp-form-message--${updateCheck.type}`} style={{ marginTop: 8 }}>
@@ -3384,21 +3397,21 @@ function GeneralBehaviorSettings({ searchQuery = '' }) {
 
             {/* Close action */}
             <h4 className="sp-section__title" style={{ fontSize: '1rem', marginTop: 8 }}>
-                <HighlightMatch text="When closing the window" query={searchQuery} />
+                <HighlightMatch text={t('When closing the window')} query={searchQuery} />
             </h4>
             <div className="sp-radio-group sp-radio-group--stacked">
                 <label className="sp-radio-label">
                     <input type="radio" name="closeAction" checked={settings.closeAction === 'tray'} onChange={() => update({ closeAction: 'tray' })} />
                     <span>
-                        <HighlightMatch text="Minimize to tray" query={searchQuery} />
-                        <div className="sp-section__hint">App continues running in background</div>
+                        <HighlightMatch text={t('Minimize to tray')} query={searchQuery} />
+                        <div className="sp-section__hint">{t('App continues running in background')}</div>
                     </span>
                 </label>
                 <label className="sp-radio-label">
                     <input type="radio" name="closeAction" checked={settings.closeAction === 'quit'} onChange={() => update({ closeAction: 'quit' })} />
                     <span>
-                        <HighlightMatch text="Quit the application" query={searchQuery} />
-                        <div className="sp-section__hint">App completely closes</div>
+                        <HighlightMatch text={t('Quit the application')} query={searchQuery} />
+                        <div className="sp-section__hint">{t('App completely closes')}</div>
                     </span>
                 </label>
             </div>
@@ -3409,7 +3422,7 @@ function GeneralBehaviorSettings({ searchQuery = '' }) {
                 </div>
             )}
             <button type="button" className="sp-save-btn" style={{ marginTop: 20 }} onClick={() => void persist().catch(() => {})} disabled={saving || !dirty}>
-                {saving ? 'Saving…' : 'Save'}
+                {saving ? t('Saving…') : t('Save')}
             </button>
         </div>
     )
@@ -3417,6 +3430,7 @@ function GeneralBehaviorSettings({ searchQuery = '' }) {
 
 /* ─── Language settings panel ──────────────────────────────────── */
 function LanguageSettings({ searchQuery = '' }) {
+    const { t } = useTranslation()
     const [language, setLanguage] = useState(() => localStorage.getItem('temp_language') || localStorage.getItem('language') || 'en')
     const [saving, setSaving] = useState(false)
     const [message, setMessage] = useState(null)
@@ -3453,13 +3467,13 @@ function LanguageSettings({ searchQuery = '' }) {
 
     return (
         <div className="sp-section">
-            <h2 className="sp-section__title"><HighlightMatch text="Language" query={searchQuery} /></h2>
+            <h2 className="sp-section__title"><HighlightMatch text={t('Language')} query={searchQuery} /></h2>
             <p className="sp-section__desc">
-                <HighlightMatch text="Choose the language for the user interface." query={searchQuery} />
+                <HighlightMatch text={t('Choose the language for the user interface.')} query={searchQuery} />
             </p>
 
             <div className="sp-form-field">
-                <label htmlFor="sp-language-select"><HighlightMatch text="Interface language" query={searchQuery} /></label>
+                <label htmlFor="sp-language-select"><HighlightMatch text={t('Interface language')} query={searchQuery} /></label>
                 <select
                     id="sp-language-select"
                     className="sp-font-select"
@@ -3473,7 +3487,7 @@ function LanguageSettings({ searchQuery = '' }) {
                     ))}
                 </select>
                 <p className="sp-section__hint">
-                    <HighlightMatch text="The interface will reload after saving." query={searchQuery} />
+                    <HighlightMatch text={t('The interface will reload after saving.')} query={searchQuery} />
                 </p>
             </div>
 
@@ -3483,7 +3497,7 @@ function LanguageSettings({ searchQuery = '' }) {
                 </div>
             )}
             <button type="button" className="sp-save-btn" style={{ marginTop: 20 }} onClick={() => void persist().catch(() => {})} disabled={saving || !dirty}>
-                {saving ? 'Saving…' : 'Save'}
+                {saving ? t('Saving…') : t('Save')}
             </button>
         </div>
     )
@@ -3491,6 +3505,7 @@ function LanguageSettings({ searchQuery = '' }) {
 
 /* ─── Auto-sync settings panel ────────────────────────────────── */
 function SyncSettings({ searchQuery = '' }) {
+    const { t } = useTranslation()
     const [settings, setSettings] = useState(() => getGeneralSettings())
     const [saving, setSaving] = useState(false)
     const [message, setMessage] = useState(null)
@@ -3541,13 +3556,13 @@ function SyncSettings({ searchQuery = '' }) {
 
     return (
         <div className="sp-section">
-            <h2 className="sp-section__title"><HighlightMatch text="Auto-sync" query={searchQuery} /></h2>
+            <h2 className="sp-section__title"><HighlightMatch text={t('Auto-sync')} query={searchQuery} /></h2>
             <p className="sp-section__desc">
-                <HighlightMatch text="Set the polling interval for background mail sync. Accounts that support push updates may sync sooner." query={searchQuery} />
+                <HighlightMatch text={t('Set the polling interval for background mail sync. Accounts that support push updates may sync sooner.')} query={searchQuery} />
             </p>
 
             <div className="sp-form-field">
-                <label htmlFor="sp-sync-interval"><HighlightMatch text="Sync interval (minutes)" query={searchQuery} /></label>
+                <label htmlFor="sp-sync-interval"><HighlightMatch text={t('Sync interval (minutes)')} query={searchQuery} /></label>
                 <input
                     id="sp-sync-interval"
                     type="number"
@@ -3560,7 +3575,7 @@ function SyncSettings({ searchQuery = '' }) {
                 />
                 <p className="sp-section__hint">
                     {settings.autoSyncInterval === 0 ? (
-                        <HighlightMatch text="Auto-sync is disabled." query={searchQuery} />
+                        <HighlightMatch text={t('Auto-sync is disabled.')} query={searchQuery} />
                     ) : (
                         <HighlightMatch text={`Mailboxes are polled every ${settings.autoSyncInterval} minutes.`} query={searchQuery} />
                     )}
@@ -3570,9 +3585,9 @@ function SyncSettings({ searchQuery = '' }) {
             <label className="sp-radio-label" style={{ marginTop: 16 }}>
                 <input type="checkbox" checked={settings.showSyncNotifications} onChange={(e) => update({ showSyncNotifications: e.target.checked })} />
                 <span>
-                    <HighlightMatch text="Show sync notifications" query={searchQuery} />
+                    <HighlightMatch text={t('Show sync notifications')} query={searchQuery} />
                     <div className="sp-section__hint">
-                        <HighlightMatch text="Get notified when a mailbox download starts or ends while the app is in the background." query={searchQuery} />
+                        <HighlightMatch text={t('Get notified when a mailbox download starts or ends while the app is in the background.')} query={searchQuery} />
                     </div>
                 </span>
             </label>
@@ -3583,7 +3598,7 @@ function SyncSettings({ searchQuery = '' }) {
                 </div>
             )}
             <button type="button" className="sp-save-btn" style={{ marginTop: 20 }} onClick={() => void persist().catch(() => {})} disabled={saving || !dirty}>
-                {saving ? 'Saving…' : 'Save'}
+                {saving ? t('Saving…') : t('Save')}
             </button>
         </div>
     )
@@ -3591,6 +3606,7 @@ function SyncSettings({ searchQuery = '' }) {
 
 /* ─── Keyboard Shortcuts settings panel ────────────────────────── */
 function ShortcutRow({ shortcut, searchQuery, recording, onRecordStart, onRecordKey, onRecordCancel, onToggle, onReset }) {
+    const { t } = useTranslation()
     const conflictId = recording ? null : (shortcut.keys ? findConflict(shortcut.keys, shortcut.id) : null)
 
     return (
@@ -3603,10 +3619,10 @@ function ShortcutRow({ shortcut, searchQuery, recording, onRecordStart, onRecord
                 />
             </label>
             <span className="sp-shortcut-row__label">
-                <HighlightMatch text={shortcut.label} query={searchQuery} />
+                <HighlightMatch text={t(shortcut.label)} query={searchQuery} />
                 {conflictId && (
-                    <span className="sp-shortcut-row__conflict" title="This combo is also bound to another enabled shortcut">
-                        ⚠ conflict
+                    <span className="sp-shortcut-row__conflict" title={t('This combo is also bound to another enabled shortcut')}>
+                        {t('⚠ conflict')}
                     </span>
                 )}
             </span>
@@ -3618,14 +3634,14 @@ function ShortcutRow({ shortcut, searchQuery, recording, onRecordStart, onRecord
                 onBlur={() => recording && onRecordCancel()}
             >
                 {recording
-                    ? 'Press keys…'
-                    : (shortcut.keys ? <kbd className="sp-shortcut-kbd">{formatCombo(shortcut.keys)}</kbd> : <span className="sp-shortcut-row__unset">Not set</span>)}
+                    ? t('Press keys…')
+                    : (shortcut.keys ? <kbd className="sp-shortcut-kbd">{formatCombo(shortcut.keys)}</kbd> : <span className="sp-shortcut-row__unset">{t('Not set')}</span>)}
             </button>
             {shortcut.isCustom && (
                 <button
                     type="button"
                     className="sp-shortcut-row__reset"
-                    title="Reset to default"
+                    title={t('Reset to default')}
                     onClick={() => onReset(shortcut.id)}
                 >
                     ↺
@@ -3636,6 +3652,7 @@ function ShortcutRow({ shortcut, searchQuery, recording, onRecordStart, onRecord
 }
 
 function KeyboardShortcutsSettings({ searchQuery = '' }) {
+    const { t } = useTranslation()
     const [shortcuts, setShortcuts] = useState(() => getShortcuts())
     const [recordingId, setRecordingId] = useState(null)
 
@@ -3692,10 +3709,10 @@ function KeyboardShortcutsSettings({ searchQuery = '' }) {
 
     return (
         <div className="sp-section">
-            <h2 className="sp-section__title"><HighlightMatch text="Keyboard Shortcuts" query={searchQuery} /></h2>
+            <h2 className="sp-section__title"><HighlightMatch text={t('Keyboard Shortcuts')} query={searchQuery} /></h2>
             <p className="sp-section__desc">
                 <HighlightMatch
-                    text="Customize keyboard shortcuts for every action. Toggle a shortcut on or off, click its combo to record a new one, or reset it to the default. Enabled common shortcuts use conventional bindings out of the box."
+                    text={t('Customize keyboard shortcuts for every action. Toggle a shortcut on or off, click its combo to record a new one, or reset it to the default. Enabled common shortcuts use conventional bindings out of the box.')}
                     query={searchQuery}
                 />
             </p>
@@ -3704,7 +3721,7 @@ function KeyboardShortcutsSettings({ searchQuery = '' }) {
                 {groups.map((group) => (
                     <div key={group.id} className="sp-shortcut-group">
                         <h4 className="sp-shortcut-group__title">
-                            <HighlightMatch text={group.label} query={searchQuery} />
+                            <HighlightMatch text={t(group.label)} query={searchQuery} />
                         </h4>
                         {group.items.map((shortcut) => (
                             <ShortcutRow
@@ -3722,12 +3739,12 @@ function KeyboardShortcutsSettings({ searchQuery = '' }) {
                     </div>
                 ))}
                 {groups.length === 0 && (
-                    <p className="sp-section__hint">No shortcuts match your search.</p>
+                    <p className="sp-section__hint">{t('No shortcuts match your search.')}</p>
                 )}
             </div>
 
             <p className="sp-section__hint" style={{ marginTop: 16 }}>
-                While recording, press Esc to cancel or Backspace to clear the binding.
+                {t('While recording, press Esc to cancel or Backspace to clear the binding.')}
             </p>
 
             <button
@@ -3736,7 +3753,7 @@ function KeyboardShortcutsSettings({ searchQuery = '' }) {
                 style={{ marginTop: 16 }}
                 onClick={handleResetAll}
             >
-                Reset all to defaults
+                {t('Reset all to defaults')}
             </button>
         </div>
     )
@@ -3744,6 +3761,7 @@ function KeyboardShortcutsSettings({ searchQuery = '' }) {
 
 /* ─── Remote Images settings panel ─────────────────────────────── */
 function RemoteImagesSettings({ accountId, searchQuery = '' }) {
+    const { t } = useTranslation()
     const [settings, setSettings] = useState(() => getUIPreferences(accountId))
     const [saving, setSaving] = useState(false)
     const [message, setMessage] = useState(null)
@@ -3792,31 +3810,31 @@ function RemoteImagesSettings({ accountId, searchQuery = '' }) {
 
     return (
         <div className="sp-section">
-            <h2 className="sp-section__title"><HighlightMatch text="Remote Images" query={searchQuery} /></h2>
+            <h2 className="sp-section__title"><HighlightMatch text={t('Remote Images')} query={searchQuery} /></h2>
             <p className="sp-section__desc">
-                <HighlightMatch text="Control how external images in emails are handled for privacy and security." query={searchQuery} />
+                <HighlightMatch text={t('Control how external images in emails are handled for privacy and security.')} query={searchQuery} />
             </p>
 
             <div className="sp-radio-group sp-radio-group--stacked">
                 <label className="sp-radio-label">
                     <input type="radio" name="remoteImageMode" checked={settings.remoteImageMode === 'auto'} onChange={() => update({ remoteImageMode: 'auto' })} />
                     <span>
-                        <HighlightMatch text="Always load remote images" query={searchQuery} />
-                        <div className="sp-section__hint">Images load automatically (less private)</div>
+                        <HighlightMatch text={t('Always load remote images')} query={searchQuery} />
+                        <div className="sp-section__hint">{t('Images load automatically (less private)')}</div>
                     </span>
                 </label>
                 <label className="sp-radio-label">
                     <input type="radio" name="remoteImageMode" checked={settings.remoteImageMode === 'block'} onChange={() => update({ remoteImageMode: 'block' })} />
                     <span>
-                        <HighlightMatch text="Block all remote images" query={searchQuery} />
-                        <div className="sp-section__hint">Protects privacy, may affect email appearance</div>
+                        <HighlightMatch text={t('Block all remote images')} query={searchQuery} />
+                        <div className="sp-section__hint">{t('Protects privacy, may affect email appearance')}</div>
                     </span>
                 </label>
                 <label className="sp-radio-label">
                     <input type="radio" name="remoteImageMode" checked={settings.remoteImageMode === 'prompt'} onChange={() => update({ remoteImageMode: 'prompt' })} />
                     <span>
-                        <HighlightMatch text="Ask for each email" query={searchQuery} />
-                        <div className="sp-section__hint">You decide for each message</div>
+                        <HighlightMatch text={t('Ask for each email')} query={searchQuery} />
+                        <div className="sp-section__hint">{t('You decide for each message')}</div>
                     </span>
                 </label>
             </div>
@@ -3827,7 +3845,7 @@ function RemoteImagesSettings({ accountId, searchQuery = '' }) {
                 </div>
             )}
             <button type="button" className="sp-save-btn" style={{ marginTop: 20 }} onClick={() => void persist().catch(() => {})} disabled={saving || !dirty}>
-                {saving ? 'Saving…' : 'Save'}
+                {saving ? t('Saving…') : t('Save')}
             </button>
         </div>
     )
@@ -3919,6 +3937,7 @@ function SpamFilterSettings({ accountId, searchQuery }) {
 
 /* ─── Mark as Read settings panel ───────────────────────────────── */
 function ReadBehaviorSettings({ accountId, searchQuery = '' }) {
+    const { t } = useTranslation()
     const [settings, setSettings] = useState(() => getUIPreferences(accountId))
     const [saving, setSaving] = useState(false)
     const [message, setMessage] = useState(null)
@@ -3967,13 +3986,13 @@ function ReadBehaviorSettings({ accountId, searchQuery = '' }) {
 
     return (
         <div className="sp-section">
-            <h2 className="sp-section__title"><HighlightMatch text="Mark as Read" query={searchQuery} /></h2>
+            <h2 className="sp-section__title"><HighlightMatch text={t('Mark as Read')} query={searchQuery} /></h2>
             <p className="sp-section__desc">
-                <HighlightMatch text="Control when emails are automatically marked as read." query={searchQuery} />
+                <HighlightMatch text={t('Control when emails are automatically marked as read.')} query={searchQuery} />
             </p>
 
             <div className="sp-form-field">
-                <label htmlFor="sp-read-delay"><HighlightMatch text="Mark as read after opening (seconds)" query={searchQuery} /></label>
+                <label htmlFor="sp-read-delay"><HighlightMatch text={t('Mark as read after opening (seconds)')} query={searchQuery} /></label>
                 <input
                     id="sp-read-delay"
                     type="number"
@@ -3986,7 +4005,7 @@ function ReadBehaviorSettings({ accountId, searchQuery = '' }) {
                 />
                 <p className="sp-section__hint">
                     {settings.markAsReadDelaySeconds === 0 ? (
-                        <HighlightMatch text="Emails are marked read immediately when opened." query={searchQuery} />
+                        <HighlightMatch text={t('Emails are marked read immediately when opened.')} query={searchQuery} />
                     ) : (
                         <HighlightMatch text={`Emails are marked read after ${settings.markAsReadDelaySeconds} seconds.`} query={searchQuery} />
                     )}
@@ -3999,7 +4018,7 @@ function ReadBehaviorSettings({ accountId, searchQuery = '' }) {
                 </div>
             )}
             <button type="button" className="sp-save-btn" style={{ marginTop: 20 }} onClick={() => void persist().catch(() => {})} disabled={saving || !dirty}>
-                {saving ? 'Saving…' : 'Save'}
+                {saving ? t('Saving…') : t('Save')}
             </button>
         </div>
     )
@@ -4007,6 +4026,7 @@ function ReadBehaviorSettings({ accountId, searchQuery = '' }) {
 
 /* ─── List Display settings panel ──────────────────────────────── */
 function ListDisplaySettings({ accountId, searchQuery = '' }) {
+    const { t } = useTranslation()
     const [settings, setSettings] = useState(() => getUIPreferences(accountId))
     const [saving, setSaving] = useState(false)
     const [message, setMessage] = useState(null)
@@ -4055,47 +4075,47 @@ function ListDisplaySettings({ accountId, searchQuery = '' }) {
 
     return (
         <div className="sp-section">
-            <h2 className="sp-section__title"><HighlightMatch text="Message List & Preview" query={searchQuery} /></h2>
+            <h2 className="sp-section__title"><HighlightMatch text={t('Message List & Preview')} query={searchQuery} /></h2>
             <p className="sp-section__desc">
-                <HighlightMatch text="Customize how the message list and preview panel appear." query={searchQuery} />
+                <HighlightMatch text={t('Customize how the message list and preview panel appear.')} query={searchQuery} />
             </p>
 
             <h4 className="sp-section__title" style={{ fontSize: '1rem', marginTop: 8 }}>
-                <HighlightMatch text="Message list density" query={searchQuery} />
+                <HighlightMatch text={t('Message list density')} query={searchQuery} />
             </h4>
             <div className="sp-radio-group sp-radio-group--stacked">
                 <label className="sp-radio-label">
                     <input type="radio" name="listDensity" checked={settings.messageListDensity === 'normal'} onChange={() => update({ messageListDensity: 'normal' })} />
                     <span>
-                        <HighlightMatch text="Normal" query={searchQuery} />
-                        <div className="sp-section__hint">More comfortable spacing</div>
+                        <HighlightMatch text={t('Normal')} query={searchQuery} />
+                        <div className="sp-section__hint">{t('More comfortable spacing')}</div>
                     </span>
                 </label>
                 <label className="sp-radio-label">
                     <input type="radio" name="listDensity" checked={settings.messageListDensity === 'compact'} onChange={() => update({ messageListDensity: 'compact' })} />
                     <span>
-                        <HighlightMatch text="Compact" query={searchQuery} />
-                        <div className="sp-section__hint">More messages visible at once</div>
+                        <HighlightMatch text={t('Compact')} query={searchQuery} />
+                        <div className="sp-section__hint">{t('More messages visible at once')}</div>
                     </span>
                 </label>
             </div>
 
             <h4 className="sp-section__title" style={{ fontSize: '1rem', marginTop: 20 }}>
-                <HighlightMatch text="Preview panel position" query={searchQuery} />
+                <HighlightMatch text={t('Preview panel position')} query={searchQuery} />
             </h4>
             <div className="sp-radio-group sp-radio-group--stacked">
                 <label className="sp-radio-label">
                     <input type="radio" name="previewPos" checked={settings.previewPanelPosition === 'right'} onChange={() => update({ previewPanelPosition: 'right' })} />
                     <span>
-                        <HighlightMatch text="On the right" query={searchQuery} />
-                        <div className="sp-section__hint">Wide layout, list on left</div>
+                        <HighlightMatch text={t('On the right')} query={searchQuery} />
+                        <div className="sp-section__hint">{t('Wide layout, list on left')}</div>
                     </span>
                 </label>
                 <label className="sp-radio-label">
                     <input type="radio" name="previewPos" checked={settings.previewPanelPosition === 'bottom'} onChange={() => update({ previewPanelPosition: 'bottom' })} />
                     <span>
-                        <HighlightMatch text="At the bottom" query={searchQuery} />
-                        <div className="sp-section__hint">Tall layout, list on top</div>
+                        <HighlightMatch text={t('At the bottom')} query={searchQuery} />
+                        <div className="sp-section__hint">{t('Tall layout, list on top')}</div>
                     </span>
                 </label>
             </div>
@@ -4106,7 +4126,7 @@ function ListDisplaySettings({ accountId, searchQuery = '' }) {
                 </div>
             )}
             <button type="button" className="sp-save-btn" style={{ marginTop: 20 }} onClick={() => void persist().catch(() => {})} disabled={saving || !dirty}>
-                {saving ? 'Saving…' : 'Save'}
+                {saving ? t('Saving…') : t('Save')}
             </button>
         </div>
     )
@@ -4114,6 +4134,7 @@ function ListDisplaySettings({ accountId, searchQuery = '' }) {
 
 /* ─── Thread View settings panel ───────────────────────────────── */
 function ThreadViewSettings({ accountId, searchQuery = '' }) {
+    const { t } = useTranslation()
     const [settings, setSettings] = useState(() => getUIPreferences(accountId))
     const [saving, setSaving] = useState(false)
     const [message, setMessage] = useState(null)
@@ -4162,16 +4183,16 @@ function ThreadViewSettings({ accountId, searchQuery = '' }) {
 
     return (
         <div className="sp-section">
-            <h2 className="sp-section__title"><HighlightMatch text="Conversation View" query={searchQuery} /></h2>
+            <h2 className="sp-section__title"><HighlightMatch text={t('Conversation View')} query={searchQuery} /></h2>
             <p className="sp-section__desc">
-                <HighlightMatch text="Group related messages into conversations to see the full discussion thread." query={searchQuery} />
+                <HighlightMatch text={t('Group related messages into conversations to see the full discussion thread.')} query={searchQuery} />
             </p>
 
             <label className="sp-radio-label">
                 <input type="checkbox" checked={settings.threadViewEnabled} onChange={(e) => update({ threadViewEnabled: e.target.checked })} />
                 <span>
-                    <HighlightMatch text="Enable conversation view" query={searchQuery} />
-                    <div className="sp-section__hint">Messages with the same subject are grouped together</div>
+                    <HighlightMatch text={t('Enable conversation view')} query={searchQuery} />
+                    <div className="sp-section__hint">{t('Messages with the same subject are grouped together')}</div>
                 </span>
             </label>
 
@@ -4181,13 +4202,14 @@ function ThreadViewSettings({ accountId, searchQuery = '' }) {
                 </div>
             )}
             <button type="button" className="sp-save-btn" style={{ marginTop: 20 }} onClick={() => void persist().catch(() => {})} disabled={saving || !dirty}>
-                {saving ? 'Saving…' : 'Save'}
+                {saving ? t('Saving…') : t('Save')}
             </button>
         </div>
     )
 }
 
 function AccountsSettings({ accountId, searchQuery = '' }) {
+    const { t } = useTranslation()
     const navigate = useNavigate()
     const [accounts, setAccounts] = useState([])
     const [loading, setLoading] = useState(true)
@@ -4272,9 +4294,9 @@ function AccountsSettings({ accountId, searchQuery = '' }) {
 
     return (
         <div className="sp-section">
-            <h2 className="sp-section__title"><HighlightMatch text="Accounts" query={searchQuery} /></h2>
+            <h2 className="sp-section__title"><HighlightMatch text={t('Accounts')} query={searchQuery} /></h2>
             <p className="sp-section__desc">
-                Manage the mail accounts registered in guvercin — switch between them, sign out, add another, or remove an account and its local data.
+                {t('Manage the mail accounts registered in guvercin — switch between them, sign out, add another, or remove an account and its local data.')}
             </p>
 
             {loading ? (
@@ -4282,10 +4304,10 @@ function AccountsSettings({ accountId, searchQuery = '' }) {
             ) : error ? (
                 <div className="sp-form-message sp-form-message--error">
                     {error}{' '}
-                    <button type="button" className="sp-ghost-btn" onClick={load}>Try again</button>
+                    <button type="button" className="sp-ghost-btn" onClick={load}>{t('Try again')}</button>
                 </div>
             ) : accounts.length === 0 ? (
-                <p className="sp-section__desc">No accounts found.</p>
+                <p className="sp-section__desc">{t('No accounts found.')}</p>
             ) : (
                 <div className="sp-accounts-list">
                     {accounts.map((a) => (
@@ -4300,8 +4322,8 @@ function AccountsSettings({ accountId, searchQuery = '' }) {
                                 <span className="sp-account-name">{a.display_name || a.email_address}</span>
                                 <span className="sp-account-email">{a.email_address}</span>
                                 <span className="sp-account-meta">
-                                    <span className="sp-badge">{isGmail(a) ? 'Gmail' : 'IMAP'}</span>
-                                    {isCurrent(a) && <span className="sp-badge sp-badge--recommended">Current</span>}
+                                    <span className="sp-badge">{isGmail(a) ? t('Gmail') : t('IMAP')}</span>
+                                    {isCurrent(a) && <span className="sp-badge sp-badge--recommended">{t('Current')}</span>}
                                 </span>
                             </button>
                             <button
@@ -4309,7 +4331,7 @@ function AccountsSettings({ accountId, searchQuery = '' }) {
                                 className="sp-ghost-btn sp-account-delete"
                                 onClick={() => openDelete(a)}
                             >
-                                Delete
+                                {t('Delete')}
                             </button>
                         </div>
                     ))}
@@ -4317,8 +4339,8 @@ function AccountsSettings({ accountId, searchQuery = '' }) {
             )}
 
             <div className="sp-accounts-actions">
-                <button type="button" className="sp-save-btn" onClick={handleAdd}>Add account</button>
-                <button type="button" className="sp-ghost-btn" onClick={handleLogout}>Log out</button>
+                <button type="button" className="sp-save-btn" onClick={handleAdd}>{t('Add account')}</button>
+                <button type="button" className="sp-ghost-btn" onClick={handleLogout}>{t('Log out')}</button>
             </div>
 
             {deleteCandidate && (
@@ -4329,13 +4351,13 @@ function AccountsSettings({ accountId, searchQuery = '' }) {
                         onSubmit={confirmDelete}
                     >
                         <div className="sp-confirm-box__body">
-                            <h3 className="sp-confirm-box__title">Delete account</h3>
+                            <h3 className="sp-confirm-box__title">{t('Delete account')}</h3>
                             <p className="sp-confirm-box__desc">
-                                This permanently erases all local data for <strong>{deleteCandidate.email_address}</strong> from this computer. This action cannot be undone.
+                                {t('This permanently erases all local data for')} <strong>{deleteCandidate.email_address}</strong> {t('from this computer. This action cannot be undone.')}
                             </p>
                             {!isGmail(deleteCandidate) && (
                                 <div className="sp-form-field" style={{ marginTop: 8 }}>
-                                    <label htmlFor="sp-del-pwd">Enter the account password to confirm:</label>
+                                    <label htmlFor="sp-del-pwd">{t('Enter the account password to confirm:')}</label>
                                     <input
                                         id="sp-del-pwd"
                                         type="password"
@@ -4352,10 +4374,10 @@ function AccountsSettings({ accountId, searchQuery = '' }) {
                         </div>
                         <div className="sp-confirm-box__actions">
                             <button type="button" className="sp-ghost-btn" onClick={closeDelete} disabled={isDeleting}>
-                                Cancel
+                                {t('Cancel')}
                             </button>
                             <button type="submit" className="sp-confirm-btn sp-confirm-btn--danger" disabled={isDeleting}>
-                                {isDeleting ? 'Deleting…' : 'Delete account'}
+                                {isDeleting ? t('Deleting…') : t('Delete account')}
                             </button>
                         </div>
                     </form>
@@ -4373,6 +4395,7 @@ function AccountsSettings({ accountId, searchQuery = '' }) {
  * means a reinstall picks up the existing accounts and cached mail.
  */
 function UninstallSettings({ searchQuery = '' }) {
+    const { t } = useTranslation()
     const [showConfirm, setShowConfirm] = useState(false)
     const [deleteData, setDeleteData] = useState(false)
     const [busy, setBusy] = useState(false)
@@ -4426,10 +4449,10 @@ function UninstallSettings({ searchQuery = '' }) {
 
     return (
         <div className="sp-section">
-            <h2 className="sp-section__title"><HighlightMatch text="Uninstall" query={searchQuery} /></h2>
+            <h2 className="sp-section__title"><HighlightMatch text={t('Uninstall')} query={searchQuery} /></h2>
             <p className="sp-section__desc">
                 <HighlightMatch
-                    text="Removes guvercin from this computer. You choose separately whether your local data — accounts, cached mail and settings — is erased or kept for a future reinstall."
+                    text={t('Removes guvercin from this computer. You choose separately whether your local data — accounts, cached mail and settings — is erased or kept for a future reinstall.')}
                     query={searchQuery}
                 />
             </p>
@@ -4441,11 +4464,11 @@ function UninstallSettings({ searchQuery = '' }) {
                     onClick={openConfirm}
                     disabled={busy || !isTauri}
                 >
-                    {busy ? 'Uninstalling…' : 'Uninstall guvercin'}
+                    {busy ? t('Uninstalling…') : t('Uninstall guvercin')}
                 </button>
             </div>
             {!isTauri && (
-                <p className="sp-section__desc">Uninstalling is only available in the desktop app.</p>
+                <p className="sp-section__desc">{t('Uninstalling is only available in the desktop app.')}</p>
             )}
 
             {showConfirm && (
@@ -4455,9 +4478,9 @@ function UninstallSettings({ searchQuery = '' }) {
                         onClick={(e) => e.stopPropagation()}
                     >
                         <div className="sp-confirm-box__body">
-                            <h3 className="sp-confirm-box__title">Uninstall guvercin</h3>
+                            <h3 className="sp-confirm-box__title">{t('Uninstall guvercin')}</h3>
                             <p className="sp-confirm-box__desc">
-                                The application will be removed from this computer and guvercin will close.
+                                {t('The application will be removed from this computer and guvercin will close.')}
                             </p>
 
                             <label className="sp-radio-label" style={{ marginTop: 12 }}>
@@ -4466,12 +4489,12 @@ function UninstallSettings({ searchQuery = '' }) {
                                     checked={deleteData}
                                     onChange={(e) => setDeleteData(e.target.checked)}
                                 />
-                                Also delete all my local data (accounts, cached mail, settings)
+                                {t('Also delete all my local data (accounts, cached mail, settings)')}
                             </label>
                             <p className="sp-section__desc" style={{ marginTop: 8 }}>
                                 {deleteData
-                                    ? 'Your local data will be permanently erased. This cannot be undone.'
-                                    : 'Your local data stays on this computer, so reinstalling restores your accounts and cached mail.'}
+                                    ? t('Your local data will be permanently erased. This cannot be undone.')
+                                    : t('Your local data stays on this computer, so reinstalling restores your accounts and cached mail.')}
                             </p>
 
                             {deleteData && dataPaths.length > 0 && (
@@ -4482,7 +4505,7 @@ function UninstallSettings({ searchQuery = '' }) {
 
                             {appPath && (
                                 <p className="sp-section__desc" style={{ marginTop: 8 }}>
-                                    Installed at <code>{appPath}</code>
+                                    {t('Installed at')} <code>{appPath}</code>
                                 </p>
                             )}
 
@@ -4506,7 +4529,7 @@ function UninstallSettings({ searchQuery = '' }) {
                                 onClick={() => setShowConfirm(false)}
                                 disabled={busy}
                             >
-                                Cancel
+                                {t('Cancel')}
                             </button>
                             <button
                                 type="button"
@@ -4514,7 +4537,7 @@ function UninstallSettings({ searchQuery = '' }) {
                                 onClick={confirmUninstall}
                                 disabled={busy}
                             >
-                                {busy ? 'Uninstalling…' : deleteData ? 'Uninstall and delete data' : 'Uninstall, keep data'}
+                                {busy ? t('Uninstalling…') : deleteData ? t('Uninstall and delete data') : t('Uninstall, keep data')}
                             </button>
                         </div>
                     </div>
@@ -4939,12 +4962,12 @@ function SettingsPage(props) {
                 {/* ── Sidebar ── */}
                 <aside className="sp-sidebar">
                     <div className="sp-sidebar__header">
-                        <span className="sp-sidebar__title">Settings</span>
+                        <span className="sp-sidebar__title">{t('Settings')}</span>
                         <button
                             type="button"
                             className="sp-close-btn"
                             onClick={requestClose}
-                            aria-label="Close settings"
+                            aria-label={t('Close settings')}
                         >
                             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round">
                                 <line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" />
@@ -4963,12 +4986,12 @@ function SettingsPage(props) {
                             ref={searchRef}
                             type="text"
                             className="sp-search-input"
-                            placeholder="Search settings…"
+                            placeholder={t('Search settings…')}
                             value={search}
                             onChange={(e) => setSearch(e.target.value)}
                         />
                         {search && (
-                            <button type="button" className="sp-search-clear" onClick={() => setSearch('')} aria-label="Clear">
+                            <button type="button" className="sp-search-clear" onClick={() => setSearch('')} aria-label={t('Clear')}>
                                 <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round">
                                     <line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" />
                                 </svg>
@@ -4987,12 +5010,12 @@ function SettingsPage(props) {
                                     tabIndex={0}
                                     onKeyDown={(e) => e.key === 'Enter' && handleSelectSearchResults()}
                                 >
-                                    <span className="sp-tree__parent-label">Search Results</span>
+                                    <span className="sp-tree__parent-label">{t('Search Results')}</span>
                                 </div>
                             </div>
                         )}
                         {filteredCategories.length === 0 && !searchQuery.trim() && (
-                            <div className="sp-tree__empty">No results</div>
+                            <div className="sp-tree__empty">{t('No results')}</div>
                         )}
                         {filteredCategories.map((cat) => (
                             <div key={cat.id} className="sp-tree__group">
@@ -5004,7 +5027,7 @@ function SettingsPage(props) {
                                     onKeyDown={(e) => e.key === 'Enter' && handleSelectParent(cat.id)}
                                 >
                                     <span className="sp-tree__parent-label">
-                                        <HighlightMatch text={cat.label} query={searchQuery} />
+                                        <HighlightMatch text={t(cat.label)} query={searchQuery} />
                                     </span>
                                     <button
                                         type="button"
@@ -5064,7 +5087,7 @@ function SettingsPage(props) {
             </SettingsDraftContext.Provider>
 
             {dirtyCount > 0 && (
-                <div className="sp-dock" role="region" aria-label="Unsaved settings" onClick={(e) => e.stopPropagation()}>
+                <div className="sp-dock" role="region" aria-label={t('Unsaved settings')} onClick={(e) => e.stopPropagation()}>
                     <div className="sp-dock__main">
                         <button
                             type="button"
@@ -5076,7 +5099,7 @@ function SettingsPage(props) {
                             {dockExpanded ? '▼' : '▶'}
                         </button>
                         <span className="sp-dock__summary">
-                            Settings changed ({dirtyCount})
+                            {t('Settings changed (')}{dirtyCount})
                         </span>
                         <div className="sp-dock__actions">
                             <button
@@ -5085,7 +5108,7 @@ function SettingsPage(props) {
                                 onClick={handleDockSaveAll}
                                 disabled={dockSaving || rowSavingId != null}
                             >
-                                {dockSaving ? 'Saving…' : 'Save all'}
+                                {dockSaving ? t('Saving…') : t('Save all')}
                             </button>
                             <button
                                 type="button"
@@ -5093,7 +5116,7 @@ function SettingsPage(props) {
                                 onClick={handleDockRevertAll}
                                 disabled={dockSaving || rowSavingId != null}
                             >
-                                Discard all
+                                {t('Discard all')}
                             </button>
                         </div>
                     </div>
@@ -5101,7 +5124,7 @@ function SettingsPage(props) {
                         <ul className="sp-dock__list">
                             {dirtyDraftEntries.map((row) => (
                                 <li key={row.id} className="sp-dock__row">
-                                    <span className="sp-dock__row-label">{row.label}</span>
+                                    <span className="sp-dock__row-label">{t(row.label)}</span>
                                     <div className="sp-dock__row-actions">
                                         <button
                                             type="button"
@@ -5109,7 +5132,7 @@ function SettingsPage(props) {
                                             onClick={() => handleRowSave(row.id)}
                                             disabled={dockSaving || rowSavingId != null}
                                         >
-                                            {rowSavingId === row.id ? '…' : 'Save'}
+                                            {rowSavingId === row.id ? '…' : t('Save')}
                                         </button>
                                         <button
                                             type="button"
@@ -5117,7 +5140,7 @@ function SettingsPage(props) {
                                             onClick={() => handleRowRevert(row.id)}
                                             disabled={dockSaving || rowSavingId != null}
                                         >
-                                            Cancel
+                                            {t('Cancel')}
                                         </button>
                                     </div>
                                 </li>
@@ -5138,10 +5161,10 @@ function SettingsPage(props) {
                 >
                     <div className="sp-quit-card" onClick={(e) => e.stopPropagation()}>
                         <p id="sp-quit-title" className="sp-quit-card__title">
-                            Unsaved changes
+                            {t('Unsaved changes')}
                         </p>
                         <p className="sp-quit-card__desc">
-                            Your changes will be lost if you leave without saving.
+                            {t('Your changes will be lost if you leave without saving.')}
                         </p>
                         <div className="sp-quit-card__actions">
                             <button
@@ -5150,7 +5173,7 @@ function SettingsPage(props) {
                                 onClick={handleQuitSaveAll}
                                 disabled={dockSaving}
                             >
-                                {dockSaving ? 'Saving…' : 'Save all'}
+                                {dockSaving ? t('Saving…') : t('Save all')}
                             </button>
                             <button
                                 type="button"
@@ -5158,7 +5181,7 @@ function SettingsPage(props) {
                                 onClick={handleQuitDiscard}
                                 disabled={dockSaving}
                             >
-                                Discard all
+                                {t('Discard all')}
                             </button>
                             <button
                                 type="button"
@@ -5166,7 +5189,7 @@ function SettingsPage(props) {
                                 onClick={() => setQuitOpen(false)}
                                 disabled={dockSaving}
                             >
-                                Stay
+                                {t('Stay')}
                             </button>
                         </div>
                     </div>

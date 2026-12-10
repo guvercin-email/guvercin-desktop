@@ -69,8 +69,8 @@ export default function ComposeMailContent({
                             type="button"
                             className="db-mail-action-btn cv-header-action"
                             onClick={onOpenInTab}
-                            title="Open in new tab"
-                            aria-label="Open in new tab"
+                            title={t('Open in new tab')}
+                            aria-label={t('Open in new tab')}
                         >
                             <ComposeIcon name="openTab" />
                         </button>
@@ -80,8 +80,8 @@ export default function ComposeMailContent({
                             type="button"
                             className="db-mail-action-btn cv-header-action"
                             onClick={onOpenInWindow}
-                            title="Open in new window"
-                            aria-label="Open in new window"
+                            title={t('Open in new window')}
+                            aria-label={t('Open in new window')}
                         >
                             <ComposeIcon name="openWindow" />
                         </button>
@@ -105,8 +105,8 @@ export default function ComposeMailContent({
                             type="button"
                             className="db-mail-action-btn cv-header-action"
                             onClick={onDiscard}
-                            title="Close"
-                            aria-label="Close compose"
+                            title={t('Close')}
+                            aria-label={t('Close compose')}
                         >
                             <ComposeIcon name="close" />
                         </button>
