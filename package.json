@@ -3,7 +3,9 @@
   "private": true,
   "scripts": {
     "dev": "npm --prefix frontend run dev",
+    "dev:demo": "npm --prefix frontend run dev:demo",
     "build": "npm --prefix frontend run build",
+    "build:demo": "npm --prefix frontend run build:demo",
     "lint": "npm --prefix frontend run lint",
     "test": "npm --prefix frontend test",
     "app:dev": "tauri dev --config frontend/src-tauri/tauri.conf.json",

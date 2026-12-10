@@ -162,6 +162,7 @@ process, hot reload on the frontend.
 | | command | from |
 | --- | --- | --- |
 | frontend only, in a browser | `npm run dev` | root |
+| browser demo (mock backend) | `npm run dev:demo` / `npm run build:demo` | root |
 | lint | `npm run lint` | root or `frontend/` |
 | frontend tests | `npm test` | root or `frontend/` |
 | backend tests | `cargo test` | `rust-backend/` |
@@ -188,6 +189,21 @@ locale bundled — the other 63 are fetched per language — and the settings sc
 the detached windows, the calendar/contacts/tasks sections and the pdf export path
 are all loaded on demand. keep it that way when adding a screen: reach for
 `lazy()` unless the first paint genuinely needs it.
+
+### the browser demo
+
+[try.guvercin.email](https://try.guvercin.email) is this same frontend built with
+`vite --mode demo`. in that mode [vite.config.js](frontend/vite.config.js) points
+every `@tauri-apps/*` import at a browser stand-in in
+[src/demo/tauri](frontend/src/demo/tauri), and `main.jsx` installs
+[src/demo/server.js](frontend/src/demo/server.js) in front of `window.fetch`, so
+api requests are answered from an in-memory dataset and nothing leaves the tab.
+the desktop build resolves the same hooks to [src/demo/desktop.js](frontend/src/demo/desktop.js),
+which does nothing, so none of the demo ships in the app. ci builds the demo on
+every push; when a backend route changes shape, update the mock in `server.js`
+with it. the
+[guvercin-try](https://github.com/guvercin-email/guvercin-try) repository only
+holds the workflow that builds this repository's demo and publishes it.
 
 ---
 

@@ -1,3 +1,5 @@
+// Renders nothing in the desktop build; the browser demo's "Demo" pill otherwise.
+import DemoBadge from 'guvercin:demo-badge'
 import CalendarInvitation from '../components/CalendarInvitation.jsx'
 import OfficeAttachmentPreview from '../components/OfficeAttachmentPreview.jsx'
 import { buildSpamModel, isLikelySpam, MAX_SPAM_EXAMPLES, spamFeatures } from '../utils/spamModel.js'
@@ -3073,6 +3075,7 @@ const DashboardPage = () => {
 
     const mainBarNode = (
             <div className={`db-navbar db-navbar--${mainBarRegion}`}>
+                <DemoBadge />
                 <button
                     className="db-logo-btn"
                     style={{
