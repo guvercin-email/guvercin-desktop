@@ -191,7 +191,7 @@ jobs:
           json.dump(manifest, open("latest.json", "w"), indent=2)
           print(json.dumps(manifest, indent=2))
           PY
-      - uses: softprops/action-gh-release@v2
+      - uses: softprops/action-gh-release@v3
         with:
           files: artifacts/*
           # Not marked prerelease even at 0.x. GitHub excludes prereleases from
