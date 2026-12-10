@@ -2279,7 +2279,9 @@ mod tests {
         let content = super::parse_mail_content("1".to_owned(), raw);
         assert_eq!(content.attachments[0].filename, "data.bin");
         assert_eq!(content.attachments[1].content_type, "text/calendar");
-        assert_eq!(super::find_attachment_bytes(raw, 0).unwrap().1, b"data\r\n");
+        // The CRLF before a boundary belongs to the boundary (RFC 2046 §5.1.1),
+        // so the attachment is exactly the four bytes the sender wrote.
+        assert_eq!(super::find_attachment_bytes(raw, 0).unwrap().1, b"data");
         assert!(super::find_attachment_bytes(raw, 1).unwrap().1.starts_with(b"BEGIN:VCALENDAR"));
     }
 
