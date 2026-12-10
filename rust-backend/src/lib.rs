@@ -147,7 +147,7 @@ pub async fn run(db_dir: Option<PathBuf>, token: String, port: u16) -> Result<u1
         .route("/api/oauth/google/config", get(oauth_routes::google_config))
         .route("/api/oauth/google/begin", post(oauth_routes::google_begin))
         .route(
-            "/api/oauth/google/status/:flow_id",
+            "/api/oauth/google/status/{flow_id}",
             get(oauth_routes::google_status),
         )
         .route(
@@ -163,210 +163,210 @@ pub async fn run(db_dir: Option<PathBuf>, token: String, port: u16) -> Result<u1
             post(oauth_routes::google_reconnect),
         )
         .route(
-            "/api/account/:account_id/theme",
+            "/api/account/{account_id}/theme",
             post(routes::set_account_theme),
         )
         .route(
-            "/api/account/:account_id/font",
+            "/api/account/{account_id}/font",
             post(routes::set_account_font),
         )
         .route(
-            "/api/account/:account_id/layout",
+            "/api/account/{account_id}/layout",
             post(routes::set_account_layout),
         )
         .route(
-            "/api/account/:account_id/mailbox-count-display",
+            "/api/account/{account_id}/mailbox-count-display",
             post(routes::set_mailbox_count_display),
         )
         .route(
-            "/api/account/:account_id/conversation-view",
+            "/api/account/{account_id}/conversation-view",
             post(routes::set_conversation_view),
         )
         .route(
-            "/api/account/:account_id/mailbox-order",
+            "/api/account/{account_id}/mailbox-order",
             post(routes::set_mailbox_order),
         )
         .route(
-            "/api/account/:account_id/label-order",
+            "/api/account/{account_id}/label-order",
             post(routes::set_label_order),
         )
         .route(
-            "/api/account/:account_id/settings",
+            "/api/account/{account_id}/settings",
             get(routes::get_account_settings).patch(routes::update_account_settings),
         )
-        .route("/api/account/:account_id", delete(routes::delete_account))
+        .route("/api/account/{account_id}", delete(routes::delete_account))
         .route(
-            "/api/contacts/:account_id",
+            "/api/contacts/{account_id}",
             get(contacts_routes::list_contacts).post(contacts_routes::create_contact),
         )
         .route(
-            "/api/contacts/:account_id/suggestions",
+            "/api/contacts/{account_id}/suggestions",
             get(contacts_routes::suggest_contacts),
         )
         .route(
-            "/api/contacts/:account_id/lists",
+            "/api/contacts/{account_id}/lists",
             get(contacts_routes::get_lists).post(contacts_routes::create_list),
         )
         .route(
-            "/api/contacts/:account_id/lists/:list_id",
+            "/api/contacts/{account_id}/lists/{list_id}",
             axum::routing::put(contacts_routes::rename_list)
                 .delete(contacts_routes::delete_list),
         )
         .route(
-            "/api/contacts/:account_id/import",
+            "/api/contacts/{account_id}/import",
             post(contacts_routes::import_contacts).layer(DefaultBodyLimit::max(32 * 1024 * 1024)),
         )
         .route(
-            "/api/contacts/:account_id/export",
+            "/api/contacts/{account_id}/export",
             get(contacts_routes::export_contacts),
         )
         .route(
-            "/api/contacts/:account_id/:contact_id",
+            "/api/contacts/{account_id}/{contact_id}",
             get(contacts_routes::get_contact)
                 .put(contacts_routes::update_contact)
                 .delete(contacts_routes::delete_contact),
         )
         .route(
-            "/api/calendar/:account_id/events",
+            "/api/calendar/{account_id}/events",
             get(calendar_routes::list_events).post(calendar_routes::create_event),
         )
         .route(
-            "/api/calendar/:account_id/events/:event_id",
+            "/api/calendar/{account_id}/events/{event_id}",
             get(calendar_routes::get_event)
                 .put(calendar_routes::update_event)
                 .delete(calendar_routes::delete_event),
         )
         .route(
-            "/api/calendar/:account_id/events/:event_id/move-occurrence",
+            "/api/calendar/{account_id}/events/{event_id}/move-occurrence",
             post(calendar_routes::move_occurrence),
         )
         .route(
-            "/api/calendar/:account_id/events/:event_id/occurrence",
+            "/api/calendar/{account_id}/events/{event_id}/occurrence",
             post(calendar_routes::change_occurrence),
         )
         .route(
-            "/api/calendar/:account_id/calendars",
+            "/api/calendar/{account_id}/calendars",
             get(calendar_routes::get_calendars).post(calendar_routes::create_calendar),
         )
         .route(
-            "/api/calendar/:account_id/calendars/:calendar_id",
+            "/api/calendar/{account_id}/calendars/{calendar_id}",
             axum::routing::put(calendar_routes::update_calendar)
                 .delete(calendar_routes::delete_calendar),
         )
         .route(
-            "/api/calendar/:account_id/calendars/:calendar_id/google-access",
+            "/api/calendar/{account_id}/calendars/{calendar_id}/google-access",
             get(google_sync::list_calendar_access).put(google_sync::grant_calendar_access),
         )
         .route(
-            "/api/calendar/:account_id/calendars/:calendar_id/google-access/:rule_id",
+            "/api/calendar/{account_id}/calendars/{calendar_id}/google-access/{rule_id}",
             delete(google_sync::revoke_calendar_access),
         )
         .route(
-            "/api/calendar/:account_id/import",
+            "/api/calendar/{account_id}/import",
             post(calendar_routes::import_events).layer(DefaultBodyLimit::max(32 * 1024 * 1024)),
         )
         .route(
-            "/api/calendar/:account_id/export",
+            "/api/calendar/{account_id}/export",
             get(calendar_routes::export_events),
         )
         .route(
-            "/api/calendar/:account_id/backend",
+            "/api/calendar/{account_id}/backend",
             get(calendar_routes::get_calendar_backend)
                 .put(calendar_routes::set_calendar_backend),
         )
         .route(
-            "/api/calendar/:account_id/google-sync",
+            "/api/calendar/{account_id}/google-sync",
             post(google_sync::sync_calendar),
         )
         .route(
-            "/api/calendar/:account_id/caldav-sync",
+            "/api/calendar/{account_id}/caldav-sync",
             post(caldav_sync::sync_caldav),
         )
         .route(
-            "/api/caldav/:account_id/config",
+            "/api/caldav/{account_id}/config",
             get(caldav_sync::caldav_get_config).put(caldav_sync::caldav_put_config),
         )
         .route(
-            "/api/caldav/:account_id/status",
+            "/api/caldav/{account_id}/status",
             get(caldav_sync::caldav_status),
         )
         .route(
-            "/api/contacts/:account_id/google-sync",
+            "/api/contacts/{account_id}/google-sync",
             post(google_sync::sync_contacts),
         )
         .route(
-            "/api/contacts/:account_id/carddav-sync",
+            "/api/contacts/{account_id}/carddav-sync",
             post(carddav_sync::sync_carddav),
         )
         .route(
-            "/api/contacts/:account_id/backend",
+            "/api/contacts/{account_id}/backend",
             get(contacts_routes::get_contacts_backend)
                 .put(contacts_routes::set_contacts_backend),
         )
         .route(
-            "/api/carddav/:account_id/config",
+            "/api/carddav/{account_id}/config",
             get(carddav_sync::carddav_get_config).put(carddav_sync::carddav_put_config),
         )
-        .route("/api/carddav/:account_id/address-books", get(carddav_sync::address_books))
+        .route("/api/carddav/{account_id}/address-books", get(carddav_sync::address_books))
         .route(
-            "/api/carddav/:account_id/status",
+            "/api/carddav/{account_id}/status",
             get(carddav_sync::carddav_status),
         )
         .route(
-            "/api/tasks/:account_id",
+            "/api/tasks/{account_id}",
             get(todo_routes::list_tasks).post(todo_routes::create_task),
         )
         .route(
-            "/api/tasks/:account_id/lists",
+            "/api/tasks/{account_id}/lists",
             get(todo_routes::get_lists).post(todo_routes::create_list),
         )
         .route(
-            "/api/tasks/:account_id/lists/:list_id",
+            "/api/tasks/{account_id}/lists/{list_id}",
             axum::routing::put(todo_routes::update_list).delete(todo_routes::delete_list),
         )
         .route(
-            "/api/tasks/:account_id/lists/:list_id/reorder",
+            "/api/tasks/{account_id}/lists/{list_id}/reorder",
             post(todo_routes::reorder_task),
         )
         .route(
-            "/api/tasks/:account_id/clear-completed",
+            "/api/tasks/{account_id}/clear-completed",
             post(todo_routes::clear_completed),
         )
         .route(
-            "/api/tasks/:account_id/google-sync",
+            "/api/tasks/{account_id}/google-sync",
             post(google_sync::sync_tasks),
         )
         .route(
-            "/api/tasks/:account_id/caldav-sync",
+            "/api/tasks/{account_id}/caldav-sync",
             post(caldav_tasks::sync_caldav_tasks),
         )
         .route(
-            "/api/tasks/:account_id/backend",
+            "/api/tasks/{account_id}/backend",
             get(todo_routes::get_tasks_backend).put(todo_routes::set_tasks_backend),
         )
         .route(
-            "/api/tasks/:account_id/:task_id",
+            "/api/tasks/{account_id}/{task_id}",
             get(todo_routes::get_task)
                 .put(todo_routes::update_task)
                 .delete(todo_routes::delete_task),
         )
         .route(
-            "/api/google/:account_id/status",
+            "/api/google/{account_id}/status",
             get(google_sync::google_status),
         )
         .route(
-            "/api/google/:account_id/calendar-access",
+            "/api/google/{account_id}/calendar-access",
             get(google_sync::calendar_access),
         )
         .route(
-            "/api/google/:account_id/contacts-access",
+            "/api/google/{account_id}/contacts-access",
             get(google_sync::contacts_access),
         )
         .route(
-            "/api/google/:account_id/tasks-access",
+            "/api/google/{account_id}/tasks-access",
             get(google_sync::tasks_access),
         )
-        .route("/api/avatar/:account_id", get(avatar_routes::get_avatar))
+        .route("/api/avatar/{account_id}", get(avatar_routes::get_avatar))
         .route(
             "/api/security/settings",
             get(security_routes::get_security_settings).put(security_routes::put_security_settings),
@@ -376,51 +376,51 @@ pub async fn run(db_dir: Option<PathBuf>, token: String, port: u16) -> Result<u1
     let mail_router = Router::new()
         .route("/api/mail/connect", post(mail_routes::connect_imap))
         .route(
-            "/api/mail/:account_id/connect-stored",
+            "/api/mail/{account_id}/connect-stored",
             post(mail_routes::connect_imap_stored),
         )
         .route(
-            "/api/mail/:account_id/mailboxes",
+            "/api/mail/{account_id}/mailboxes",
             get(mail_routes::get_mailboxes).post(mail_routes::create_mailbox),
         )
         .route(
-            "/api/mail/:account_id/list",
+            "/api/mail/{account_id}/list",
             get(mail_routes::get_mail_list),
         )
         .route(
-            "/api/mail/:account_id/search-advanced",
+            "/api/mail/{account_id}/search-advanced",
             post(mail_routes::search_advanced),
         )
         .route(
-            "/api/mail/:account_id/content/:uid",
+            "/api/mail/{account_id}/content/{uid}",
             get(mail_routes::get_mail_content),
         )
         .route(
-            "/api/mail/:account_id/raw/:uid",
+            "/api/mail/{account_id}/raw/{uid}",
             get(mail_routes::get_mail_raw),
         )
         .route(
-            "/api/mail/:account_id/import-preview",
+            "/api/mail/{account_id}/import-preview",
             post(mail_routes::post_import_preview).layer(DefaultBodyLimit::max(32 * 1024 * 1024)),
         )
         .route(
-            "/api/mail/:account_id/proxy-image",
+            "/api/mail/{account_id}/proxy-image",
             get(mail_routes::get_proxy_image),
         )
         .route(
-            "/api/mail/:account_id/reply-seed/:uid",
+            "/api/mail/{account_id}/reply-seed/{uid}",
             get(mail_routes::get_reply_seed),
         )
         .route(
-            "/api/mail/:account_id/content/:uid/attachments/:attachment_index",
+            "/api/mail/{account_id}/content/{uid}/attachments/{attachment_index}",
             get(mail_routes::download_attachment),
         )
         .route(
-            "/api/mail/:account_id/disconnect",
+            "/api/mail/{account_id}/disconnect",
             delete(mail_routes::disconnect_imap),
         )
         .route(
-            "/api/offline/:account_id/config",
+            "/api/offline/{account_id}/config",
             get(offline_routes::get_offline_config).put(offline_routes::put_offline_config),
         )
         .route(
@@ -428,85 +428,85 @@ pub async fn run(db_dir: Option<PathBuf>, token: String, port: u16) -> Result<u1
             axum::routing::put(offline_routes::put_mail_sync_settings),
         )
         .route(
-            "/api/offline/:account_id/status",
+            "/api/offline/{account_id}/status",
             get(offline_routes::get_offline_status),
         )
         .route(
-            "/api/offline/:account_id/local-mailboxes",
+            "/api/offline/{account_id}/local-mailboxes",
             get(offline_routes::get_local_mailboxes),
         )
         .route(
-            "/api/offline/:account_id/mailbox-counts",
+            "/api/offline/{account_id}/mailbox-counts",
             get(offline_routes::get_mailbox_counts_cached),
         )
         .route(
-            "/api/offline/:account_id/actions",
+            "/api/offline/{account_id}/actions",
             post(offline_routes::post_offline_action)
                 .layer(DefaultBodyLimit::max(32 * 1024 * 1024)),
         )
         .route(
-            "/api/offline/:account_id/outbox",
+            "/api/offline/{account_id}/outbox",
             get(offline_routes::get_outbox),
         )
         .route(
-            "/api/offline/:account_id/outbox/:outbox_id/cancel",
+            "/api/offline/{account_id}/outbox/{outbox_id}/cancel",
             post(offline_routes::cancel_scheduled_send),
         )
         .route(
-            "/api/offline/:account_id/retry-actions",
+            "/api/offline/{account_id}/retry-actions",
             post(offline_routes::retry_offline_actions),
         )
         .route(
-            "/api/offline/:account_id/sync-now",
+            "/api/offline/{account_id}/sync-now",
             post(offline_routes::sync_now),
         )
         .route(
-            "/api/offline/:account_id/sync-mailbox",
+            "/api/offline/{account_id}/sync-mailbox",
             post(offline_routes::sync_mailbox),
         )
         .route(
-            "/api/offline/:account_id/local-list",
+            "/api/offline/{account_id}/local-list",
             get(offline_routes::get_local_mail_list),
         )
         .route(
-            "/api/offline/:account_id/search-advanced",
+            "/api/offline/{account_id}/search-advanced",
             post(offline_routes::search_advanced),
         )
         .route(
-            "/api/offline/:account_id/local-content/:uid",
+            "/api/offline/{account_id}/local-content/{uid}",
             get(offline_routes::get_local_mail_content),
         )
         .route(
-            "/api/offline/:account_id/local-raw/:uid",
+            "/api/offline/{account_id}/local-raw/{uid}",
             get(offline_routes::get_local_mail_raw),
         )
         .route(
-            "/api/offline/:account_id/reply-seed/:uid",
+            "/api/offline/{account_id}/reply-seed/{uid}",
             get(offline_routes::get_local_reply_seed),
         )
         .route(
-            "/api/offline/:account_id/local-content/:uid/prefetch-inline",
+            "/api/offline/{account_id}/local-content/{uid}/prefetch-inline",
             post(offline_routes::prefetch_local_inline_assets),
         )
         .route(
-            "/api/offline/:account_id/local-content/:uid/attachments/:attachment_index",
+            "/api/offline/{account_id}/local-content/{uid}/attachments/{attachment_index}",
             get(offline_routes::download_local_attachment),
         )
         .route(
-            "/api/offline/:account_id/inline-assets/:asset_id",
+            "/api/offline/{account_id}/inline-assets/{asset_id}",
             get(offline_routes::get_inline_asset),
         )
         .route(
-            "/api/offline/:account_id/spam-settings",
+            "/api/offline/{account_id}/spam-settings",
             get(spam_filter::settings).put(spam_filter::update_settings),
         )
-        .route("/api/offline/:account_id/spam-feedback", post(spam_filter::save_feedback))
+        .route("/api/offline/{account_id}/spam-feedback", post(spam_filter::save_feedback))
         .route(
-            "/api/offline/:account_id/blocked-senders",
+            "/api/offline/{account_id}/blocked-senders",
             get(offline_routes::get_blocked_senders).post(offline_routes::add_blocked_sender),
         )
         .route(
-            "/api/offline/:account_id/blocked-senders/:rule_id",
+            "/api/offline/{account_id}/blocked-senders/{rule_id}",
             delete(offline_routes::delete_blocked_sender)
                 .patch(offline_routes::update_blocked_sender),
         )
