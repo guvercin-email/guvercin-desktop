@@ -130,7 +130,7 @@ listen for — rather than through `libunity`, which only a real unity session h
 
 **prerequisites**
 
-- node.js 20.19+, 22.12+ or 24+ (vite 7's floor)
+- node.js 20.19+, 22.12+ or 24+ (vite 8’s floor)
 - rust 1.77.2+
 - a c toolchain — sqlcipher is compiled from source
 - macos: xcode command line tools

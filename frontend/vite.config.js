@@ -49,6 +49,27 @@ const demoHtml = {
   },
 }
 
+// Without manual chunks everything lands in one ~2.9 MB file. The editor and
+// the pdf/screenshot pair are big, independent, and only needed once the user
+// reaches the screens that use them.
+const VENDOR_CHUNKS = {
+  ...Object.fromEntries([
+    'prosemirror-commands', 'prosemirror-gapcursor', 'prosemirror-history',
+    'prosemirror-inputrules', 'prosemirror-keymap', 'prosemirror-model',
+    'prosemirror-schema-basic', 'prosemirror-schema-list', 'prosemirror-state',
+    'prosemirror-transform', 'prosemirror-view',
+  ].map((name) => [name, 'editor'])),
+  // Only reached from the "export as PDF" path, which imports them
+  // dynamically — keep them off the startup path.
+  'pdf-lib': 'documents',
+  html2canvas: 'documents',
+  i18next: 'i18n',
+  'react-i18next': 'i18n',
+  react: 'react',
+  'react-dom': 'react',
+  'react-router-dom': 'react',
+}
+
 export default defineConfig(({ mode }) => {
   const demo = mode === 'demo'
   return {
@@ -63,19 +84,10 @@ export default defineConfig(({ mode }) => {
       chunkSizeWarningLimit: 700,
       rollupOptions: {
         output: {
-          // Without this everything lands in one ~2.9 MB chunk. The editor and the
-          // pdf/screenshot pair are big, independent, and only needed once the user
-          // reaches the screens that use them.
-          manualChunks: {
-            editor: ['prosemirror-commands', 'prosemirror-gapcursor', 'prosemirror-history',
-              'prosemirror-inputrules', 'prosemirror-keymap', 'prosemirror-model',
-              'prosemirror-schema-basic', 'prosemirror-schema-list', 'prosemirror-state',
-              'prosemirror-transform', 'prosemirror-view'],
-            // Only reached from the "export as PDF" path, which imports them
-            // dynamically — keep them off the startup path.
-            documents: ['pdf-lib', 'html2canvas'],
-            i18n: ['i18next', 'react-i18next'],
-            react: ['react', 'react-dom', 'react-router-dom'],
+          // Groups by package; see VENDOR_CHUNKS above.
+          manualChunks(id) {
+            const match = id.match(/node_modules\/((?:@[^/]+\/)?[^/]+)/)
+            return match ? VENDOR_CHUNKS[match[1]] : undefined
           },
         },
       },
