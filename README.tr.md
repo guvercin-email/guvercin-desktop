@@ -164,6 +164,7 @@ rust arka ucu, ön yüzde sıcak yeniden yükleme.
 | | komut | nereden |
 | --- | --- | --- |
 | sadece ön yüz, tarayıcıda | `npm run dev` | kök |
+| tarayıcı demosu (sahte arka uç) | `npm run dev:demo` / `npm run build:demo` | kök |
 | lint | `npm run lint` | kök veya `frontend/` |
 | ön yüz testleri | `npm test` | kök veya `frontend/` |
 | arka uç testleri | `cargo test` | `rust-backend/` |
@@ -191,6 +192,20 @@ ingilizce — diğer 63'ü dil başına indirilir — ve ayar ekranları, ayrıl
 pencereler, takvim/kişiler/görevler bölümleri ile pdf dışa aktarma yolu istendiğinde
 yüklenir. yeni bir ekran eklerken bunu koru: ilk boyama gerçekten gerektirmiyorsa
 `lazy()` kullan.
+
+### tarayıcı demosu
+
+[try.guvercin.email](https://try.guvercin.email), bu ön yüzün `vite --mode demo`
+ile derlenmiş hâlidir. bu modda [vite.config.js](frontend/vite.config.js) her
+`@tauri-apps/*` içe aktarımını [src/demo/tauri](frontend/src/demo/tauri) altındaki
+tarayıcı karşılığına yönlendirir, `main.jsx` de [src/demo/server.js](frontend/src/demo/server.js)
+dosyasını `window.fetch` önüne kurar; api istekleri bellekteki örnek veriden
+yanıtlanır ve sekmeden hiçbir şey çıkmaz. masaüstü derlemesi aynı kancaları hiçbir
+şey yapmayan [src/demo/desktop.js](frontend/src/demo/desktop.js) dosyasına bağlar,
+yani demonun hiçbir parçası uygulamaya girmez. ci demoyu her gönderimde derler; bir
+arka uç rotasının biçimi değişirse `server.js` içindeki sahte rotayı da güncelle.
+[guvercin-try](https://github.com/guvercin-email/guvercin-try) deposu yalnızca bu
+deponun demosunu derleyip yayımlayan iş akışını tutar.
 
 ---
 

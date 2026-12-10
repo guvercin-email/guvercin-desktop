@@ -1,6 +1,11 @@
 import { invoke } from '@tauri-apps/api/core'
 
-const _fallback = import.meta.env?.VITE_API_URL || 'http://127.0.0.1:5500';
+// The browser demo (`vite --mode demo`) has no backend: every API request goes
+// to a reserved hostname that src/demo/server.js answers inside the tab.
+const DEMO = import.meta.env?.MODE === 'demo';
+const _fallback = DEMO
+  ? 'https://guvercin-demo.invalid'
+  : import.meta.env?.VITE_API_URL || 'http://127.0.0.1:5500';
 
 // Start with the fallback; replaced as soon as the real port arrives.
 let _resolvedBase = _fallback;
@@ -9,6 +14,10 @@ let _readyResolve;
 export const apiReady = new Promise(res => { _readyResolve = res; });
 
 (async () => {
+  if (DEMO) {
+    _readyResolve();
+    return;
+  }
   try {
     for (let i = 0; i < 50; i++) {
       const connection = await invoke('get_backend_connection');

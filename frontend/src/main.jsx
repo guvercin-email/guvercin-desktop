@@ -1,3 +1,6 @@
+// Empty in the desktop build. In demo mode vite.config.js points it at the
+// in-browser mock backend, which has to be in place before any module runs.
+import 'guvercin:bootstrap'
 import React from 'react'
 import ReactDOM from 'react-dom/client'
 import { BrowserRouter } from 'react-router-dom'

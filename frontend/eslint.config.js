@@ -5,7 +5,7 @@ import reactRefresh from 'eslint-plugin-react-refresh'
 import { defineConfig, globalIgnores } from 'eslint/config'
 
 export default defineConfig([
-  globalIgnores(['dist', 'src-tauri/target/**', 'src-tauri/gen/**', 'src-tauri/.tauri/**']),
+  globalIgnores(['dist', 'dist-demo', 'src-tauri/target/**', 'src-tauri/gen/**', 'src-tauri/.tauri/**']),
   {
     files: ['**/*.{js,jsx}'],
     extends: [
