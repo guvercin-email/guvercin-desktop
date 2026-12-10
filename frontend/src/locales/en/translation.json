@@ -550,5 +550,11 @@
   "Reachable": "Reachable",
   "Unavailable": "Unavailable",
   "Configured": "Configured",
-  "Not configured": "Not configured"
+  "Not configured": "Not configured",
+  "guvercin {{version}} is available.": "guvercin {{version}} is available.",
+  "guvercin {{version}} could not be installed from here. Download it from the release page.": "guvercin {{version}} could not be installed from here. Download it from the release page.",
+  "Open release page": "Open release page",
+  "Install and restart": "Install and restart",
+  "Installing…": "Installing…",
+  "Later": "Later"
 }

@@ -24,6 +24,8 @@
     "core:window:allow-maximize",
     "core:window:allow-center",
     "deep-link:default",
-    "notification:default"
+    "notification:default",
+    "updater:default",
+    "process:allow-restart"
   ]
 }

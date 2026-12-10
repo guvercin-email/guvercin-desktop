@@ -51,7 +51,8 @@ dosyalar xchacha20-poly1305 ile mühürlenir. bu kapatılamaz. güvenmeden önce
 
 **arada bulut yok.** uygulama doğrudan kendi sağlayıcınla konuşur. telemetri yok,
 çökme raporu yok, açılacak hesap yok; sana ait hiçbir şey bizim bir sunucumuzdan
-geçmez.
+geçmez. uygulamanın kendiliğinden yaptığı tek istek, günde bir kez github'da yeni
+bir sürüm olup olmadığına bakmaktır; bunu ayarlar → genel altından kapatabilirsin.
 
 ---
 
@@ -109,7 +110,10 @@ talimatlarını izle. Windows’ta SmartScreen **Daha fazla bilgi → Yine de ç
 seçeneğini sunabilir. [Apple’ın kılavuzu](https://support.apple.com/tr-tr/102445)
 
 0.1.0’dan yükseltmek için Güvercin’den çık ve yeni paketi mevcut kurulumun
-üzerine kur. AppImage kullanıyorsan dosyayı değiştir. Güncellemeler elle kurulur.
+üzerine kur. AppImage kullanıyorsan dosyayı değiştir. Sonraki sürümler macOS,
+Windows ve AppImage'da uygulamanın içinden sunulur: Güvercin günde bir kez
+GitHub'a bakar, indirilen dosyanın imzasını doğrular ve onay verirsen kurar.
+`.deb` veya `.rpm` kullanıyorsan yeni paketi mevcut kurulumun üzerine kur.
 Linux’ta Güvercin’in şifreli postayı açması ve eski veritabanı anahtarını taşıması
 için Secret Service sağlayıcısı çalışmalı ve sistem anahtarlığı açık olmalı.
 

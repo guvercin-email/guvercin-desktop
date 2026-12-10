@@ -1189,6 +1189,10 @@ pub fn run() {
         .build(),
     )
     .plugin(tauri_plugin_dialog::init())
+    // Updates are checked from the frontend (src/utils/updater.js) against the
+    // signed latest.json each release publishes; `process` restarts into them.
+    .plugin(tauri_plugin_updater::Builder::new().build())
+    .plugin(tauri_plugin_process::init())
     .setup(|app| {
       let _app_handle = app.handle().clone();
 

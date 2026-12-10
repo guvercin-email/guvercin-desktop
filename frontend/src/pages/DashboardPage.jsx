@@ -24,6 +24,7 @@ import { getMailSanitizeOptions } from '../utils/mailRenderOptions.js'
 import Avatar from '../components/Avatar.jsx'
 import UnifiedInbox from '../components/UnifiedInbox.jsx'
 import ExternalLinkPrompt from '../components/ExternalLinkPrompt.jsx'
+import UpdateBanner from '../components/UpdateBanner.jsx'
 import { LayoutFrame, buildAdvancedSearchPayload, createDefaultAdvancedSearchDraft, fetchMessageContent, folderInfo, isMailboxSectionRoot, normalizeToolbarStyle, resizeIframeToContent, systemHour12Preference, useClock, useSnoozedMail } from './dashboard/dashboardShared.jsx'
 import { MailSection } from './dashboard/MailSection.jsx'
 import './DashboardPage.css'
@@ -2297,6 +2298,7 @@ const DashboardPage = () => {
             {keyringHelp && (
                 <div className="db-keyring-alert" role="alert">{keyringHelp}</div>
             )}
+            <UpdateBanner />
             {dashboardContent}
             {outboxOpen && (
                 <dialog ref={outboxDialogRef} className="db-compose-exit-panel" aria-label={t('Outbox')}

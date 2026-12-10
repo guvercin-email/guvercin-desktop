@@ -27,6 +27,7 @@ tauri-plugin-notification = "2"
 tokio = { version = "1.37", features = ["full", "rt-multi-thread"] }
 rust-backend = { path = "../../rust-backend" }
 tauri-plugin-dialog = "2.6.0"
+tauri-plugin-process = "2"
 # Must match rust-backend: both link the same libsqlite3-sys, and a feature
 # mismatch would silently pick one build for the whole graph.
 libsqlite3-sys = { version = "0.27", features = ["bundled-sqlcipher-vendored-openssl"] }
@@ -37,6 +38,10 @@ base64 = "0.22"
 
 [target.'cfg(any(target_os = "windows", target_os = "linux"))'.dependencies]
 tauri-plugin-single-instance = { version = "2", features = ["deep-link"] }
+
+# In-app updates. Mobile targets have no updater, so it is desktop-only.
+[target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
+tauri-plugin-updater = "2"
 
 [target.'cfg(any(target_os = "linux", target_os = "dragonfly", target_os = "freebsd", target_os = "netbsd", target_os = "openbsd"))'.dependencies]
 webkit2gtk = "2.0.2"

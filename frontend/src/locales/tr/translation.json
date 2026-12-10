@@ -700,5 +700,11 @@
   "Mailbox download ended": "Posta kutusu indirme işlemi sona erdi",
   "Could not load the saved draft.": "Kayıtlı taslak yüklenemedi.",
   "Change list color": "Liste rengini değiştir",
-  "Get notified when a mailbox download starts or ends while the app is in the background.": "Uygulama arka plandayken posta kutusu indirme işlemi başladığında veya sona erdiğinde bildirim al."
+  "Get notified when a mailbox download starts or ends while the app is in the background.": "Uygulama arka plandayken posta kutusu indirme işlemi başladığında veya sona erdiğinde bildirim al.",
+  "guvercin {{version}} is available.": "guvercin {{version}} hazır.",
+  "guvercin {{version}} could not be installed from here. Download it from the release page.": "guvercin {{version}} buradan kurulamadı. Sürüm sayfasından indirebilirsin.",
+  "Open release page": "Sürüm sayfasını aç",
+  "Install and restart": "Kur ve yeniden başlat",
+  "Installing…": "Kuruluyor…",
+  "Later": "Sonra"
 }
