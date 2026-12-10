@@ -492,6 +492,9 @@ const DashboardPage = () => {
         const storedId = localStorage.getItem('current_account_id')
         if (storedId) {
             setAccountId(storedId)
+            // Declared further down; the effect only runs after render, by which
+            // point it exists.
+            // eslint-disable-next-line react-hooks/immutability
             fetchAccount(storedId)
             refreshStatus(storedId)
         } else {
