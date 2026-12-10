@@ -36,6 +36,11 @@ export default defineConfig([
       'no-control-regex': 'off',
       'react-refresh/only-export-components': 'off',
       'react-hooks/set-state-in-effect': 'off',
+      // These two report what would stop the React Compiler from optimising a
+      // component. The app does not use the compiler, and reading refs from
+      // handlers created during render is how much of it is written.
+      'react-hooks/refs': 'off',
+      'react-hooks/preserve-manual-memoization': 'off',
     },
   },
   {
