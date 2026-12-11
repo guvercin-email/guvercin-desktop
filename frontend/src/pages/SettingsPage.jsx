@@ -78,6 +78,7 @@ function parseSavedOrderFromSettings(setData, camelKey, snakeKey) {
 import { checkForUpdate } from '../utils/updater.js'
 import './SettingsPage.css'
 import { invoke } from '@tauri-apps/api/core'
+import { foldSearchText } from '../utils/searchText.js'
 
 const SettingsDraftContext = createContext(null)
 
@@ -280,11 +281,15 @@ function SearchResultsPage({ filteredCategories, searchQuery, onSelectPanel, onS
     )
 }
 
-function panelMatchesSearch(panelId, query) {
-    if (!query) return false
-    const index = PANEL_SEARCH_INDEX[panelId]
-    if (!index) return false
-    return index.toLowerCase().includes(query)
+/** True when the query matches a label in English or in the active language. */
+function textMatchesSearch(text, foldedQuery, t) {
+    if (!text) return false
+    return foldSearchText(text).includes(foldedQuery) || foldSearchText(t(text)).includes(foldedQuery)
+}
+
+function panelMatchesSearch(panelId, foldedQuery, t) {
+    if (!foldedQuery) return false
+    return textMatchesSearch(PANEL_SEARCH_INDEX[panelId], foldedQuery, t)
 }
 
 function escapeRegex(s) {
@@ -4512,14 +4517,13 @@ function SettingsPage(props) {
     const searchQuery = search.trim().toLowerCase()
     const filteredCategories = useMemo(() => {
         if (!searchQuery) return CATEGORIES
+        const folded = foldSearchText(searchQuery)
         return CATEGORIES
             .map((cat) => {
-                const catMatches = cat.label.toLowerCase().includes(searchQuery)
-                const filteredChildren = cat.children.filter((ch) => {
-                    const labelMatches = t(ch.label).toLowerCase().includes(searchQuery)
-                    const contentMatches = panelMatchesSearch(ch.id, searchQuery)
-                    return labelMatches || contentMatches
-                })
+                const catMatches = textMatchesSearch(cat.label, folded, t)
+                const filteredChildren = cat.children.filter((ch) => (
+                    textMatchesSearch(ch.label, folded, t) || panelMatchesSearch(ch.id, folded, t)
+                ))
                 if (catMatches || filteredChildren.length > 0) {
                     return { ...cat, children: catMatches ? cat.children : filteredChildren }
                 }
