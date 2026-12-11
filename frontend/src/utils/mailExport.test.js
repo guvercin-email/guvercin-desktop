@@ -4,11 +4,11 @@ import { JSDOM } from 'jsdom'
 import {
   buildExportBaseName,
   buildFallbackEmlContent,
+  encodeHeaderValue,
+  formatRfc5322Date,
   buildSimplePdfBytes,
   htmlToPlainText,
 } from './mailExport.js'
-
-const formatDate = (value) => (value ? `formatted ${value}` : '')
 
 test('buildExportBaseName joins a safe subject with the ISO date', () => {
   const name = buildExportBaseName({}, { subject: 'Q3: plan / "final"?', date: '2026-11-29T10:00:00Z' })
@@ -36,22 +36,45 @@ test('htmlToPlainText flattens markup and collapses blank runs', (t) => {
 test('buildFallbackEmlContent writes headers and body with CRLF line endings', () => {
   const eml = buildFallbackEmlContent(
     { recipient_to: 'deniz@example.com' },
-    { subject: 'Coffee', from_name: 'Maya', from_address: 'maya@example.com', plain_body: 'line one\nline two', date: 'd' },
-    formatDate,
+    {
+      subject: 'Coffee',
+      from_name: 'Maya',
+      from_address: 'maya@example.com',
+      plain_body: 'line one\nline two',
+      date: '2026-12-11T09:30:00Z',
+    },
   )
   const lines = eml.split('\r\n')
   assert.equal(lines[0], 'Subject: Coffee')
   assert.equal(lines[1], 'From: Maya <maya@example.com>')
   assert.equal(lines[2], 'To: deniz@example.com')
-  assert.equal(lines[5], 'Date: formatted d')
+  assert.equal(lines[3], 'Date: Fri, 11 Dec 2026 09:30:00 +0000')
+  assert.ok(!lines.some((line) => /^(Cc|Bcc):/i.test(line)), 'empty Cc and Bcc are left out')
   assert.deepEqual(lines.slice(-2), ['line one', 'line two'])
   assert.ok(!/[^\r]\n/.test(eml), 'every newline is a CRLF')
 })
 
 test('buildFallbackEmlContent fills in a missing subject, sender and body', () => {
-  const eml = buildFallbackEmlContent({}, {}, formatDate)
+  const eml = buildFallbackEmlContent({}, {})
   assert.match(eml, /^Subject: \(No Subject\)\r\nFrom: Unknown\r\n/)
+  assert.doesNotMatch(eml, /\r\nDate:/)
   assert.match(eml, /\r\n\r\n\(No content\)$/)
+})
+
+test('encodeHeaderValue leaves ASCII alone and encodes other text as UTF-8 words', () => {
+  assert.equal(encodeHeaderValue('Plain subject'), 'Plain subject')
+  const encoded = encodeHeaderValue('Toplantı notları ve çok uzun bir konu satırı')
+  const words = encoded.split(' ')
+  assert.ok(words.every((word) => /^=\?UTF-8\?B\?[A-Za-z0-9+/=]+\?=$/.test(word) && word.length <= 75))
+  const decoded = words
+    .map((word) => new TextDecoder().decode(Uint8Array.from(atob(word.slice(10, -2)), (c) => c.charCodeAt(0))))
+    .join('')
+  assert.equal(decoded, 'Toplantı notları ve çok uzun bir konu satırı')
+})
+
+test('formatRfc5322Date returns an empty string for unparsable dates', () => {
+  assert.equal(formatRfc5322Date('not a date'), '')
+  assert.equal(formatRfc5322Date(''), '')
 })
 
 function pdfText(bytes) {

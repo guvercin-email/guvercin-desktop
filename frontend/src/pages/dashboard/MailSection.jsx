@@ -27,7 +27,7 @@ import CalendarInvitation from '../../components/CalendarInvitation.jsx'
 import Avatar from '../../components/Avatar.jsx'
 import { ComposeEditorProvider } from '../../context/ComposeEditorContext.jsx'
 import { CollapsedTab, EMPTY_OBJECT, LABEL_NAMESPACE_ROOTS, LayoutFrame, MAIL_FILTER_OPTIONS, MAIL_IDS_DRAG_MIME, MAIL_SORT_OPTIONS, MailDynamicLayout, MarkOpenThreadMessageRead, ROLE_SIDEBAR_PRIORITY, ResizableHtmlIframe, SubmenuBar, applyMailboxNamespace, attachmentUrl, createComposeSessionId, fetchMessageContent, folderInfo, formatBytes, getMailCategory, getMailLabels, getMailType, getMailboxNamespacePrefix, getSortDirectionLabel, isCurrentLabelMailbox, isLabelMailbox, isMailboxSectionRoot, isMoveTargetMailbox, isValidImapLabelKeyword, normalizeMailText, normalizeToolbarStyle, parseDraggedMailIds, requestWindowClose, resizeIframeToContent, stripLabelMailboxNamespace, systemHour12Preference, toggleMailLabelState } from './dashboardShared.jsx'
-import { buildExportBaseName, buildFallbackEmlContent, buildFallbackMsgContent, buildMailHtmlDocument, buildMailPlainText, buildSimplePdfBytes, buildVisualPdfBytesFromHtml, htmlToPlainText, printMailHtml, saveBlobWithPicker } from '../../utils/mailExport.js'
+import { buildExportBaseName, buildFallbackEmlContent, buildMailHtmlDocument, buildMailPlainText, buildSimplePdfBytes, buildVisualPdfBytesFromHtml, htmlToPlainText, printMailHtml, saveBlobWithPicker } from '../../utils/mailExport.js'
 
 export function MailSection({
     quickReplyRequested, setQuickReplyRequested,
@@ -1294,24 +1294,6 @@ export function MailSection({
         })
     }, [formatMailDateLong, runFileAction])
 
-    const handleDownloadMsg = useCallback(() => {
-        runFileAction('msg', async (mail, content) => {
-            const rawBytes = await fetchMailRawBytes(mail)
-            const fileName = `${buildExportBaseName(mail, content)}.msg`
-            const blob = rawBytes
-                ? new Blob([rawBytes], { type: 'application/vnd.ms-outlook' })
-                : new Blob(
-                    [buildFallbackMsgContent(mail, content, formatMailDateLong)],
-                    { type: 'application/vnd.ms-outlook;charset=utf-8' },
-                )
-
-            await saveBlobWithPicker(blob, {
-                suggestedName: fileName,
-                types: [{ description: 'MSG file', accept: { 'application/vnd.ms-outlook': ['.msg'] } }],
-            })
-        })
-    }, [fetchMailRawBytes, formatMailDateLong, runFileAction])
-
     const handleDownloadEml = useCallback(() => {
         runFileAction('eml', async (mail, content) => {
             const rawBytes = await fetchMailRawBytes(mail)
@@ -1319,7 +1301,7 @@ export function MailSection({
             const blob = rawBytes
                 ? new Blob([rawBytes], { type: 'message/rfc822' })
                 : new Blob(
-                    [buildFallbackEmlContent(mail, content, formatMailDateLong)],
+                    [buildFallbackEmlContent(mail, content)],
                     { type: 'message/rfc822;charset=utf-8' },
                 )
 
@@ -1328,7 +1310,7 @@ export function MailSection({
                 types: [{ description: 'EML file', accept: { 'message/rfc822': ['.eml'] } }],
             })
         })
-    }, [fetchMailRawBytes, formatMailDateLong, runFileAction])
+    }, [fetchMailRawBytes, runFileAction])
 
     const handleDownloadPdf = useCallback(() => {
         runFileAction('pdf', async (mail, content) => {
@@ -3657,14 +3639,6 @@ export function MailSection({
                                                 onClick={handleDownloadHtml}
                                             >
                                                 <img src="/img/icons/save.svg" className="svg-icon-inline" /> {fileActionLoading === 'html' ? t('Saving HTML...') : t('HTML')}
-                                            </button>
-                                            <button
-                                                type="button"
-                                                disabled={fileActionsDisabled}
-                                                className="db-submenu-popover__item"
-                                                onClick={handleDownloadMsg}
-                                            >
-                                                <img src="/img/icons/mail.svg" className="svg-icon-inline" /> {fileActionLoading === 'msg' ? t('Saving MSG...') : t('MSG')}
                                             </button>
                                             <button
                                                 type="button"

@@ -1,4 +1,4 @@
-// Turning a message into files: plain text, HTML, .eml/.msg fallbacks, PDF,
+// Turning a message into files: plain text, HTML, .eml fallback, PDF,
 // and printing. Used by the mail workspace's export and print actions.
 import { invoke } from '@tauri-apps/api/core'
 import { sanitizeMailHtml } from './externalLinks.js'
@@ -220,42 +220,61 @@ function normalizeCrlf(value) {
     return (value || '').replace(/\r?\n/g, '\r\n')
 }
 
-export function buildFallbackMsgContent(mail, content, formatMailDateLong) {
-    const subject = content?.subject || mail?.subject || '(No Subject)'
-    const plainBody = content?.plain_body || htmlToPlainText(content?.html_body) || '(No content)'
-
-    return normalizeCrlf([
-        `Subject: ${subject}`,
-        `From: ${getMailSenderLabel(mail, content)}`,
-        `To: ${mail?.recipient_to || ''}`,
-        `CC: ${content?.cc || ''}`,
-        `BCC: ${content?.bcc || ''}`,
-        `Date: ${formatMailDateLong(content?.date || mail?.date) || ''}`,
-        'MIME-Version: 1.0',
-        'Content-Type: text/plain; charset=UTF-8',
-        'Content-Transfer-Encoding: 8bit',
-        '',
-        plainBody,
-    ].join('\n'))
+// RFC 5322 date, e.g. "Fri, 11 Dec 2026 09:30:00 +0000". Empty when unparsable.
+export function formatRfc5322Date(value) {
+    if (value == null || value === '') return ''
+    const date = value instanceof Date ? value : new Date(value)
+    if (Number.isNaN(date.getTime())) return ''
+    return date.toUTCString().replace(/GMT$/, '+0000')
 }
 
-export function buildFallbackEmlContent(mail, content, formatMailDateLong) {
+function utf8ToBase64(value) {
+    const bytes = new TextEncoder().encode(value)
+    let binary = ''
+    bytes.forEach((byte) => { binary += String.fromCharCode(byte) })
+    return btoa(binary)
+}
+
+// RFC 2047 encoded-word for header values that are not plain ASCII.
+export function encodeHeaderValue(value) {
+    const text = String(value ?? '').replace(/[\r\n]+/g, ' ')
+    if (/^[\x20-\x7e]*$/.test(text)) return text
+    // Keep each encoded word under the 75-character limit without
+    // splitting a character across two words.
+    const chars = Array.from(text)
+    const words = []
+    for (let i = 0; i < chars.length; i += 12) {
+        words.push(`=?UTF-8?B?${utf8ToBase64(chars.slice(i, i + 12).join(''))}?=`)
+    }
+    return words.join(' ')
+}
+
+function encodeAddressHeader(value) {
+    const text = String(value ?? '')
+    const match = text.match(/^(.*?)\s*<([^>]+)>$/)
+    if (!match || !match[1]) return encodeHeaderValue(text)
+    return `${encodeHeaderValue(match[1].replace(/^"|"$/g, ''))} <${match[2]}>`
+}
+
+// Used only when the server has no raw copy of the message: rebuilds a
+// minimal RFC 822 message from the stored headers and plain-text body.
+export function buildFallbackEmlContent(mail, content) {
     const subject = content?.subject || mail?.subject || '(No Subject)'
     const plainBody = content?.plain_body || htmlToPlainText(content?.html_body) || '(No content)'
-
-    return normalizeCrlf([
-        `Subject: ${subject}`,
-        `From: ${getMailSenderLabel(mail, content)}`,
-        `To: ${mail?.recipient_to || ''}`,
-        `CC: ${content?.cc || ''}`,
-        `BCC: ${content?.bcc || ''}`,
-        `Date: ${formatMailDateLong(content?.date || mail?.date) || ''}`,
+    const date = formatRfc5322Date(content?.date || mail?.date)
+    const headers = [
+        `Subject: ${encodeHeaderValue(subject)}`,
+        `From: ${encodeAddressHeader(getMailSenderLabel(mail, content))}`,
+    ]
+    if (mail?.recipient_to) headers.push(`To: ${encodeHeaderValue(mail.recipient_to)}`)
+    if (content?.cc) headers.push(`Cc: ${encodeHeaderValue(content.cc)}`)
+    if (date) headers.push(`Date: ${date}`)
+    headers.push(
         'MIME-Version: 1.0',
         'Content-Type: text/plain; charset=UTF-8',
         'Content-Transfer-Encoding: 8bit',
-        '',
-        plainBody,
-    ].join('\n'))
+    )
+    return normalizeCrlf([...headers, '', plainBody].join('\n'))
 }
 
 function wrapPdfLine(line, maxLength) {
