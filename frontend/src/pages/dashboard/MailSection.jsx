@@ -950,7 +950,7 @@ export function MailSection({
             return false
         }
         if (payload.to.length + payload.cc.length + payload.bcc.length === 0) {
-            window.alert('Please add at least one recipient.')
+            window.alert(t('Please add at least one recipient.'))
             return false
         }
         const undoSeconds = draft.scheduledSendAt ? 0 : getComposeSettings(accountId).undoSendSeconds
@@ -1359,9 +1359,9 @@ export function MailSection({
             triggerBrowserDownload(fileName, mimeType, bytes)
         } catch (error) {
             console.error('Failed to download base64 attachment:', error)
-            window.alert('Failed to download attachment.')
+            window.alert(t('Failed to download attachment.'))
         }
-    }, [triggerBrowserDownload])
+    }, [t, triggerBrowserDownload])
 
     const handleOpenImportPicker = useCallback(() => {
         setImportError('')
@@ -1379,7 +1379,7 @@ export function MailSection({
         const nameLower = `${file.name || ''}`.toLowerCase()
         const kind = nameLower.endsWith('.eml') ? 'eml' : (nameLower.endsWith('.msg') ? 'msg' : '')
         if (!kind) {
-            window.alert('Please select a .eml or .msg file.')
+            window.alert(t('Please select a .eml or .msg file.'))
             return
         }
 
@@ -1415,7 +1415,7 @@ export function MailSection({
         } finally {
             setImportLoading(false)
         }
-    }, [accountId, setInlineComposeSession, setMailContent, setSelectedMail])
+    }, [accountId, setInlineComposeSession, setMailContent, setSelectedMail, t])
 
     useEffect(() => {
         if (selectedMail || inlineComposeSession) {
@@ -1445,30 +1445,30 @@ export function MailSection({
     }, [labelOptions])
 
     const promptForNewLabelKey = useCallback(() => {
-        const name = window.prompt('New label name')
+        const name = window.prompt(t('New label name'))
         if (!name) return null
 
         const labelKey = name.trim().replace(/^\/+|\/+$/g, '')
         if (!labelKey) return null
         if (!isValidImapLabelKeyword(labelKey)) {
-            window.alert('Label name contains characters not supported by IMAP keywords.')
+            window.alert(t('Label name contains characters not supported by IMAP keywords.'))
             return null
         }
         return labelKey
-    }, [])
+    }, [t])
 
     const createLabel = useCallback(async (relativeName) => {
         const labelKey = (relativeName || '').trim().replace(/^\/+|\/+$/g, '')
         if (!labelKey) return null
         if (!isValidImapLabelKeyword(labelKey)) {
-            window.alert('Label name contains characters not supported by IMAP keywords.')
+            window.alert(t('Label name contains characters not supported by IMAP keywords.'))
             return null
         }
 
         const mailboxName = applyMailboxNamespace(labelKey, labelNamespacePrefix)
         const created = await createMailbox(mailboxName)
         return created ? labelKey : null
-    }, [createMailbox, labelNamespacePrefix])
+    }, [createMailbox, labelNamespacePrefix, t])
 
     const toggleLabelsOptimistic = useCallback(async (keys, labelKey, shouldAdd) => {
         const label = (labelKey || '').trim()
@@ -1927,11 +1927,11 @@ export function MailSection({
                 }
             } catch (error) {
                 console.error('Failed to open associated mail file:', error)
-                window.alert('Failed to open the mail file.')
+                window.alert(t('Failed to open the mail file.'))
             }
         })
         return unsubscribe
-    }, [accountId, openImportedMailInTab])
+    }, [accountId, openImportedMailInTab, t])
 
     const handleOpenActionMailInTab = async () => {
         if (!canOpenActionMail) return
@@ -2599,7 +2599,7 @@ export function MailSection({
                         type="button"
                         className="db-folder-add-btn"
                         onClick={async () => {
-                            const name = window.prompt('New folder name:')
+                            const name = window.prompt(t('New folder name:'))
                             if (!name) return
                             const mailboxName = applyMailboxNamespace(name, getMailboxNamespacePrefix(folders, ['Folders']))
                             await createMailbox(mailboxName)
@@ -2739,7 +2739,7 @@ export function MailSection({
 
     const handleCreateFolderAndMove = async () => {
         if (!hasAnyActionMail) return
-        const name = window.prompt('New folder name')
+        const name = window.prompt(t('New folder name'))
         if (!name) return
         const mailboxName = applyMailboxNamespace(name, getMailboxNamespacePrefix(folders, ['Folders']))
         const created = await createMailbox(mailboxName)
@@ -3077,7 +3077,7 @@ export function MailSection({
 
     const handleCreateFolderAndMoveFromTab = async () => {
         if (!activeTabMail) return
-        const name = window.prompt('New folder name')
+        const name = window.prompt(t('New folder name'))
         if (!name) return
         const mailboxName = applyMailboxNamespace(name, getMailboxNamespacePrefix(folders, ['Folders']))
         const created = await createMailbox(mailboxName)
@@ -4760,7 +4760,7 @@ export function MailSection({
                                                             className="db-submenu-popover__item"
                                                             onClick={async () => {
                                                                 if (!mailItemMenuMail) return
-                                                                const name = window.prompt('New folder name')
+                                                                const name = window.prompt(t('New folder name'))
                                                                 if (!name) return
                                                                 const mailboxName = applyMailboxNamespace(name, getMailboxNamespacePrefix(folders, ['Folders']))
                                                                 const created = await createMailbox(mailboxName)

@@ -665,7 +665,7 @@ export default function DetachedMailWindow({ initialLabel = '' } = {}) {
   const handleApplyLabels = async () => {
     if (isImported) return
     const current = Array.isArray(mail?.labels) ? mail.labels : []
-    const input = window.prompt('Labels (comma separated)', current.join(', '))
+    const input = window.prompt(t('Labels (comma separated)'), current.join(', '))
     if (!input) return
     const labels = [...current]
     for (const label of input.split(',').map((value) => value.trim()).filter(Boolean)) {
@@ -683,7 +683,7 @@ export default function DetachedMailWindow({ initialLabel = '' } = {}) {
   }
 
   const handleCreateFolderAndMove = async () => {
-    const name = window.prompt('New folder name')
+    const name = window.prompt(t('New folder name'))
     if (!name) return
     const mailboxName = applyMailboxNamespace(name, getMailboxNamespacePrefix(folders, ['Folders']))
     const created = await createMailbox(mailboxName)

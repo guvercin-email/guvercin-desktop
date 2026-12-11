@@ -317,13 +317,13 @@ export default function DetachedComposeWindow({ initialLabel = '' } = {}) {
             return true
         } catch (error) {
             console.error('Failed to queue send action:', error)
-            window.alert('Failed to send email: ' + (error?.message || 'Unknown error'))
+            window.alert(t('Failed to send email: {{error}}', { error: error?.message || t('Unknown error') }))
             return false
         } finally {
             sendInFlightRef.current = false
             setSending(false)
         }
-    }, [accountId, accountEmail, closeWindow, queueOfflineAction, recoveryKey])
+    }, [accountEmail, accountId, closeWindow, queueOfflineAction, recoveryKey, t])
 
     const handleSaveDraft = useCallback(async (composed) => {
         const payload = buildDraftSavePayload(composed, accountEmail)
@@ -348,7 +348,7 @@ export default function DetachedComposeWindow({ initialLabel = '' } = {}) {
             if (!hasBulkReplyTargets) {
                 const recipientCount = (normalized.toRecipients || []).length + (normalized.ccRecipients || []).length + (normalized.bccRecipients || []).length
                 if (recipientCount === 0) {
-                    window.alert('Please add at least one recipient.')
+                    window.alert(t('Please add at least one recipient.'))
                     return false
                 }
             }
@@ -377,7 +377,7 @@ export default function DetachedComposeWindow({ initialLabel = '' } = {}) {
             window.alert(error?.message || 'Failed to schedule send.')
             return false
         }
-    }, [clearPendingSend, data?.accountId, handleSendNow])
+    }, [clearPendingSend, data?.accountId, handleSendNow, t])
 
     const handleSend = useCallback((composed) => {
         startDelayedSend(composed)

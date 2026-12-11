@@ -1072,7 +1072,7 @@ function ThemeSettings({
             </div>
             {importThemeMessage && (
                 <div className={`sp-form-message sp-form-message--${importThemeMessage.type}`} style={{ marginTop: 14 }}>
-                    {importThemeMessage.text}
+                    {t(importThemeMessage.text)}
                 </div>
             )}
 
@@ -1287,7 +1287,7 @@ function ServerSettings({ accountId, type, searchQuery = '' }) {
 
                 {message && (
                     <div className={`sp-form-message sp-form-message--${message.type}`}>
-                        {message.text}
+                        {t(message.text)}
                     </div>
                 )}
 
@@ -1717,7 +1717,7 @@ function OfflineSettings({ accountId, searchQuery = '' }) {
 
             {message && (
                 <div className={`sp-form-message sp-form-message--${message.type}`} style={{ marginTop: '16px' }}>
-                    {message.text}
+                    {t(message.text)}
                 </div>
             )}
 
@@ -2387,7 +2387,7 @@ function BlockedSendersSettings({ accountId, searchQuery = '' }) {
 
             {message && (
                 <div className={`sp-form-message sp-form-message--${message.type}`} style={{ marginTop: '16px' }}>
-                    {message.text}
+                    {t(message.text)}
                 </div>
             )}
         </div>
@@ -2513,7 +2513,7 @@ function MailboxListCountDisplaySettings({ accountId, onRefreshAccount, searchQu
             </div>
             {message && (
                 <div className={`sp-form-message sp-form-message--${message.type}`} style={{ marginTop: 16 }}>
-                    {message.text}
+                    {t(message.text)}
                 </div>
             )}
             <button type="button" className="sp-save-btn" style={{ marginTop: 20 }} onClick={handleSave} disabled={saving || !countDirty}>
@@ -2636,7 +2636,7 @@ function MailboxOrderSettings({ accountId, onRefreshAccount, searchQuery = '' })
                     </div>
                 ))}
             </div>
-            {message && <div className={`sp-form-message sp-form-message--${message.type}`} style={{marginTop: 16}}>{message.text}</div>}
+            {message && <div className={`sp-form-message sp-form-message--${message.type}`} style={{marginTop: 16}}>{t(message.text)}</div>}
             <div style={{display: 'flex', gap: 12, marginTop: 20}}>
                 <button className="sp-save-btn" onClick={handleSave} disabled={saving || !orderDirty}>{t('Save Order')}</button>
                 <button className="sp-save-btn" style={{background: 'var(--c-surface-3)', color: 'var(--c-text-1)'}} onClick={handleReset} disabled={saving}>{t('Reset to Default')}</button>
@@ -2756,7 +2756,7 @@ function LabelOrderSettings({ accountId, onRefreshAccount, searchQuery = '' }) {
                     </div>
                 ))}
             </div>
-            {message && <div className={`sp-form-message sp-form-message--${message.type}`} style={{marginTop: 16}}>{message.text}</div>}
+            {message && <div className={`sp-form-message sp-form-message--${message.type}`} style={{marginTop: 16}}>{t(message.text)}</div>}
             <div style={{display: 'flex', gap: 12, marginTop: 20}}>
                 <button className="sp-save-btn" onClick={handleSave} disabled={saving || !labelOrderDirty}>{t('Save Order')}</button>
                 <button className="sp-save-btn" style={{background: 'var(--c-surface-3)', color: 'var(--c-text-1)'}} onClick={handleReset} disabled={saving}>{t('Reset to Default')}</button>
@@ -2926,7 +2926,7 @@ function ComposeSettings({ accountId, searchQuery = '' }) {
 
             {message && (
                 <div className={`sp-form-message sp-form-message--${message.type}`} style={{ marginTop: 16 }}>
-                    {message.text}
+                    {t(message.text)}
                 </div>
             )}
             <button type="button" className="sp-save-btn" style={{ marginTop: 20 }} onClick={() => void persist().catch(() => {})} disabled={saving || !dirty}>
@@ -3110,7 +3110,7 @@ function NotificationSettings({ accountId, searchQuery = '' }) {
 
             {message && (
                 <div className={`sp-form-message sp-form-message--${message.type}`} style={{ marginTop: 16 }}>
-                    {message.text}
+                    {t(message.text)}
                 </div>
             )}
             <button type="button" className="sp-save-btn" style={{ marginTop: 20 }} onClick={() => void persist().catch(() => {})} disabled={saving || !dirty}>
@@ -3155,7 +3155,7 @@ function GeneralBehaviorSettings({ searchQuery = '' }) {
         try {
             const found = await checkForUpdate()
             setUpdateCheck(found
-                ? { type: 'success', text: `guvercin ${found.version} is available. Restart guvercin to see the install prompt, or download it from the release page.` }
+                ? { type: 'success', text: t('guvercin {{version}} is available. Restart guvercin to see the install prompt, or download it from the release page.', { version: found.version }) }
                 : { type: 'success', text: 'guvercin is up to date.' })
         } catch {
             setUpdateCheck({ type: 'error', text: 'Could not reach the update server.' })
@@ -3247,7 +3247,7 @@ function GeneralBehaviorSettings({ searchQuery = '' }) {
             </button>
             {updateCheck && (
                 <div className={`sp-form-message sp-form-message--${updateCheck.type}`} style={{ marginTop: 8 }}>
-                    {updateCheck.text}
+                    {t(updateCheck.text)}
                 </div>
             )}
 
@@ -3276,7 +3276,7 @@ function GeneralBehaviorSettings({ searchQuery = '' }) {
 
             {message && (
                 <div className={`sp-form-message sp-form-message--${message.type}`} style={{ marginTop: 16 }}>
-                    {message.text}
+                    {t(message.text)}
                 </div>
             )}
             <button type="button" className="sp-save-btn" style={{ marginTop: 20 }} onClick={() => void persist().catch(() => {})} disabled={saving || !dirty}>
@@ -3351,7 +3351,7 @@ function LanguageSettings({ searchQuery = '' }) {
 
             {message && (
                 <div className={`sp-form-message sp-form-message--${message.type}`} style={{ marginTop: 16 }}>
-                    {message.text}
+                    {t(message.text)}
                 </div>
             )}
             <button type="button" className="sp-save-btn" style={{ marginTop: 20 }} onClick={() => void persist().catch(() => {})} disabled={saving || !dirty}>
@@ -3452,7 +3452,7 @@ function SyncSettings({ searchQuery = '' }) {
 
             {message && (
                 <div className={`sp-form-message sp-form-message--${message.type}`} style={{ marginTop: 16 }}>
-                    {message.text}
+                    {t(message.text)}
                 </div>
             )}
             <button type="button" className="sp-save-btn" style={{ marginTop: 20 }} onClick={() => void persist().catch(() => {})} disabled={saving || !dirty}>
@@ -3699,7 +3699,7 @@ function RemoteImagesSettings({ accountId, searchQuery = '' }) {
 
             {message && (
                 <div className={`sp-form-message sp-form-message--${message.type}`} style={{ marginTop: 16 }}>
-                    {message.text}
+                    {t(message.text)}
                 </div>
             )}
             <button type="button" className="sp-save-btn" style={{ marginTop: 20 }} onClick={() => void persist().catch(() => {})} disabled={saving || !dirty}>
@@ -3872,7 +3872,7 @@ function ReadBehaviorSettings({ accountId, searchQuery = '' }) {
 
             {message && (
                 <div className={`sp-form-message sp-form-message--${message.type}`} style={{ marginTop: 16 }}>
-                    {message.text}
+                    {t(message.text)}
                 </div>
             )}
             <button type="button" className="sp-save-btn" style={{ marginTop: 20 }} onClick={() => void persist().catch(() => {})} disabled={saving || !dirty}>
@@ -3980,7 +3980,7 @@ function ListDisplaySettings({ accountId, searchQuery = '' }) {
 
             {message && (
                 <div className={`sp-form-message sp-form-message--${message.type}`} style={{ marginTop: 16 }}>
-                    {message.text}
+                    {t(message.text)}
                 </div>
             )}
             <button type="button" className="sp-save-btn" style={{ marginTop: 20 }} onClick={() => void persist().catch(() => {})} disabled={saving || !dirty}>
@@ -4056,7 +4056,7 @@ function ThreadViewSettings({ accountId, searchQuery = '' }) {
 
             {message && (
                 <div className={`sp-form-message sp-form-message--${message.type}`} style={{ marginTop: 16 }}>
-                    {message.text}
+                    {t(message.text)}
                 </div>
             )}
             <button type="button" className="sp-save-btn" style={{ marginTop: 20 }} onClick={() => void persist().catch(() => {})} disabled={saving || !dirty}>
