@@ -608,10 +608,9 @@ export default function ContactsSection({ accountId, toolbarStyle = 'icon_text_s
         <aside className="cs-list-pane">
           <div className="cs-count">{loading ? t('Loading…') : t('{{n}} contacts', { n: contacts.length })}</div>
 
-          <label className="cs-count">
+          <label className="cs-count cs-sort">
             {t('Sort contacts')}
-            {' '}
-            <select value={sortOrder} onChange={(e) => {
+            <select className="cs-select cs-sort-select" value={sortOrder} onChange={(e) => {
               localStorage.setItem('contacts_sort_order', e.target.value)
               setSortOrder(e.target.value)
             }}>

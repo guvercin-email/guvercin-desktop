@@ -229,3 +229,4 @@
   .td-search { width: 140px; }
 }
 @media (max-width: 720px) { .td-form-row2 { grid-template-columns: 1fr; } }
+.td-prio--none { background: transparent; }

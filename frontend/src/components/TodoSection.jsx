@@ -722,7 +722,9 @@ function TaskRow({ rec, locale, t, showList, lists, onToggle, onStar, onOpen, dr
       <button className={`td-check ${card.completed ? 'on' : ''}`} onClick={onToggle} title={t('Toggle complete')} aria-label={t('Toggle complete')}>
         {card.completed ? '✓' : ''}
       </button>
-      {card.priority !== 'none' && <span className="td-prio" style={{ background: PRIORITY_COLOR[card.priority] }} title={card.priority} />}
+      {card.priority !== 'none'
+        ? <span className="td-prio" style={{ background: PRIORITY_COLOR[card.priority] }} title={`${t('Priority')}: ${t(card.priority.charAt(0).toUpperCase() + card.priority.slice(1))}`} />
+        : <span className="td-prio td-prio--none" aria-hidden="true" />}
       <button className="td-task-main" onClick={onOpen}>
         <span className="td-task-title">{card.title || t('(untitled task)')}</span>
         <span className="td-task-meta">

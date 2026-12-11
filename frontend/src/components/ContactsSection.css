@@ -409,3 +409,6 @@
   .cs-form-row2 { grid-template-columns: 1fr; }
   .cs-address-grid { grid-template-columns: 1fr; }
 }
+
+.cs-sort { display: flex; align-items: center; gap: 8px; }
+.cs-sort .cs-sort-select { width: auto; padding: 4px 8px; font-size: 12px; text-transform: none; letter-spacing: normal; }
