@@ -52,4 +52,4 @@ core-foundation = "0.10"
 [target.'cfg(target_os = "windows")'.dependencies]
 # Mail-client capabilities, the Explorer context-menu verb and the installer's
 # uninstall entry all live in the registry (HKCU only — no elevation).
-winreg = "0.52"
+winreg = "0.56"
