@@ -1028,5 +1028,8 @@
   "Type": "Tür",
   "Unread count only": "Yalnızca okunmamış sayısı",
   "View & Layout": "Görünüm ve Düzen",
-  "Pop out to window": "Ayrı pencerede aç"
+  "Pop out to window": "Ayrı pencerede aç",
+  "Always on": "Her zaman açık",
+  "AES-256 (SQLCipher + XChaCha20) — all local data is encrypted": "AES-256 (SQLCipher + XChaCha20) — tüm yerel veriler şifrelenir",
+  "The encryption key is kept in your system keychain. If that key is deleted, the locally stored data can no longer be read.": "Şifreleme anahtarı sistem anahtar zincirinde saklanır. Bu anahtar silinirse yerel olarak saklanan veriler artık okunamaz."
 }

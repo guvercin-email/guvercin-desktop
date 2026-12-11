@@ -906,5 +906,8 @@
   "Trash": "Trash",
   "Type": "Type",
   "Unread count only": "Unread count only",
-  "View & Layout": "View & Layout"
+  "View & Layout": "View & Layout",
+  "Always on": "Always on",
+  "AES-256 (SQLCipher + XChaCha20) — all local data is encrypted": "AES-256 (SQLCipher + XChaCha20) — all local data is encrypted",
+  "The encryption key is kept in your system keychain. If that key is deleted, the locally stored data can no longer be read.": "The encryption key is kept in your system keychain. If that key is deleted, the locally stored data can no longer be read."
 }
