@@ -8,6 +8,7 @@ import { dedupeMailboxes, mailQuery } from '../../utils/mailIdentity.js'
 import { readSnoozedMail } from '../../utils/snoozedMail.js'
 import { getNotificationSettings, isWithinQuietHours } from '../../utils/notificationSettings.js'
 import { notifyReminder } from '../../utils/notifications.js'
+import { uiLocale } from '../../utils/uiLocale.js'
 
 export const EMPTY_OBJECT = Object.freeze({})
 
@@ -358,7 +359,7 @@ export function attachmentUrl(accountId, uid, attachmentId, mailbox, online, uid
 
 export function systemHour12Preference() {
     try {
-        const resolved = new Intl.DateTimeFormat(undefined, { hour: 'numeric' }).resolvedOptions()
+        const resolved = new Intl.DateTimeFormat(uiLocale(), { hour: 'numeric' }).resolvedOptions()
         if (typeof resolved.hour12 === 'boolean') return resolved.hour12
         if (typeof resolved.hourCycle === 'string') return resolved.hourCycle === 'h11' || resolved.hourCycle === 'h12'
         return undefined
@@ -378,8 +379,8 @@ export function useClock() {
     const timeOptions = { hour: '2-digit', minute: '2-digit' }
     if (typeof hour12 === 'boolean') timeOptions.hour12 = hour12
 
-    const timeStr = new Intl.DateTimeFormat(undefined, timeOptions).format(now)
-    const dateStr = new Intl.DateTimeFormat(undefined, { day: '2-digit', month: '2-digit', year: 'numeric' }).format(now)
+    const timeStr = new Intl.DateTimeFormat(uiLocale(), timeOptions).format(now)
+    const dateStr = new Intl.DateTimeFormat(uiLocale(), { day: '2-digit', month: '2-digit', year: 'numeric' }).format(now)
     return { time: timeStr, date: dateStr }
 }
 

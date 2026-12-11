@@ -28,6 +28,7 @@ import UpdateBanner from '../components/UpdateBanner.jsx'
 import { LayoutFrame, buildAdvancedSearchPayload, createDefaultAdvancedSearchDraft, fetchMessageContent, folderDisplayName, folderInfo, isMailboxSectionRoot, normalizeToolbarStyle, resizeIframeToContent, systemHour12Preference, useClock, useSnoozedMail } from './dashboard/dashboardShared.jsx'
 import { MailSection } from './dashboard/MailSection.jsx'
 import './DashboardPage.css'
+import { uiLocale } from '../utils/uiLocale.js'
 
 // The non-mail sections and the settings overlay are each mounted only when the
 // user opens them, so they are split out of the dashboard bundle.
@@ -498,7 +499,10 @@ const DashboardPage = () => {
             fetchAccount(storedId)
             refreshStatus(storedId)
         } else {
-            navigate('/login')
+            // No account chosen yet (for example a reload or a link straight
+            // to /dashboard): let the start screen decide, which signs in
+            // directly when there is a single account.
+            navigate('/', { replace: true })
         }
     }, [navigate, refreshStatus])
 
@@ -1715,11 +1719,11 @@ const DashboardPage = () => {
         const hour12 = systemHour12Preference()
         const timeOptions = { hour: '2-digit', minute: '2-digit' }
         if (typeof hour12 === 'boolean') timeOptions.hour12 = hour12
-        const timeStr = new Intl.DateTimeFormat(undefined, timeOptions).format(dt)
+        const timeStr = new Intl.DateTimeFormat(uiLocale(), timeOptions).format(dt)
         if (sameDay) {
             return timeStr
         }
-        const dateStr = new Intl.DateTimeFormat(undefined, { month: '2-digit', day: '2-digit' }).format(dt)
+        const dateStr = new Intl.DateTimeFormat(uiLocale(), { month: '2-digit', day: '2-digit' }).format(dt)
         return `${dateStr} ${timeStr}`
     }
 
@@ -1780,16 +1784,16 @@ const DashboardPage = () => {
 
     const nowForClock = new Date()
     const hour12Pref = systemHour12Preference()
-    const timeFormatter = new Intl.DateTimeFormat(undefined, {
+    const timeFormatter = new Intl.DateTimeFormat(uiLocale(), {
         hour: '2-digit',
         minute: '2-digit',
         hour12: typeof hour12Pref === 'boolean' ? hour12Pref : undefined
     })
     const timeStr = timeFormatter.format(nowForClock)
-    const dateDayMonth = new Intl.DateTimeFormat(undefined, { day: '2-digit', month: '2-digit' })
+    const dateDayMonth = new Intl.DateTimeFormat(uiLocale(), { day: '2-digit', month: '2-digit' })
         .format(nowForClock)
         .replace(/[/-]/g, '.')
-    const dateYear = new Intl.DateTimeFormat(undefined, { year: 'numeric' }).format(nowForClock)
+    const dateYear = new Intl.DateTimeFormat(uiLocale(), { year: 'numeric' }).format(nowForClock)
     const [timeMain, timeSuffix] = timeStr.includes(' ')
         ? timeStr.split(' ')
         : [timeStr, '']
@@ -2320,7 +2324,7 @@ const DashboardPage = () => {
                                         <strong>{entry.subject || t('(no subject)')}</strong>
                                         {entry.recipients && <div>{entry.recipients}</div>}
                                         <div>{t(entry.status)} · {t('Attempts')}: {entry.attempt_count}</div>
-                                        {entry.scheduled_at && <div>{t('Scheduled time')}: {new Date(entry.scheduled_at).toLocaleString()}</div>}
+                                        {entry.scheduled_at && <div>{t('Scheduled time')}: {new Date(entry.scheduled_at).toLocaleString(uiLocale())}</div>}
                                         {entry.next_retry_at && (!entry.scheduled_at || entry.last_error) &&
                                             <div>{t('Next retry')}: {entry.next_retry_at} {t('UTC')}</div>}
                                         {entry.can_cancel && <button type="button" className="db-advanced-search-btn"

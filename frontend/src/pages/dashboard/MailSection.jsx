@@ -28,6 +28,7 @@ import Avatar from '../../components/Avatar.jsx'
 import { ComposeEditorProvider } from '../../context/ComposeEditorContext.jsx'
 import { CollapsedTab, EMPTY_OBJECT, LABEL_NAMESPACE_ROOTS, LayoutFrame, MAIL_FILTER_OPTIONS, MAIL_IDS_DRAG_MIME, MAIL_SORT_OPTIONS, MailDynamicLayout, MarkOpenThreadMessageRead, ROLE_SIDEBAR_PRIORITY, ResizableHtmlIframe, SubmenuBar, applyMailboxNamespace, attachmentUrl, createComposeSessionId, fetchMessageContent, folderDisplayName, folderInfo, formatBytes, getMailCategory, getMailLabels, getMailType, getMailboxNamespacePrefix, getSortDirectionLabel, isCurrentLabelMailbox, isLabelMailbox, isMailboxSectionRoot, isMoveTargetMailbox, isValidImapLabelKeyword, normalizeMailText, normalizeToolbarStyle, parseDraggedMailIds, requestWindowClose, resizeIframeToContent, stripLabelMailboxNamespace, systemHour12Preference, toggleMailLabelState } from './dashboardShared.jsx'
 import { buildExportBaseName, buildFallbackEmlContent, buildMailHtmlDocument, buildMailPlainText, buildSimplePdfBytes, buildVisualPdfBytesFromHtml, htmlToPlainText, printMailHtml, saveBlobWithPicker } from '../../utils/mailExport.js'
+import { uiLocale } from '../../utils/uiLocale.js'
 
 export function MailSection({
     quickReplyRequested, setQuickReplyRequested,
@@ -530,7 +531,7 @@ export function MailSection({
         }
         if (typeof hour12 === 'boolean') options.hour12 = hour12
 
-        return new Intl.DateTimeFormat(undefined, options).format(dt)
+        return new Intl.DateTimeFormat(uiLocale(), options).format(dt)
     }, [])
 
     const createEmptyComposeDraft = useCallback((draft = {}) => normalizeComposeDraft(draft), [])
@@ -2443,7 +2444,7 @@ export function MailSection({
                     <strong>{t('Snoozed messages')}</strong>
                     {activeSnoozes.map((entry) => (
                         <div key={entry.key}>
-                            <span>{entry.subject || t('(no subject)')} · {new Date(entry.until).toLocaleString()}</span>
+                            <span>{entry.subject || t('(no subject)')} · {new Date(entry.until).toLocaleString(uiLocale())}</span>
                             <button type="button" onClick={() => saveSnoozes(activeSnoozes.filter(({ key }) => key !== entry.key))}>
                                 {t('End snooze')}
                             </button>
