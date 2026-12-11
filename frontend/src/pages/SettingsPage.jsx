@@ -1429,11 +1429,11 @@ function OfflineSettings({ accountId, searchQuery = '' }) {
             setFolders(Array.isArray(data.folders) ? data.folders : [])
             setLabels(Array.isArray(data.labels) ? data.labels : [])
         } catch (err) {
-            setMailboxError(err?.message || 'Unable to load mailboxes.')
+            setMailboxError(err?.message || t('Unable to load mailboxes.'))
         } finally {
             setMailboxLoading(false)
         }
-    }, [accountId])
+    }, [accountId, t])
 
 
     useEffect(() => {
@@ -3742,10 +3742,10 @@ function SpamFilterSettings({ accountId, searchQuery }) {
                 setEnabled(data.enabled)
             })
             .catch(() => {
-                if (!controller.signal.aborted) setError('Could not load spam settings.')
+                if (!controller.signal.aborted) setError(t('Could not load spam settings.'))
             })
         return () => controller.abort()
-    }, [accountId, endpoint])
+    }, [accountId, endpoint, t])
 
     const persist = async () => {
         setSaving(true)
@@ -3761,7 +3761,7 @@ function SpamFilterSettings({ accountId, searchQuery }) {
             setSaved(data.enabled)
             setEnabled(data.enabled)
         } catch (error) {
-            setError('Could not update spam settings.')
+            setError(t('Could not update spam settings.'))
             throw error
         } finally {
             setSaving(false)
@@ -4086,11 +4086,11 @@ function AccountsSettings({ accountId, searchQuery = '' }) {
             const data = await res.json()
             setAccounts(Array.isArray(data.accounts) ? data.accounts : [])
         } catch {
-            setError('Unable to load accounts. Please try again.')
+            setError(t('Unable to load accounts. Please try again.'))
         } finally {
             setLoading(false)
         }
-    }, [])
+    }, [t])
 
     useEffect(() => { load() }, [load])
 
@@ -4142,7 +4142,7 @@ function AccountsSettings({ accountId, searchQuery = '' }) {
             }
             await load()
         } catch (err) {
-            let msg = err?.message || 'An error occurred.'
+            let msg = err?.message || t('An error occurred.')
             if (msg.includes('Incorrect password')) msg = 'Incorrect password'
             setDeleteError(msg)
         } finally {

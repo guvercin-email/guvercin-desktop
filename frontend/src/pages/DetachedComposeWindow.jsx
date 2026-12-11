@@ -374,7 +374,7 @@ export default function DetachedComposeWindow({ initialLabel = '' } = {}) {
             return true
         } catch (error) {
             console.error('Failed to schedule send:', error)
-            window.alert(error?.message || 'Failed to schedule send.')
+            window.alert(error?.message || t('Failed to schedule send.'))
             return false
         }
     }, [clearPendingSend, data?.accountId, handleSendNow, t])
@@ -424,11 +424,11 @@ export default function DetachedComposeWindow({ initialLabel = '' } = {}) {
             }
         } catch (error) {
             console.error('Failed to finish compose exit action:', error)
-            window.alert(error?.message || 'Failed to complete compose action.')
+            window.alert(error?.message || t('Failed to complete compose action.'))
         } finally {
             setActionBusy(false)
         }
-    }, [closeWindow, draft, handleSaveDraft, recoveryKey, startDelayedSend])
+    }, [closeWindow, draft, handleSaveDraft, recoveryKey, startDelayedSend, t])
 
     if (sent) {
         return (

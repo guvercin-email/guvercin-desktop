@@ -1100,5 +1100,14 @@
   "guvercin is up to date.": "guvercin güncel.",
   "guvercin {{version}} is available. Restart guvercin to see the install prompt, or download it from the release page.": "guvercin {{version}} yayımlandı. Kurulum istemini görmek için guvercin'i yeniden başlatın ya da sürüm sayfasından indirin.",
   "Mail will be sent in {{count}} seconds._one": "İleti {{count}} saniye içinde gönderilecek.",
-  "Archive_folder": "Arşiv"
+  "Archive_folder": "Arşiv",
+  "An error occurred.": "Bir hata oluştu.",
+  "Content loading timed out.": "İçerik yüklenirken zaman aşımı oldu.",
+  "Failed to complete compose action.": "Yazma işlemi tamamlanamadı.",
+  "Failed to schedule send.": "Gönderim zamanlanamadı.",
+  "Failed to send email.": "E-posta gönderilemedi.",
+  "Import failed.": "İçe aktarma başarısız oldu.",
+  "Message source could not be loaded.": "İleti kaynağı yüklenemedi.",
+  "One or more recipient addresses are invalid.": "Bir ya da daha fazla alıcı adresi geçersiz.",
+  "The file action failed.": "Dosya işlemi başarısız oldu."
 }

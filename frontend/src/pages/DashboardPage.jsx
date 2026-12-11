@@ -1588,7 +1588,7 @@ const DashboardPage = () => {
             return ok
         } catch (error) {
             console.error('Failed to queue send action:', error)
-            window.alert(error?.message || 'Failed to send email.')
+            window.alert(error?.message || t('Failed to send email.'))
             return false
         }
     }

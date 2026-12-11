@@ -947,7 +947,7 @@ export function MailSection({
         try {
             payload = parseComposeBody(draft, accountEmail)
         } catch (error) {
-            window.alert(error?.message || 'One or more recipient addresses are invalid.')
+            window.alert(error?.message || t('One or more recipient addresses are invalid.'))
             return false
         }
         if (payload.to.length + payload.cc.length + payload.bcc.length === 0) {
@@ -970,7 +970,7 @@ export function MailSection({
                     try { localStorage.removeItem(`compose_recovery_${accountId || 'default'}_${target?.type === 'inline' ? 'inline' : 'tab'}`) } catch { /* ignore */ }
                     await onCommitted?.()
                 } catch (error) {
-                    window.alert(error?.message || 'Failed to send email.')
+                    window.alert(error?.message || t('Failed to send email.'))
                     restoreComposeTarget(target, draft)
                 }
             })()
@@ -1082,11 +1082,11 @@ export function MailSection({
             }
         } catch (error) {
             console.error('Failed to finish compose exit action:', error)
-            window.alert(error?.message || 'Failed to complete compose action.')
+            window.alert(error?.message || t('Failed to complete compose action.'))
         } finally {
             setComposeActionBusy(false)
         }
-    }, [accountId, closeComposeExitPrompt, closeComposeTarget, composeExitPrompt, continueComposeExitIntent, enqueueDelayedSend, saveComposeDraft])
+    }, [accountId, closeComposeExitPrompt, closeComposeTarget, composeExitPrompt, continueComposeExitIntent, enqueueDelayedSend, saveComposeDraft, t])
 
     const attemptOpenMail = useCallback(async (mail, threadId = null) => {
         if (!mail) return
@@ -1186,14 +1186,14 @@ export function MailSection({
                         ...prev,
                         text: fallback,
                         loading: false,
-                        error: fallback ? '' : (error?.message || 'Message source could not be loaded.'),
+                        error: fallback ? '' : (error?.message || t('Message source could not be loaded.')),
                         mail: mailWithMailbox,
                         content,
                     }
                     : prev
             ))
         }
-    }, [fetchMailRawBytes, formatMailDateLong, selectedFolder])
+    }, [fetchMailRawBytes, formatMailDateLong, selectedFolder, t])
 
     const copyHeadersPanelText = useCallback(async () => {
         if (!headersPanel.text) return
@@ -1274,12 +1274,12 @@ export function MailSection({
         } catch (error) {
             if (error?.name !== 'AbortError') {
                 console.error(`File action "${actionKey}" failed:`, error)
-                window.alert(error?.message || 'The file action failed.')
+                window.alert(error?.message || t('The file action failed.'))
             }
         } finally {
             setFileActionLoading('')
         }
-    }, [fileActionLoading, loadMailContentForDraft, selectedMail])
+    }, [fileActionLoading, loadMailContentForDraft, selectedMail, t])
 
     const handleDownloadHtml = useCallback(() => {
         runFileAction('html', async (mail, content) => {
@@ -1410,7 +1410,7 @@ export function MailSection({
             setInlineComposeSession(null)
         } catch (error) {
             console.error('Import preview failed:', error)
-            const msg = error?.message || 'Import failed.'
+            const msg = error?.message || t('Import failed.')
             setImportError(msg)
             window.alert(msg)
         } finally {

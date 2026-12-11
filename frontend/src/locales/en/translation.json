@@ -973,5 +973,16 @@
   "Theme imported — click Save to keep it.": "Theme imported — click Save to keep it.",
   "Unblocked successfully.": "Unblocked successfully.",
   "guvercin is up to date.": "guvercin is up to date.",
-  "guvercin {{version}} is available. Restart guvercin to see the install prompt, or download it from the release page.": "guvercin {{version}} is available. Restart guvercin to see the install prompt, or download it from the release page."
+  "guvercin {{version}} is available. Restart guvercin to see the install prompt, or download it from the release page.": "guvercin {{version}} is available. Restart guvercin to see the install prompt, or download it from the release page.",
+  "An error occurred.": "An error occurred.",
+  "Content loading timed out.": "Content loading timed out.",
+  "Could not load spam settings.": "Could not load spam settings.",
+  "Could not update spam settings.": "Could not update spam settings.",
+  "Failed to complete compose action.": "Failed to complete compose action.",
+  "Failed to schedule send.": "Failed to schedule send.",
+  "Failed to send email.": "Failed to send email.",
+  "Import failed.": "Import failed.",
+  "Message source could not be loaded.": "Message source could not be loaded.",
+  "One or more recipient addresses are invalid.": "One or more recipient addresses are invalid.",
+  "The file action failed.": "The file action failed."
 }

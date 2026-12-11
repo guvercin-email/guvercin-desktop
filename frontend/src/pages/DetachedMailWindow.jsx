@@ -338,7 +338,7 @@ export default function DetachedMailWindow({ initialLabel = '' } = {}) {
     let active = true
     const timeoutId = setTimeout(() => {
       if (!active) return
-      setError('Content loading timed out.')
+      setError(t('Content loading timed out.'))
       setLoading(false)
     }, 20000)
     setLoading(true)
@@ -389,14 +389,14 @@ export default function DetachedMailWindow({ initialLabel = '' } = {}) {
       .catch((err) => {
         if (!active) return
         clearTimeout(timeoutId)
-        setError(err?.message || 'Unknown error')
+        setError(err?.message || t('Unknown error'))
         setLoading(false)
       })
     return () => {
       active = false
       clearTimeout(timeoutId)
     }
-  }, [accountId, mail, mailContent, mailbox, preferOffline])
+  }, [accountId, mail, mailContent, mailbox, preferOffline, t])
 
   useEffect(() => {
     if (!accountId) return
@@ -569,11 +569,11 @@ export default function DetachedMailWindow({ initialLabel = '' } = {}) {
       const fallback = buildHeaderFallback(mail, mailContent, (value) => value || '')
       setHeadersPanel((prev) => (
         prev.key === key
-          ? { ...prev, text: fallback, loading: false, error: fallback ? '' : (error?.message || 'Message source could not be loaded.') }
+          ? { ...prev, text: fallback, loading: false, error: fallback ? '' : (error?.message || t('Message source could not be loaded.')) }
           : prev
       ))
     }
-  }, [fetchMailRawBytes, mail, mailContent, mailbox])
+  }, [fetchMailRawBytes, mail, mailContent, mailbox, t])
 
   const closeHeadersPanel = useCallback(() => {
     setHeadersPanel((prev) => ({ ...prev, open: false, copied: false }))
