@@ -1,9 +1,6 @@
 import { lazy, Suspense, useEffect, useState } from 'react'
 import { Routes, Route, Navigate, useLocation, useNavigate } from 'react-router-dom'
 import { apiUrl, apiReady } from './utils/api'
-import LoginPage from './pages/LoginPage.jsx'
-import OfflineSetupPage from './pages/OfflineSetupPage.jsx'
-import NotAuthPage from './pages/NotAuthPage.jsx'
 import DashboardPage from './pages/DashboardPage.jsx'
 import AccountSelectionPage from './pages/AccountSelectionPage.jsx'
 
@@ -22,6 +19,10 @@ import { initEmlInbox } from './utils/emlInbox.js'
 import { initAttachmentInbox } from './utils/attachmentInbox.js'
 import { initNotifications } from './utils/notifications.js'
 import { applyMailSyncInterval, getGeneralSettings } from './utils/generalSettings.js'
+// Sign-in and setup screens are only seen until an account exists.
+const LoginPage = lazy(() => import('./pages/LoginPage.jsx'))
+const OfflineSetupPage = lazy(() => import('./pages/OfflineSetupPage.jsx'))
+const NotAuthPage = lazy(() => import('./pages/NotAuthPage.jsx'))
 const ThemePage = lazy(() => import('./pages/ThemePage.jsx'))
 const SettingsPage = lazy(() => import('./pages/SettingsPage.jsx'))
 const AccountSettingsPage = lazy(() => import('./pages/AccountSettingsPage.jsx'))
