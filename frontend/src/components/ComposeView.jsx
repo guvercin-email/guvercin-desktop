@@ -1,6 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import ComposeEditor from './ComposeEditor.jsx'
 import ComposeIcon from './ComposeIcon.jsx'
 import { OfficeAttachmentContents } from './OfficeAttachmentPreview.jsx'
 import { canPreviewOffice } from '../utils/officePreview.js'
@@ -9,6 +8,9 @@ import { composeRecipientsToString, ensureHtmlDraftSeed } from '../utils/compose
 import { fetchContacts, displayNameOf } from '../utils/contactsApi.js'
 import './ComposeView.css'
 
+// The rich editor pulls in ProseMirror; loading it on first compose keeps it
+// off the startup path.
+const ComposeEditor = lazy(() => import('./ComposeEditor.jsx'))
 const ComposeSourceEditor = lazy(() => import('./ComposeSourceEditor.jsx'))
 
 // The queue accepts 32 MiB JSON. Base64 expands attachments by roughly 4/3.
@@ -883,11 +885,13 @@ export default function ComposeView({ draft, onDraftChange, onSend, onDiscard, a
 
             <div className="cv-editor-wrap">
                 {bodyView === 'rich' ? (
-                    <ComposeEditor
-                        initialContent={richInitialContent}
-                        onChange={handleRichChange}
-                        toolbarVisible={false}
-                    />
+                    <Suspense fallback={<div className="cv-editor-loading" role="status" aria-label={t('Loading...')} />}>
+                        <ComposeEditor
+                            initialContent={richInitialContent}
+                            onChange={handleRichChange}
+                            toolbarVisible={false}
+                        />
+                    </Suspense>
                 ) : draft?.htmlMode === 'preview' ? (
                     <iframe
                         title={t('Message preview')}

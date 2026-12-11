@@ -67,6 +67,7 @@ const VENDOR_CHUNKS = {
   'react-i18next': 'i18n',
   react: 'react',
   'react-dom': 'react',
+  'react-router': 'react',
   'react-router-dom': 'react',
 }
 
