@@ -185,7 +185,7 @@ pub(crate) fn wait_for_mailbox_change(state: &Arc<ImapState>, account_id: i64, m
         if !capabilities.has_str("IDLE") {
             return Ok(None);
         }
-        session.examine(&crate::imap_utf7::encode(mailbox)).map_err(|error| error.to_string())?;
+        session.examine(crate::imap_utf7::encode(mailbox)).map_err(|error| error.to_string())?;
         let outcome = session.idle().timeout(std::time::Duration::from_secs(45)).keepalive(false)
             .wait_while(imap::extensions::idle::stop_on_any).map_err(|error| error.to_string())?;
         Ok(Some(outcome == WaitOutcome::MailboxChanged))
