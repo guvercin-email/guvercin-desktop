@@ -26,7 +26,7 @@ import OfficeAttachmentPreview from '../../components/OfficeAttachmentPreview.js
 import CalendarInvitation from '../../components/CalendarInvitation.jsx'
 import Avatar from '../../components/Avatar.jsx'
 import { ComposeEditorProvider } from '../../context/ComposeEditorContext.jsx'
-import { CollapsedTab, EMPTY_OBJECT, LABEL_NAMESPACE_ROOTS, LayoutFrame, MAIL_FILTER_OPTIONS, MAIL_IDS_DRAG_MIME, MAIL_SORT_OPTIONS, MailDynamicLayout, MarkOpenThreadMessageRead, ROLE_SIDEBAR_PRIORITY, ResizableHtmlIframe, SubmenuBar, applyMailboxNamespace, attachmentUrl, createComposeSessionId, fetchMessageContent, folderInfo, formatBytes, getMailCategory, getMailLabels, getMailType, getMailboxNamespacePrefix, getSortDirectionLabel, isCurrentLabelMailbox, isLabelMailbox, isMailboxSectionRoot, isMoveTargetMailbox, isValidImapLabelKeyword, normalizeMailText, normalizeToolbarStyle, parseDraggedMailIds, requestWindowClose, resizeIframeToContent, stripLabelMailboxNamespace, systemHour12Preference, toggleMailLabelState } from './dashboardShared.jsx'
+import { CollapsedTab, EMPTY_OBJECT, LABEL_NAMESPACE_ROOTS, LayoutFrame, MAIL_FILTER_OPTIONS, MAIL_IDS_DRAG_MIME, MAIL_SORT_OPTIONS, MailDynamicLayout, MarkOpenThreadMessageRead, ROLE_SIDEBAR_PRIORITY, ResizableHtmlIframe, SubmenuBar, applyMailboxNamespace, attachmentUrl, createComposeSessionId, fetchMessageContent, folderDisplayName, folderInfo, formatBytes, getMailCategory, getMailLabels, getMailType, getMailboxNamespacePrefix, getSortDirectionLabel, isCurrentLabelMailbox, isLabelMailbox, isMailboxSectionRoot, isMoveTargetMailbox, isValidImapLabelKeyword, normalizeMailText, normalizeToolbarStyle, parseDraggedMailIds, requestWindowClose, resizeIframeToContent, stripLabelMailboxNamespace, systemHour12Preference, toggleMailLabelState } from './dashboardShared.jsx'
 import { buildExportBaseName, buildFallbackEmlContent, buildMailHtmlDocument, buildMailPlainText, buildSimplePdfBytes, buildVisualPdfBytesFromHtml, htmlToPlainText, printMailHtml, saveBlobWithPicker } from '../../utils/mailExport.js'
 
 export function MailSection({
@@ -2576,7 +2576,7 @@ export function MailSection({
                             {labelKey && getLabelColor(labelKey) && (
                                 <span className="db-label-color-dot" style={{ backgroundColor: getLabelColor(labelKey) }} />
                             )}
-                            <span className="db-folder-text">{t(info.label)}</span>
+                            <span className="db-folder-text">{info.builtin ? t(info.label, { context: 'folder' }) : info.label}</span>
                         </div>
                         {renderFolderCountBadges(node.fullPath)}
                     </div>
@@ -3318,7 +3318,7 @@ export function MailSection({
                     className={`mail-tab-item main-tab ${!activeTabId ? 'active' : ''}`}
                     onClick={() => setActiveTabId(null)}
                 >
-                    {activeFolderInfo.icon} {t(activeFolderInfo.label)}
+                    {activeFolderInfo.icon} {activeFolderInfo.builtin ? t(activeFolderInfo.label, { context: 'folder' }) : activeFolderInfo.label}
                 </button>
                 {tabs.map(tab => (
                     <button
@@ -3442,7 +3442,7 @@ export function MailSection({
                                                             className="db-submenu-popover__item"
                                                             onClick={() => handleActiveTabMoveAction(folder)}
                                                         >
-                                                            {t(folderInfo(folder).label)}
+                                                            {folderDisplayName(t, folder)}
                                                         </button>
                                                     ))}
                                                     <div className="db-submenu-popover__divider" />
@@ -3548,7 +3548,7 @@ export function MailSection({
                                                     className="db-submenu-popover__item"
                                                     onClick={() => handleMoveAction(folder)}
                                                 >
-                                                    {t(folderInfo(folder).label)}
+                                                    {folderDisplayName(t, folder)}
                                                 </button>
                                             ))}
                                             <div className="db-submenu-popover__divider" />
@@ -4751,7 +4751,7 @@ export function MailSection({
                                                                 className="db-submenu-popover__item"
                                                                 onClick={() => handleMailItemMenuMove(folder)}
                                                             >
-                                                                {t(folderInfo(folder).label)}
+                                                                {folderDisplayName(t, folder)}
                                                             </button>
                                                         ))}
                                                         <div className="db-submenu-popover__divider" />
@@ -5252,7 +5252,7 @@ export function MailSection({
                                 >
                                     <option value="" disabled>{t('Select Folder...')}</option>
                                     {folders.map(f => (
-                                        <option key={f} value={f}>{t(folderInfo(f).label)}</option>
+                                        <option key={f} value={f}>{folderDisplayName(t, f)}</option>
                                     ))}
                                 </select>
                                 <button

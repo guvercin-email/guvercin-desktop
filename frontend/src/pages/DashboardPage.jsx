@@ -25,7 +25,7 @@ import Avatar from '../components/Avatar.jsx'
 import UnifiedInbox from '../components/UnifiedInbox.jsx'
 import ExternalLinkPrompt from '../components/ExternalLinkPrompt.jsx'
 import UpdateBanner from '../components/UpdateBanner.jsx'
-import { LayoutFrame, buildAdvancedSearchPayload, createDefaultAdvancedSearchDraft, fetchMessageContent, folderInfo, isMailboxSectionRoot, normalizeToolbarStyle, resizeIframeToContent, systemHour12Preference, useClock, useSnoozedMail } from './dashboard/dashboardShared.jsx'
+import { LayoutFrame, buildAdvancedSearchPayload, createDefaultAdvancedSearchDraft, fetchMessageContent, folderDisplayName, folderInfo, isMailboxSectionRoot, normalizeToolbarStyle, resizeIframeToContent, systemHour12Preference, useClock, useSnoozedMail } from './dashboard/dashboardShared.jsx'
 import { MailSection } from './dashboard/MailSection.jsx'
 import './DashboardPage.css'
 
@@ -1433,7 +1433,7 @@ const DashboardPage = () => {
         const count = affected.size
         enqueueUndoableAction({
             label: destination
-                ? t('Moved {{count}} messages to {{folder}}', { count, folder: folderInfo(destination).label })
+                ? t('Moved {{count}} messages to {{folder}}', { count, folder: folderDisplayName(t, destination) })
                 : t('Deleted {{count}} messages', { count }),
             apply: () => {
                 setMails((prev) => prev.filter((mail) => !affected.has(mailKey(mail, sourceFolder))))
@@ -2466,7 +2466,7 @@ const DashboardPage = () => {
                                             searchMailboxOptions.map((mailbox) => {
                                                 const checked = advancedSearchDraft.mailboxes
                                                     .some((entry) => mailboxIdentity(entry) === mailboxIdentity(mailbox))
-                                                const label = folderInfo(mailbox).label
+                                                const label = folderDisplayName(t, mailbox)
                                                 return (
                                                     <label key={mailbox} className="db-advanced-search-mailbox-item">
                                                         <input

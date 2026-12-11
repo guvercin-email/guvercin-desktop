@@ -306,9 +306,20 @@ export const ROLE_SIDEBAR_PRIORITY = {
     trash: 810,
 }
 
+/**
+ * Display name for a mailbox. Only the standard mailboxes (Inbox, Sent, …)
+ * are translated; folders and labels the user created keep their own names.
+ * The "folder" context keeps nouns apart from same-spelled actions, e.g. the
+ * Archive folder versus the Archive button.
+ */
+export function folderDisplayName(t, name, role) {
+    const info = folderInfo(name || '', role)
+    return info.builtin ? t(info.label, { context: 'folder' }) : info.label
+}
+
 export function folderInfo(name, role) {
     if (role && ROLE_MAP[role]) {
-        return ROLE_MAP[role]
+        return { ...ROLE_MAP[role], builtin: true }
     }
     const clean = name
         .replace(/^Folders\//i, '')
@@ -321,7 +332,9 @@ export function folderInfo(name, role) {
     if (isLabelMailbox(name)) {
         return { icon: <img src="/img/icons/label.svg" alt="Label" className="svg-icon-inline" />, label: leaf }
     }
-    return FOLDER_MAP[clean] || FOLDER_MAP[name] || { icon: <img src="/img/icons/folder.svg" alt="Folder" className="svg-icon-inline" />, label: leaf }
+    const known = FOLDER_MAP[clean] || FOLDER_MAP[name]
+    if (known) return { ...known, builtin: true }
+    return { icon: <img src="/img/icons/folder.svg" alt="Folder" className="svg-icon-inline" />, label: leaf }
 }
 
 export function formatBytes(bytes) {

@@ -1099,5 +1099,6 @@
   "Unblocked successfully.": "Engel kaldırıldı.",
   "guvercin is up to date.": "guvercin güncel.",
   "guvercin {{version}} is available. Restart guvercin to see the install prompt, or download it from the release page.": "guvercin {{version}} yayımlandı. Kurulum istemini görmek için guvercin'i yeniden başlatın ya da sürüm sayfasından indirin.",
-  "Mail will be sent in {{count}} seconds._one": "İleti {{count}} saniye içinde gönderilecek."
+  "Mail will be sent in {{count}} seconds._one": "İleti {{count}} saniye içinde gönderilecek.",
+  "Archive_folder": "Arşiv"
 }
