@@ -1885,7 +1885,7 @@ const DashboardPage = () => {
                         title={t('Advanced search')}
                         aria-label={t('Advanced search')}
                     >
-                        <img src="/img/icons/search.svg" className="svg-icon-inline" />
+                        <img alt="" src="/img/icons/search.svg" className="svg-icon-inline" />
                     </button>
                 ) : (
                     <div className="db-search">
@@ -1910,7 +1910,7 @@ const DashboardPage = () => {
                             onClick={() => setIsAdvancedSearchOpen(true)}
                             title={t('Advanced search')}
                         >
-                            <img src="/img/icons/more-choice.svg" className="svg-icon-inline" />
+                            <img alt="" src="/img/icons/more-choice.svg" className="svg-icon-inline" />
                         </button>
                         <button
                             type="button"
@@ -1926,7 +1926,7 @@ const DashboardPage = () => {
                             aria-label={t('Search')}
                             title={t('Search')}
                         >
-                            <img src="/img/icons/search.svg" className="svg-icon-inline" />
+                            <img alt="" src="/img/icons/search.svg" className="svg-icon-inline" />
                         </button>
                     </div>
                 )}
@@ -1947,7 +1947,7 @@ const DashboardPage = () => {
                         </div>
                         <div className={`db-sync-indicator ${syncState === 'syncing' ? 'is-syncing' : ''}`}>
                             <button type="button" className="db-icon-btn db-sync-indicator__btn" aria-label={t('Sync and network status: {{status}}', { status: syncSummary })}>
-                                {networkOnline && canUseRemoteMail ? <img src="/img/icons/online.svg" className="svg-icon-inline" /> : (networkOnline ? <img src="/img/icons/online-but-problem.svg" className="svg-icon-inline" /> : <img src="/img/icons/offline.svg" className="svg-icon-inline" />)}
+                                {networkOnline && canUseRemoteMail ? <img alt="" src="/img/icons/online.svg" className="svg-icon-inline" /> : (networkOnline ? <img alt="" src="/img/icons/online-but-problem.svg" className="svg-icon-inline" /> : <img alt="" src="/img/icons/offline.svg" className="svg-icon-inline" />)}
                                 <span
                                     className={`db-sync-indicator__dot ${canUseRemoteMail ? 'live' : 'offline'} ${syncState === 'syncing' ? 'syncing' : ''}`}
                                     aria-hidden="true"
@@ -2003,7 +2003,7 @@ const DashboardPage = () => {
                                 aria-label={t('Notifications')}
                                 onClick={() => setNotifOpen((v) => !v)}
                             >
-                                <img src="/img/icons/notification.svg" className="svg-icon-inline" />
+                                <img alt="" src="/img/icons/notification.svg" className="svg-icon-inline" />
                                 {notifications.length > 0 && (
                                     <span
                                         aria-hidden="true"
@@ -2369,7 +2369,7 @@ const DashboardPage = () => {
                                         aria-label={notice.undoLabel || 'Cancel'}
                                         title={notice.undoLabel || 'Cancel'}
                                     >
-                                        <img src="/img/icons/close.svg" className="svg-icon-inline" />
+                                        <img alt="" src="/img/icons/close.svg" className="svg-icon-inline" />
                                     </button>
                                 </div>
                             </div>
@@ -2398,7 +2398,7 @@ const DashboardPage = () => {
                                 aria-label={t('Close')}
                                 title={t('Close')}
                             >
-                                <img src="/img/icons/close.svg" className="svg-icon-inline" />
+                                <img alt="" src="/img/icons/close.svg" className="svg-icon-inline" />
                             </button>
                         </div>
 
@@ -2422,7 +2422,7 @@ const DashboardPage = () => {
                                     onClick={() => setIsAdvancedSearchOpen(true)}
                                     title={t('Advanced search')}
                                 >
-                                    <img src="/img/icons/more-choice.svg" className="svg-icon-inline" />
+                                    <img alt="" src="/img/icons/more-choice.svg" className="svg-icon-inline" />
                                 </button>
                                 <button
                                     type="button"
@@ -2435,7 +2435,7 @@ const DashboardPage = () => {
                                     aria-label={t('Search')}
                                     title={t('Search')}
                                 >
-                                    <img src="/img/icons/search.svg" className="svg-icon-inline" />
+                                    <img alt="" src="/img/icons/search.svg" className="svg-icon-inline" />
                                 </button>
                             </div>
                         </div>

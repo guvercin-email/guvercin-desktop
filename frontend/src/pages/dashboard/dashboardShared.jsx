@@ -128,6 +128,7 @@ export function ResizableHtmlIframe({ html, title, onLinkClick, accountId }) {
 }
 
 export const SubmenuBar = ({ children, submenuScrollRef, submenuMoreRef, submenuVisibleCount, setSubmenuVisibleCount }) => {
+    const { t } = useTranslation()
     const [isMoreOpen, setIsMoreOpen] = useState(false)
     const measureRef = useRef(null)
 
@@ -222,8 +223,8 @@ export const SubmenuBar = ({ children, submenuScrollRef, submenuMoreRef, submenu
             </div>
             {hidden.length > 0 && (
                 <div ref={moreBtnWrapRef} style={{ position: 'relative', flexShrink: 0 }}>
-                    <button className="db-submenu-more-btn" onClick={() => setIsMoreOpen(prev => !prev)}>
-                        <img src="/img/icons/three-point.svg" className="svg-icon-inline" />
+                    <button className="db-submenu-more-btn" aria-label={t('More actions')} title={t('More actions')} aria-expanded={isMoreOpen} onClick={() => setIsMoreOpen(prev => !prev)}>
+                        <img alt="" src="/img/icons/three-point.svg" className="svg-icon-inline" />
                     </button>
                     {isMoreOpen && (
                         <div className="db-overflow-menu" ref={submenuMoreRef} onClick={() => setIsMoreOpen(false)}>

@@ -984,5 +984,8 @@
   "Import failed.": "Import failed.",
   "Message source could not be loaded.": "Message source could not be loaded.",
   "One or more recipient addresses are invalid.": "One or more recipient addresses are invalid.",
-  "The file action failed.": "The file action failed."
+  "The file action failed.": "The file action failed.",
+  "Previous page": "Previous page",
+  "Next page": "Next page",
+  "Change color": "Change color"
 }

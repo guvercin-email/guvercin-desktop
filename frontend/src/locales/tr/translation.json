@@ -1109,5 +1109,8 @@
   "Import failed.": "İçe aktarma başarısız oldu.",
   "Message source could not be loaded.": "İleti kaynağı yüklenemedi.",
   "One or more recipient addresses are invalid.": "Bir ya da daha fazla alıcı adresi geçersiz.",
-  "The file action failed.": "Dosya işlemi başarısız oldu."
+  "The file action failed.": "Dosya işlemi başarısız oldu.",
+  "Previous page": "Önceki sayfa",
+  "Next page": "Sonraki sayfa",
+  "Change color": "Rengi değiştir"
 }

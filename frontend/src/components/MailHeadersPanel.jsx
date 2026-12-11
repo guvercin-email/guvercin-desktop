@@ -28,7 +28,7 @@ export default function MailHeadersPanel({
               {t('Download')}
             </button>
             <button type="button" onClick={onClose} aria-label={t('Close message source')}>
-              <img src="/img/icons/close.svg" className="svg-icon-inline" />
+              <img alt="" src="/img/icons/close.svg" className="svg-icon-inline" />
             </button>
           </div>
         </div>

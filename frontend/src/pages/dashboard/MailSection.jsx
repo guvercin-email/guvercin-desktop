@@ -1518,14 +1518,14 @@ export function MailSection({
                             className={`db-label-popover__item ${option.state === 'checked' ? 'checked' : ''} ${option.state === 'indeterminate' ? 'indeterminate' : ''}`}
                             onClick={() => onToggleLabel(option.labelKey, option.state !== 'checked')}
                         >
-                            <span className="db-label-popover__check">{option.state === 'checked' ? <img src="/img/icons/choice-choosen.svg" className="svg-icon-inline" /> : (option.state === 'indeterminate' ? <img src="/img/icons/choice-unchoosen.svg" className="svg-icon-inline" /> : '')}</span>
+                            <span className="db-label-popover__check">{option.state === 'checked' ? <img alt="" src="/img/icons/choice-choosen.svg" className="svg-icon-inline" /> : (option.state === 'indeterminate' ? <img alt="" src="/img/icons/choice-unchoosen.svg" className="svg-icon-inline" /> : '')}</span>
                             <span className="db-label-popover__label">{option.labelLabel}</span>
                         </button>
                     ))
                 )}
                 <div className="db-submenu-popover__divider" />
                 <button type="button" className="db-submenu-popover__item" onClick={onCreateLabel}>
-                    <img src="/img/icons/plus.svg" className="svg-icon-inline" /> {t('New Label')}
+                    <img alt="" src="/img/icons/plus.svg" className="svg-icon-inline" /> {t('New Label')}
                 </button>
             </div>
         )
@@ -2568,7 +2568,7 @@ export function MailSection({
                         <div className="db-folder-item-main">
                             {hasChildren ? (
                                 <span className={`db-folder-chevron ${isExpanded ? 'expanded' : ''}`} onClick={(e) => toggleExpand(e, node.fullPath)}>
-                                    <img src="/img/icons/dock-shown.svg" className="svg-icon-inline" />
+                                    <img alt="" src="/img/icons/dock-shown.svg" className="svg-icon-inline" />
                                 </span>
                             ) : (
                                 <span className="db-folder-chevron-placeholder" />
@@ -2607,7 +2607,7 @@ export function MailSection({
                         }}
                         title={t('New folder')}
                     >
-                        <img src="/img/icons/plus.svg" className="svg-icon-inline" />
+                        <img alt="" src="/img/icons/plus.svg" className="svg-icon-inline" />
                     </button>
                 )}
                 {(title === t('Labels') || title === 'Labels') && (
@@ -2621,7 +2621,7 @@ export function MailSection({
                         }}
                         title={t('New label')}
                     >
-                        <img src="/img/icons/plus.svg" className="svg-icon-inline" />
+                        <img alt="" src="/img/icons/plus.svg" className="svg-icon-inline" />
                     </button>
                 )}
             </div>
@@ -3328,7 +3328,7 @@ export function MailSection({
                         onClick={() => setActiveTabId(tab.id)}
                     >
                         <span className="mail-tab-label">{getTabTitle(tab)}</span>
-                        <span className="mail-tab-close" onClick={(e) => closeTab(e, tab.id)}><img src="/img/icons/close.svg" className="svg-icon-inline" /></span>
+                        <span className="mail-tab-close" onClick={(e) => closeTab(e, tab.id)}><img alt="" src="/img/icons/close.svg" className="svg-icon-inline" /></span>
                     </button>
                 ))}
             </div>
@@ -3374,9 +3374,9 @@ export function MailSection({
                         {activeTabId ? (
                             activeComposeTab ? (
                                 <ul>
-                                    <li><button className="db-submenu-main-btn" disabled={!activeComposeTab} onClick={handleActiveComposeTabSend}>{toolbarMainButtonContent(<img src="/img/icons/sentbox.svg" className="svg-icon-inline" />, 'Send')}</button></li>
-                                    <li><button className="db-submenu-main-btn" disabled={!activeComposeTab} onClick={handleActiveComposeTabDiscard}>{toolbarMainButtonContent(<img src="/img/icons/close.svg" className="svg-icon-inline" />, 'Discard')}</button></li>
-                                    <li><button className="db-submenu-main-btn" disabled={!activeComposeTab} onClick={handleActiveComposeTabWindow}>{toolbarMainButtonContent(<img src="/img/icons/open-in-new-window.svg" className="svg-icon-inline" />, 'Open in Window')}</button></li>
+                                    <li><button className="db-submenu-main-btn" disabled={!activeComposeTab} onClick={handleActiveComposeTabSend}>{toolbarMainButtonContent(<img alt="" src="/img/icons/sentbox.svg" className="svg-icon-inline" />, 'Send')}</button></li>
+                                    <li><button className="db-submenu-main-btn" disabled={!activeComposeTab} onClick={handleActiveComposeTabDiscard}>{toolbarMainButtonContent(<img alt="" src="/img/icons/close.svg" className="svg-icon-inline" />, 'Discard')}</button></li>
+                                    <li><button className="db-submenu-main-btn" disabled={!activeComposeTab} onClick={handleActiveComposeTabWindow}>{toolbarMainButtonContent(<img alt="" src="/img/icons/open-in-new-window.svg" className="svg-icon-inline" />, 'Open in Window')}</button></li>
                                 </ul>
                             ) : (
                                 activeTabMail?.isImported ? (
@@ -3388,7 +3388,7 @@ export function MailSection({
                                                 disabled={!activeTabContent}
                                                 onClick={() => openImportedMailInCompose(activeTabContent)}
                                             >
-                                                {toolbarMainButtonContent(<img src="/img/icons/new-mail.svg" className="svg-icon-inline" />, t('Edit'))}
+                                                {toolbarMainButtonContent(<img alt="" src="/img/icons/new-mail.svg" className="svg-icon-inline" />, t('Edit'))}
                                             </button>
                                         </li>
                                         <li>
@@ -3398,7 +3398,7 @@ export function MailSection({
                                                 disabled={!activeTabMail}
                                                 onClick={() => openHeadersPanel(activeTabMail, activeTabContent, activeTab?.mailbox || activeTabMail?.mailbox || selectedFolder || 'INBOX')}
                                             >
-                                                {toolbarMainButtonContent(<img src="/img/icons/mail.svg" className="svg-icon-inline" />, 'Source')}
+                                                {toolbarMainButtonContent(<img alt="" src="/img/icons/mail.svg" className="svg-icon-inline" />, 'Source')}
                                             </button>
                                         </li>
                                         <li>
@@ -3407,17 +3407,17 @@ export function MailSection({
                                                 type="button"
                                                 onClick={() => closeTab({ stopPropagation: () => { } }, activeTabId)}
                                             >
-                                                {toolbarMainButtonContent(<img src="/img/icons/close.svg" className="svg-icon-inline" />, t('Close'))}
+                                                {toolbarMainButtonContent(<img alt="" src="/img/icons/close.svg" className="svg-icon-inline" />, t('Close'))}
                                             </button>
                                         </li>
                                     </ul>
                                 ) : (
                                     <ul>
-                                        <li><button className="db-submenu-main-btn" disabled={!activeTabMail} onClick={handleActiveTabDeleteAction}>{toolbarMainButtonContent(<img src="/img/icons/recycle-bin.svg" className="svg-icon-inline" />, t('Delete'))}</button></li>
-                                        <li><button className="db-submenu-main-btn" disabled={!activeTabMail} onClick={handleActiveTabMoveToTrashAction}>{toolbarMainButtonContent(<img src="/img/icons/move-to-folder.svg" className="svg-icon-inline" />, t('Move to Trash'))}</button></li>
-                                        <li><button className="db-submenu-main-btn" disabled={!activeTabMail} onClick={handleActiveTabArchiveAction}>{toolbarMainButtonContent(<img src="/img/icons/archive.svg" className="svg-icon-inline" />, t('Archive'))}</button></li>
-                                        <li><button className="db-submenu-main-btn" disabled={!activeTabMail} onClick={handleActiveTabReplyAction}>{toolbarMainButtonContent(<img src="/img/icons/reply.svg" className="svg-icon-inline" />, 'Reply')}</button></li>
-                                        <li><button className="db-submenu-main-btn" disabled={!activeTabMail} onClick={handleActiveTabForwardAction}>{toolbarMainButtonContent(<img src="/img/icons/forward.svg" className="svg-icon-inline" />, 'Forward')}</button></li>
+                                        <li><button className="db-submenu-main-btn" disabled={!activeTabMail} onClick={handleActiveTabDeleteAction}>{toolbarMainButtonContent(<img alt="" src="/img/icons/recycle-bin.svg" className="svg-icon-inline" />, t('Delete'))}</button></li>
+                                        <li><button className="db-submenu-main-btn" disabled={!activeTabMail} onClick={handleActiveTabMoveToTrashAction}>{toolbarMainButtonContent(<img alt="" src="/img/icons/move-to-folder.svg" className="svg-icon-inline" />, t('Move to Trash'))}</button></li>
+                                        <li><button className="db-submenu-main-btn" disabled={!activeTabMail} onClick={handleActiveTabArchiveAction}>{toolbarMainButtonContent(<img alt="" src="/img/icons/archive.svg" className="svg-icon-inline" />, t('Archive'))}</button></li>
+                                        <li><button className="db-submenu-main-btn" disabled={!activeTabMail} onClick={handleActiveTabReplyAction}>{toolbarMainButtonContent(<img alt="" src="/img/icons/reply.svg" className="svg-icon-inline" />, 'Reply')}</button></li>
+                                        <li><button className="db-submenu-main-btn" disabled={!activeTabMail} onClick={handleActiveTabForwardAction}>{toolbarMainButtonContent(<img alt="" src="/img/icons/forward.svg" className="svg-icon-inline" />, 'Forward')}</button></li>
                                         <li className="db-submenu-menu-wrap" ref={moveMenuRef}>
                                             <button
                                                 disabled={!activeTabMail}
@@ -3428,7 +3428,7 @@ export function MailSection({
                                                     setIsMoveMenuOpen((prev) => !prev)
                                                 }}
                                             >
-                                                {toolbarMainButtonContent(<img src="/img/icons/folder.svg" className="svg-icon-inline" />, t('Move'))}
+                                                {toolbarMainButtonContent(<img alt="" src="/img/icons/folder.svg" className="svg-icon-inline" />, t('Move'))}
                                             </button>
                                             {isMoveMenuOpen && (
                                                 <div
@@ -3448,7 +3448,7 @@ export function MailSection({
                                                     ))}
                                                     <div className="db-submenu-popover__divider" />
                                                     <button type="button" className="db-submenu-popover__item" onClick={handleCreateFolderAndMoveFromTab}>
-                                                        <img src="/img/icons/plus.svg" className="svg-icon-inline" /> {t('New Folder')}
+                                                        <img alt="" src="/img/icons/plus.svg" className="svg-icon-inline" /> {t('New Folder')}
                                                     </button>
                                                 </div>
                                             )}
@@ -3463,7 +3463,7 @@ export function MailSection({
                                                     setIsLabelMenuOpen((prev) => !prev)
                                                 }}
                                             >
-                                                {toolbarMainButtonContent(<img src="/img/icons/label.svg" className="svg-icon-inline" />, 'Labels')}
+                                                {toolbarMainButtonContent(<img alt="" src="/img/icons/label.svg" className="svg-icon-inline" />, 'Labels')}
                                             </button>
                                             {isLabelMenuOpen && renderLabelChecklist(
                                                 activeTabMail ? [activeTabMail] : [],
@@ -3472,14 +3472,14 @@ export function MailSection({
                                                 { style: labelPopoverStyle || undefined },
                                             )}
                                         </li>
-                                        <li><button className="db-submenu-main-btn" disabled={!activeTabMail} onClick={handleActiveTabReadToggleAction}>{toolbarMainButtonContent(<img src="/img/icons/read.svg" className="svg-icon-inline" />, activeTabReadLabel)}</button></li>
+                                        <li><button className="db-submenu-main-btn" disabled={!activeTabMail} onClick={handleActiveTabReadToggleAction}>{toolbarMainButtonContent(<img alt="" src="/img/icons/read.svg" className="svg-icon-inline" />, activeTabReadLabel)}</button></li>
                                         <li>
                                             <button
                                                 className="db-submenu-main-btn"
                                                 disabled={!activeTabMail}
                                                 onClick={() => openHeadersPanel(activeTabMail, activeTabContent, activeTab?.mailbox || activeTabMail?.mailbox || selectedFolder || 'INBOX')}
                                             >
-                                                {toolbarMainButtonContent(<img src="/img/icons/mail.svg" className="svg-icon-inline" />, 'Source')}
+                                                {toolbarMainButtonContent(<img alt="" src="/img/icons/mail.svg" className="svg-icon-inline" />, 'Source')}
                                             </button>
                                         </li>
                                     </ul>
@@ -3487,11 +3487,11 @@ export function MailSection({
                             )
                         ) : activeRibbonTab === 'home' && (
                             <ul>
-                                <li><button className="db-submenu-main-btn" onClick={handleNewMail}>{toolbarMainButtonContent(<img src="/img/icons/new-mail.svg" className="svg-icon-inline" />, t('New Mail'))}</button></li>
-                                <li><button className="db-submenu-main-btn" disabled={!hasAnyActionMail} onClick={handleDeleteAction}>{toolbarMainButtonContent(<img src="/img/icons/recycle-bin.svg" className="svg-icon-inline" />, t('Delete'))}</button></li>
-                                <li><button className="db-submenu-main-btn" disabled={!hasAnyActionMail} onClick={handleMoveToTrashAction}>{toolbarMainButtonContent(<img src="/img/icons/move-to-folder.svg" className="svg-icon-inline" />, t('Move to Trash'))}</button></li>
-                                <li><button className="db-submenu-main-btn" disabled={!hasAnyActionMail} onClick={handleArchiveAction}>{toolbarMainButtonContent(<img src="/img/icons/archive.svg" className="svg-icon-inline" />, t('Archive'))}</button></li>
-                                <li><button className="db-submenu-main-btn" disabled={!hasAnyActionMail} onClick={handleReplyAction}>{toolbarMainButtonContent(<img src="/img/icons/reply.svg" className="svg-icon-inline" />, homeReplyLabel)}</button></li>
+                                <li><button className="db-submenu-main-btn" onClick={handleNewMail}>{toolbarMainButtonContent(<img alt="" src="/img/icons/new-mail.svg" className="svg-icon-inline" />, t('New Mail'))}</button></li>
+                                <li><button className="db-submenu-main-btn" disabled={!hasAnyActionMail} onClick={handleDeleteAction}>{toolbarMainButtonContent(<img alt="" src="/img/icons/recycle-bin.svg" className="svg-icon-inline" />, t('Delete'))}</button></li>
+                                <li><button className="db-submenu-main-btn" disabled={!hasAnyActionMail} onClick={handleMoveToTrashAction}>{toolbarMainButtonContent(<img alt="" src="/img/icons/move-to-folder.svg" className="svg-icon-inline" />, t('Move to Trash'))}</button></li>
+                                <li><button className="db-submenu-main-btn" disabled={!hasAnyActionMail} onClick={handleArchiveAction}>{toolbarMainButtonContent(<img alt="" src="/img/icons/archive.svg" className="svg-icon-inline" />, t('Archive'))}</button></li>
+                                <li><button className="db-submenu-main-btn" disabled={!hasAnyActionMail} onClick={handleReplyAction}>{toolbarMainButtonContent(<img alt="" src="/img/icons/reply.svg" className="svg-icon-inline" />, homeReplyLabel)}</button></li>
                                 <li>
                                     <button
                                         className="db-submenu-main-btn"
@@ -3499,11 +3499,11 @@ export function MailSection({
                                         title={forwardSelectionTitle}
                                         onClick={handleForwardAction}
                                     >
-                                        {toolbarMainButtonContent(<img src="/img/icons/forward.svg" className="svg-icon-inline" />, 'Forward')}
+                                        {toolbarMainButtonContent(<img alt="" src="/img/icons/forward.svg" className="svg-icon-inline" />, 'Forward')}
                                     </button>
                                 </li>
-                                <li><button className="db-submenu-main-btn" disabled={!hasAnyActionMail} onClick={handleMailToCalendar}>{toolbarMainButtonContent(<img src="/img/icons/calendar.svg" className="svg-icon-inline" />, t('Add to Calendar'))}</button></li>
-                                <li><button className="db-submenu-main-btn" disabled={!hasAnyActionMail} onClick={handleMailToTask}>{toolbarMainButtonContent(<img src="/img/icons/todo.svg" className="svg-icon-inline" />, t('New task'))}</button></li>
+                                <li><button className="db-submenu-main-btn" disabled={!hasAnyActionMail} onClick={handleMailToCalendar}>{toolbarMainButtonContent(<img alt="" src="/img/icons/calendar.svg" className="svg-icon-inline" />, t('Add to Calendar'))}</button></li>
+                                <li><button className="db-submenu-main-btn" disabled={!hasAnyActionMail} onClick={handleMailToTask}>{toolbarMainButtonContent(<img alt="" src="/img/icons/todo.svg" className="svg-icon-inline" />, t('New task'))}</button></li>
                                 <li>
                                     <button
                                         className="db-submenu-main-btn"
@@ -3511,7 +3511,7 @@ export function MailSection({
                                         title={openActionTitle}
                                         onClick={handleOpenActionMailInTab}
                                     >
-                                        {toolbarMainButtonContent(<img src="/img/icons/open-in-new-tab.svg" className="svg-icon-inline" />, 'Open in Tab')}
+                                        {toolbarMainButtonContent(<img alt="" src="/img/icons/open-in-new-tab.svg" className="svg-icon-inline" />, 'Open in Tab')}
                                     </button>
                                 </li>
                                 <li>
@@ -3521,7 +3521,7 @@ export function MailSection({
                                         title={openActionTitle}
                                         onClick={handleOpenActionMailInWindow}
                                     >
-                                        {toolbarMainButtonContent(<img src="/img/icons/open-in-new-window.svg" className="svg-icon-inline" />, 'Open in Window')}
+                                        {toolbarMainButtonContent(<img alt="" src="/img/icons/open-in-new-window.svg" className="svg-icon-inline" />, 'Open in Window')}
                                     </button>
                                 </li>
                                 <li className="db-submenu-menu-wrap" ref={moveMenuRef}>
@@ -3534,7 +3534,7 @@ export function MailSection({
                                             setIsMoveMenuOpen((prev) => !prev)
                                         }}
                                     >
-                                        {toolbarMainButtonContent(<img src="/img/icons/folder.svg" className="svg-icon-inline" />, t('Move'))}
+                                        {toolbarMainButtonContent(<img alt="" src="/img/icons/folder.svg" className="svg-icon-inline" />, t('Move'))}
                                     </button>
                                     {isMoveMenuOpen && (
                                         <div
@@ -3554,7 +3554,7 @@ export function MailSection({
                                             ))}
                                             <div className="db-submenu-popover__divider" />
                                             <button type="button" className="db-submenu-popover__item" onClick={handleCreateFolderAndMove}>
-                                                <img src="/img/icons/plus.svg" className="svg-icon-inline" /> {t('New Folder')}
+                                                <img alt="" src="/img/icons/plus.svg" className="svg-icon-inline" /> {t('New Folder')}
                                             </button>
                                         </div>
                                     )}
@@ -3569,7 +3569,7 @@ export function MailSection({
                                             setIsLabelMenuOpen((prev) => !prev)
                                         }}
                                     >
-                                        {toolbarMainButtonContent(<img src="/img/icons/label.svg" className="svg-icon-inline" />, 'Labels')}
+                                        {toolbarMainButtonContent(<img alt="" src="/img/icons/label.svg" className="svg-icon-inline" />, 'Labels')}
                                     </button>
                                     {isLabelMenuOpen && renderLabelChecklist(
                                         actionableMails,
@@ -3578,10 +3578,10 @@ export function MailSection({
                                         { style: labelPopoverStyle || undefined },
                                     )}
                                 </li>
-                                <li><button className="db-submenu-main-btn" disabled={!hasAnyActionMail} onClick={handleReadToggleAction}>{toolbarMainButtonContent(<img src="/img/icons/read.svg" className="svg-icon-inline" />, readToggleLabel)}</button></li>
+                                <li><button className="db-submenu-main-btn" disabled={!hasAnyActionMail} onClick={handleReadToggleAction}>{toolbarMainButtonContent(<img alt="" src="/img/icons/read.svg" className="svg-icon-inline" />, readToggleLabel)}</button></li>
                                 <li>
                                     <button className="db-submenu-main-btn" disabled={!hasAnyActionMail} onClick={() => setBlockSenderModal(actionableMails)}>
-                                        {toolbarMainButtonContent(<img src="/img/icons/close.svg" className="svg-icon-inline" />, 'Block Sender')}
+                                        {toolbarMainButtonContent(<img alt="" src="/img/icons/close.svg" className="svg-icon-inline" />, 'Block Sender')}
                                     </button>
                                 </li>
                                 <li>
@@ -3595,7 +3595,7 @@ export function MailSection({
                                             openHeadersPanel(mail, content, mail?.mailbox || selectedFolder || 'INBOX')
                                         }}
                                     >
-                                        {toolbarMainButtonContent(<img src="/img/icons/mail.svg" className="svg-icon-inline" />, 'Source')}
+                                        {toolbarMainButtonContent(<img alt="" src="/img/icons/mail.svg" className="svg-icon-inline" />, 'Source')}
                                     </button>
                                 </li>
                             </ul>
@@ -3604,7 +3604,7 @@ export function MailSection({
                             <ul>
                                 <li>
                                     <button className="db-submenu-main-btn" type="button" onClick={handleOpenImportPicker}>
-                                        {toolbarMainButtonContent(<img src="/img/icons/plus.svg" className="svg-icon-inline" />, importLoading ? 'Importing...' : t('Import'))}
+                                        {toolbarMainButtonContent(<img alt="" src="/img/icons/plus.svg" className="svg-icon-inline" />, importLoading ? 'Importing...' : t('Import'))}
                                     </button>
                                     <input
                                         ref={importFileInputRef}
@@ -3625,7 +3625,7 @@ export function MailSection({
                                             setIsDownloadAsMenuOpen((prev) => !prev)
                                         }}
                                     >
-                                        {toolbarMainButtonContent(<img src="/img/icons/save.svg" className="svg-icon-inline" />, t('Download as'))}
+                                        {toolbarMainButtonContent(<img alt="" src="/img/icons/save.svg" className="svg-icon-inline" />, t('Download as'))}
                                     </button>
                                     {isDownloadAsMenuOpen && (
                                         <div
@@ -3639,7 +3639,7 @@ export function MailSection({
                                                 className="db-submenu-popover__item"
                                                 onClick={handleDownloadHtml}
                                             >
-                                                <img src="/img/icons/save.svg" className="svg-icon-inline" /> {fileActionLoading === 'html' ? t('Saving HTML...') : t('HTML')}
+                                                <img alt="" src="/img/icons/save.svg" className="svg-icon-inline" /> {fileActionLoading === 'html' ? t('Saving HTML...') : t('HTML')}
                                             </button>
                                             <button
                                                 type="button"
@@ -3647,7 +3647,7 @@ export function MailSection({
                                                 className="db-submenu-popover__item"
                                                 onClick={handleDownloadEml}
                                             >
-                                                <img src="/img/icons/mail.svg" className="svg-icon-inline" /> {fileActionLoading === 'eml' ? t('Saving EML...') : t('EML')}
+                                                <img alt="" src="/img/icons/mail.svg" className="svg-icon-inline" /> {fileActionLoading === 'eml' ? t('Saving EML...') : t('EML')}
                                             </button>
                                             <button
                                                 type="button"
@@ -3655,24 +3655,24 @@ export function MailSection({
                                                 className="db-submenu-popover__item"
                                                 onClick={handleDownloadPdf}
                                             >
-                                                <img src="/img/icons/all-mails.svg" className="svg-icon-inline" /> {fileActionLoading === 'pdf' ? t('Saving PDF...') : t('PDF')}
+                                                <img alt="" src="/img/icons/all-mails.svg" className="svg-icon-inline" /> {fileActionLoading === 'pdf' ? t('Saving PDF...') : t('PDF')}
                                             </button>
                                         </div>
                                     )}
                                 </li>
                                 <li>
                                     <button className="db-submenu-main-btn" disabled={fileActionsDisabled} onClick={handlePrintMail}>
-                                        {toolbarMainButtonContent(<img src="/img/icons/print.svg" className="svg-icon-inline" />, fileActionLoading === 'print' ? 'Preparing print...' : 'Print')}
+                                        {toolbarMainButtonContent(<img alt="" src="/img/icons/print.svg" className="svg-icon-inline" />, fileActionLoading === 'print' ? 'Preparing print...' : 'Print')}
                                     </button>
                                 </li>
                             </ul>
                         )}
                         {!activeTabId && activeRibbonTab === 'help' && (
                             <ul>
-                                <li><button className="db-submenu-main-btn" onClick={() => requestNewCompose({ to: 'support@guvercin.email' })}>{toolbarMainButtonContent(<img src="/img/icons/settings.svg" className="svg-icon-inline" />, t('Help'))}</button></li>
-                                <li><button className="db-submenu-main-btn" onClick={() => requestNewCompose({ to: 'hello@guvercin.email' })}>{toolbarMainButtonContent(<img src="/img/icons/mail.svg" className="svg-icon-inline" />, t('Contact Us'))}</button></li>
-                                <li><button className="db-submenu-main-btn" onClick={() => requestNewCompose({ to: 'hello@guvercin.email' })}>{toolbarMainButtonContent(<img src="/img/icons/new-mail.svg" className="svg-icon-inline" />, t('Feedback'))}</button></li>
-                                <li><button className="db-submenu-main-btn" onClick={() => requestNewCompose({ to: 'support@guvercin.email' })}>{toolbarMainButtonContent(<img src="/img/icons/notification.svg" className="svg-icon-inline" />, t('Report Bug'))}</button></li>
+                                <li><button className="db-submenu-main-btn" onClick={() => requestNewCompose({ to: 'support@guvercin.email' })}>{toolbarMainButtonContent(<img alt="" src="/img/icons/settings.svg" className="svg-icon-inline" />, t('Help'))}</button></li>
+                                <li><button className="db-submenu-main-btn" onClick={() => requestNewCompose({ to: 'hello@guvercin.email' })}>{toolbarMainButtonContent(<img alt="" src="/img/icons/mail.svg" className="svg-icon-inline" />, t('Contact Us'))}</button></li>
+                                <li><button className="db-submenu-main-btn" onClick={() => requestNewCompose({ to: 'hello@guvercin.email' })}>{toolbarMainButtonContent(<img alt="" src="/img/icons/new-mail.svg" className="svg-icon-inline" />, t('Feedback'))}</button></li>
+                                <li><button className="db-submenu-main-btn" onClick={() => requestNewCompose({ to: 'support@guvercin.email' })}>{toolbarMainButtonContent(<img alt="" src="/img/icons/notification.svg" className="svg-icon-inline" />, t('Report Bug'))}</button></li>
                             </ul>
                         )}
                         {!activeTabId && activeRibbonTab === 'view' && (
@@ -3683,7 +3683,7 @@ export function MailSection({
                                         className={`db-submenu-main-btn db-view-toggle ${appMenuVisible ? 'active' : ''}`}
                                         onClick={() => setAppMenuVisible((v) => !v)}
                                     >
-                                        {toolbarMainButtonContent(<img src="/img/icons/more-choice.svg" className="svg-icon-inline" />, t('App menu'))}
+                                        {toolbarMainButtonContent(<img alt="" src="/img/icons/more-choice.svg" className="svg-icon-inline" />, t('App menu'))}
                                     </button>
                                 </li>
                                 <li>
@@ -3701,7 +3701,7 @@ export function MailSection({
                                             }
                                         }}
                                     >
-                                        {toolbarMainButtonContent(<img src="/img/icons/folder.svg" className="svg-icon-inline" />, t('Mailboxes'))}
+                                        {toolbarMainButtonContent(<img alt="" src="/img/icons/folder.svg" className="svg-icon-inline" />, t('Mailboxes'))}
                                     </button>
                                 </li>
                                 <li>
@@ -3722,7 +3722,7 @@ export function MailSection({
                                             }
                                         }}
                                     >
-                                        {toolbarMainButtonContent(<img src="/img/icons/mail.svg" className="svg-icon-inline" />, t('Mail list'))}
+                                        {toolbarMainButtonContent(<img alt="" src="/img/icons/mail.svg" className="svg-icon-inline" />, t('Mail list'))}
                                     </button>
                                 </li>
                             </ul>
@@ -3781,7 +3781,7 @@ export function MailSection({
                                         className="db-mail-action-btn"
                                         onClick={() => closeTab({ stopPropagation: () => { } }, activeTabId)}
                                         title={t('Close tab')}
-                                    ><img src="/img/icons/close.svg" className="svg-icon-inline" /></button>
+                                    ><img alt="" src="/img/icons/close.svg" className="svg-icon-inline" /></button>
                                 </div>
                             </div>
                             {renderHeadersPanelFor(activeTabMail, activeTabContent, activeTab?.mailbox || activeTabMail?.mailbox || selectedFolder || 'INBOX')}
@@ -3918,7 +3918,7 @@ export function MailSection({
                                         }}
                                         title={t('Hide mailboxes')}
                                     >
-                                        <img src="/img/icons/dock-shown.svg" className="svg-icon-inline" />
+                                        <img alt="" src="/img/icons/dock-shown.svg" className="svg-icon-inline" />
                                     </button>
                                 </div>
                                 {hasFolderAccess ? (
@@ -3928,7 +3928,7 @@ export function MailSection({
                                                 <li className="db-folder-item selected">
                                                     <div className="db-folder-item-content">
                                                         <span className="db-folder-chevron-placeholder" />
-                                                        <span className="db-folder-icon"><img src="/img/icons/search.svg" className="svg-icon-inline" /></span>
+                                                        <span className="db-folder-icon"><img alt="" src="/img/icons/search.svg" className="svg-icon-inline" /></span>
                                                         <span className="db-folder-text">{t('Search results')}</span>
                                                     </div>
                                                 </li>
@@ -3969,7 +3969,7 @@ export function MailSection({
                                     onClick={() => setOverlayPanel(null)}
                                     title={t('Hide mailboxes')}
                                 >
-                                    <img src="/img/icons/dock-shown.svg" className="svg-icon-inline" />
+                                    <img alt="" src="/img/icons/dock-shown.svg" className="svg-icon-inline" />
                                 </button>
                             </div>
                             {hasFolderAccess ? (
@@ -3979,7 +3979,7 @@ export function MailSection({
                                             <li className="db-folder-item selected">
                                                 <div className="db-folder-item-content">
                                                     <span className="db-folder-chevron-placeholder" />
-                                                    <span className="db-folder-icon"><img src="/img/icons/search.svg" className="svg-icon-inline" /></span>
+                                                    <span className="db-folder-icon"><img alt="" src="/img/icons/search.svg" className="svg-icon-inline" /></span>
                                                     <span className="db-folder-text">{t('Search results')}</span>
                                                 </div>
                                             </li>
@@ -4038,7 +4038,7 @@ export function MailSection({
                                             }}
                                             title={t('Hide mails')}
                                         >
-                                            <img src="/img/icons/dock-shown.svg" className="svg-icon-inline" />
+                                            <img alt="" src="/img/icons/dock-shown.svg" className="svg-icon-inline" />
                                         </button>
                                     <button
                                         type="button"
@@ -4047,7 +4047,7 @@ export function MailSection({
                                         title={isSyncing ? 'Syncing...' : (canUseRemoteMail ? 'Refresh from server' : 'Load from cache')}
                                         disabled={isSyncing}
                                     >
-                                        {isSyncing ? <img src="/img/icons/reload.svg" className="svg-icon-inline spinning" /> : <img src="/img/icons/reload.svg" className="svg-icon-inline" />}
+                                        {isSyncing ? <img alt="" src="/img/icons/reload.svg" className="svg-icon-inline spinning" /> : <img alt="" src="/img/icons/reload.svg" className="svg-icon-inline" />}
                                     </button>
                                     <div className="db-mail-toolbar-split" ref={selectionMenuRef}>
                                         <button
@@ -4066,7 +4066,7 @@ export function MailSection({
                                             }}
                                             title={t('Select')}
                                         >
-                                            <img src="/img/icons/choice-choosen.svg" className="svg-icon-inline" />
+                                            <img alt="" src="/img/icons/choice-choosen.svg" className="svg-icon-inline" />
                                         </button>
                                         <button
                                             type="button"
@@ -4077,7 +4077,7 @@ export function MailSection({
                                             aria-label={t('Open selection options')}
                                             title={t('Selection options')}
                                         >
-                                            <img src="/img/icons/arrow-no-tail.svg" className="svg-icon-inline" style={{ transform: 'rotate(90deg)' }} />
+                                            <img alt="" src="/img/icons/arrow-no-tail.svg" className="svg-icon-inline" style={{ transform: 'rotate(90deg)' }} />
                                         </button>
                                         {isSelectionMenuOpen && (
                                             <div
@@ -4110,7 +4110,7 @@ export function MailSection({
                                             aria-haspopup="menu"
                                             aria-expanded={isFilterMenuOpen}
                                         >
-                                            <img src="/img/icons/search.svg" className="svg-icon-inline" />
+                                            <img alt="" src="/img/icons/search.svg" className="svg-icon-inline" />
                                         </button>
                                         {isFilterMenuOpen && (
                                             <div
@@ -4131,7 +4131,7 @@ export function MailSection({
                                                             setIsFilterMenuOpen(false)
                                                         }}
                                                     >
-                                                        <span className="db-toolbar-popover__check">{activeFilter === option.key ? <img src="/img/icons/choice-choosen.svg" className="svg-icon-inline" /> : ''}</span>
+                                                        <span className="db-toolbar-popover__check">{activeFilter === option.key ? <img alt="" src="/img/icons/choice-choosen.svg" className="svg-icon-inline" /> : ''}</span>
                                                         <span className="db-toolbar-popover__icon">{option.icon}</span>
                                                         <span>{t(option.label)}</span>
                                                     </button>
@@ -4151,7 +4151,7 @@ export function MailSection({
                                             aria-haspopup="menu"
                                             aria-expanded={isSortMenuOpen}
                                         >
-                                            <img src="/img/icons/sort.svg" className="svg-icon-inline" />
+                                            <img alt="" src="/img/icons/sort.svg" className="svg-icon-inline" />
                                         </button>
                                         {isSortMenuOpen && (
                                             <div
@@ -4170,7 +4170,7 @@ export function MailSection({
                                                         aria-checked={sortBy === option.key}
                                                         onClick={() => setSortBy(option.key)}
                                                     >
-                                                        <span className="db-toolbar-popover__check">{sortBy === option.key ? <img src="/img/icons/choice-choosen.svg" className="svg-icon-inline" /> : ''}</span>
+                                                        <span className="db-toolbar-popover__check">{sortBy === option.key ? <img alt="" src="/img/icons/choice-choosen.svg" className="svg-icon-inline" /> : ''}</span>
                                                         <span>{t(option.label)}</span>
                                                     </button>
                                                 ))}
@@ -4185,7 +4185,7 @@ export function MailSection({
                                                         aria-checked={sortDirection === direction}
                                                         onClick={() => setSortDirection(direction)}
                                                     >
-                                                        <span className="db-toolbar-popover__check">{sortDirection === direction ? <img src="/img/icons/choice-choosen.svg" className="svg-icon-inline" /> : ''}</span>
+                                                        <span className="db-toolbar-popover__check">{sortDirection === direction ? <img alt="" src="/img/icons/choice-choosen.svg" className="svg-icon-inline" /> : ''}</span>
                                                         <span>{getSortDirectionLabel(sortBy, direction)}</span>
                                                     </button>
                                                 ))}
@@ -4198,6 +4198,8 @@ export function MailSection({
                                     <div className="db-pagination-controls" style={{ gap: '2px' }}>
                                         <button
                                             className="db-pagination-btn"
+                                            aria-label={t('Previous page')}
+                                            title={t('Previous page')}
                                             disabled={displayPage <= 1 || loadingMails}
                                             onClick={() => {
                                                 const p = displayPage - 1
@@ -4205,11 +4207,13 @@ export function MailSection({
                                             }}
                                             style={{ fontSize: '8px', padding: '1px 3px' }}
                                         >
-                                            <img src="/img/icons/arrow-no-tail.svg" className="svg-icon-inline" style={{ transform: 'rotate(180deg)', width: '7px', height: '7px' }} />
+                                            <img alt="" src="/img/icons/arrow-no-tail.svg" className="svg-icon-inline" style={{ transform: 'rotate(180deg)', width: '7px', height: '7px' }} />
                                         </button>
                                         <span className="db-page-num" style={{ fontSize: '10px', minWidth: 'auto' }}>{displayPage}/{filteredMaxPage}</span>
                                         <button
                                             className="db-pagination-btn"
+                                            aria-label={t('Next page')}
+                                            title={t('Next page')}
                                             disabled={displayPage >= filteredMaxPage || loadingMails}
                                             onClick={() => {
                                                 const p = displayPage + 1
@@ -4217,7 +4221,7 @@ export function MailSection({
                                             }}
                                             style={{ fontSize: '8px', padding: '1px 3px' }}
                                         >
-                                            <img src="/img/icons/arrow-no-tail.svg" className="svg-icon-inline" style={{ width: '7px', height: '7px' }} />
+                                            <img alt="" src="/img/icons/arrow-no-tail.svg" className="svg-icon-inline" style={{ width: '7px', height: '7px' }} />
                                         </button>
                                     </div>
 
@@ -4273,7 +4277,7 @@ export function MailSection({
                                         onClick={toggleMailFullscreen}
                                         title={isMailFullscreen ? 'Exit mails fullscreen' : 'Mails fullscreen'}
                                     >
-                                        {isMailFullscreen ? <img src="/img/icons/mails-fullscreen.svg" className="svg-icon-inline" /> : <img src="/img/icons/mails-fullscreen.svg" className="svg-icon-inline" />}
+                                        {isMailFullscreen ? <img alt="" src="/img/icons/mails-fullscreen.svg" className="svg-icon-inline" /> : <img alt="" src="/img/icons/mails-fullscreen.svg" className="svg-icon-inline" />}
                                     </button>
 
                                     {isMailFullscreen && (
@@ -4284,22 +4288,22 @@ export function MailSection({
                                                     className={`db-mail-toolbar-btn ${layoutCols === 1 ? 'active' : ''}`}
                                                     onClick={() => setLayoutCols(1)}
                                                     title={t('1 Column')}
-                                                ><img src="/img/icons/columns-1.svg" className="svg-icon-inline" /></button>
+                                                ><img alt="" src="/img/icons/columns-1.svg" className="svg-icon-inline" /></button>
                                                 <button
                                                     className={`db-mail-toolbar-btn ${layoutCols === 2 ? 'active' : ''}`}
                                                     onClick={() => setLayoutCols(2)}
                                                     title={t('2 Columns')}
-                                                ><img src="/img/icons/columns-2.svg" className="svg-icon-inline" /></button>
+                                                ><img alt="" src="/img/icons/columns-2.svg" className="svg-icon-inline" /></button>
                                                 <button
                                                     className={`db-mail-toolbar-btn ${layoutCols === 3 ? 'active' : ''}`}
                                                     onClick={() => setLayoutCols(3)}
                                                     title={t('3 Columns')}
-                                                ><img src="/img/icons/columns-3.svg" className="svg-icon-inline" /></button>
+                                                ><img alt="" src="/img/icons/columns-3.svg" className="svg-icon-inline" /></button>
                                                 <button
                                                     className={`db-mail-toolbar-btn ${layoutCols === 4 ? 'active' : ''}`}
                                                     onClick={() => setLayoutCols(4)}
                                                     title={t('4 Columns')}
-                                                ><img src="/img/icons/columns-4.svg" className="svg-icon-inline" /></button>
+                                                ><img alt="" src="/img/icons/columns-4.svg" className="svg-icon-inline" /></button>
                                             </div>
                                         </>
                                     )}
@@ -4329,7 +4333,7 @@ export function MailSection({
                                 )}
                                 {keyringBlocked ? null : !hasMailSource ? (
                                     <div className="db-empty-state">
-                                        <div className="db-empty-icon"><img src="/img/icons/inbox.svg" style={{ width: '240px', height: 'auto' }} /></div>
+                                        <div className="db-empty-icon"><img alt="" src="/img/icons/inbox.svg" style={{ width: '240px', height: 'auto' }} /></div>
                                         <div className="db-empty-text">
                                             {connecting
                                                 ? t('Connecting...')
@@ -4342,14 +4346,14 @@ export function MailSection({
                                     <div className="db-loading"><div className="db-spinner" />{t('Loading...')}</div>
                                 ) : mails.length === 0 ? (
                                     <div className="db-empty-state">
-                                        <div className="db-empty-icon">{listMode === 'search' ? <img src="/img/icons/search.svg" style={{ width: '240px', height: 'auto' }} /> : <img src="/img/icons/inbox.svg" style={{ width: '240px', height: 'auto' }} />}</div>
+                                        <div className="db-empty-icon">{listMode === 'search' ? <img alt="" src="/img/icons/search.svg" style={{ width: '240px', height: 'auto' }} /> : <img alt="" src="/img/icons/inbox.svg" style={{ width: '240px', height: 'auto' }} />}</div>
                                         <div className="db-empty-text">
                                             {listMode === 'search' ? (activeSearch?.failed ? null : t('No results found.')) : t('This folder is empty')}
                                         </div>
                                     </div>
                                 ) : visibleMails.length === 0 ? (
                                     <div className="db-empty-state">
-                                        <div className="db-empty-icon"><img src="/img/icons/search.svg" style={{ width: '240px', height: 'auto' }} /></div>
+                                        <div className="db-empty-icon"><img alt="" src="/img/icons/search.svg" style={{ width: '240px', height: 'auto' }} /></div>
                                         <div className="db-empty-text">{t('No mails match the current filter.')}</div>
                                     </div>
                                 ) : (
@@ -4434,7 +4438,7 @@ export function MailSection({
                                                                         aria-pressed={isExpanded}
                                                                         title={isExpanded ? 'Collapse thread' : 'Expand thread'}
                                                                     >
-                                                                        <img src="/img/icons/arrow-no-tail.svg" className="svg-icon-inline" />
+                                                                        <img alt="" src="/img/icons/arrow-no-tail.svg" className="svg-icon-inline" />
                                                                     </button>
                                                                 )}
                                                                 <div className="db-mail-avatar-wrap">
@@ -4453,7 +4457,7 @@ export function MailSection({
                                                                         aria-label={allSelected ? 'Unselect conversation' : 'Select conversation'}
                                                                         title={selectMode ? 'Select conversation' : 'Enter selection mode'}
                                                                     >
-                                                                        <img src="/img/icons/choice-choosen.svg" className="svg-icon-inline db-mail-avatar-toggle__icon" />
+                                                                        <img alt="" src="/img/icons/choice-choosen.svg" className="svg-icon-inline db-mail-avatar-toggle__icon" />
                                                                     </button>
                                                                 </div>
 	                                                                <div className="db-mail-item-content">
@@ -4485,7 +4489,7 @@ export function MailSection({
 	                                                                            title={t('More actions')}
 	                                                                            onClick={(event) => openMailItemMenuFromButton(event, latestMail)}
 	                                                                        >
-	                                                                            <img src="/img/icons/three-point.svg" className="svg-icon-inline" />
+	                                                                            <img alt="" src="/img/icons/three-point.svg" className="svg-icon-inline" />
 	                                                                        </button>
 	                                                                    </div>
 	                                                                )}
@@ -4522,7 +4526,7 @@ export function MailSection({
                                                                                 aria-label={isChecked ? 'Unselect mail' : 'Select mail'}
                                                                                 title={selectMode ? 'Select mail' : 'Enter selection mode'}
                                                                             >
-                                                                                <img src="/img/icons/choice-choosen.svg" className="svg-icon-inline db-mail-avatar-toggle__icon" />
+                                                                                <img alt="" src="/img/icons/choice-choosen.svg" className="svg-icon-inline db-mail-avatar-toggle__icon" />
                                                                             </button>
                                                                         </div>
 	                                                                        <div className="db-mail-item-content">
@@ -4539,7 +4543,7 @@ export function MailSection({
 	                                                                                title={t('More actions')}
 	                                                                                onClick={(event) => openMailItemMenuFromButton(event, mail)}
 	                                                                            >
-	                                                                                <img src="/img/icons/three-point.svg" className="svg-icon-inline" />
+	                                                                                <img alt="" src="/img/icons/three-point.svg" className="svg-icon-inline" />
 	                                                                            </button>
 	                                                                        </div>
 	                                                                    </li>
@@ -4584,7 +4588,7 @@ export function MailSection({
                                                                     aria-label={isChecked ? 'Unselect mail' : 'Select mail'}
                                                                     title={selectMode ? 'Select mail' : 'Enter selection mode'}
                                                                 >
-                                                                    <img src="/img/icons/choice-choosen.svg" className="svg-icon-inline db-mail-avatar-toggle__icon" />
+                                                                    <img alt="" src="/img/icons/choice-choosen.svg" className="svg-icon-inline db-mail-avatar-toggle__icon" />
                                                                 </button>
                                                             </div>
 	                                                            <div className="db-mail-item-content">
@@ -4615,7 +4619,7 @@ export function MailSection({
 	                                                                    title={t('More actions')}
 	                                                                    onClick={(event) => openMailItemMenuFromButton(event, mail)}
 	                                                                >
-	                                                                    <img src="/img/icons/three-point.svg" className="svg-icon-inline" />
+	                                                                    <img alt="" src="/img/icons/three-point.svg" className="svg-icon-inline" />
 	                                                                </button>
 	                                                            </div>
 	                                                        </li>
@@ -4631,13 +4635,13 @@ export function MailSection({
                                                     onWheel={(e) => e.stopPropagation()}
                                                 >
                                                     <button type="button" className="db-submenu-popover__item" onClick={handleMailItemMenuDelete}>
-                                                        <img src="/img/icons/recycle-bin.svg" className="svg-icon-inline" /> {t('Delete')}
+                                                        <img alt="" src="/img/icons/recycle-bin.svg" className="svg-icon-inline" /> {t('Delete')}
                                                     </button>
                                                     <button type="button" className="db-submenu-popover__item" onClick={handleMailItemMenuMoveToTrash}>
-                                                        <img src="/img/icons/move-to-folder.svg" className="svg-icon-inline" /> {t('Move to Trash')}
+                                                        <img alt="" src="/img/icons/move-to-folder.svg" className="svg-icon-inline" /> {t('Move to Trash')}
                                                     </button>
                                                     <button type="button" className="db-submenu-popover__item" onClick={handleMailItemMenuArchive}>
-                                                        <img src="/img/icons/archive.svg" className="svg-icon-inline" /> {t('Archive')}
+                                                        <img alt="" src="/img/icons/archive.svg" className="svg-icon-inline" /> {t('Archive')}
                                                     </button>
                                                     {mailItemMenuMail.address?.trim() && (
                                                         <button
@@ -4656,10 +4660,10 @@ export function MailSection({
                                                         </button>
                                                     )}
                                                     <button type="button" className="db-submenu-popover__item" onClick={handleMailItemMenuReply}>
-                                                        <img src="/img/icons/reply.svg" className="svg-icon-inline" /> {t('Reply')}
+                                                        <img alt="" src="/img/icons/reply.svg" className="svg-icon-inline" /> {t('Reply')}
                                                     </button>
 	                                                    <button type="button" className="db-submenu-popover__item" onClick={handleMailItemMenuForward}>
-	                                                        <img src="/img/icons/forward.svg" className="svg-icon-inline" /> {t('Forward')}
+	                                                        <img alt="" src="/img/icons/forward.svg" className="svg-icon-inline" /> {t('Forward')}
 	                                                    </button>
 	                                                    <button
 	                                                        type="button"
@@ -4670,7 +4674,7 @@ export function MailSection({
 	                                                            await openMailInTab(mailItemMenuMail)
 	                                                        }}
 	                                                    >
-	                                                        <img src="/img/icons/open-in-new-tab.svg" className="svg-icon-inline" /> {t('Open in new tab')}
+	                                                        <img alt="" src="/img/icons/open-in-new-tab.svg" className="svg-icon-inline" /> {t('Open in new tab')}
 	                                                    </button>
 	                                                    <button
 	                                                        type="button"
@@ -4681,14 +4685,14 @@ export function MailSection({
 	                                                            await detachMailToWindowFromList({ stopPropagation: () => {} }, mailItemMenuMail)
 	                                                        }}
 	                                                    >
-	                                                        <img src="/img/icons/open-in-new-window.svg" className="svg-icon-inline" /> {t('Open in new window')}
+	                                                        <img alt="" src="/img/icons/open-in-new-window.svg" className="svg-icon-inline" /> {t('Open in new window')}
 	                                                    </button>
 	                                                    <button
 	                                                        type="button"
 	                                                        className="db-submenu-popover__item db-mail-item-menu__submenu-trigger"
 	                                                        onClick={toggleMailItemMoveMenu}
                                                     >
-                                                        <span><img src="/img/icons/folder.svg" className="svg-icon-inline" /> {t('Move')}</span>
+                                                        <span><img alt="" src="/img/icons/folder.svg" className="svg-icon-inline" /> {t('Move')}</span>
                                                         <span className="db-mail-item-menu__chevron">›</span>
                                                     </button>
                                                     <button
@@ -4696,7 +4700,7 @@ export function MailSection({
                                                         className="db-submenu-popover__item db-mail-item-menu__submenu-trigger"
                                                         onClick={toggleMailItemLabelMenu}
                                                     >
-                                                        <span><img src="/img/icons/label.svg" className="svg-icon-inline" /> {t('Labels')}</span>
+                                                        <span><img alt="" src="/img/icons/label.svg" className="svg-icon-inline" /> {t('Labels')}</span>
                                                         <span className="db-mail-item-menu__chevron">›</span>
                                                     </button>
                                                     <button type="button" className="db-submenu-popover__item" onClick={() => {
@@ -4708,7 +4712,7 @@ export function MailSection({
                                                         closeMailItemMenu()
                                                     }}>{t('Train filter: not spam')}</button>
                                                     <button type="button" className="db-submenu-popover__item" onClick={handleMailItemMenuReadToggle}>
-                                                        <img src="/img/icons/read.svg" className="svg-icon-inline" /> {mailItemReadLabel}
+                                                        <img alt="" src="/img/icons/read.svg" className="svg-icon-inline" /> {mailItemReadLabel}
                                                     </button>
                                                     <button type="button" className="db-submenu-popover__item" onClick={() => {
                                                         setSnoozeDraft({
@@ -4736,7 +4740,7 @@ export function MailSection({
                                                             closeMailItemMenu()
                                                         }}
                                                     >
-                                                        <img src="/img/icons/close.svg" className="svg-icon-inline" /> {t('Block Sender')}
+                                                        <img alt="" src="/img/icons/close.svg" className="svg-icon-inline" /> {t('Block Sender')}
                                                     </button>
                                                 </div>
                                                 {mailItemMenu.moveMenuOpen && (
@@ -4770,7 +4774,7 @@ export function MailSection({
                                                                 }
                                                             }}
                                                         >
-                                                            <img src="/img/icons/plus.svg" className="svg-icon-inline" /> {t('New Folder')}
+                                                            <img alt="" src="/img/icons/plus.svg" className="svg-icon-inline" /> {t('New Folder')}
                                                         </button>
                                                     </div>
                                                 )}
@@ -4843,14 +4847,14 @@ export function MailSection({
                                                     onClick={() => openImportedMailInTab(importPreview.mail, importPreview.content)}
                                                     title={t('Move to tab')}
                                                 >
-                                                    <img src="/img/icons/open-in-new-tab.svg" className="svg-icon-inline" />
+                                                    <img alt="" src="/img/icons/open-in-new-tab.svg" className="svg-icon-inline" />
                                                 </button>
                                                 <button
                                                     className="db-mail-action-btn"
                                                     onClick={() => detachImportedMailToWindow(importPreview.mail, importPreview.content)}
                                                     title={t('Move to window')}
                                                 >
-                                                    <img src="/img/icons/open-in-new-window.svg" className="svg-icon-inline" />
+                                                    <img alt="" src="/img/icons/open-in-new-window.svg" className="svg-icon-inline" />
                                                 </button>
                                                 <button
                                                     className="db-mail-action-btn"
@@ -4860,14 +4864,14 @@ export function MailSection({
                                                     }}
                                                     title={t('Edit')}
                                                 >
-                                                    <img src="/img/icons/new-mail.svg" className="svg-icon-inline" />
+                                                    <img alt="" src="/img/icons/new-mail.svg" className="svg-icon-inline" />
                                                 </button>
                                                 <button
                                                     className="db-mail-action-btn"
                                                     onClick={() => setImportPreview(null)}
                                                     title={t('Close')}
                                                 >
-                                                    <img src="/img/icons/close.svg" className="svg-icon-inline" />
+                                                    <img alt="" src="/img/icons/close.svg" className="svg-icon-inline" />
                                                 </button>
                                             </div>
                                         </div>
@@ -4942,14 +4946,14 @@ export function MailSection({
                                                         onClick={() => openMailInTab(selectedMail, mailContent)}
                                                         title={t('Move to tab')}
                                                     >
-                                                        <img src="/img/icons/open-in-new-tab.svg" className="svg-icon-inline" />
+                                                        <img alt="" src="/img/icons/open-in-new-tab.svg" className="svg-icon-inline" />
                                                     </button>
                                                     <button
                                                         className="db-mail-action-btn"
                                                         onClick={detachMailToWindow}
                                                         title={t('Move to window')}
                                                     >
-                                                        <img src="/img/icons/open-in-new-window.svg" className="svg-icon-inline" />
+                                                        <img alt="" src="/img/icons/open-in-new-window.svg" className="svg-icon-inline" />
                                                     </button>
                                                     <button
                                                         className="db-mail-action-btn"
@@ -4959,7 +4963,7 @@ export function MailSection({
                                                         }}
                                                         title={t('Close')}
                                                     >
-                                                        <img src="/img/icons/close.svg" className="svg-icon-inline" />
+                                                        <img alt="" src="/img/icons/close.svg" className="svg-icon-inline" />
                                                     </button>
                                                 </div>
 	                                        </div>
@@ -4994,7 +4998,7 @@ export function MailSection({
                                                                 </div>
                                                                 <div className="db-thread-reader-head-right">
                                                                     <div className="db-thread-reader-date">{dateLabel}</div>
-                                                                    <img src="/img/icons/arrow-no-tail.svg" className="svg-icon-inline db-thread-reader-caret" />
+                                                                    <img alt="" src="/img/icons/arrow-no-tail.svg" className="svg-icon-inline db-thread-reader-caret" />
                                                                 </div>
                                                             </button>
                                                             {isOpen && (
@@ -5058,7 +5062,7 @@ export function MailSection({
                                                             onClick={() => setAttachmentsExpanded(!attachmentsExpanded)}
                                                             style={{ cursor: 'pointer', display: 'flex', alignItems: 'center', userSelect: 'none' }}
                                                         >
-                                                            {attachmentsExpanded ? <img src="/img/icons/dock-shown.svg" className="svg-icon-inline" style={{ marginRight: "6px" }} /> : <img src="/img/icons/dock-hidden.svg" className="svg-icon-inline" style={{ marginRight: "6px" }} />}
+                                                            {attachmentsExpanded ? <img alt="" src="/img/icons/dock-shown.svg" className="svg-icon-inline" style={{ marginRight: "6px" }} /> : <img alt="" src="/img/icons/dock-hidden.svg" className="svg-icon-inline" style={{ marginRight: "6px" }} />}
                                                             {t('Attachments (')}{mailContent.attachments.length})
                                                         </div>
                                                         {attachmentsExpanded && (
@@ -5201,7 +5205,7 @@ export function MailSection({
                         <div className="db-compose-exit-panel__header">
                             <div className="db-compose-exit-panel__title">{t('Block Sender')}</div>
                             <button type="button" className="db-advanced-search-panel__close" onClick={() => setBlockSenderModal(null)}>
-                                <img src="/img/icons/close.svg" className="svg-icon-inline" />
+                                <img alt="" src="/img/icons/close.svg" className="svg-icon-inline" />
                             </button>
                         </div>
                         <div className="db-compose-exit-panel__body" style={{ paddingBottom: '8px' }}>

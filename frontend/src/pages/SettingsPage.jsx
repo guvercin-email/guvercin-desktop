@@ -746,7 +746,7 @@ function ToolbarPreviewButton({ styleValue, icon, label }) {
     const showIcon = styleValue !== 'text_small'
     const showLabel = styleValue !== 'icon_small' && styleValue !== 'icon_large'
     return (
-        <button type="button" className={`sp-toolbar-preview__btn sp-toolbar-preview__btn--${styleValue}`} tabIndex={-1}>
+        <button type="button" className={`sp-toolbar-preview__btn sp-toolbar-preview__btn--${styleValue}`} tabIndex={-1} aria-hidden="true">
             {showIcon && <span className="sp-toolbar-preview__icon">{icon}</span>}
             {showLabel && <span className="sp-toolbar-preview__label">{label}</span>}
         </button>
@@ -842,9 +842,9 @@ function ToolbarSettings({
                         />
                         <div className="sp-toolbar-style-card__label">{t(option.label)}</div>
                         <div className="sp-toolbar-preview">
-                            <ToolbarPreviewButton styleValue={option.value} icon={<img src="/img/icons/mail.svg" className="svg-icon-inline" />} label={t('New')} />
-                            <ToolbarPreviewButton styleValue={option.value} icon={<img src="/img/icons/move-to-folder.svg" className="svg-icon-inline" />} label={t('Move')} />
-                            <ToolbarPreviewButton styleValue={option.value} icon={<img src="/img/icons/label.svg" className="svg-icon-inline" />} label={t('Label')} />
+                            <ToolbarPreviewButton styleValue={option.value} icon={<img alt="" src="/img/icons/mail.svg" className="svg-icon-inline" />} label={t('New')} />
+                            <ToolbarPreviewButton styleValue={option.value} icon={<img alt="" src="/img/icons/move-to-folder.svg" className="svg-icon-inline" />} label={t('Move')} />
+                            <ToolbarPreviewButton styleValue={option.value} icon={<img alt="" src="/img/icons/label.svg" className="svg-icon-inline" />} label={t('Label')} />
                         </div>
                     </label>
                 ))}
