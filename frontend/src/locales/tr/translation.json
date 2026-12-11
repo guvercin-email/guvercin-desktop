@@ -963,7 +963,6 @@
   "Uninstall, keep data": "Kaldır, verileri koru",
   "Save all": "Tümünü kaydet",
   "Saving HTML...": "HTML kaydediliyor...",
-  "Saving MSG...": "MSG kaydediliyor...",
   "Saving EML...": "EML kaydediliyor...",
   "Saving PDF...": "PDF kaydediliyor...",
   "(No Subject)": "(Konu yok)",
@@ -1056,5 +1055,7 @@
   "blocked senders block delete spam archive email addresses automatically moved": "engellenen gönderenler engelle sil spam arşiv e-posta adresleri otomatik taşı",
   "spam filter junk automatically move suspected spam otomatik şüpheli posta spam filtresi": "spam filtre istenmeyen gereksiz otomatik taşı şüpheli posta spam filtresi",
   "encryption encrypt stored data sqlite decrypt plaintext AES-256 SQLCipher XChaCha20": "şifreleme şifrele saklanan veri sqlite şifre çöz düz metin anahtar anahtar zinciri AES-256 SQLCipher XChaCha20",
-  "uninstall remove delete app application data local data wipe erase clean reset kaldır sil": "kaldır sil uygulama veri yerel veri temizle sıfırla"
+  "uninstall remove delete app application data local data wipe erase clean reset kaldır sil": "kaldır sil uygulama veri yerel veri temizle sıfırla",
+  "Message preview": "İleti önizlemesi",
+  "Imported message": "İçe aktarılan ileti"
 }

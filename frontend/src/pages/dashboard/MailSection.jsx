@@ -4887,7 +4887,7 @@ export function MailSection({
                                         <hr className="db-mail-divider" />
 	                                        {importPreview?.content?.html_body ? (
 	                                            <div className="db-mail-body-html">
-	                                                <ResizableHtmlIframe title={t('imported-mail-content')} html={importPreview.content.html_body} onLinkClick={onExternalLink} accountId={accountId} />
+	                                                <ResizableHtmlIframe title={t('Imported message')} html={importPreview.content.html_body} onLinkClick={onExternalLink} accountId={accountId} />
 	                                            </div>
 	                                        ) : (
 	                                            <div className="db-mail-body">{importPreview?.content?.plain_body || t('(No content)')}</div>

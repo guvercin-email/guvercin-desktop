@@ -573,7 +573,6 @@
   "recipient@example.com": "recipient@example.com",
   "cc@example.com": "cc@example.com",
   "bcc@example.com": "bcc@example.com",
-  "compose-preview": "compose-preview",
   "Raw message source": "Raw message source",
   "Message source": "Message source",
   "Download": "Download",
@@ -808,7 +807,6 @@
   "No mails match the current filter.": "No mails match the current filter.",
   "More actions": "More actions",
   "Block Sender": "Block Sender",
-  "imported-mail-content": "imported-mail-content",
   "Select an email": "Select an email",
   "Conversation": "Conversation",
   "To:": "To:",
@@ -833,8 +831,6 @@
   "Uninstall, keep data": "Uninstall, keep data",
   "Save all": "Save all",
   "Saving HTML...": "Saving HTML...",
-  "Saving MSG...": "Saving MSG...",
-  "MSG": "MSG",
   "Saving EML...": "Saving EML...",
   "EML": "EML",
   "Saving PDF...": "Saving PDF...",
@@ -934,5 +930,7 @@
   "blocked senders block delete spam archive email addresses automatically moved": "blocked senders block delete spam archive email addresses automatically moved",
   "spam filter junk automatically move suspected spam otomatik şüpheli posta spam filtresi": "spam filter junk automatically move suspected spam otomatik şüpheli posta spam filtresi",
   "encryption encrypt stored data sqlite decrypt plaintext AES-256 SQLCipher XChaCha20": "encryption encrypt stored data sqlite decrypt plaintext AES-256 SQLCipher XChaCha20",
-  "uninstall remove delete app application data local data wipe erase clean reset kaldır sil": "uninstall remove delete app application data local data wipe erase clean reset kaldır sil"
+  "uninstall remove delete app application data local data wipe erase clean reset kaldır sil": "uninstall remove delete app application data local data wipe erase clean reset kaldır sil",
+  "Message preview": "Message preview",
+  "Imported message": "Imported message"
 }

@@ -890,7 +890,7 @@ export default function ComposeView({ draft, onDraftChange, onSend, onDiscard, a
                     />
                 ) : draft?.htmlMode === 'preview' ? (
                     <iframe
-                        title={t('compose-preview')}
+                        title={t('Message preview')}
                         className="cv-preview-frame"
                         /* No `allow-scripts`, so nothing in the previewed HTML
                            can run. `allow-same-origin` only lets the app reach
