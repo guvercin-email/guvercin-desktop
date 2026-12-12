@@ -1,0 +1,38 @@
+.screener-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  padding: 10px 14px;
+  border: 1px solid var(--c-border-1);
+  border-radius: 8px;
+  background: var(--c-surface-2);
+  color: var(--c-text-1);
+}
+
+.screener-banner p {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.screener-banner__actions {
+  display: flex;
+  gap: 8px;
+}
+
+.screener-banner button {
+  padding: 6px 12px;
+  border: 1px solid var(--c-border-2);
+  border-radius: 6px;
+  background: var(--c-surface-1);
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.screener-banner .screener-banner__block,
+.screener-banner .screener-banner__error {
+  color: var(--c-danger);
+}
