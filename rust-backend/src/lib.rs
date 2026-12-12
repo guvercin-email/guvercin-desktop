@@ -24,6 +24,7 @@ mod offline_routes;
 mod offline_search_helpers;
 mod offline_send_helpers;
 mod routes;
+mod rules_engine;
 pub mod safe_fetch;
 mod saved_search_routes;
 mod search_expression;
@@ -538,6 +539,7 @@ pub async fn run(
             "/api/saved-searches/{account_id}/{search_id}",
             delete(saved_search_routes::remove),
         )
+        .merge(rules_engine::routes())
         .with_state(mail_state.clone());
 
     let app = auth_router
