@@ -18,6 +18,7 @@ mod imap_utf7;
 mod keystore;
 mod mail_models;
 mod mail_routes;
+pub mod mbox;
 mod models;
 mod oauth;
 mod oauth_routes;
