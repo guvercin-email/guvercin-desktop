@@ -1,3 +1,4 @@
+import { useEscapeToClose } from '../utils/useEscapeToClose.js'
 import { confirmDialog } from '../utils/dialog.js'
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -14,6 +15,7 @@ const ROLES = {
 
 export default function CalendarSharing({ accountId, calendar, onClose, onSendCopy }) {
     const { t } = useTranslation()
+    useEscapeToClose(onClose)
     const [rules, setRules] = useState(null)
     const [email, setEmail] = useState('')
     const [role, setRole] = useState('reader')

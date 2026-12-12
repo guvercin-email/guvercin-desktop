@@ -19,7 +19,7 @@ function render(authStatus) {
 test('reports each failed or soft-failed authentication method', () => {
   for (const method of ['spf', 'dkim', 'dmarc']) {
     const markup = render({ [method]: method === 'spf' ? 'softfail' : 'fail' })
-    assert.match(markup, /role="status"/)
+    assert.match(markup, /role="alert"/)
     assert.match(markup, new RegExp(`headers report authentication problems for ${method.toUpperCase()}`))
   }
   assert.match(render({ spf: 'fail', dkim: 'pass', dmarc: 'fail' }), /for SPF, DMARC\./)

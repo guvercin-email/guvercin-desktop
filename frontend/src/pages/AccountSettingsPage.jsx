@@ -1,3 +1,4 @@
+import { useEscapeToClose } from '../utils/useEscapeToClose.js'
 import React, { useState, useEffect, useCallback } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
@@ -112,6 +113,8 @@ function AccountSettingsPage() {
         setDeletePassword('')
         setDeleteError(null)
     }
+
+    useEscapeToClose(cancelDelete, Boolean(deleteCandidate) && !isDeleting)
 
     const confirmDelete = async (e) => {
         e.preventDefault()
@@ -264,7 +267,7 @@ function AccountSettingsPage() {
 
             {deleteCandidate && (
                 <div className="asp-modal-overlay">
-                    <div className="asp-modal">
+                    <div className="asp-modal" role="dialog" aria-modal="true" aria-label={t('Delete Account')}>
                         <h3 className="asp-modal-title">{t('Delete Account')}</h3>
                         <p className="asp-modal-warning">
                             {t('Are you sure you want to delete')} <strong>{deleteCandidate.email_address}</strong>?

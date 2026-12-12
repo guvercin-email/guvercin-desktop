@@ -28,7 +28,7 @@ export default function MailAuthBanner({ authStatus }) {
   if (reasons.length === 0) return null
 
   return (
-    <div className="mail-auth-banner" role="status">
+    <div className="mail-auth-banner" role="alert">
       <strong>{t('Sender warning')}</strong>
       <span>{reasons.join(' ')}</span>
     </div>

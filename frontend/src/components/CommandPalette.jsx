@@ -1,17 +1,17 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { foldSearchText } from '../utils/searchText.js'
 import './CommandPalette.css'
 
 function matchesQuery(action, normalizedQuery) {
     if (!normalizedQuery) return true
-    const haystack = [
+    const haystack = foldSearchText([
         action.label,
         action.category,
         ...(Array.isArray(action.keywords) ? action.keywords : []),
     ]
         .filter(Boolean)
-        .join(' ')
-        .toLowerCase()
+        .join(' '))
 
     const tokens = normalizedQuery.split(/\s+/).filter(Boolean)
     return tokens.every((token) => haystack.includes(token))
@@ -25,7 +25,7 @@ export default function CommandPalette({ isOpen, onClose, actions = [] }) {
     const listRef = useRef(null)
 
     const filteredActions = useMemo(() => {
-        const normalized = query.trim().toLowerCase()
+        const normalized = foldSearchText(query.trim())
         return actions.filter((action) => matchesQuery(action, normalized))
     }, [actions, query])
 
@@ -121,6 +121,8 @@ export default function CommandPalette({ isOpen, onClose, actions = [] }) {
                         onChange={(event) => setQuery(event.target.value)}
                         placeholder={t('Type a command or search...')}
                         aria-label={t('Type a command or search...')}
+                        role="combobox"
+                        aria-expanded="true"
                         aria-autocomplete="list"
                         aria-controls="cmd-palette-listbox"
                         aria-activedescendant={activeOptionId}

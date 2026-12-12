@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { apiFetch } from '../utils/api.js'
 import { mailboxIdentity, mailKey } from '../utils/mailIdentity.js'
@@ -124,10 +124,7 @@ async function readFallback(role, query, page, signal) {
 export default function UnifiedInbox({ onOpen, online, searchQuery = '' }) {
     const { t, i18n } = useTranslation()
     const locale = i18n.language || undefined
-    const formatDate = (raw) => {
-        if (!raw) return ''
-        const parsed = Date.parse(raw)
-        if (!Number.isFinite(parsed)) return raw
+    const dateFormatter = useMemo(() => {
         try {
             return new Intl.DateTimeFormat(locale, {
                 month: 'short',
@@ -135,10 +132,15 @@ export default function UnifiedInbox({ onOpen, online, searchQuery = '' }) {
                 hour: 'numeric',
                 minute: '2-digit',
                 hour12: systemHour12Preference(),
-            }).format(new Date(parsed))
+            })
         } catch {
-            return raw
+            return null
         }
+    }, [locale])
+    const formatDate = (raw) => {
+        if (!raw) return ''
+        const parsed = Date.parse(raw)
+        return dateFormatter && Number.isFinite(parsed) ? dateFormatter.format(parsed) : raw
     }
     const [role, setRole] = useState('inbox')
     const query = searchQuery.trim()
@@ -180,7 +182,7 @@ export default function UnifiedInbox({ onOpen, online, searchQuery = '' }) {
         const poll = () => {
             if (!document.hidden && !query && page === 1) void readCache()
         }
-        const timer = window.setInterval(poll, 5_000)
+        const timer = window.setInterval(poll, 30_000)
         document.addEventListener('visibilitychange', poll)
         return () => {
             controller.abort()
@@ -231,17 +233,29 @@ export default function UnifiedInbox({ onOpen, online, searchQuery = '' }) {
     const selectedRows = selectable.filter((mail) => selected.has(rowKey(mail)))
     const allSelected = selectable.length > 0 && selectable.length === selectedRows.length
 
-    async function applyAction(action) {
-        if (busy || !selectedRows.length) return
+    async function applyAction(action, allUnread = false) {
+        if (busy || (!allUnread && !selectedRows.length)) return
         setBusy(true)
         setActionResult(null)
-        const byAccount = new Map()
-        for (const mail of selectedRows) {
-            if (!byAccount.has(mail.accountId)) byAccount.set(mail.accountId, [])
-            byAccount.get(mail.accountId).push(mail)
-        }
         const applied = new Map()
         try {
+            let targets = selectedRows
+            let skipped = 0
+            if (allUnread) {
+                let list = currentSnapshot
+                if (list.hasMore) {
+                    const readAll = list.fallback ? readFallback : readUnified
+                    list = await readAll(role, query, Infinity)
+                }
+                const unread = list.rows.filter((mail) => !mail.seen)
+                targets = unread.filter((mail) => mail.uid_validity > 0)
+                skipped = unread.length - targets.length
+            }
+            const byAccount = new Map()
+            for (const mail of targets) {
+                if (!byAccount.has(mail.accountId)) byAccount.set(mail.accountId, [])
+                byAccount.get(mail.accountId).push(mail)
+            }
             await Promise.all([...byAccount].map(async ([id, mails]) => {
                 let destination
                 if (standardFolders[action]) {
@@ -285,7 +299,9 @@ export default function UnifiedInbox({ onOpen, online, searchQuery = '' }) {
                 }),
             } : current)
             setCacheRevision((value) => value + 1)
-            setActionResult({ queued: applied.size, failed: selectedRows.length - applied.size })
+            setActionResult({ queued: applied.size, failed: targets.length - applied.size + skipped })
+        } catch {
+            setActionResult({ error: true })
         } finally {
             setBusy(false)
         }
@@ -308,6 +324,9 @@ export default function UnifiedInbox({ onOpen, online, searchQuery = '' }) {
                             {roles.map(([value, label]) => <option key={value} value={value}>{t(label)}</option>)}
                         </select>
                     </label>
+                    <button type="button"
+                        disabled={busy || !currentSnapshot || (!currentSnapshot.hasMore && !selectable.some((mail) => !mail.seen))}
+                        onClick={() => void applyAction('mark_read', true)}>{t('Mark All Read')}</button>
                     <button type="button" disabled={online && refreshing} onClick={() => setRevision((value) => value + 1)}>{t('Refresh')}</button>
                 </div>
             </header>
@@ -336,7 +355,9 @@ export default function UnifiedInbox({ onOpen, online, searchQuery = '' }) {
                     ))}
                 </div>
             )}
-            {actionResult && <p role="status">{t('Queued actions: {{queued}}. Could not queue: {{failed}}.', actionResult)}</p>}
+            {actionResult && <p role="status">{actionResult.error
+                ? t('Could not mark all messages as read.')
+                : t('Queued actions: {{queued}}. Could not queue: {{failed}}.', actionResult)}</p>}
             <ul>
                 {rows.map((mail) => {
                     const key = rowKey(mail)

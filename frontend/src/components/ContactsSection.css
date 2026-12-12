@@ -197,21 +197,28 @@
 .cs-list-item {
   display: flex;
   align-items: center;
-  gap: 10px;
   width: 100%;
+  border-inline-start: 3px solid transparent;
+  padding-inline-end: 12px;
+}
+.cs-list-item-open {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  align-items: center;
+  gap: 10px;
   border: none;
   background: transparent;
   padding: 7px 12px;
   cursor: pointer;
   text-align: start;
   color: inherit;
-  border-inline-start: 3px solid transparent;
 }
 .cs-list-item:hover { background: var(--c-surface-3); }
 .cs-list-item.active { background: var(--c-primary-soft); border-inline-start-color: var(--c-primary); }
 .cs-list-item-text { flex: 1; min-width: 0; }
-.cs-list-item-name { font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.cs-list-item-sub { font-size: 12px; color: var(--c-text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cs-list-item-name { display: block; font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cs-list-item-sub { display: block; font-size: 12px; color: var(--c-text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
 .cs-star { font-size: 15px; color: var(--c-text-3); cursor: pointer; padding: 2px; line-height: 1; background: none; border: none; }
 .cs-star.on { color: var(--c-primary); }
@@ -412,3 +419,5 @@
 
 .cs-sort { display: flex; align-items: center; gap: 8px; }
 .cs-sort .cs-sort-select { width: auto; padding: 4px 8px; font-size: 12px; text-transform: none; letter-spacing: normal; }
+
+.cs-field-copy { margin-inline-start: 8px; }

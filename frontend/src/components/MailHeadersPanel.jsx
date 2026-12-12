@@ -22,7 +22,7 @@ export default function MailHeadersPanel({
           <div className="db-mail-headers-panel__title">{t('Message source')}</div>
           <div className="db-mail-headers-panel__actions">
             <button type="button" onClick={onCopy} disabled={loading || !text}>
-              {copied ? t('Copied') : t('Copy')}
+              {copied ? t('Copied') : t('Copy All')}
             </button>
             <button type="button" onClick={onDownload} disabled={loading || !text}>
               {t('Download')}

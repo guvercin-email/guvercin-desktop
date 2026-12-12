@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEscapeToClose } from '../utils/useEscapeToClose.js'
+import { useEffect, useId, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { getUrlDomain } from '../utils/externalLinks.js'
 import './ExternalLinkPrompt.css'
@@ -27,14 +28,8 @@ export default function ExternalLinkPrompt({
     }
   }, [open, url])
 
-  useEffect(() => {
-    if (!open) return undefined
-    const onKey = (e) => {
-      if (e.key === 'Escape') onCancel?.()
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [open, onCancel])
+  useEscapeToClose(onCancel, open)
+  const titleId = useId()
 
   const urlLabel = useMemo(() => truncateMiddle(url, 96), [url])
   const domain = useMemo(() => getUrlDomain(url), [url])
@@ -42,9 +37,11 @@ export default function ExternalLinkPrompt({
   if (!open) return null
 
   return (
-    <div className="elp-overlay" role="dialog" aria-modal="true">
-      <div className="elp-modal">
-        <div className="elp-title">{t('What should be done with this link?')}</div>
+    <div className="elp-overlay" onClick={(event) => {
+      if (event.target === event.currentTarget) onCancel?.()
+    }}>
+      <div className="elp-modal" role="dialog" aria-modal="true" aria-labelledby={titleId}>
+        <div className="elp-title" id={titleId}>{t('What should be done with this link?')}</div>
         <div className="elp-url" title={url || ''}>{urlLabel}</div>
 
         <div className="elp-remember-container">
