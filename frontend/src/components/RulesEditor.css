@@ -1,0 +1,77 @@
+.rules-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  color: var(--c-text-1);
+}
+
+.rules-editor button,
+.rules-editor input:not([type='checkbox']),
+.rules-editor select {
+  padding: 6px 10px;
+  border: 1px solid var(--c-border-2);
+  border-radius: 6px;
+  background: var(--c-surface-2);
+  color: inherit;
+  font: inherit;
+}
+
+.rules-editor button {
+  cursor: pointer;
+}
+
+.rules-editor button:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+
+.rules-hint {
+  color: var(--c-text-3);
+}
+
+.rules-error,
+.rules-editor .rules-danger {
+  color: var(--c-danger);
+}
+
+.rules-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.rules-list li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--c-border-1);
+}
+
+.rules-off .rules-summary {
+  opacity: 0.55;
+}
+
+.rules-summary {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.rules-form,
+.rules-form label:not(.rules-check) {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.rules-action,
+.rules-buttons,
+.rules-check {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
