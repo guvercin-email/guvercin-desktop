@@ -9,7 +9,6 @@ use sha2::Sha256;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use zeroize::Zeroizing;
 
-pub const KEYRING_PROMPT: &str = "guvercin needs access to its encryption key.";
 const MASTER_KEY_LEN: usize = 32;
 
 const FILE_MAGIC: &[u8; 5] = b"GVCN1";
@@ -38,12 +37,10 @@ impl CryptoManager {
         })
     }
 
-    pub async fn create_and_store(
-        prompt: &str,
-    ) -> std::result::Result<Self, crate::keystore::KeyStoreError> {
+    pub async fn create_and_store() -> std::result::Result<Self, crate::keystore::KeyStoreError> {
         let mut raw = vec![0u8; MASTER_KEY_LEN];
         rand::thread_rng().fill_bytes(&mut raw);
-        crate::keystore::store_master_key(prompt, &raw).await?;
+        crate::keystore::store_master_key(&raw).await?;
 
         Self::from_raw(raw).map_err(|e| crate::keystore::KeyStoreError::Other(e.to_string()))
     }

@@ -156,7 +156,7 @@ impl AppState {
         }
 
         // Try to load the key (this might prompt the user via OS dialog)
-        let raw = match keystore::load_master_key(crate::crypto::KEYRING_PROMPT).await {
+        let raw = match keystore::load_master_key().await {
             Ok(raw) => raw,
             Err(KeyStoreError::NotFound) => {
                 let general_db_path = self.databases_dir.join("general.db");
@@ -174,8 +174,7 @@ impl AppState {
                             .to_string(),
                     ));
                 }
-                let crypto = match CryptoManager::create_and_store(crate::crypto::KEYRING_PROMPT)
-                    .await
+                let crypto = match CryptoManager::create_and_store().await
                 {
                     Ok(crypto) => crypto,
                     Err(KeyStoreError::Other(e)) => {

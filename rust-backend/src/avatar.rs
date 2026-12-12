@@ -120,6 +120,8 @@ pub async fn cache_avatar(
         "png"
     } else if content_type.contains("webp") {
         "webp"
+    } else if content_type.contains("gif") {
+        "gif"
     } else {
         "jpg"
     };
@@ -174,22 +176,43 @@ pub async fn cache_not_found(pool: &SqlitePool, email: &str, hash: &str) {
 
 type AvatarResult = Option<(Vec<u8>, String)>;
 
+/// Contact photos are only served when the bytes really are a raster image.
+fn sniff_image_type(data: &[u8]) -> Option<&'static str> {
+    match data {
+        [0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a, ..] => Some("image/png"),
+        [0xff, 0xd8, 0xff, ..] => Some("image/jpeg"),
+        [b'G', b'I', b'F', b'8', b'7' | b'9', b'a', ..] => Some("image/gif"),
+        [b'R', b'I', b'F', b'F', _, _, _, _, b'W', b'E', b'B', b'P', ..] => Some("image/webp"),
+        _ => None,
+    }
+}
+
+fn decode_data_url(photo: &str) -> Option<Vec<u8>> {
+    use base64::Engine;
+
+    let (meta, data) = photo.trim().strip_prefix("data:")?.split_once(',')?;
+    if !meta.ends_with(";base64") {
+        return None;
+    }
+    let data: String = data.split_whitespace().collect();
+    base64::engine::general_purpose::STANDARD.decode(data).ok()
+}
+
+/// The address book keeps photos in the card; `avatar_data` is the older column.
 async fn try_contact(user_pool: &SqlitePool, email: &str) -> AvatarResult {
-    let row: Option<(Vec<u8>,)> = sqlx::query_as(
-        "SELECT avatar_data FROM contacts WHERE mail_address = ? AND avatar_data IS NOT NULL LIMIT 1",
+    let rows: Vec<(Option<String>, Option<Vec<u8>>)> = sqlx::query_as(
+        "SELECT CASE WHEN json_valid(card_json) THEN json_extract(card_json, '$.photo') END, avatar_data
+         FROM contacts WHERE LOWER(mail_address) = LOWER(?) AND deleted = 0",
     )
     .bind(email)
-    .fetch_optional(user_pool)
+    .fetch_all(user_pool)
     .await
-    .unwrap_or(None);
+    .unwrap_or_default();
 
-    row.and_then(|(blob,)| {
-        if blob.is_empty() {
-            None
-        } else {
-            Some((blob, "image/jpeg".to_string()))
-        }
-    })
+    rows.into_iter()
+        .flat_map(|(photo, blob)| [photo.as_deref().and_then(decode_data_url), blob])
+        .flatten()
+        .find_map(|data| sniff_image_type(&data).map(|mime| (data, mime.to_string())))
 }
 
 async fn try_bimi(domain: &str) -> AvatarResult {
@@ -447,5 +470,29 @@ mod tests {
         let dir = build_avatar_cache_dir(Path::new("/data"));
         assert!(dir.ends_with("guvercin/avatars") || dir == Path::new("/data/avatars"));
         assert!(!dir.starts_with("/tmp"));
+    }
+
+    #[tokio::test]
+    async fn contact_photo_type_comes_from_its_bytes() {
+        let pool = sqlx::sqlite::SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect("sqlite::memory:")
+            .await
+            .unwrap();
+        sqlx::query("CREATE TABLE contacts (mail_address TEXT, card_json TEXT, avatar_data BLOB, deleted INTEGER)")
+            .execute(&pool).await.unwrap();
+        // PNG bytes mislabelled as JPEG, and a payload that is not an image.
+        for (mail, photo) in [
+            ("Png@example.test", "data:image/jpeg;base64,iVBORw0KGgo="),
+            ("text@example.test", "data:image/png;base64,PHN2Zz4="),
+        ] {
+            sqlx::query("INSERT INTO contacts VALUES (?, json_object('photo', ?), NULL, 0)")
+                .bind(mail).bind(photo).execute(&pool).await.unwrap();
+        }
+        assert_eq!(try_contact(&pool, "png@example.test").await.unwrap().1, "image/png");
+        assert!(try_contact(&pool, "text@example.test").await.is_none());
+        assert_eq!(sniff_image_type(&[0xff, 0xd8, 0xff, 0xe0]), Some("image/jpeg"));
+        assert_eq!(sniff_image_type(b"GIF89a.."), Some("image/gif"));
+        assert_eq!(sniff_image_type(b"RIFF0000WEBP"), Some("image/webp"));
     }
 }

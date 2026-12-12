@@ -497,7 +497,7 @@
 .cal-toast {
   display: flex; align-items: center; gap: 12px;
   background: var(--c-button-dark-bg); color: var(--c-text-inverse);
-  padding: 9px 10px 9px 16px; border-radius: 999px; font-size: 13px;
+  padding-block: 9px; padding-inline: 16px 10px; border-radius: 999px; font-size: 13px;
   box-shadow: 0 6px 20px rgba(0, 0, 0, 0.25); pointer-events: auto; max-width: 460px;
   animation: cal-toast-in 0.18s ease;
 }
