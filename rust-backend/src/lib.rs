@@ -16,6 +16,7 @@ mod imap_client;
 mod imap_session;
 mod imap_utf7;
 mod keystore;
+pub mod mail_auth;
 mod mail_models;
 mod mail_routes;
 mod models;

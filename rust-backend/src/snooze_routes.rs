@@ -126,7 +126,8 @@ mod tests {
         )
         .unwrap();
         let state = Arc::new(AppState::initialize(Some(directory.clone())).await.unwrap());
-        let later = Utc::now().timestamp_millis() + 60_000;
+        // Far enough ahead that a slow run cannot expire it mid-test.
+        let later = Utc::now().timestamp_millis() + 86_400_000;
 
         for body in [
             save("a", "first", later, false),
