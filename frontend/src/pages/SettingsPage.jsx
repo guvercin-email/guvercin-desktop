@@ -13,7 +13,7 @@ import { useTranslation } from 'react-i18next'
 import MailReadingControls, { useMailReadingSettings } from '../components/MailReadingControls.jsx'
 import { useTheme } from '../context/ThemeContext.jsx'
 import { apiFetch } from '../utils/api'
-import { hydrateAccountSession, clearAccountSession } from '../utils/accountStorage.js'
+import { hydrateAccountSession, clearAccountData, clearAccountSession } from '../utils/accountStorage.js'
 import {
     normalizeMailboxResponse,
     dedupeStringsCaseInsensitive,
@@ -4116,6 +4116,7 @@ function AccountsSettings({ accountId, searchQuery = '' }) {
             const data = await res.json().catch(() => ({}))
             if (!res.ok) throw new Error(data.message || data.error || 'Failed to delete account')
             const wasCurrent = isCurrent(deleteCandidate)
+            clearAccountData(deleteCandidate.account_id)
             closeDelete()
             if (wasCurrent) {
                 clearAccountSession()

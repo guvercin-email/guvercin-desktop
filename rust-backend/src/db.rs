@@ -25,6 +25,8 @@ pub struct AppState {
     pub transfer_progress: Arc<Mutex<HashMap<i64, TransferSnapshot>>>,
     mail_sync_minutes: Arc<AtomicU32>,
     user_db_pools: Arc<Mutex<UserDbPools>>,
+    /// Only locked while `user_db_pools` is held. Account ids are never reused.
+    deleted_accounts: Arc<Mutex<std::collections::HashSet<i64>>>,
     workspace_sync: Arc<Mutex<WorkspaceSyncLocks>>,
     inner: Arc<RwLock<Option<Arc<AppStateInner>>>>,
     // Prevent concurrent initialization which can cause duplicate keyring prompts
@@ -113,6 +115,7 @@ impl AppState {
             transfer_progress: Arc::new(Mutex::new(HashMap::new())),
             mail_sync_minutes: Arc::new(AtomicU32::new(5)),
             user_db_pools: Arc::new(Mutex::new(HashMap::new())),
+            deleted_accounts: Default::default(),
             workspace_sync: Default::default(),
             inner: Arc::new(RwLock::new(inner)),
             init_lock: Arc::new(Mutex::new(())),
@@ -492,8 +495,30 @@ async fn connect_plain(path: &Path) -> sqlx::Result<SqlitePool> {
 }
 
 pub async fn get_user_db_pool(state: &AppState, account_id: i64) -> Result<SqlitePool, AppError> {
-    let cell = state.user_db_pools.lock().await.entry(account_id).or_default().clone();
+    let cell = {
+        let mut pools = state.user_db_pools.lock().await;
+        if state.deleted_accounts.lock().await.contains(&account_id) {
+            return Err(AppError::BadRequest(crate::i18n::tr("Account not found")));
+        }
+        pools.entry(account_id).or_default().clone()
+    };
     cell.get_or_try_init(|| open_user_db_pool(state, account_id)).await.cloned()
+}
+
+/// Close a deleted account's database and refuse to open it again, so that late
+/// requests or background workers cannot recreate its files.
+pub async fn close_user_db_pool(state: &AppState, account_id: i64) {
+    let cell = {
+        let mut pools = state.user_db_pools.lock().await;
+        state.deleted_accounts.lock().await.insert(account_id);
+        pools.remove(&account_id)
+    };
+    if let Some(cell) = cell {
+        // Waits for an open that is already in flight; never starts one.
+        if let Ok(pool) = cell.get_or_try_init(|| async { Err(()) }).await {
+            pool.close().await;
+        }
+    }
 }
 
 async fn open_user_db_pool(state: &AppState, account_id: i64) -> Result<SqlitePool, AppError> {
@@ -1289,6 +1314,19 @@ async fn init_user_db(pool: &SqlitePool) -> Result<(), sqlx::Error> {
             action_type TEXT NOT NULL,
             target_folder TEXT,
             created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+        )
+        "#,
+    )
+    .execute(pool)
+    .await?;
+
+    // Snoozed messages live here so that subjects stay inside the encrypted store.
+    sqlx::query(
+        r#"
+        CREATE TABLE IF NOT EXISTS snoozes (
+            key TEXT PRIMARY KEY,
+            subject TEXT NOT NULL DEFAULT '',
+            until_ms INTEGER NOT NULL
         )
         "#,
     )

@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { apiFetch } from '../utils/api.js'
 import { mailKey } from '../utils/mailIdentity.js'
-import { readSnoozedMail } from '../utils/snoozedMail.js'
+import { loadSnoozedMail } from '../utils/snoozedMail.js'
 
 const PAGE_SIZE = 50
 const rowKey = (mail) => JSON.stringify([mail.accountId, mailKey(mail)])
@@ -41,7 +41,8 @@ async function readAccountInbox(account, page, signal) {
         if (!hasMore) break
     }
     const now = Date.now()
-    const snoozed = new Set(readSnoozedMail(account.account_id)
+    const snoozes = await loadSnoozedMail(account.account_id).catch(() => [])
+    const snoozed = new Set(snoozes
         .filter(({ until }) => until > now).map(({ key }) => key))
     return {
         hasMore,

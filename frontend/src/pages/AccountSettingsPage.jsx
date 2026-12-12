@@ -11,6 +11,7 @@ import {
     isFileContextMenuRegistered,
     setFileContextMenuRegistered,
 } from '../utils/fileContextMenu.js'
+import { clearAccountData } from '../utils/accountStorage.js'
 import './AccountSettingsPage.css'
 
 function AccountSettingsPage() {
@@ -132,6 +133,7 @@ function AccountSettingsPage() {
             }
 
             // Success
+            clearAccountData(deleteCandidate.account_id)
             await fetchAccounts()
             setDeleteCandidate(null)
         } catch (err) {
