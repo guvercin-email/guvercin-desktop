@@ -22,6 +22,7 @@ mod oauth;
 mod oauth_routes;
 mod offline_routes;
 mod routes;
+mod safe_fetch;
 mod security_routes;
 mod search_expression;
 pub mod smtp_send;

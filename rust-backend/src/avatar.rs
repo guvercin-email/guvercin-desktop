@@ -1,14 +1,16 @@
 use std::{
+    collections::HashSet,
     path::{Path, PathBuf},
-    sync::Arc,
-    time::Duration,
+    sync::{Arc, Mutex},
 };
 
+use once_cell::sync::Lazy;
 use sha2::{Digest, Sha256};
 use sqlx::SqlitePool;
 
 use crate::crypto::CryptoManager;
 use crate::db::AppState;
+use crate::safe_fetch;
 
 pub fn email_hash(email: &str) -> String {
     let mut h = Sha256::new();
@@ -20,11 +22,26 @@ fn email_domain(email: &str) -> Option<String> {
     email.rsplit('@').next().map(|d| d.trim().to_lowercase())
 }
 
-fn http_client() -> reqwest::Result<reqwest::Client> {
-    reqwest::Client::builder()
-        .timeout(Duration::from_secs(10))
-        .user_agent("guvercin/1.0 (avatar resolver)")
-        .build()
+const MAX_AVATAR_BYTES: usize = 5 * 1024 * 1024;
+const MAX_DOCUMENT_BYTES: usize = 2 * 1024 * 1024;
+
+/// Returns the body, its declared type and the URL after redirects.
+async fn fetch(url: &str, max: usize) -> Option<(Vec<u8>, String, reqwest::Url)> {
+    let response = safe_fetch::get(reqwest::Url::parse(url).ok()?).await.ok()?;
+    let content_type = response
+        .headers()
+        .get("content-type")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or_default()
+        .to_string();
+    let final_url = response.url().clone();
+    let bytes = safe_fetch::read_limited(response, max).await.ok()?;
+    Some((bytes, content_type, final_url))
+}
+
+async fn fetch_image(url: &str) -> AvatarResult {
+    let (bytes, content_type, _) = fetch(url, MAX_AVATAR_BYTES).await?;
+    (content_type.starts_with("image/") && !bytes.is_empty()).then_some((bytes, content_type))
 }
 
 #[derive(Debug)]
@@ -103,6 +120,8 @@ pub async fn cache_avatar(
         "png"
     } else if content_type.contains("webp") {
         "webp"
+    } else if content_type.contains("gif") {
+        "gif"
     } else {
         "jpg"
     };
@@ -157,55 +176,59 @@ pub async fn cache_not_found(pool: &SqlitePool, email: &str, hash: &str) {
 
 type AvatarResult = Option<(Vec<u8>, String)>;
 
-async fn try_contact(user_pool: &SqlitePool, email: &str) -> AvatarResult {
-    let row: Option<(Vec<u8>,)> = sqlx::query_as(
-        "SELECT avatar_data FROM contacts WHERE mail_address = ? AND avatar_data IS NOT NULL LIMIT 1",
-    )
-    .bind(email)
-    .fetch_optional(user_pool)
-    .await
-    .unwrap_or(None);
-
-    row.and_then(|(blob,)| {
-        if blob.is_empty() {
-            None
-        } else {
-            Some((blob, "image/jpeg".to_string()))
-        }
-    })
+/// Contact photos are only served when the bytes really are a raster image.
+fn sniff_image_type(data: &[u8]) -> Option<&'static str> {
+    match data {
+        [0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a, ..] => Some("image/png"),
+        [0xff, 0xd8, 0xff, ..] => Some("image/jpeg"),
+        [b'G', b'I', b'F', b'8', b'7' | b'9', b'a', ..] => Some("image/gif"),
+        [b'R', b'I', b'F', b'F', _, _, _, _, b'W', b'E', b'B', b'P', ..] => Some("image/webp"),
+        _ => None,
+    }
 }
 
-async fn try_bimi(client: &reqwest::Client, domain: &str) -> AvatarResult {
-    let host = format!("default._bimi.{domain}");
+fn decode_data_url(photo: &str) -> Option<Vec<u8>> {
+    use base64::Engine;
 
+    let (meta, data) = photo.trim().strip_prefix("data:")?.split_once(',')?;
+    if !meta.ends_with(";base64") {
+        return None;
+    }
+    let data: String = data.split_whitespace().collect();
+    base64::engine::general_purpose::STANDARD.decode(data).ok()
+}
+
+/// The address book keeps photos in the card; `avatar_data` is the older column.
+async fn try_contact(user_pool: &SqlitePool, email: &str) -> AvatarResult {
+    let rows: Vec<(Option<String>, Option<Vec<u8>>)> = sqlx::query_as(
+        "SELECT CASE WHEN json_valid(card_json) THEN json_extract(card_json, '$.photo') END, avatar_data
+         FROM contacts WHERE LOWER(mail_address) = LOWER(?) AND deleted = 0",
+    )
+    .bind(email)
+    .fetch_all(user_pool)
+    .await
+    .unwrap_or_default();
+
+    rows.into_iter()
+        .flat_map(|(photo, blob)| [photo.as_deref().and_then(decode_data_url), blob])
+        .flatten()
+        .find_map(|data| sniff_image_type(&data).map(|mime| (data, mime.to_string())))
+}
+
+async fn try_bimi(domain: &str) -> AvatarResult {
+    let host = format!("default._bimi.{domain}");
     let doh_url = format!(
         "https://dns.google/resolve?name={}&type=TXT",
         urlencoding_simple(&host)
     );
-    let resp = client.get(&doh_url).send().await.ok()?;
-    if !resp.status().is_success() {
-        return None;
-    }
-    let json: serde_json::Value = resp.json().await.ok()?;
-    let answers = json.get("Answer")?.as_array()?;
-    for answer in answers {
+    let (body, _, _) = fetch(&doh_url, MAX_DOCUMENT_BYTES).await?;
+    let json: serde_json::Value = serde_json::from_slice(&body).ok()?;
+    for answer in json.get("Answer")?.as_array()? {
         let data = answer.get("data")?.as_str().unwrap_or("");
-
         if data.contains("v=BIMI1") {
             if let Some(logo_url) = extract_bimi_logo(data) {
-                if let Ok(img_resp) = client.get(&logo_url).send().await {
-                    if img_resp.status().is_success() {
-                        let ct = img_resp
-                            .headers()
-                            .get("content-type")
-                            .and_then(|v| v.to_str().ok())
-                            .unwrap_or("image/svg+xml")
-                            .to_string();
-                        let bytes = img_resp.bytes().await.ok()?;
-                        if !bytes.is_empty() {
-                            return Some((bytes.to_vec(), ct));
-                        }
-                    }
+                if let Some(image) = fetch_image(&logo_url).await {
+                    return Some(image);
                 }
             }
         }
@@ -226,113 +249,34 @@ fn extract_bimi_logo(txt: &str) -> Option<String> {
     None
 }
 
-async fn try_google_profile(client: &reqwest::Client, email: &str) -> AvatarResult {
+async fn try_google_profile(email: &str) -> AvatarResult {
     let url = format!(
         "https://profiles.google.com/s2/photos/profile/{}",
         urlencoding_simple(email)
     );
-    let resp = client.get(&url).send().await.ok()?;
-    if !resp.status().is_success() {
-        return None;
-    }
-    let final_url = resp.url().to_string();
-
-    if !final_url.contains("/photo/") && !final_url.contains("s96-c") {
-        return None;
-    }
-    let ct = resp
-        .headers()
-        .get("content-type")
-        .and_then(|v| v.to_str().ok())
-        .unwrap_or("image/jpeg")
-        .to_string();
-    if !ct.starts_with("image/") {
-        return None;
-    }
-    let bytes = resp.bytes().await.ok()?;
-    if bytes.is_empty() {
-        return None;
-    }
-    Some((bytes.to_vec(), ct))
+    let (bytes, content_type, final_url) = fetch(&url, MAX_AVATAR_BYTES).await?;
+    let is_photo = final_url.as_str().contains("/photo/") || final_url.as_str().contains("s96-c");
+    (is_photo && content_type.starts_with("image/") && !bytes.is_empty())
+        .then_some((bytes, content_type))
 }
 
-async fn try_gravatar(client: &reqwest::Client, email: &str) -> AvatarResult {
+async fn try_gravatar(email: &str) -> AvatarResult {
     let hash = format!("{:x}", md5::compute(email.to_lowercase().trim()));
-    let url = format!("https://www.gravatar.com/avatar/{hash}?d=404&s=128");
-    let resp = client.get(&url).send().await.ok()?;
-    if resp.status() == 404 || !resp.status().is_success() {
-        return None;
-    }
-    let ct = resp
-        .headers()
-        .get("content-type")
-        .and_then(|v| v.to_str().ok())
-        .unwrap_or("image/jpeg")
-        .to_string();
-    let bytes = resp.bytes().await.ok()?;
-    if bytes.is_empty() {
-        return None;
-    }
-    Some((bytes.to_vec(), ct))
+    fetch_image(&format!("https://www.gravatar.com/avatar/{hash}?d=404&s=128")).await
 }
 
-async fn try_clearbit(client: &reqwest::Client, domain: &str) -> AvatarResult {
-    let url = format!("https://logo.clearbit.com/{domain}");
-    let resp = client.get(&url).send().await.ok()?;
-    if !resp.status().is_success() {
-        return None;
-    }
-    let ct = resp
-        .headers()
-        .get("content-type")
-        .and_then(|v| v.to_str().ok())
-        .unwrap_or("image/png")
-        .to_string();
-    if !ct.starts_with("image/") {
-        return None;
-    }
-    let bytes = resp.bytes().await.ok()?;
-    if bytes.is_empty() {
-        return None;
-    }
-    Some((bytes.to_vec(), ct))
-}
-
-async fn try_google_favicon(client: &reqwest::Client, domain: &str) -> AvatarResult {
+async fn try_google_favicon(domain: &str) -> AvatarResult {
     let url = format!(
         "https://www.google.com/s2/favicons?domain={}&sz=128",
         urlencoding_simple(domain)
     );
-    let resp = client.get(&url).send().await.ok()?;
-    if !resp.status().is_success() {
-        return None;
-    }
-    let ct = resp
-        .headers()
-        .get("content-type")
-        .and_then(|v| v.to_str().ok())
-        .unwrap_or("image/png")
-        .to_string();
-    let bytes = resp.bytes().await.ok()?;
-
-    if bytes.len() < 200 {
-        return None;
-    }
-    Some((bytes.to_vec(), ct))
+    fetch_image(&url).await.filter(|(bytes, _)| bytes.len() >= 200)
 }
 
-async fn try_og_image(client: &reqwest::Client, domain: &str) -> AvatarResult {
+async fn try_og_image(domain: &str) -> AvatarResult {
     let root = format!("https://{domain}");
-    let resp = client
-        .get(&root)
-        .timeout(Duration::from_secs(8))
-        .send()
-        .await
-        .ok()?;
-    if !resp.status().is_success() {
-        return None;
-    }
-    let html = resp.text().await.ok()?;
+    let (body, _, _) = fetch(&root, MAX_DOCUMENT_BYTES).await?;
+    let html = String::from_utf8_lossy(&body).into_owned();
 
     let candidate_urls: Vec<String> = {
         let doc = scraper::Html::parse_document(&html);
@@ -358,44 +302,34 @@ async fn try_og_image(client: &reqwest::Client, domain: &str) -> AvatarResult {
         urls
     };
 
-    for img_url in candidate_urls {
-        if let Ok(img_resp) = client.get(&img_url).send().await {
-            if img_resp.status().is_success() {
-                let ct = img_resp
-                    .headers()
-                    .get("content-type")
-                    .and_then(|v| v.to_str().ok())
-                    .unwrap_or("image/png")
-                    .to_string();
-                if ct.starts_with("image/") {
-                    let bytes = img_resp.bytes().await.ok()?;
-                    if !bytes.is_empty() {
-                        return Some((bytes.to_vec(), ct));
-                    }
-                }
-            }
+    // A hostile page must not be able to make us issue unbounded requests.
+    for img_url in candidate_urls.iter().take(5) {
+        if let Some(image) = fetch_image(img_url).await {
+            return Some(image);
         }
     }
     None
 }
 
-async fn try_favicon_ico(client: &reqwest::Client, domain: &str) -> AvatarResult {
-    let url = format!("https://{domain}/favicon.ico");
-    let resp = client.get(&url).send().await.ok()?;
-    if !resp.status().is_success() {
-        return None;
+async fn try_favicon_ico(domain: &str) -> AvatarResult {
+    fetch_image(&format!("https://{domain}/favicon.ico")).await
+}
+
+async fn resolve_external(email: &str, domain: &str) -> Option<(Vec<u8>, String, &'static str)> {
+    macro_rules! attempt {
+        ($source:literal, $lookup:expr) => {
+            if let Some((data, content_type)) = $lookup.await {
+                return Some((data, content_type, $source));
+            }
+        };
     }
-    let ct = resp
-        .headers()
-        .get("content-type")
-        .and_then(|v| v.to_str().ok())
-        .unwrap_or("image/x-icon")
-        .to_string();
-    let bytes = resp.bytes().await.ok()?;
-    if bytes.is_empty() {
-        return None;
-    }
-    Some((bytes.to_vec(), ct))
+    attempt!("bimi", try_bimi(domain));
+    attempt!("google", try_google_profile(email));
+    attempt!("gravatar", try_gravatar(email));
+    attempt!("google_favicon", try_google_favicon(domain));
+    attempt!("og_image", try_og_image(domain));
+    attempt!("favicon", try_favicon_ico(domain));
+    None
 }
 
 pub async fn run_waterfall(email: String, account_id: i64, state: Arc<AppState>) {
@@ -404,147 +338,77 @@ pub async fn run_waterfall(email: String, account_id: i64, state: Arc<AppState>)
         return;
     };
     let pool = &inner.general_pool;
-    let crypto_opt = inner.crypto.as_deref();
 
     if let Ok(Some(_)) = query_cache(pool, &hash).await {
         return;
     }
 
-    let domain = match email_domain(&email) {
-        Some(d) => d,
-        None => {
-            cache_not_found(pool, &email, &hash).await;
-            return;
-        }
-    };
-
-    let client = match http_client() {
-        Ok(c) => c,
-        Err(_) => return,
-    };
-
-    let cache_dir = build_avatar_cache_dir();
+    let cache_dir = build_avatar_cache_dir(&state.databases_dir);
+    let store = AvatarStore { pool, cache_dir: &cache_dir, crypto: inner.crypto.as_deref() };
 
     if let Ok(user_pool) = crate::db::get_user_db_pool(&state, account_id).await {
         if let Some((data, ct)) = try_contact(&user_pool, &email).await {
-            let _ = cache_avatar(
-            AvatarStore { pool, cache_dir: &cache_dir, crypto: crypto_opt },
-            &email,
-            &hash,
-            &data,
-            &ct,
-            "contact",
-        )
-            .await;
+            let _ = cache_avatar(store, &email, &hash, &data, &ct, "contact").await;
             return;
         }
     }
 
-    if let Some((data, ct)) = try_bimi(&client, &domain).await {
-        let _ = cache_avatar(
-            AvatarStore { pool, cache_dir: &cache_dir, crypto: crypto_opt },
-            &email,
-            &hash,
-            &data,
-            &ct,
-            "bimi",
-        )
-        .await;
+    // Not negative-cached when off, so that enabling lookups takes effect at once.
+    if !crate::security_routes::external_avatar_lookup(&state).await {
         return;
     }
 
-    if let Some((data, ct)) = try_google_profile(&client, &email).await {
-        let _ = cache_avatar(
-            AvatarStore { pool, cache_dir: &cache_dir, crypto: crypto_opt },
-            &email,
-            &hash,
-            &data,
-            &ct,
-            "google",
-        )
-        .await;
-        return;
+    let found = match email_domain(&email) {
+        Some(domain) => resolve_external(&email, &domain).await,
+        None => None,
+    };
+    match found {
+        Some((data, ct, source)) => {
+            let _ = cache_avatar(store, &email, &hash, &data, &ct, source).await;
+        }
+        None => cache_not_found(pool, &email, &hash).await,
     }
-
-    if let Some((data, ct)) = try_gravatar(&client, &email).await {
-        let _ = cache_avatar(
-            AvatarStore { pool, cache_dir: &cache_dir, crypto: crypto_opt },
-            &email,
-            &hash,
-            &data,
-            &ct,
-            "gravatar",
-        )
-        .await;
-        return;
-    }
-
-    if let Some((data, ct)) = try_clearbit(&client, &domain).await {
-        let _ = cache_avatar(
-            AvatarStore { pool, cache_dir: &cache_dir, crypto: crypto_opt },
-            &email,
-            &hash,
-            &data,
-            &ct,
-            "clearbit",
-        )
-        .await;
-        return;
-    }
-
-    if let Some((data, ct)) = try_google_favicon(&client, &domain).await {
-        let _ = cache_avatar(
-            AvatarStore { pool, cache_dir: &cache_dir, crypto: crypto_opt },
-            &email,
-            &hash,
-            &data,
-            &ct,
-            "google_favicon",
-        )
-        .await;
-        return;
-    }
-
-    if let Some((data, ct)) = try_og_image(&client, &domain).await {
-        let _ = cache_avatar(
-            AvatarStore { pool, cache_dir: &cache_dir, crypto: crypto_opt },
-            &email,
-            &hash,
-            &data,
-            &ct,
-            "og_image",
-        )
-        .await;
-        return;
-    }
-
-    if let Some((data, ct)) = try_favicon_ico(&client, &domain).await {
-        let _ = cache_avatar(
-            AvatarStore { pool, cache_dir: &cache_dir, crypto: crypto_opt },
-            &email,
-            &hash,
-            &data,
-            &ct,
-            "favicon",
-        )
-        .await;
-        return;
-    }
-
-    cache_not_found(pool, &email, &hash).await;
 }
 
-pub fn build_avatar_cache_dir() -> PathBuf {
-    if let Some(home) = dirs::home_dir() {
-        return home.join(".cache").join("guvercin").join("avatars");
+pub fn build_avatar_cache_dir(databases_dir: &Path) -> PathBuf {
+    // Never a shared temporary directory: fall back to the app's own data.
+    dirs::cache_dir()
+        .map(|dir| dir.join("guvercin"))
+        .unwrap_or_else(|| databases_dir.to_path_buf())
+        .join("avatars")
+}
+
+type InFlight = Mutex<HashSet<String>>;
+
+static IN_FLIGHT: Lazy<Arc<InFlight>> = Lazy::new(Default::default);
+
+struct Claim(Arc<InFlight>, String);
+
+impl Drop for Claim {
+    fn drop(&mut self) {
+        self.0.lock().unwrap_or_else(|e| e.into_inner()).remove(&self.1);
     }
-    PathBuf::from("/tmp/guvercin/avatars")
+}
+
+/// Runs `work` unless the same key is already running. Returns whether it started.
+fn spawn_single_flight<F>(in_flight: &Arc<InFlight>, key: String, work: F) -> bool
+where
+    F: std::future::Future<Output = ()> + Send + 'static,
+{
+    if !in_flight.lock().unwrap_or_else(|e| e.into_inner()).insert(key.clone()) {
+        return false;
+    }
+    let claim = Claim(in_flight.clone(), key);
+    tokio::spawn(async move {
+        let _claim = claim;
+        work.await;
+    });
+    true
 }
 
 pub fn spawn_resolve(email: String, account_id: i64, state: Arc<AppState>) {
-    tokio::spawn(async move {
-        run_waterfall(email, account_id, state).await;
-    });
+    let key = format!("{}|{}", state.databases_dir.display(), email_hash(&email));
+    spawn_single_flight(&IN_FLIGHT, key, run_waterfall(email, account_id, state));
 }
 
 fn urlencoding_simple(s: &str) -> String {
@@ -570,5 +434,65 @@ fn resolve_url(href: &str, base: &str) -> String {
         format!("{base_trimmed}{href}")
     } else {
         format!("{base}/{href}")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    #[tokio::test]
+    async fn concurrent_lookups_for_one_sender_run_once() {
+        let in_flight: Arc<InFlight> = Default::default();
+        let runs = Arc::new(AtomicUsize::new(0));
+        let (release, gate) = tokio::sync::watch::channel(false);
+        let start = |key: &str| {
+            let (runs, mut gate) = (runs.clone(), gate.clone());
+            spawn_single_flight(&in_flight, key.into(), async move {
+                runs.fetch_add(1, Ordering::SeqCst);
+                let _ = gate.wait_for(|open| *open).await;
+            })
+        };
+        let started = (0..20).filter(|_| start("a")).count();
+        assert_eq!(started, 1);
+        assert!(start("b"));
+        release.send(true).unwrap();
+        while !in_flight.lock().unwrap().is_empty() {
+            tokio::task::yield_now().await;
+        }
+        assert_eq!(runs.load(Ordering::SeqCst), 2);
+        assert!(start("a"), "a finished lookup can be repeated");
+    }
+
+    #[test]
+    fn cache_lives_outside_shared_temporary_directories() {
+        let dir = build_avatar_cache_dir(Path::new("/data"));
+        assert!(dir.ends_with("guvercin/avatars") || dir == Path::new("/data/avatars"));
+        assert!(!dir.starts_with("/tmp"));
+    }
+
+    #[tokio::test]
+    async fn contact_photo_type_comes_from_its_bytes() {
+        let pool = sqlx::sqlite::SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect("sqlite::memory:")
+            .await
+            .unwrap();
+        sqlx::query("CREATE TABLE contacts (mail_address TEXT, card_json TEXT, avatar_data BLOB, deleted INTEGER)")
+            .execute(&pool).await.unwrap();
+        // PNG bytes mislabelled as JPEG, and a payload that is not an image.
+        for (mail, photo) in [
+            ("Png@example.test", "data:image/jpeg;base64,iVBORw0KGgo="),
+            ("text@example.test", "data:image/png;base64,PHN2Zz4="),
+        ] {
+            sqlx::query("INSERT INTO contacts VALUES (?, json_object('photo', ?), NULL, 0)")
+                .bind(mail).bind(photo).execute(&pool).await.unwrap();
+        }
+        assert_eq!(try_contact(&pool, "png@example.test").await.unwrap().1, "image/png");
+        assert!(try_contact(&pool, "text@example.test").await.is_none());
+        assert_eq!(sniff_image_type(&[0xff, 0xd8, 0xff, 0xe0]), Some("image/jpeg"));
+        assert_eq!(sniff_image_type(b"GIF89a.."), Some("image/gif"));
+        assert_eq!(sniff_image_type(b"RIFF0000WEBP"), Some("image/webp"));
     }
 }

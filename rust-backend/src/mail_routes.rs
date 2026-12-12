@@ -1,3 +1,4 @@
+use crate::safe_fetch::{self, FetchError};
 use axum::http::HeaderValue;
 use axum::{
     body::{Body, Bytes},
@@ -216,79 +217,6 @@ pub struct ProxyImageQuery {
     pub url: String,
 }
 
-fn is_public_image_ip(ip: std::net::IpAddr) -> bool {
-    use std::net::IpAddr;
-
-    match ip {
-        IpAddr::V4(ip) => {
-            let [a, b, c, _] = ip.octets();
-            !matches!((a, b, c),
-                (0 | 10 | 127 | 224..=255, _, _)
-                | (100, 64..=127, _) | (169, 254, _) | (172, 16..=31, _)
-                | (192, 0, 0 | 2) | (192, 88, 99) | (192, 168, _)
-                | (198, 18 | 19, _) | (198, 51, 100) | (203, 0, 113))
-        }
-        IpAddr::V6(ip) => {
-            let segments = ip.segments();
-            // Global unicast only, excluding transition and documentation ranges.
-            segments[0] & 0xe000 == 0x2000
-                && !(segments[0] == 0x2001 && (segments[1] < 0x0200 || segments[1] == 0x0db8))
-                && segments[0] != 0x2002
-                && segments[0] != 0x3fff
-        }
-    }
-}
-
-fn is_public_image_url(url: &reqwest::Url) -> bool {
-    if !matches!(url.scheme(), "http" | "https") || !url.username().is_empty() || url.password().is_some() {
-        return false;
-    }
-    match url.host() {
-        Some(url::Host::Ipv4(ip)) => is_public_image_ip(ip.into()),
-        Some(url::Host::Ipv6(ip)) => is_public_image_ip(ip.into()),
-        Some(url::Host::Domain(_)) => true,
-        None => false,
-    }
-}
-
-struct PublicImageDns;
-
-impl reqwest::dns::Resolve for PublicImageDns {
-    fn resolve(&self, name: reqwest::dns::Name) -> reqwest::dns::Resolving {
-        Box::pin(async move {
-            let host = name.as_str();
-            let addresses: Vec<_> = tokio::net::lookup_host((host, 0))
-                .await?
-                .filter(|address| is_public_image_ip(address.ip()))
-                .collect();
-            if addresses.is_empty() {
-                return Err(std::io::Error::new(std::io::ErrorKind::PermissionDenied, "Image host has no public address").into());
-            }
-            Ok(Box::new(addresses.into_iter()) as reqwest::dns::Addrs)
-        })
-    }
-}
-
-#[cfg(test)]
-mod image_proxy_tests {
-    use super::*;
-
-    #[test]
-    fn only_public_image_destinations_are_allowed() {
-        for address in [
-            "127.0.0.1", "169.254.3.1", "100.64.0.1",
-            "10.0.0.1", "192.168.1.1", "172.16.0.1", "::1", "::ffff:127.0.0.1", "fe80::1",
-        ] {
-            assert!(!is_public_image_ip(address.parse().unwrap()), "{address}");
-        }
-        for address in ["8.8.8.8", "2606:4700:4700::1111"] {
-            assert!(is_public_image_ip(address.parse().unwrap()), "{address}");
-        }
-        assert!(!is_public_image_url(&reqwest::Url::parse("http://127.0.0.1:5500/health").unwrap()));
-        assert!(!is_public_image_url(&reqwest::Url::parse("https://user:pass@example.test/image").unwrap()));
-    }
-}
-
 pub async fn get_proxy_image(
     Path(_account_id): Path<i64>,
     Query(q): Query<ProxyImageQuery>,
@@ -302,56 +230,21 @@ pub async fn get_proxy_image(
             .into_response();
     }
     let url = match reqwest::Url::parse(url) {
-        Ok(url) if is_public_image_url(&url) => url,
+        Ok(url) if safe_fetch::is_public_image_url(&url) => url,
         _ => return (StatusCode::BAD_REQUEST, "Image URL must have a public HTTP or HTTPS destination").into_response(),
     };
 
-    let client = match reqwest::Client::builder()
-        .no_proxy()
-        .dns_resolver(Arc::new(PublicImageDns))
-        .redirect(reqwest::redirect::Policy::custom(|attempt| {
-            if attempt.previous().len() > 5 || !is_public_image_url(attempt.url()) {
-                attempt.error("Invalid image redirect")
-            } else {
-                attempt.follow()
-            }
-        }))
-        .timeout(std::time::Duration::from_secs(12))
-        .build()
-    {
-        Ok(client) => client,
-        Err(e) => {
-            return (
-                StatusCode::INTERNAL_SERVER_ERROR,
-                Json(json!({ "error": e.to_string() })),
-            )
-                .into_response();
-        }
-    };
-
-    let mut response = match client
-        .get(url)
-        .header(reqwest::header::USER_AGENT, "guvercin/1.0")
-        .send()
-        .await
-    {
+    let response = match safe_fetch::get(url).await {
         Ok(resp) => resp,
         Err(e) => {
-            return (
-                StatusCode::BAD_GATEWAY,
-                Json(json!({ "error": e.to_string() })),
-            )
-                .into_response();
+            let message = match e {
+                FetchError::Status(status) => format!("upstream status {status}"),
+                FetchError::Request(message) => message,
+                FetchError::Blocked | FetchError::TooLarge => "Image could not be fetched".into(),
+            };
+            return (StatusCode::BAD_GATEWAY, Json(json!({ "error": message }))).into_response();
         }
     };
-
-    if !response.status().is_success() {
-        return (
-            StatusCode::BAD_GATEWAY,
-            Json(json!({ "error": format!("upstream status {}", response.status()) })),
-        )
-            .into_response();
-    }
 
     let content_type = response
         .headers()
@@ -368,18 +261,11 @@ pub async fn get_proxy_image(
     }
 
     const MAX_IMAGE_BYTES: usize = 10 * 1024 * 1024;
-    if response.content_length().is_some_and(|size| size > MAX_IMAGE_BYTES as u64) {
-        return (StatusCode::PAYLOAD_TOO_LARGE, "Image is too large").into_response();
-    }
-    let mut bytes = Vec::new();
-    loop {
-        match response.chunk().await {
-            Ok(Some(chunk)) if bytes.len() + chunk.len() <= MAX_IMAGE_BYTES => bytes.extend_from_slice(&chunk),
-            Ok(Some(_)) => return (StatusCode::PAYLOAD_TOO_LARGE, "Image is too large").into_response(),
-            Ok(None) => break,
-            Err(_) => return (StatusCode::BAD_GATEWAY, "Could not read image").into_response(),
-        }
-    }
+    let bytes = match safe_fetch::read_limited(response, MAX_IMAGE_BYTES).await {
+        Ok(bytes) => bytes,
+        Err(FetchError::TooLarge) => return (StatusCode::PAYLOAD_TOO_LARGE, "Image is too large").into_response(),
+        Err(_) => return (StatusCode::BAD_GATEWAY, "Could not read image").into_response(),
+    };
 
     let builder = Response::builder()
         .status(StatusCode::OK)

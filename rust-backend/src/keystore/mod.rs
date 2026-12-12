@@ -72,13 +72,13 @@ fn load_key(path: &Path, entry: &keyring::Entry) -> Result<Vec<u8>, KeyStoreErro
     Ok(saved.to_vec())
 }
 
-pub async fn load_master_key(_prompt: &str) -> Result<Vec<u8>, KeyStoreError> {
+pub async fn load_master_key() -> Result<Vec<u8>, KeyStoreError> {
     tokio::task::spawn_blocking(|| load_key(&legacy_key_path(), &entry()?))
         .await
         .map_err(|error| KeyStoreError::Other(error.to_string()))?
 }
 
-pub async fn store_master_key(_prompt: &str, key: &[u8]) -> Result<(), KeyStoreError> {
+pub async fn store_master_key(key: &[u8]) -> Result<(), KeyStoreError> {
     validate_key(key)?;
     let key = Zeroizing::new(key.to_vec());
     tokio::task::spawn_blocking(move || {

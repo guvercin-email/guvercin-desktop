@@ -329,13 +329,13 @@ body.resizing * {
 .db-section-search__input {
   position: absolute;
   top: 0;
-  left: calc(100% + 8px);
+  inset-inline-start: calc(100% + 8px);
   width: 240px;
 }
 
 .db-navbar--right .db-section-search__input {
-  left: auto;
-  right: calc(100% + 8px);
+  inset-inline-start: auto;
+  inset-inline-end: calc(100% + 8px);
 }
 
 .db-clock {
@@ -487,15 +487,15 @@ body.resizing * {
 
 .db-navbar--left .db-sync-popover {
   top: 50%;
-  left: calc(100% + 10px);
-  right: auto;
+  inset-inline-start: calc(100% + 10px);
+  inset-inline-end: auto;
   transform: translateY(-50%);
 }
 
 .db-navbar--right .db-sync-popover {
   top: 50%;
-  right: calc(100% + 10px);
-  left: auto;
+  inset-inline-end: calc(100% + 10px);
+  inset-inline-start: auto;
   transform: translateY(-50%);
 }
 
@@ -596,15 +596,15 @@ body.resizing * {
 
 .db-navbar--left .account-popover {
   top: 50%;
-  left: calc(100% + 8px);
-  right: auto;
+  inset-inline-start: calc(100% + 8px);
+  inset-inline-end: auto;
   transform: translateY(-50%);
 }
 
 .db-navbar--right .account-popover {
   top: 50%;
-  right: calc(100% + 8px);
-  left: auto;
+  inset-inline-end: calc(100% + 8px);
+  inset-inline-start: auto;
   transform: translateY(-50%);
 }
 
@@ -1171,7 +1171,7 @@ body.resizing * {
   gap: 12px;
   width: 100%;
   margin: 0;
-  padding: 7px 10px 7px 12px;
+  padding-block: 7px; padding-inline: 12px 10px;
   border: none;
   border-radius: 7px;
   background: transparent;
@@ -1295,7 +1295,7 @@ body.resizing * {
 .db-center-panel--overlay {
   position: absolute;
   top: 0;
-  left: 0;
+  inset-inline-start: 0;
   bottom: 0;
   z-index: 500;
   box-shadow: 4px 0 16px rgba(0, 0, 0, 0.25);
@@ -1697,7 +1697,7 @@ body.resizing * {
   align-items: center;
   justify-content: flex-start;
   gap: 6px;
-  padding: 0 10px 0 6px;
+  padding-block: 0; padding-inline: 6px 10px;
   flex-shrink: 0;
   flex-wrap: nowrap;
   overflow: visible;
@@ -1808,7 +1808,7 @@ body.resizing * {
 .db-toolbar-dropdown {
   position: absolute;
   top: calc(100% + 6px);
-  left: 0;
+  inset-inline-start: 0;
   min-width: 156px;
   padding: 4px;
   display: flex;
@@ -1848,7 +1848,7 @@ body.resizing * {
 .db-toolbar-popover {
   position: absolute;
   top: calc(100% + 6px);
-  left: 0;
+  inset-inline-start: 0;
   min-width: 176px;
   padding: 8px 0;
   background: color-mix(in srgb, var(--c-surface-2) 92%, transparent);
@@ -2136,11 +2136,11 @@ body.resizing * {
 }
 
 .db-dock-tabs--right .db-collapsed-tab {
-  border-left: 1px solid var(--c-border-1);
+  border-inline-start: 1px solid var(--c-border-1);
 }
 
 .db-dock-tabs--left .db-collapsed-tab {
-  border-right: 1px solid var(--c-border-1);
+  border-inline-end: 1px solid var(--c-border-1);
 }
 
 .db-collapsed-tab:hover {
@@ -3156,7 +3156,7 @@ body.resizing * {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 8px 10px 8px 12px;
+  padding-block: 8px; padding-inline: 12px 10px;
   border-bottom: 1px solid var(--c-border-1);
 }
 
@@ -3735,11 +3735,11 @@ body.resizing * {
 }
 
 .db-layout-region--left .db-sidebar {
-  border-right: 1px solid var(--c-border-1);
+  border-inline-end: 1px solid var(--c-border-1);
 }
 
 .db-layout-region--right .db-sidebar {
-  border-left: 1px solid var(--c-border-1);
+  border-inline-start: 1px solid var(--c-border-1);
 }
 
 /* 2. Tabs Bar */
@@ -3757,13 +3757,13 @@ body.resizing * {
 }
 
 .db-layout-region--left .mail-tab-bar {
-  border-right: 1px solid var(--c-border-1);
-  border-left: 1px solid var(--c-border-1);
+  border-inline-end: 1px solid var(--c-border-1);
+  border-inline-start: 1px solid var(--c-border-1);
 }
 
 .db-layout-region--right .mail-tab-bar {
-  border-left: 1px solid var(--c-border-1);
-  border-right: 1px solid var(--c-border-1);
+  border-inline-start: 1px solid var(--c-border-1);
+  border-inline-end: 1px solid var(--c-border-1);
 }
 
 .db-layout-region--left .mail-tab-item,
@@ -3772,24 +3772,24 @@ body.resizing * {
   justify-content: flex-start;
   padding: 10px 16px;
   border-bottom: none;
-  border-left: 2px solid transparent;
+  border-inline-start: 2px solid transparent;
   border-radius: 0;
-  margin-right: 0;
+  margin-inline-end: 0;
 }
 
 .db-layout-region--right .mail-tab-item {
-  border-left: none;
-  border-right: 2px solid transparent;
+  border-inline-start: none;
+  border-inline-end: 2px solid transparent;
 }
 
 .db-layout-region--left .mail-tab-item.active {
   border-bottom-color: transparent;
-  border-left-color: var(--c-primary);
+  border-inline-start-color: var(--c-primary);
 }
 
 .db-layout-region--right .mail-tab-item.active {
   border-bottom-color: transparent;
-  border-right-color: var(--c-primary);
+  border-inline-end-color: var(--c-primary);
 }
 
 /* 3. Tools Bar (Main Menu & Submenu) */
@@ -3803,11 +3803,11 @@ body.resizing * {
 }
 
 .db-layout-region--left .db-main-menu {
-  border-right: 1px solid var(--c-border-1);
+  border-inline-end: 1px solid var(--c-border-1);
 }
 
 .db-layout-region--right .db-main-menu {
-  border-left: 1px solid var(--c-border-1);
+  border-inline-start: 1px solid var(--c-border-1);
 }
 
 .db-layout-region--left .db-main-menu>ul,
@@ -3818,7 +3818,7 @@ body.resizing * {
 
 .db-layout-region--left .db-main-menu>ul>li,
 .db-layout-region--right .db-main-menu>ul>li {
-  margin-right: 0;
+  margin-inline-end: 0;
   margin-bottom: 4px;
 }
 
@@ -3846,7 +3846,7 @@ body.resizing * {
 
 .db-layout-region--left .db-main-menu .db-submenu>ul>li,
 .db-layout-region--right .db-main-menu .db-submenu>ul>li {
-  margin-right: 0;
+  margin-inline-end: 0;
   margin-bottom: 2px;
 }
 
@@ -3863,18 +3863,18 @@ body.resizing * {
 }
 
 .db-navbar--left {
-  border-right: 1px solid var(--c-border-1);
+  border-inline-end: 1px solid var(--c-border-1);
   border-bottom: none;
 }
 
 .db-navbar--right {
-  border-left: 1px solid var(--c-border-1);
+  border-inline-start: 1px solid var(--c-border-1);
   border-bottom: none;
 }
 
 .db-navbar--left .db-navbar-right,
 .db-navbar--right .db-navbar-right {
-  margin-left: 0;
+  margin-inline-start: 0;
   flex: 1;
   flex-direction: column;
   align-items: center;
@@ -3952,36 +3952,37 @@ body.resizing * {
 /* 7. Folders and Mail List Borders */
 .db-layout-region--right .db-folder-panel,
 .db-layout-region--right .db-center-panel {
-  border-right: none;
-  border-left: 1px solid var(--c-border-1);
+  border-inline-end: none;
+  border-inline-start: 1px solid var(--c-border-1);
 }
 
 .db-folder-panel--right {
-  border-right: none;
-  border-left: 1px solid var(--c-border-1);
+  border-inline-end: none;
+  border-inline-start: 1px solid var(--c-border-1);
 }
 
 .db-folder-panel--overlay.db-folder-panel--right {
-  left: auto;
-  right: 0;
+  inset-inline-start: auto;
+  inset-inline-end: 0;
   box-shadow: -4px 0 16px rgba(0, 0, 0, 0.25);
 }
 
 .db-center-panel--right {
-  border-right: none;
-  border-left: 1px solid var(--c-border-1);
+  border-inline-end: none;
+  border-inline-start: 1px solid var(--c-border-1);
 }
 
 .db-center-panel--overlay.db-center-panel--right {
-  left: auto;
-  right: 0;
+  inset-inline-start: auto;
+  inset-inline-end: 0;
   box-shadow: -4px 0 16px rgba(0, 0, 0, 0.25);
 }
 
 .db-mail-toolbar--mirrored {
   flex-direction: row-reverse;
   justify-content: flex-end;
-  padding: 0 0 0 8px;
+  padding: 0;
+  padding-inline-start: 8px;
 }
 
 .db-mail-toolbar--mirrored .db-mail-toolbar-btn--split {
@@ -4002,8 +4003,8 @@ body.resizing * {
 
 .db-layout-region--right .db-toolbar-dropdown,
 .db-layout-region--right .db-toolbar-popover {
-  left: auto;
-  right: 0;
+  inset-inline-start: auto;
+  inset-inline-end: 0;
 }
 .dashboard-page :is(button, a, input, select, textarea, [role="button"], [tabindex]):focus-visible {
     outline: 2px solid var(--c-primary, #4f46e5);
@@ -4103,4 +4104,15 @@ body.resizing * {
 
 .db-linked-compose > .mail-tab-content {
   border-inline-start: 1px solid var(--c-border-1);
+}
+
+/* Shadow offsets have no logical form. */
+[dir="rtl"] .db-folder-panel--overlay,
+[dir="rtl"] .db-center-panel--overlay {
+  box-shadow: -4px 0 16px rgba(0, 0, 0, 0.25);
+}
+
+[dir="rtl"] .db-folder-panel--overlay.db-folder-panel--right,
+[dir="rtl"] .db-center-panel--overlay.db-center-panel--right {
+  box-shadow: 4px 0 16px rgba(0, 0, 0, 0.25);
 }

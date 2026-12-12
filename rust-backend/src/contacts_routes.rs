@@ -450,14 +450,6 @@ pub async fn list_contacts(
     if q.address_book.is_some() {
         clauses.push("json_extract(card_json, '$.addressBook') = ?".to_string());
     }
-    let search = q.search.as_deref().map(str::trim).unwrap_or("").to_string();
-    if !search.is_empty() {
-        clauses.push(
-            "(LOWER(COALESCE(display_name,'')) LIKE ? OR LOWER(COALESCE(mail_address,'')) LIKE ? \
-             OR LOWER(COALESCE(company,'')) LIKE ? OR LOWER(COALESCE(card_json,'')) LIKE ?)"
-                .to_string(),
-        );
-    }
     if !clauses.is_empty() {
         sql.push_str(" WHERE ");
         sql.push_str(&clauses.join(" AND "));
@@ -468,18 +460,45 @@ pub async fn list_contacts(
     if let Some(book) = q.address_book {
         query = query.bind(book);
     }
-    if !search.is_empty() {
-        let pattern = format!("%{}%", search.to_lowercase());
-        query = query
-            .bind(pattern.clone())
-            .bind(pattern.clone())
-            .bind(pattern.clone())
-            .bind(pattern);
-    }
     let rows = query.fetch_all(&pool).await?;
     let mut records: Vec<ContactRecord> = rows.iter().map(row_to_record).collect();
+    // Matched here because SQLite folds only ASCII case, and LIKE would treat
+    // `%` and `_` as wildcards and scan the embedded photo.
+    let needle = fold_for_search(q.search.as_deref().unwrap_or("").trim());
+    if !needle.is_empty() {
+        records.retain(|record| card_matches(&record.card, &needle));
+    }
     attach_categories(&pool, &mut records).await?;
     Ok(Json(records))
+}
+
+/// Case folding that also makes I, ı, İ and i equal, so that a name is found
+/// whether or not it was typed with a Turkish keyboard.
+fn fold_for_search(text: &str) -> String {
+    text.chars()
+        .flat_map(|c| match c {
+            'I' | 'İ' | 'ı' => 'i'.to_lowercase(),
+            other => other.to_lowercase(),
+        })
+        // Decomposed İ leaves a combining dot above behind.
+        .filter(|c| *c != '\u{307}')
+        .collect()
+}
+
+fn card_matches(card: &ContactCard, needle: &str) -> bool {
+    fn contains(value: &serde_json::Value, needle: &str) -> bool {
+        match value {
+            serde_json::Value::String(text) => fold_for_search(text).contains(needle),
+            serde_json::Value::Array(items) => items.iter().any(|item| contains(item, needle)),
+            serde_json::Value::Object(fields) => fields
+                .iter()
+                .any(|(key, item)| key != "photo" && contains(item, needle)),
+            _ => false,
+        }
+    }
+
+    fold_for_search(&card.effective_display_name()).contains(needle)
+        || serde_json::to_value(card).is_ok_and(|value| contains(&value, needle))
 }
 
 pub async fn get_contact(
@@ -1886,5 +1905,36 @@ mod tests {
         assert_eq!(p.phones[0].label, "mobile");
         assert_eq!(p.addresses[0].city, "Town");
         assert_eq!(p.addresses[0].country, "USA");
+    }
+
+    #[tokio::test]
+    async fn search_folds_turkish_case_and_treats_wildcards_literally() {
+        let directory = std::env::temp_dir().join(format!("guvercin-search-{}", rand::random::<u64>()));
+        std::fs::create_dir(&directory).unwrap();
+        std::fs::write(directory.join("security_settings.json"), r#"{"data_encrypted":false}"#).unwrap();
+        let state = Arc::new(AppState::initialize(Some(directory.clone())).await.unwrap());
+        let pool = db::get_user_db_pool(&state, 1).await.unwrap();
+        for (name, email, photo) in [
+            ("IŞIK İnce", "first@example.test", "data:image/png;base64,PHOTOONLY"),
+            ("Çağrı Öztürk", "Second_User@example.test", ""),
+            ("100% Gül", "third@example.test", ""),
+        ] {
+            let mut card = ContactCard { display_name: name.into(), photo: photo.into(), ..Default::default() };
+            card.emails.push(LabeledValue { label: "work".into(), value: email.into() });
+            upsert_card(&pool, None, &card).await.unwrap();
+        }
+
+        for (search, expected) in [
+            ("ışık", 1), ("isik", 0), ("işik", 1), ("ince", 1), ("İNCE", 1), ("ınce", 1),
+            ("ÇAĞRI", 1), ("öztürk", 1), ("GÜL", 1),
+            ("%", 1), ("_", 1), ("d_u", 1), ("1_0", 0),
+            ("SECOND_USER@", 1), ("example.test", 3), ("photoonly", 0), ("  ", 3),
+        ] {
+            let query = ListQuery { search: Some(search.into()), favorites: None, list: None, address_book: None };
+            let Json(found) = list_contacts(State(state.clone()), Path(1), Query(query)).await.unwrap();
+            assert_eq!(found.len(), expected, "{search}");
+        }
+        pool.close().await;
+        std::fs::remove_dir_all(directory).unwrap();
     }
 }
