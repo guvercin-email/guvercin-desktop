@@ -1,0 +1,32 @@
+.smart-tabs {
+  display: flex;
+  gap: 4px;
+  overflow-x: auto;
+  border-bottom: 1px solid var(--c-border-1);
+}
+
+.smart-tabs button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 12px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  background: none;
+  color: var(--c-text-3);
+  font: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.smart-tabs button[aria-selected='true'] {
+  border-bottom-color: var(--c-primary);
+  color: var(--c-text-1);
+}
+
+.smart-tabs__count {
+  padding: 0 6px;
+  border-radius: 8px;
+  background: var(--c-surface-2);
+  font-size: 0.85em;
+}
