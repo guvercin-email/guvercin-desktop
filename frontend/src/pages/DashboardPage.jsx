@@ -3836,6 +3836,8 @@ function MailSection({
         content: null,
     })
     const [mailItemMenu, setMailItemMenu] = useState(null)
+    const [folderContextMenu, setFolderContextMenu] = useState(null)
+    const folderContextMenuRef = useRef(null)
     const [mailItemMoveMenuStyle, setMailItemMoveMenuStyle] = useState(null)
     const [mailItemLabelMenuStyle, setMailItemLabelMenuStyle] = useState(null)
     const [dragOverTarget, setDragOverTarget] = useState(null)
@@ -5737,6 +5739,9 @@ function MailSection({
             if (mailItemMenuRef.current && !mailItemMenuRef.current.contains(e.target)) {
                 closeMailItemMenu()
             }
+            if (folderContextMenuRef.current && !folderContextMenuRef.current.contains(e.target)) {
+                setFolderContextMenu(null)
+            }
         }
         document.addEventListener('mousedown', handleClickOutside)
         return () => document.removeEventListener('mousedown', handleClickOutside)
@@ -5780,6 +5785,10 @@ function MailSection({
     useEffect(() => {
         const handleKeyDown = (e) => {
             if (e.key === 'Escape' && !e.defaultPrevented && !shortcutsBlocked && !isMailFullscreen && !composeExitPrompt) {
+                if (folderContextMenu) {
+                    setFolderContextMenu(null)
+                    return
+                }
                 if (mailItemMenu) {
                     closeMailItemMenu()
                     return
@@ -6230,6 +6239,16 @@ function MailSection({
                     <div
                         className={`db-folder-item-content${isDroppable ? ' dnd-target' : ''}${dragOverTarget === node.fullPath ? ' dnd-over' : ''}`}
                         onClick={() => (onSelectFolder ? onSelectFolder(node.fullPath) : setSelectedFolder(node.fullPath))}
+                        onContextMenu={(event) => {
+                            if (node.isVirtual || isMailboxSectionRoot(node.fullPath)) return
+                            event.preventDefault()
+                            event.stopPropagation()
+                            closeMailItemMenu()
+                            setFolderContextMenu({
+                                folder: node.fullPath,
+                                style: clampFloatingMenuPosition(event.clientX, event.clientY, 210, 120),
+                            })
+                        }}
                         onDragEnter={isDroppable ? (e) => {
                             e.preventDefault()
                             e.stopPropagation()
@@ -6703,6 +6722,56 @@ function MailSection({
     const showComposeFormatTools = !!activeComposeTab || (isComposingInline && activeRibbonTab === 'format')
     const activeTabReadLabel = activeTabMail?.seen === true ? 'Unread' : 'Read'
     const fileActionsDisabled = !selectedMail || loadingContent || fileActionLoading !== ''
+    const handleFolderMarkAllRead = async (folder) => {
+        setFolderContextMenu(null)
+        if (!accountId || !folder) return
+        try {
+            let folderMails = []
+            if (folder === selectedFolder) {
+                folderMails = mails
+            } else {
+                const res = await apiFetch(`/api/offline/${accountId}/local-list?mailbox=${encodeURIComponent(folder)}&page=1&per_page=500`, { cache: 'no-store' })
+                if (res.ok) {
+                    const data = await res.json()
+                    folderMails = Array.isArray(data?.mails) ? data.mails : []
+                }
+            }
+            const unreadKeys = folderMails
+                .filter((mail) => mail.seen !== true)
+                .map((mail) => mailKey(mail, folder))
+            if (unreadKeys.length === 0) return
+            await setMailsSeenState(unreadKeys, true, 0)
+        } catch (err) {
+            console.warn('[DashboardPage] Failed to mark all as read:', err)
+        }
+    }
+
+    const handleEmptyFolder = async (folder, kind) => {
+        setFolderContextMenu(null)
+        if (!accountId || !folder) return
+        const confirmMessage = kind === 'Trash'
+            ? t('Permanently delete all messages in Trash?')
+            : t('Permanently delete all messages in Spam?')
+        if (!await confirmDialog(confirmMessage)) return
+        try {
+            let folderMails = []
+            if (folder === selectedFolder) {
+                folderMails = mails
+            } else {
+                const res = await apiFetch(`/api/offline/${accountId}/local-list?mailbox=${encodeURIComponent(folder)}&page=1&per_page=500`, { cache: 'no-store' })
+                if (res.ok) {
+                    const data = await res.json()
+                    folderMails = Array.isArray(data?.mails) ? data.mails : []
+                }
+            }
+            const keys = folderMails.map((mail) => mailKey(mail, folder))
+            if (keys.length === 0) return
+            await deleteMailsOptimistic(keys)
+        } catch (err) {
+            console.warn('[DashboardPage] Failed to empty folder:', err)
+        }
+    }
+
     const mailItemMenuMail = mailItemMenu?.mail
         ? (mails.find((mail) => sameMail(mail, mailItemMenu.mail, selectedFolder)) || mailItemMenu.mail)
         : null
@@ -8373,6 +8442,50 @@ function MailSection({
 	                                                })
 	                                            )}
                                         </ul>
+                                        {folderContextMenu?.folder && (() => {
+                                            const folderRole = mailboxRoles[folderContextMenu.folder]
+                                            const folderLabel = folderInfo(folderContextMenu.folder, folderRole).label
+                                            const isTrash = folderRole === 'trash' || folderLabel === 'Trash'
+                                            const isSpam = folderRole === 'junk' || folderRole === 'spam' || folderLabel === 'Spam'
+                                            return (
+                                                <div ref={folderContextMenuRef}>
+                                                    <div
+                                                        className="db-submenu-popover db-mail-item-menu"
+                                                        style={folderContextMenu.style}
+                                                        onWheel={(e) => e.stopPropagation()}
+                                                    >
+                                                        <button
+                                                            type="button"
+                                                            className="db-submenu-popover__item"
+                                                            onClick={() => { void handleFolderMarkAllRead(folderContextMenu.folder) }}
+                                                        >
+                                                            <img src="/img/icons/read.svg" alt="" className="svg-icon-inline" />
+                                                            {t('Mark all as read')}
+                                                        </button>
+                                                        {isTrash && (
+                                                            <button
+                                                                type="button"
+                                                                className="db-submenu-popover__item"
+                                                                onClick={() => { void handleEmptyFolder(folderContextMenu.folder, 'Trash') }}
+                                                            >
+                                                                <img src="/img/icons/recycle-bin.svg" alt="" className="svg-icon-inline" />
+                                                                {t('Empty Trash')}
+                                                            </button>
+                                                        )}
+                                                        {isSpam && (
+                                                            <button
+                                                                type="button"
+                                                                className="db-submenu-popover__item"
+                                                                onClick={() => { void handleEmptyFolder(folderContextMenu.folder, 'Spam') }}
+                                                            >
+                                                                <img src="/img/icons/recycle-bin.svg" alt="" className="svg-icon-inline" />
+                                                                {t('Empty Spam')}
+                                                            </button>
+                                                        )}
+                                                    </div>
+                                                </div>
+                                            )
+                                        })()}
                                         {mailItemMenuMail && (
                                             <div ref={mailItemMenuRef}>
                                                 <div
@@ -8390,19 +8503,47 @@ function MailSection({
                                                         <img src="/img/icons/archive.svg" className="svg-icon-inline" /> Archive
                                                     </button>
                                                     {mailItemMenuMail.address?.trim() && (
+                                                        <>
+                                                            <button
+                                                                type="button"
+                                                                className="db-submenu-popover__item"
+                                                                disabled={!backendReachable}
+                                                                onClick={() => {
+                                                                    setActiveFilter('all')
+                                                                    resetBulkSelection()
+                                                                    closeMailItemMenu()
+                                                                    onSearchBySender(mailItemMenuMail.address.trim())
+                                                                }}
+                                                            >
+                                                                <img src="/img/icons/search.svg" alt="" className="svg-icon-inline" />
+                                                                {t('Search all from this sender')}
+                                                            </button>
+                                                            <button
+                                                                type="button"
+                                                                className="db-submenu-popover__item"
+                                                                onClick={() => {
+                                                                    void navigator.clipboard?.writeText(mailItemMenuMail.address.trim()).catch((err) => {
+                                                                        console.warn('[DashboardPage] Failed to copy sender address:', err)
+                                                                    })
+                                                                    closeMailItemMenu()
+                                                                }}
+                                                            >
+                                                                {t('Copy sender address')}
+                                                            </button>
+                                                        </>
+                                                    )}
+                                                    {mailItemMenuMail.subject?.trim() && (
                                                         <button
                                                             type="button"
                                                             className="db-submenu-popover__item"
-                                                            disabled={!backendReachable}
                                                             onClick={() => {
-                                                                setActiveFilter('all')
-                                                                resetBulkSelection()
+                                                                void navigator.clipboard?.writeText(mailItemMenuMail.subject.trim()).catch((err) => {
+                                                                    console.warn('[DashboardPage] Failed to copy subject:', err)
+                                                                })
                                                                 closeMailItemMenu()
-                                                                onSearchBySender(mailItemMenuMail.address)
                                                             }}
                                                         >
-                                                            <img src="/img/icons/search.svg" alt="" className="svg-icon-inline" />
-                                                            {t('Find emails from this sender')}
+                                                            {t('Copy subject')}
                                                         </button>
                                                     )}
                                                     <button type="button" className="db-submenu-popover__item" onClick={handleMailItemMenuReply}>
