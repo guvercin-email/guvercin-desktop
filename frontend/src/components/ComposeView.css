@@ -107,6 +107,12 @@
     background: var(--c-warm-surface-2, #fff7ed);
 }
 
+.cv-error-banner {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+}
+
 .cv-banner__title {
     font-size: 13px;
     font-weight: 800;
@@ -440,12 +446,20 @@
 }
 
 .cv-attachments__header {
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
     padding: 10px 12px 6px;
     font-size: 12px;
     font-weight: 700;
     text-transform: uppercase;
     letter-spacing: 0.06em;
     color: var(--c-text-2, #6b7280);
+}
+
+.cv-attachments__quota {
+    text-transform: none;
+    letter-spacing: normal;
 }
 
 .cv-attachments__list {

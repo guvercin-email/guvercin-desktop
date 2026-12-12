@@ -4,9 +4,10 @@ import { useTranslation } from 'react-i18next'
 import ComposeIcon from './ComposeIcon.jsx'
 import { OfficeAttachmentContents } from './OfficeAttachmentPreview.jsx'
 import { canPreviewOffice } from '../utils/officePreview.js'
-import { buildComposePreviewDocument, escapeHtml, seedHtmlFromPlainText } from '../utils/composeHtml.js'
+import { buildComposePreviewDocument, escapeHtml, htmlToPlainText, seedHtmlFromPlainText } from '../utils/composeHtml.js'
 import { composeRecipientsToString, ensureHtmlDraftSeed } from '../utils/compose.js'
 import { fetchContacts, displayNameOf } from '../utils/contactsApi.js'
+import { expandSnippetVariables, listIdentities, listSnippets } from '../utils/identitiesApi.js'
 import {
     checkEmptySubject,
     checkExternalReplyAll,
@@ -24,6 +25,31 @@ const ComposeSourceEditor = lazy(() => import('./ComposeSourceEditor.jsx'))
 const ATTACHMENT_LIMIT = 20 * 1024 * 1024
 const PREVIEW_IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/avif'])
 
+function attachmentBytes(attachments = []) {
+    return attachments.reduce((total, attachment) => {
+        const base64 = attachment.base64 || ''
+        const padding = base64.endsWith('==') ? 2 : Number(base64.endsWith('='))
+        return total + Math.max(attachment.size || 0, Math.floor(base64.length * 3 / 4) - padding)
+    }, 0)
+}
+
+function expandSnippet(snippet, variables) {
+    const html = expandSnippetVariables(snippet.html, variables, { html: true }).trim()
+    const plainBody = expandSnippetVariables(snippet.plain, variables).trim() || htmlToPlainText(html)
+    return {
+        subject: expandSnippetVariables(snippet.subject, variables),
+        plainBody,
+        htmlBody: html || (plainBody ? seedHtmlFromPlainText(plainBody) : ''),
+    }
+}
+
+function stripSignature(body, signature) {
+    const trimmed = body.trimEnd()
+    return signature && trimmed.endsWith(signature)
+        ? trimmed.slice(0, -signature.length).trimEnd()
+        : body
+}
+
 function toDateTimeInput(isoDate) {
     const date = new Date(isoDate)
     if (!Number.isFinite(date.getTime())) return ''
@@ -39,7 +65,7 @@ function readSnippets(accountId, kind) {
     }
 }
 
-function ComposeSnippets({ accountId, draft, onApply }) {
+function ComposeSnippets({ accountId, draft, onApply, onError }) {
     const { t } = useTranslation()
     const [banks, setBanks] = useState(() => ({
         templates: readSnippets(accountId, 'templates'),
@@ -51,7 +77,7 @@ function ComposeSnippets({ accountId, draft, onApply }) {
             localStorage.setItem(`compose_${kind}_${accountId}`, JSON.stringify(entries))
             setBanks((previous) => ({ ...previous, [kind]: entries }))
         } catch {
-            window.alert(t('Could not save the text.'))
+            onError(t('Could not save the text.'))
         }
     }
 
@@ -188,7 +214,7 @@ function AttachmentPreview({ attachment }) {
     return <div role="status">{t('Preview unavailable.')}</div>
 }
 
-function SenderAliases({ accountId, accountEmail, value, onChange }) {
+function SenderAliases({ accountId, accountEmail, value, onChange, onError }) {
     const { t } = useTranslation()
     const key = `compose_sender_aliases_${accountId}`
     const [aliases, setAliases] = useState(() => readSnippets(accountId, 'sender_aliases')
@@ -198,7 +224,7 @@ function SenderAliases({ accountId, accountEmail, value, onChange }) {
             localStorage.setItem(key, JSON.stringify(next))
             setAliases(next)
         } catch {
-            window.alert(t('Could not save the sender address.'))
+            onError(t('Could not save the sender address.'))
         }
     }
     const current = (value || '').trim()
@@ -217,7 +243,7 @@ function SenderAliases({ accountId, accountEmail, value, onChange }) {
             </select>}
             {alternate && !existing && <button type="button" onClick={() => {
                 if (!/^[^\s@<>;,]+@[^\s@<>;,]+\.[^\s@<>;,]+$/.test(current)) {
-                    window.alert(t('Check the sender address.'))
+                    onError(t('Check the sender address.'))
                     return
                 }
                 save([...aliases, current])
@@ -229,14 +255,18 @@ function SenderAliases({ accountId, accountEmail, value, onChange }) {
     )
 }
 
-function ComposeAttachmentList({ attachments, onRemove }) {
-    const { t } = useTranslation()
+function ComposeAttachmentList({ attachments, totalBytes, onRemove }) {
+    const { t, i18n } = useTranslation()
     const [previewId, setPreviewId] = useState(null)
-    if (attachments.length === 0) return null
+    if (attachments.length === 0 && totalBytes === 0) return null
+    const used = new Intl.NumberFormat(i18n.language, { maximumFractionDigits: 1 }).format(totalBytes / (1024 * 1024))
 
     return (
         <div className="cv-attachments">
-            <div className="cv-attachments__header">{t('Attachments')}</div>
+            <div className="cv-attachments__header">
+                {t('Attachments')}
+                <span className="cv-attachments__quota" role="status">{used} / {ATTACHMENT_LIMIT / (1024 * 1024)} MiB</span>
+            </div>
             <div className="cv-attachments__list">
                 {attachments.map((attachment) => (
                     <div key={attachment.id} className="cv-attachments__item">
@@ -428,7 +458,31 @@ function RecipientField({ label, recipients, onChange, placeholder, trailingActi
 }
 
 export default function ComposeView({ draft, onDraftChange, onSend, onDiscard, accountEmail, accountId, sending = false, linkedEditor = false, linkedTab = false }) {
-    const { t } = useTranslation()
+    const { t, i18n } = useTranslation()
+    const [error, setError] = useState('')
+    const [accountResources, setAccountResources] = useState({})
+    const [selectedIdentity, setSelectedIdentity] = useState(null)
+    useEffect(() => {
+        if (!accountId) return
+        let live = true
+        Promise.allSettled([listIdentities(accountId), listSnippets(accountId)]).then(([identities, snippets]) => {
+            if (!live) return
+            setAccountResources({
+                accountId,
+                identities: identities.status === 'fulfilled' ? identities.value : [],
+                snippets: snippets.status === 'fulfilled' ? snippets.value : [],
+            })
+            if (identities.status === 'rejected' || snippets.status === 'rejected') {
+                setError(t('Could not load sender identities or snippets.'))
+            }
+        })
+        return () => { live = false }
+    }, [accountId, t])
+
+    const { identities = [], snippets = [] } = accountResources?.accountId === accountId ? accountResources : {}
+    const activeIdentity = selectedIdentity && selectedIdentity.accountId === accountId && selectedIdentity.address === draft?.from
+        ? selectedIdentity
+        : null
     const [addressSuggestions, setAddressSuggestions] = useState([])
     useEffect(() => {
         if (!accountId) return
@@ -454,6 +508,7 @@ export default function ComposeView({ draft, onDraftChange, onSend, onDiscard, a
     const recipientCount = (draft?.toRecipients || []).length + (draft?.ccRecipients || []).length + (draft?.bccRecipients || []).length
     const recipients = useMemo(() => [...(draft?.toRecipients || []), ...(draft?.ccRecipients || []), ...(draft?.bccRecipients || [])], [draft?.bccRecipients, draft?.ccRecipients, draft?.toRecipients])
     const manualAttachments = (draft?.attachments || []).filter((attachment) => attachment.disposition !== 'inline')
+    const totalAttachmentBytes = attachmentBytes(draft?.attachments)
     const fileInputRef = useRef(null)
     const inlineImageInputRef = useRef(null)
     const monacoRef = useRef(null)
@@ -467,6 +522,53 @@ export default function ComposeView({ draft, onDraftChange, onSend, onDiscard, a
         }
         onDraftChange((currentDraft) => ({ ...(currentDraft || {}), ...patch }))
     }, [onDraftChange])
+
+    const changeSender = (from, identity) => {
+        const linked = identity && snippets.find((snippet) => snippet.kind === 'signature' && snippet.id === identity.signature_id)
+        const signature = linked ? expandSnippet(linked, {
+            name: identity.display_name || undefined,
+            email: identity.address,
+            date: new Date().toLocaleDateString(i18n.language),
+        }) : null
+        const previous = activeIdentity?.signature
+        setSelectedIdentity(identity ? { accountId, id: identity.id, address: from, signature } : null)
+        patchDraft((current) => {
+            if (!signature?.htmlBody && !previous?.htmlBody) return { ...current, from }
+            const plainBody = stripSignature(current.plainBody || '', previous?.plainBody)
+            const htmlBody = stripSignature(current.htmlBody || seedHtmlFromPlainText(current.plainBody || ''), previous?.htmlBody)
+            return {
+                ...current,
+                from,
+                plainBody: [plainBody, signature?.plainBody].filter(Boolean).join('\n\n'),
+                htmlBody: htmlBody + (signature?.htmlBody || ''),
+                format: 'html',
+            }
+        })
+    }
+
+    const insertSnippet = (snippet) => {
+        const email = draft?.toRecipients?.[0]
+        const contact = email && addressSuggestions.find((item) => item.email.toLowerCase() === email.toLowerCase())
+        const entry = expandSnippet(snippet, {
+            name: contact?.name || undefined,
+            email,
+            date: new Date().toLocaleDateString(i18n.language),
+        })
+        const signature = activeIdentity?.signature
+        patchDraft((current) => {
+            const html = current.htmlBody || (current.plainBody ? seedHtmlFromPlainText(current.plainBody) : '')
+            const plain = current.plainBody || ''
+            const bodyHtml = stripSignature(html, signature?.htmlBody)
+            const bodyPlain = stripSignature(plain, signature?.plainBody)
+            return {
+                ...current,
+                subject: current.subject || entry.subject,
+                plainBody: [bodyPlain, entry.plainBody, plain.trimEnd().slice(bodyPlain.length).trimStart()].filter(Boolean).join('\n\n'),
+                htmlBody: bodyHtml + entry.htmlBody + html.trimEnd().slice(bodyHtml.length),
+                format: 'html',
+            }
+        })
+    }
 
     const patchRecipients = useCallback((field, recipients) => {
         const nextRecipients = recipients.map((entry) => `${entry || ''}`.trim()).filter(Boolean)
@@ -486,25 +588,25 @@ export default function ComposeView({ draft, onDraftChange, onSend, onDiscard, a
     const canSetSendOptions = !isBulkReplyMode && !isForwardMode
     const scheduleDate = toDateTimeInput(draft?.scheduledSendAt)
     const handleSend = useCallback(async () => {
+        setError('')
         const scheduled = canSetSendOptions && draft?.scheduledSendAt ? new Date(draft.scheduledSendAt) : null
         if (scheduled && !(scheduled.getTime() > Date.now())) {
-            window.alert(t('Choose a future sending time.'))
+            setError(t('Choose a future sending time.'))
             return
         }
-        if ((draft?.attachments || []).reduce((total, attachment) =>
-            total + Math.max(attachment.size || 0, (attachment.base64 || '').length * 3 / 4), 0) > ATTACHMENT_LIMIT) {
-            window.alert(t('Attachments may total up to 20 MiB.'))
+        if (totalAttachmentBytes > ATTACHMENT_LIMIT) {
+            setError(t('Attachments may total up to 20 MiB.'))
             return
         }
         if (!isBulkReplyMode && recipientCount === 0) return
         const from = !isBulkReplyMode && !isForwardMode ? (draft?.from || '').trim() || accountEmail : accountEmail
         if (from && !/^[^\s@<>;,]+@[^\s@<>;,]+\.[^\s@<>;,]+$/.test(from)) {
-            window.alert(t('Check the sender address.'))
+            setError(t('Check the sender address.'))
             return
         }
         const invalid = recipients.find((entry) => !/^[^\s@<>;,]+@[^\s@<>;,]+\.[^\s@<>;,]+$/.test(`${entry || ''}`.trim()))
         if (invalid) {
-            window.alert(t('Check the recipient address: {{address}}', { address: invalid }))
+            setError(t('Check the recipient address: {{address}}', { address: invalid }))
             return
         }
         const nonInlineAttachmentsCount = (draft?.attachments || []).filter((attachment) => attachment.disposition !== 'inline').length
@@ -546,7 +648,7 @@ export default function ComposeView({ draft, onDraftChange, onSend, onDiscard, a
                 }).slice(0, 30)))
             } catch { /* recent recipient history is best effort */ }
         }
-    }, [accountEmail, accountId, canSetSendOptions, draft, isBulkReplyMode, isForwardMode, onSend, recipientCount, recipients, t])
+    }, [accountEmail, accountId, canSetSendOptions, draft, isBulkReplyMode, isForwardMode, onSend, recipientCount, recipients, t, totalAttachmentBytes])
 
     const previewDocument = useMemo(
         () => buildComposePreviewDocument(draft?.htmlBody || ''),
@@ -565,10 +667,20 @@ export default function ComposeView({ draft, onDraftChange, onSend, onDiscard, a
         return seedHtmlFromPlainText(draft?.plainBody || '')
     }, [draft?.htmlBody, draft?.plainBody])
 
-    const handleRichChange = useCallback((html) => {
+    const handleRichChange = useCallback((html, normalizeHtml) => {
+        const previousHtml = activeIdentity?.signature?.htmlBody
+        if (previousHtml && !html.endsWith(previousHtml)) {
+            const signatureHtml = normalizeHtml(previousHtml)
+            if (signatureHtml !== previousHtml && html.endsWith(signatureHtml)) {
+                setSelectedIdentity({
+                    ...activeIdentity,
+                    signature: { ...activeIdentity.signature, htmlBody: signatureHtml },
+                })
+            }
+        }
         // Rich edits promote the draft to HTML so formatting survives sending.
         patchDraft({ htmlBody: html, format: 'html', htmlMode: 'rich' })
-    }, [patchDraft])
+    }, [activeIdentity, patchDraft])
 
     const handleBodyViewChange = useCallback((nextView) => {
         if (nextView === 'html') {
@@ -601,19 +713,15 @@ export default function ComposeView({ draft, onDraftChange, onSend, onDiscard, a
         patchDraft({ bulkReplyOptions: { ...current, ...patch } })
     }, [draft?.bulkReplyOptions, patchDraft])
 
-    const [attachmentError, setAttachmentError] = useState('')
-
     const handleFilesSelected = useCallback(async (fileList, disposition) => {
         const files = Array.from(fileList || [])
         if (files.length === 0) return
 
-        const totalBytes = (draft?.attachments || []).reduce((total, attachment) =>
-            total + Math.max(attachment.size || 0, (attachment.base64 || '').length * 3 / 4), 0)
-        if (files.reduce((total, file) => total + file.size, totalBytes) > ATTACHMENT_LIMIT) {
-            setAttachmentError(t('Attachments may total up to 20 MiB.'))
+        if (files.reduce((total, file) => total + file.size, totalAttachmentBytes) > ATTACHMENT_LIMIT) {
+            setError(t('Attachments may total up to 20 MiB.'))
             return
         }
-        setAttachmentError('')
+        setError('')
         const prepared = await Promise.all(files.map(async (file) => {
             const base64 = await readFileAsBase64(file)
             const contentId = disposition === 'inline' ? createClientId('cid') : undefined
@@ -628,7 +736,7 @@ export default function ComposeView({ draft, onDraftChange, onSend, onDiscard, a
                 source: disposition === 'inline' ? 'html-inline' : 'manual',
             }
         })).catch(() => {
-            setAttachmentError(t('Could not read the selected attachments.'))
+            setError(t('Could not read the selected attachments.'))
             return null
         })
         if (!prepared) return
@@ -666,7 +774,7 @@ export default function ComposeView({ draft, onDraftChange, onSend, onDiscard, a
                 ? nextHtmlBody
                 : `${currentDraft?.htmlBody || ''}${currentDraft?.htmlBody ? '\n' : ''}${snippets}`,
         }))
-    }, [draft?.attachments, patchDraft, t])
+    }, [patchDraft, t, totalAttachmentBytes])
 
     const handleAttachmentInput = useCallback(async (event, disposition) => {
         const input = event.target
@@ -696,7 +804,12 @@ export default function ComposeView({ draft, onDraftChange, onSend, onDiscard, a
                 event.stopPropagation()
                 void handleFilesSelected(event.dataTransfer.files, 'attachment')
             }}>
-            {attachmentError && <div role="alert">{attachmentError}</div>}
+            {error && (
+                <div className="cv-banner cv-banner--warning cv-error-banner">
+                    <span role="alert">{error}</span>
+                    <button type="button" className="cv-toggle-btn" onClick={() => setError('')}>{t('Dismiss')}</button>
+                </div>
+            )}
             <input
                 ref={fileInputRef}
                 type="file"
@@ -832,8 +945,24 @@ export default function ComposeView({ draft, onDraftChange, onSend, onDiscard, a
                     <label className="cv-label">{t('From')}</label>
                     {isBulkReplyMode || isForwardMode
                         ? <div className="cv-from-value">{accountEmail || '—'}</div>
-                        : <SenderAliases key={accountId} accountId={accountId} accountEmail={accountEmail}
-                            value={draft?.from} onChange={(from) => patchDraft({ from })} />}
+                        : <>
+                            {!!identities.length && (
+                                <select className="cv-input" aria-label={t('From identity')}
+                                    value={activeIdentity?.id ?? ''} onChange={(event) => {
+                                        const identity = identities.find((item) => String(item.id) === event.target.value)
+                                        changeSender(identity?.address || accountEmail || '', identity)
+                                    }}>
+                                    <option value="">{t('Choose sender identity')}</option>
+                                    {identities.map((identity) => (
+                                        <option key={identity.id} value={identity.id}>
+                                            {identity.display_name ? `${identity.display_name} <${identity.address}>` : identity.address}
+                                        </option>
+                                    ))}
+                                </select>
+                            )}
+                            <SenderAliases key={accountId} accountId={accountId} accountEmail={accountEmail}
+                                value={draft?.from} onChange={changeSender} onError={setError} />
+                        </>}
                 </div>
                 {!isBulkReplyMode && (
                     <>
@@ -888,7 +1017,18 @@ export default function ComposeView({ draft, onDraftChange, onSend, onDiscard, a
                 )}
             </div>
 
-            {accountId && <ComposeSnippets key={accountId} accountId={accountId} draft={draft} onApply={async (entry, kind) => {
+            {!!snippets.length && (
+                <div className="cv-snippets">
+                    <select value="" aria-label={t('Insert snippet')} onChange={(event) => {
+                        const snippet = snippets.find((item) => String(item.id) === event.target.value)
+                        if (snippet) insertSnippet(snippet)
+                    }}>
+                        <option value="" disabled>{t('Insert snippet')}</option>
+                        {snippets.map((snippet) => <option key={snippet.id} value={snippet.id}>{snippet.name}</option>)}
+                    </select>
+                </div>
+            )}
+            {accountId && <ComposeSnippets key={accountId} accountId={accountId} draft={draft} onError={setError} onApply={async (entry, kind) => {
                 const html = entry.htmlBody || seedHtmlFromPlainText(entry.plainBody || '')
                 if (kind === 'templates') {
                     if ((draft?.subject || draft?.plainBody || draft?.htmlBody) &&
@@ -947,7 +1087,7 @@ export default function ComposeView({ draft, onDraftChange, onSend, onDiscard, a
                 )}
             </div>
 
-            <ComposeAttachmentList attachments={manualAttachments} onRemove={handleRemoveAttachment} />
+            <ComposeAttachmentList attachments={manualAttachments} totalBytes={totalAttachmentBytes} onRemove={handleRemoveAttachment} />
 
             <div className="cv-actions">
                 {!linkedEditor && canSetSendOptions && (

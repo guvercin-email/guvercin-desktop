@@ -13,7 +13,7 @@ export default function PromptModal() {
   useLayoutEffect(() => {
     if (!prompt) return
     const dialog = dialogRef.current
-    dialog.showModal()
+    if (!dialog.open) dialog.showModal()
     inputRef.current.focus()
     inputRef.current.select()
     return () => dialog.close()

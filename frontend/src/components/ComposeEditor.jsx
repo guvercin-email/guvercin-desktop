@@ -357,6 +357,7 @@ export default function ComposeEditor({
     useEffect(() => {
         if (!editorRef.current) return
 
+        const normalizeHtml = (html) => serializeToHtml(schema, parseFromHtml(schema, html))
         const initialHtml = initialContentRef.current || ''
         const initialLineSpacing = lineSpacingValueRef.current
         const doc = initialHtml
@@ -398,7 +399,7 @@ export default function ComposeEditor({
                 if (tr.docChanged && onChangeRef.current) {
                     const html = serializeToHtml(schema, newState.doc)
                     lastHtmlRef.current = html
-                    onChangeRef.current(html)
+                    onChangeRef.current(html, normalizeHtml)
                 }
             },
         })
