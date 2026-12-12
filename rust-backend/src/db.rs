@@ -1470,10 +1470,7 @@ pub(crate) async fn init_user_db(pool: &SqlitePool) -> Result<(), sqlx::Error> {
     )
     .execute(pool)
     .await?;
-<<<<<<< HEAD
-=======
 
->>>>>>> feat/identities-snippets
     // Calendars (a.k.a. calendar collections). Each has a display name and a color;
     // events belong to exactly one calendar. A default calendar is created lazily
     // the first time the calendar is opened (see calendar_routes).
