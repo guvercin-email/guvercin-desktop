@@ -8,6 +8,12 @@ import { canPreviewOffice } from '../utils/officePreview.js'
 import { buildComposePreviewDocument, escapeHtml, seedHtmlFromPlainText } from '../utils/composeHtml.js'
 import { composeRecipientsToString, ensureHtmlDraftSeed } from '../utils/compose.js'
 import { fetchContacts, displayNameOf } from '../utils/contactsApi.js'
+import {
+    checkEmptySubject,
+    checkExternalReplyAll,
+    checkForgottenAttachment,
+    checkSimilarRecipients,
+} from '../utils/preSendChecks.js'
 import './ComposeView.css'
 
 const ComposeSourceEditor = lazy(() => import('./ComposeSourceEditor.jsx'))
@@ -499,21 +505,24 @@ export default function ComposeView({ draft, onDraftChange, onSend, onDiscard, a
             window.alert(t('Check the recipient address: {{address}}', { address: invalid }))
             return
         }
-        const rawHtml = (draft?.htmlBody || '')
-            .replace(/<blockquote\b[\s\S]*?<\/blockquote>/gi, ' ')
-            .replace(/<div[^>]*class=["'][^"']*(?:gmail_quote|quote|quoted)[^"']*["'][^>]*>[\s\S]*$/gi, ' ')
-            .replace(/<[^>]*>/g, ' ')
-        const rawPlain = (draft?.plainBody || '')
-            .split(/\r?\n/)
-            .filter((line) => !/^\s*>/.test(line))
-            .join('\n')
-            .replace(/\n?\s*----\s*(?:Original|Forwarded)\s+message\s*----[\s\S]*$/i, '')
-        const body = `${rawPlain} ${rawHtml}`.toLocaleLowerCase()
-        const mentionsAttachment = /(?<!\p{L})(?:attach(?:ed|ment)?|enclos(?:ed|ure)|ekledim|ekteki|ilişikte|ekte|ekli dosya|dosya)(?!\p{L})/iu.test(body)
-        if (mentionsAttachment && !(draft?.attachments || []).some((attachment) => attachment.disposition !== 'inline')) {
+        const nonInlineAttachmentsCount = (draft?.attachments || []).filter((attachment) => attachment.disposition !== 'inline').length
+        const bodyForAttachmentCheck = `${draft?.plainBody || ''}\n${draft?.htmlBody || ''}`
+        if (checkForgottenAttachment(bodyForAttachmentCheck, nonInlineAttachmentsCount)) {
             if (!await confirmDialog(t('Your message mentions an attachment, but no file is attached. Send anyway?'))) return
         }
-        if (!(draft?.subject || '').trim() && !await confirmDialog(t('The subject is empty. Send anyway?'))) return
+        if (checkEmptySubject(draft?.subject) && !await confirmDialog(t('The subject is empty. Send anyway?'))) return
+        if (!isBulkReplyMode) {
+            const externalCheck = checkExternalReplyAll(from || accountEmail, draft?.to || [], draft?.cc || [])
+            if (externalCheck.hasExternal) {
+                const domainList = externalCheck.externalDomains.join(', ')
+                if (!await confirmDialog(t('This reply includes external recipients ({{domains}}). Send anyway?', { domains: domainList }))) return
+            }
+            const similarPairs = checkSimilarRecipients(recipients)
+            if (similarPairs.length > 0) {
+                const pairList = similarPairs.map(([a, b]) => `${a} / ${b}`).join(', ')
+                if (!await confirmDialog(t('Some recipients look very similar ({{pairs}}). Send anyway?', { pairs: pairList }))) return
+            }
+        }
         const sent = await onSend?.({
             ...draft,
             from: from || '',
