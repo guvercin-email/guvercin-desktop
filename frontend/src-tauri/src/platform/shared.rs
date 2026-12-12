@@ -986,8 +986,10 @@ mod tests {
 
         // The digit is drawn in white on the red disc.
         let white = pixels
-            .chunks_exact(4)
-            .any(|p| p == [0xFF, 0xFF, 0xFF, 0xFF]);
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .any(|p| *p == [0xFF, 0xFF, 0xFF, 0xFF]);
         assert!(white, "the count must be drawn on the badge");
     }
 
@@ -996,7 +998,9 @@ mod tests {
         let pixels = badge_rgba(1234, 32).expect("a badge for 1234");
         assert_eq!(pixels.len(), 32 * 32 * 4);
         let white = pixels
-            .chunks_exact(4)
+            .as_chunks::<4>()
+            .0
+            .iter()
             .filter(|p| p[3] == 0xFF && p[0] == 0xFF)
             .count();
         assert!(white > 0, "\"99+\" must be drawn");
