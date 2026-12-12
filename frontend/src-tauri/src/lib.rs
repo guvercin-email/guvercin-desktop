@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 use std::fs;
-use std::io::Write;
+use std::io::{Read, Write};
 use std::path::{Component, Path, PathBuf};
 use std::sync::Mutex;
 
@@ -26,10 +26,17 @@ const EVENT_OPEN_FILE: &str = "os://open-file";
 const MAIN_WINDOW_LABEL: &str = "main";
 const TRAY_ID: &str = "guvercin-tray";
 
-/// Shared state holding the port the Rust backend is listening on.
-/// Set once during app setup; read by the `get_backend_connection` command.
+/// Startup status and the connection details once the local server is listening.
 #[derive(Default)]
-struct BackendPort(Mutex<Option<(u16, String)>>);
+struct BackendPort(Mutex<BackendConnection>);
+
+#[derive(Default)]
+enum BackendConnection {
+    #[default]
+    Starting,
+    Ready(u16, String),
+    Failed(String),
+}
 
 /// WebKitGTK builds its context menu before the page sees the event, so a
 /// `preventDefault()` in the webview does not always suppress it — the guard in
@@ -880,7 +887,16 @@ fn get_all_domain_link_behaviors(store: State<'_, PreferencesStore>) -> HashMap<
 /// Only message file extensions are allowed so this can't be used to read
 /// arbitrary files off disk.
 #[tauri::command]
-fn read_eml_file(path: String) -> Result<String, String> {
+async fn read_eml_file(path: String) -> Result<String, String> {
+    tokio::task::spawn_blocking(move || read_message_file(&path))
+        .await
+        .map_err(|e| format!("Could not read the message file: {e}"))?
+}
+
+const MAX_MESSAGE_FILE_BYTES: u64 = 50_000_000;
+const MESSAGE_FILE_TOO_LARGE: &str = "Message files must be 50 MB or smaller.";
+
+fn read_message_file(path: &str) -> Result<String, String> {
     use base64::Engine as _;
 
     let raw = path.trim();
@@ -906,7 +922,24 @@ fn read_eml_file(path: String) -> Result<String, String> {
         return Err("Only .eml or .msg files can be opened".to_string());
     }
 
-    let bytes = fs::read(&path).map_err(|e| e.to_string())?;
+    if !fs::metadata(&path).map_err(|e| e.to_string())?.is_file() {
+        return Err("Only regular message files can be opened.".to_string());
+    }
+    let file = fs::File::open(&path).map_err(|e| e.to_string())?;
+    let metadata = file.metadata().map_err(|e| e.to_string())?;
+    if !metadata.is_file() {
+        return Err("Only regular message files can be opened.".to_string());
+    }
+    if metadata.len() > MAX_MESSAGE_FILE_BYTES {
+        return Err(MESSAGE_FILE_TOO_LARGE.to_string());
+    }
+    let mut bytes = Vec::new();
+    file.take(MAX_MESSAGE_FILE_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|e| e.to_string())?;
+    if bytes.len() as u64 > MAX_MESSAGE_FILE_BYTES {
+        return Err(MESSAGE_FILE_TOO_LARGE.to_string());
+    }
     Ok(base64::engine::general_purpose::STANDARD.encode(bytes))
 }
 
@@ -932,8 +965,37 @@ fn percent_decode(input: &str) -> String {
 }
 
 #[tauri::command]
-fn get_backend_connection(state: State<'_, BackendPort>) -> Option<(u16, String)> {
-    state.0.lock().unwrap().clone()
+fn get_backend_connection(state: State<'_, BackendPort>) -> Result<Option<(u16, String)>, String> {
+    match &*state.0.lock().unwrap() {
+        BackendConnection::Starting => Ok(None),
+        BackendConnection::Ready(port, token) => Ok(Some((*port, token.clone()))),
+        BackendConnection::Failed(error) => Err(error.clone()),
+    }
+}
+
+#[tauri::command]
+fn open_startup_logs(window: tauri::WebviewWindow) -> Result<(), String> {
+    if window.label() != MAIN_WINDOW_LABEL {
+        return Err("This action is only available in the main window.".to_string());
+    }
+    let path = window.path().app_log_dir().map_err(|e| e.to_string())?;
+    fs::create_dir_all(&path).map_err(|e| e.to_string())?;
+    open::that_detached(path).map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+#[tauri::command]
+fn restart_after_startup_failure(window: tauri::WebviewWindow) -> Result<(), String> {
+    if window.label() != MAIN_WINDOW_LABEL
+        || matches!(
+            &*window.state::<BackendPort>().0.lock().unwrap(),
+            BackendConnection::Ready(..)
+        )
+    {
+        return Err("The backend is already running or this is not the main window.".to_string());
+    }
+    window.app_handle().request_restart();
+    Ok(())
 }
 
 #[tauri::command]
@@ -1526,7 +1588,15 @@ pub fn run() {
 
       // Spawn backend in a separate thread
       std::thread::spawn(move || {
-        let rt = tokio::runtime::Runtime::new().unwrap();
+        let rt = match tokio::runtime::Runtime::new() {
+          Ok(runtime) => runtime,
+          Err(error) => {
+            log::error!("Could not initialize the backend runtime: {error}");
+            let state = _app_handle.state::<BackendPort>();
+            *state.0.lock().unwrap() = BackendConnection::Failed(error.to_string());
+            return;
+          }
+        };
         rt.block_on(async {
           loop {
             let token = rust_backend::new_api_token();
@@ -1534,7 +1604,7 @@ pub fn run() {
               Ok(port) => {
                 // Store the port so the frontend can retrieve it.
                 let state = _app_handle.state::<BackendPort>();
-                *state.0.lock().unwrap() = Some((port, token));
+                *state.0.lock().unwrap() = BackendConnection::Ready(port, token);
                 // Keep the runtime alive so the spawned axum server keeps running.
                 std::future::pending::<()>().await;
                 break;
@@ -1559,12 +1629,8 @@ pub fn run() {
               }
               Err(e) => {
                 log::error!("Backend error: {}", e);
-                _app_handle.dialog()
-                  .message(format!("{} {}", rust_backend::i18n::tr("The backend failed to start:"), e))
-                  .title(rust_backend::i18n::tr("Initialization Error"))
-                  .kind(MessageDialogKind::Error)
-                  .blocking_show();
-                _app_handle.exit(1);
+                let state = _app_handle.state::<BackendPort>();
+                *state.0.lock().unwrap() = BackendConnection::Failed(e.to_string());
                 break;
               }
             }
@@ -1614,6 +1680,8 @@ pub fn run() {
       read_user_theme,
       write_user_theme,
       get_backend_connection,
+      open_startup_logs,
+      restart_after_startup_failure,
       read_eml_file,
       take_launch_files,
       uninstall_app,
@@ -1648,6 +1716,26 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn read_eml_file_accepts_small_messages_and_rejects_oversized_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("message.EML");
+        fs::write(&path, b"test").unwrap();
+        let input = path.to_str().unwrap().to_owned();
+        assert_eq!(read_eml_file(input.clone()).await.unwrap(), "dGVzdA==");
+
+        fs::OpenOptions::new()
+            .write(true)
+            .open(&path)
+            .unwrap()
+            .set_len(MAX_MESSAGE_FILE_BYTES + 1)
+            .unwrap();
+        assert_eq!(
+            read_eml_file(input).await.unwrap_err(),
+            MESSAGE_FILE_TOO_LARGE
+        );
+    }
 
     #[test]
     fn export_and_attachment_paths_reject_sensitive_and_traversal_components() {

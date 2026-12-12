@@ -30,3 +30,21 @@ test('API authentication stays in a header on the local backend', async (t) => {
   assert.equal(local.options.redirect, 'error')
   assert.equal(external.options.headers, undefined)
 })
+
+test('a native backend startup failure reaches callers without using the browser fallback', async (t) => {
+  const originalWindow = globalThis.window
+  const originalFetch = globalThis.fetch
+  t.after(() => {
+    globalThis.window = originalWindow
+    globalThis.fetch = originalFetch
+  })
+
+  globalThis.window = { __TAURI_INTERNALS__: { invoke: async () => { throw 'Database could not be opened' } } }
+  const fetch = t.mock.fn()
+  globalThis.fetch = fetch
+
+  const { apiReady, apiFetch } = await import('./api.js?startup-failure')
+  assert.equal((await apiReady).message, 'Database could not be opened')
+  await assert.rejects(apiFetch('/api/auth/accounts'), { message: 'Database could not be opened' })
+  assert.equal(fetch.mock.callCount(), 0)
+})

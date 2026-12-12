@@ -5,33 +5,31 @@ const _fallback = import.meta.env?.VITE_API_URL || 'http://127.0.0.1:5500';
 // Start with the fallback; replaced as soon as the real port arrives.
 let _resolvedBase = _fallback;
 let apiToken = import.meta.env?.DEV ? import.meta.env.VITE_API_TOKEN || '' : '';
-let _readyResolve;
-export const apiReady = new Promise(res => { _readyResolve = res; });
+export const apiReady = (async () => {
+  if (typeof window === 'undefined' || !window.__TAURI_INTERNALS__) return null
 
-(async () => {
   try {
-    // Wait as long as needed for Tauri backend startup (e.g., macOS keychain prompt).
-    // If not running inside Tauri, `invoke` throws immediately and we fall back to _fallback.
-    const maxAttempts = 600; // ~4.5+ minutes with backoff
-    for (let i = 0; i < maxAttempts; i++) {
+    // Allow time for a native secure-storage prompt without polling indefinitely.
+    for (let i = 0; i < 600; i++) {
       const connection = await invoke('get_backend_connection');
       if (connection) {
         const [port, token] = connection;
         apiToken = token;
         _resolvedBase = `http://127.0.0.1:${port}`;
-        break;
+        return null;
       }
       const delayMs = i < 20 ? 100 : i < 60 ? 250 : 500;
-      await new Promise(r => setTimeout(r, delayMs));
+      await new Promise(resolve => setTimeout(resolve, delayMs));
     }
-  } catch {
-    // Not inside Tauri — keep the fallback.
+    return new Error('Timed out waiting for the local backend.');
+  } catch (error) {
+    return error instanceof Error ? error : new Error(String(error));
   }
-  _readyResolve();
 })();
 
 export async function apiFetch(path, options = {}) {
-  await apiReady;
+  const startupError = await apiReady;
+  if (startupError) throw startupError;
   const url = new URL(path, _resolvedBase);
   const headers = new Headers(options.headers);
   if (apiToken && url.origin === new URL(_resolvedBase).origin
