@@ -184,6 +184,8 @@ pub struct MailContent {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub list_unsubscribe: Option<crate::list_unsubscribe::ListUnsubscribe>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub auth_status: Option<crate::mail_auth::MailAuthReport>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub draft_send_options: Option<DraftSendOptions>,
 }
 

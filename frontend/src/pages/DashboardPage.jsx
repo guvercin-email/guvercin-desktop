@@ -22,6 +22,7 @@ import Avatar from '../components/Avatar.jsx'
 import ComposeMailContent from '../components/ComposeMailContent.jsx'
 import ComposeFormatTools from '../components/ComposeFormatTools.jsx'
 import { ComposeEditorProvider } from '../context/ComposeEditorContext.jsx'
+import MailAuthBanner from '../components/MailAuthBanner.jsx'
 import ListUnsubscribeBanner from '../components/ListUnsubscribeBanner.jsx'
 import MailHeadersPanel from '../components/MailHeadersPanel.jsx'
 // The non-mail sections and the settings overlay are each mounted only when the
@@ -7734,6 +7735,7 @@ function MailSection({
                             {!!(activeTabContent?.cc || '').trim() && <div className="db-mail-meta"><strong>{t('CC:')}</strong> {activeTabContent.cc}</div>}
                             {!!(activeTabContent?.bcc || '').trim() && <div className="db-mail-meta"><strong>{t('BCC:')}</strong> {activeTabContent.bcc}</div>}
                             <div className="db-mail-meta"><strong>{t('Date:')}</strong> {formatMailDateLong(activeTabContent?.date || activeTabMail?.date)}</div>
+                            <MailAuthBanner authStatus={activeTabContent?.auth_status} />
                             <ListUnsubscribeBanner key={activeTabId} unsubscribe={activeTabContent?.list_unsubscribe} />
                             <hr className="db-mail-divider" />
                             {!activeTabContent ? (
@@ -8912,6 +8914,7 @@ function MailSection({
                                         {!!(importPreview?.content?.cc || '').trim() && <div className="db-mail-meta"><strong>{t('CC:')}</strong> {importPreview.content.cc}</div>}
                                         {!!(importPreview?.content?.bcc || '').trim() && <div className="db-mail-meta"><strong>{t('BCC:')}</strong> {importPreview.content.bcc}</div>}
                                         <div className="db-mail-meta"><strong>{t('Date:')}</strong> {formatMailDateLong(importPreview?.content?.date || importPreview?.mail?.date)}</div>
+                                        <MailAuthBanner authStatus={importPreview?.content?.auth_status} />
                                         {!!importError && (
                                             <div className="db-mail-meta" style={{ color: '#c0392b' }}>
                                                 {importError}
@@ -9035,6 +9038,7 @@ function MailSection({
                                                                     <div className="db-mail-content-actions db-thread-mail-item-actions">
                                                                         {renderMailItemActions(m, content)}
                                                                     </div>
+                                                                    <MailAuthBanner authStatus={content?.auth_status} />
                                                                     <ListUnsubscribeBanner unsubscribe={content?.list_unsubscribe} />
                                                                     {content && id !== selectedMessageKey && !shortcutsBlocked && (
                                                                         <MarkOpenThreadMessageRead
@@ -9072,6 +9076,7 @@ function MailSection({
                                                 {!!(mailContent?.cc || '').trim() && <div className="db-mail-meta"><strong>{t('CC:')}</strong> {mailContent.cc}</div>}
                                                 {!!(mailContent?.bcc || '').trim() && <div className="db-mail-meta"><strong>{t('BCC:')}</strong> {mailContent.bcc}</div>}
                                                 <div className="db-mail-meta"><strong>{t('Date:')}</strong> {formatMailDateLong(mailContent?.date || selectedMail.date)}</div>
+                                                <MailAuthBanner authStatus={mailContent?.auth_status} />
                                                 <ListUnsubscribeBanner key={selectedMessageKey} unsubscribe={mailContent?.list_unsubscribe} />
                                                 <hr className="db-mail-divider" />
                                                 {!mailContent ? (

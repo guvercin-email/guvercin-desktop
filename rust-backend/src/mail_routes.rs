@@ -175,6 +175,7 @@ pub async fn post_import_preview(
                 plain_body,
                 attachments,
                 list_unsubscribe: None,
+                auth_status: None,
                 draft_send_options: None,
             }
         }
