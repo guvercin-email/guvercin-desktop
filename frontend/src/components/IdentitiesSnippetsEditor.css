@@ -1,0 +1,88 @@
+.identities-snippets-editor,
+.ise-group,
+.ise-form,
+.ise-form label:not(.ise-check),
+.ise-summary {
+  display: grid;
+  gap: 8px;
+}
+
+.ise-group {
+  margin-top: 12px;
+}
+
+.ise-heading,
+.ise-list li,
+.ise-actions,
+.ise-check {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.ise-heading,
+.ise-list li {
+  justify-content: space-between;
+}
+
+.ise-list,
+.ise-form {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+
+.ise-list {
+  list-style: none;
+}
+
+.ise-list li {
+  padding: 8px 0;
+  border-bottom: 1px solid var(--c-border-1);
+}
+
+.ise-summary {
+  gap: 3px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.ise-summary small {
+  color: var(--c-text-2);
+}
+
+.ise-form {
+  padding: 12px;
+  border: 1px solid var(--c-border-1);
+  border-radius: 8px;
+  background: var(--c-surface-1);
+}
+
+.ise-form :is(input:not([type='checkbox']), select, textarea),
+.identities-snippets-editor button:not(.sp-save-btn) {
+  padding: 6px 10px;
+  border: 1px solid var(--c-border-2);
+  border-radius: 6px;
+  background: var(--c-surface-2);
+  color: inherit;
+  font: inherit;
+}
+
+.ise-form textarea {
+  resize: vertical;
+}
+
+.identities-snippets-editor button {
+  cursor: pointer;
+}
+
+.identities-snippets-editor button:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+
+.identities-snippets-editor button.ise-delete {
+  color: var(--c-status-danger, #dc2626);
+}
