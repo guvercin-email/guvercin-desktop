@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { buildThreads } from './threading.js'
+import { buildThreads, normalizeSubject } from './threading.js'
 
 test('the original message joins replies from other senders', () => {
   const original = { id: '1', message_id: '<original@example.com>', address: 'a@example.com', subject: 'Planning' }
@@ -40,4 +40,10 @@ test('cyclic reply headers produce a single stable group', () => {
 test('subject fallback keeps case-distinct folders separate', () => {
   const mail = { id: '42', address: 'sender@example.test', subject: 'Same subject' }
   assert.equal(buildThreads([{ ...mail, mailbox: 'Archive' }, { ...mail, mailbox: 'archive' }]).length, 2)
+})
+
+test('normalizeSubject strips Turkish Outlook İlt: and ilt: forward prefixes', () => {
+  assert.equal(normalizeSubject('İlt: Proje Planı'), 'Proje Planı')
+  assert.equal(normalizeSubject('ilt: Proje Planı'), 'Proje Planı')
+  assert.equal(normalizeSubject('Ynt: İlt: Proje Planı'), 'Proje Planı')
 })

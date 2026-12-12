@@ -499,8 +499,17 @@ export default function ComposeView({ draft, onDraftChange, onSend, onDiscard, a
             window.alert(t('Check the recipient address: {{address}}', { address: invalid }))
             return
         }
-        const body = `${draft?.plainBody || ''} ${draft?.htmlBody || ''}`.replace(/<[^>]*>/g, ' ').toLocaleLowerCase()
-        const mentionsAttachment = /\b(attach(?:ed|ment)?|enclos(?:ed|ure)|dosya(?:yı|yı)? ek|ekli dosya|ekte)\b/i.test(body)
+        const rawHtml = (draft?.htmlBody || '')
+            .replace(/<blockquote\b[\s\S]*?<\/blockquote>/gi, ' ')
+            .replace(/<div[^>]*class=["'][^"']*(?:gmail_quote|quote|quoted)[^"']*["'][^>]*>[\s\S]*$/gi, ' ')
+            .replace(/<[^>]*>/g, ' ')
+        const rawPlain = (draft?.plainBody || '')
+            .split(/\r?\n/)
+            .filter((line) => !/^\s*>/.test(line))
+            .join('\n')
+            .replace(/\n?\s*----\s*(?:Original|Forwarded)\s+message\s*----[\s\S]*$/i, '')
+        const body = `${rawPlain} ${rawHtml}`.toLocaleLowerCase()
+        const mentionsAttachment = /(?<!\p{L})(?:attach(?:ed|ment)?|enclos(?:ed|ure)|ekledim|ekteki|ilişikte|ekte|ekli dosya|dosya)(?!\p{L})/iu.test(body)
         if (mentionsAttachment && !(draft?.attachments || []).some((attachment) => attachment.disposition !== 'inline')) {
             if (!await confirmDialog(t('Your message mentions an attachment, but no file is attached. Send anyway?'))) return
         }

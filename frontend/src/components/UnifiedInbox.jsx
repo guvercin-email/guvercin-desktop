@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { apiFetch } from '../utils/api.js'
 import { mailKey } from '../utils/mailIdentity.js'
 import { loadSnoozedMail } from '../utils/snoozedMail.js'
+import { systemHour12Preference } from '../utils/timeFormat.js'
 
 const PAGE_SIZE = 50
 const rowKey = (mail) => JSON.stringify([mail.accountId, mailKey(mail)])
@@ -52,7 +53,24 @@ async function readAccountInbox(account, page, signal) {
 }
 
 export default function UnifiedInbox({ onOpen, online, searchQuery = '' }) {
-    const { t } = useTranslation()
+    const { t, i18n } = useTranslation()
+    const locale = i18n.language || undefined
+    const formatDate = (raw) => {
+        if (!raw) return ''
+        const parsed = Date.parse(raw)
+        if (!Number.isFinite(parsed)) return raw
+        try {
+            return new Intl.DateTimeFormat(locale, {
+                month: 'short',
+                day: 'numeric',
+                hour: 'numeric',
+                minute: '2-digit',
+                hour12: systemHour12Preference(),
+            }).format(new Date(parsed))
+        } catch {
+            return raw
+        }
+    }
     const [page, setPage] = useState(1)
     const [revision, setRevision] = useState(0)
     const [snapshot, setSnapshot] = useState(null)
@@ -84,10 +102,21 @@ export default function UnifiedInbox({ onOpen, online, searchQuery = '' }) {
             }
         }
         void readCache()
-        const timer = window.setInterval(readCache, 5_000)
+        const poll = () => {
+            if (typeof document !== 'undefined' && document.hidden) return
+            void readCache()
+        }
+        const onVisibilityChange = () => {
+            if (typeof document !== 'undefined' && !document.hidden) {
+                void readCache()
+            }
+        }
+        const timer = window.setInterval(poll, 5_000)
+        document.addEventListener('visibilitychange', onVisibilityChange)
         return () => {
             controller.abort()
             window.clearInterval(timer)
+            document.removeEventListener('visibilitychange', onVisibilityChange)
         }
     }, [page, revision])
 
@@ -112,10 +141,10 @@ export default function UnifiedInbox({ onOpen, online, searchQuery = '' }) {
         return () => controller.abort()
     }, [online, revision])
 
-    const query = searchQuery.trim().toLocaleLowerCase()
+    const query = searchQuery.trim().toLocaleLowerCase(locale)
     const rows = (snapshot?.rows || []).filter((mail) => !query ||
         [mail.subject || t('(no subject)'), mail.name, mail.address, mail.accountEmail]
-            .some((value) => value?.toLocaleLowerCase().includes(query)))
+            .some((value) => value?.toLocaleLowerCase(locale).includes(query)))
     const selectable = rows.filter((mail) => mail.uid_validity > 0)
     const selectedRows = selectable.filter((mail) => selected.has(rowKey(mail)))
     const allSelected = selectable.length > 0 && selectable.length === selectedRows.length
@@ -224,7 +253,7 @@ export default function UnifiedInbox({ onOpen, online, searchQuery = '' }) {
                                 <span>{mail.name || mail.address}</span>
                                 {mail.seen ? <span>{mail.subject || t('(no subject)')}</span> : <strong>{mail.subject || t('(no subject)')}</strong>}
                                 <small>{mail.flagged ? '★ ' : ''}{mail.accountEmail}</small>
-                                <small>{mail.date}</small>
+                                <small>{formatDate(mail.date)}</small>
                             </button>
                         </li>
                     )

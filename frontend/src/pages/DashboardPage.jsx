@@ -6966,6 +6966,35 @@ function MailSection({
         archive: () => { void handleArchiveAction() },
         mark_spam: () => { if (hasAnyActionMail) void handleMoveAction(resolveFolderDestination('Spam')) },
         toggle_read: () => { void handleReadToggleAction() },
+        toggle_star: () => {
+            if (!hasAnyActionMail) return
+            const targetFlagged = !actionableMails.every((mail) => Boolean(mail?.flagged))
+            actionableMails.forEach((mail) => { void setMailStar(mail, targetFlagged) })
+        },
+        select_all: () => {
+            if (!Array.isArray(pagedSelectableMails) || pagedSelectableMails.length === 0) return
+            setSelectedMailIds((prev) => {
+                const allKeys = pagedSelectableMails.map((mail) => mailKey(mail, selectedFolder))
+                const allSelected = allKeys.every((key) => prev.has(key))
+                return allSelected ? new Set() : new Set(allKeys)
+            })
+        },
+        next_mail: () => {
+            if (!Array.isArray(visibleMails) || visibleMails.length === 0) return
+            const currentKey = selectedMail ? mailKey(selectedMail, selectedFolder) : null
+            const idx = currentKey ? visibleMails.findIndex((mail) => mailKey(mail, selectedFolder) === currentKey) : -1
+            const nextIdx = idx < 0 ? 0 : Math.min(visibleMails.length - 1, idx + 1)
+            const nextMail = visibleMails[nextIdx]
+            if (nextMail) void openMailOrDraft(nextMail)
+        },
+        prev_mail: () => {
+            if (!Array.isArray(visibleMails) || visibleMails.length === 0) return
+            const currentKey = selectedMail ? mailKey(selectedMail, selectedFolder) : null
+            const idx = currentKey ? visibleMails.findIndex((mail) => mailKey(mail, selectedFolder) === currentKey) : -1
+            const prevIdx = idx <= 0 ? 0 : idx - 1
+            const prevMail = visibleMails[prevIdx]
+            if (prevMail) void openMailOrDraft(prevMail)
+        },
         add_label: () => { void handleCreateLabelAction() },
         print: handlePrintMail,
         refresh: handleManualRefresh,
