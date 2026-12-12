@@ -1,7 +1,6 @@
 import { confirmDialog, promptDialog } from '../utils/dialog.js'
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import ComposeEditor from './ComposeEditor.jsx'
 import ComposeIcon from './ComposeIcon.jsx'
 import { OfficeAttachmentContents } from './OfficeAttachmentPreview.jsx'
 import { canPreviewOffice } from '../utils/officePreview.js'
@@ -16,6 +15,9 @@ import {
 } from '../utils/preSendChecks.js'
 import './ComposeView.css'
 
+// The rich editor pulls in ProseMirror; loading it on first compose keeps it
+// off the startup path.
+const ComposeEditor = lazy(() => import('./ComposeEditor.jsx'))
 const ComposeSourceEditor = lazy(() => import('./ComposeSourceEditor.jsx'))
 
 // The queue accepts 32 MiB JSON. Base64 expands attachments by roughly 4/3.
@@ -807,7 +809,7 @@ export default function ComposeView({ draft, onDraftChange, onSend, onDiscard, a
                                 value={draft?.bulkReplyOptions?.mode || 'reply'}
                                 onChange={(e) => patchBulkReplyOptions({ mode: e.target.value })}
                             >
-                                <option value="reply">Reply</option>
+                                <option value="reply">{t('Reply')}</option>
                             </select>
                         </label>
                         <label className="cv-banner__label cv-banner__checkbox">
@@ -839,15 +841,15 @@ export default function ComposeView({ draft, onDraftChange, onSend, onDiscard, a
                             label={t('To')}
                             recipients={draft?.toRecipients || []}
                             onChange={(recipients) => patchRecipients('to', recipients)}
-                            placeholder="recipient@example.com"
+                            placeholder={t('recipient@example.com')}
                             suggestions={addressSuggestions}
                             trailingActions={(
                                 <>
                                     {!draft?.showCc && (
-                                        <button type="button" className="cv-toggle-btn" onClick={() => patchDraft({ showCc: true })}>CC</button>
+                                        <button type="button" className="cv-toggle-btn" onClick={() => patchDraft({ showCc: true })}>{t('CC')}</button>
                                     )}
                                     {!draft?.showBcc && (
-                                        <button type="button" className="cv-toggle-btn" onClick={() => patchDraft({ showBcc: true })}>BCC</button>
+                                        <button type="button" className="cv-toggle-btn" onClick={() => patchDraft({ showBcc: true })}>{t('BCC')}</button>
                                     )}
                                 </>
                             )}
@@ -857,7 +859,7 @@ export default function ComposeView({ draft, onDraftChange, onSend, onDiscard, a
                                 label={t('CC')}
                                 recipients={draft?.ccRecipients || []}
                                 onChange={(recipients) => patchRecipients('cc', recipients)}
-                                placeholder="cc@example.com"
+                                placeholder={t('cc@example.com')}
                                 suggestions={addressSuggestions}
                             />
                         )}
@@ -866,7 +868,7 @@ export default function ComposeView({ draft, onDraftChange, onSend, onDiscard, a
                                 label={t('BCC')}
                                 recipients={draft?.bccRecipients || []}
                                 onChange={(recipients) => patchRecipients('bcc', recipients)}
-                                placeholder="bcc@example.com"
+                                placeholder={t('bcc@example.com')}
                                 suggestions={addressSuggestions}
                             />
                         )}
@@ -902,14 +904,16 @@ export default function ComposeView({ draft, onDraftChange, onSend, onDiscard, a
 
             <div className="cv-editor-wrap">
                 {bodyView === 'rich' ? (
-                    <ComposeEditor
-                        initialContent={richInitialContent}
-                        onChange={handleRichChange}
-                        toolbarVisible={false}
-                    />
+                    <Suspense fallback={<div className="cv-editor-loading" role="status" aria-label={t('Loading...')} />}>
+                        <ComposeEditor
+                            initialContent={richInitialContent}
+                            onChange={handleRichChange}
+                            toolbarVisible={false}
+                        />
+                    </Suspense>
                 ) : draft?.htmlMode === 'preview' ? (
                     <iframe
-                        title="compose-preview"
+                        title={t('Message preview')}
                         className="cv-preview-frame"
                         /* No `allow-scripts`, so nothing in the previewed HTML
                            can run. `allow-same-origin` only lets the app reach

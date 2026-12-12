@@ -51,7 +51,8 @@ dosyalar xchacha20-poly1305 ile mühürlenir. bu kapatılamaz. güvenmeden önce
 
 **arada bulut yok.** uygulama doğrudan kendi sağlayıcınla konuşur. telemetri yok,
 çökme raporu yok, açılacak hesap yok; sana ait hiçbir şey bizim bir sunucumuzdan
-geçmez.
+geçmez. uygulamanın kendiliğinden yaptığı tek istek, günde bir kez github'da yeni
+bir sürüm olup olmadığına bakmaktır; bunu ayarlar → genel altından kapatabilirsin.
 
 ---
 
@@ -109,7 +110,10 @@ talimatlarını izle. Windows’ta SmartScreen **Daha fazla bilgi → Yine de ç
 seçeneğini sunabilir. [Apple’ın kılavuzu](https://support.apple.com/tr-tr/102445)
 
 0.1.0’dan yükseltmek için Güvercin’den çık ve yeni paketi mevcut kurulumun
-üzerine kur. AppImage kullanıyorsan dosyayı değiştir. Güncellemeler elle kurulur.
+üzerine kur. AppImage kullanıyorsan dosyayı değiştir. Sonraki sürümler macOS,
+Windows ve AppImage'da uygulamanın içinden sunulur: Güvercin günde bir kez
+GitHub'a bakar, indirilen dosyanın imzasını doğrular ve onay verirsen kurar.
+`.deb` veya `.rpm` kullanıyorsan yeni paketi mevcut kurulumun üzerine kur.
 Linux’ta Güvercin’in şifreli postayı açması ve eski veritabanı anahtarını taşıması
 için Secret Service sağlayıcısı çalışmalı ve sistem anahtarlığı açık olmalı.
 
@@ -128,8 +132,8 @@ dinlediği sinyal — yalnızca gerçek bir unity oturumunda bulunan `libunity`
 
 **gerekenler**
 
-- node.js 20.19+, 22.12+ veya 24+ (vite 7'nin alt sınırı)
-- rust 1.96+
+- node.js 20.19+, 22.12+ veya 24+ (vite 8'in alt sınırı)
+- rust 1.92+
 - bir c araç zinciri — sqlcipher kaynaktan derleniyor
 - macos: xcode command line tools
 - windows: msvc build tools ve webview2 çalışma zamanı
@@ -164,6 +168,7 @@ rust arka ucu, ön yüzde sıcak yeniden yükleme.
 | | komut | nereden |
 | --- | --- | --- |
 | sadece ön yüz, tarayıcıda | `npm run dev` | kök |
+| tarayıcı demosu (sahte arka uç) | `npm run dev:demo` / `npm run build:demo` | kök |
 | lint | `npm run lint` | kök veya `frontend/` |
 | ön yüz testleri | `npm test` | kök veya `frontend/` |
 | arka uç testleri | `cargo test` | `rust-backend/` |
@@ -191,6 +196,20 @@ ingilizce — diğer 63'ü dil başına indirilir — ve ayar ekranları, ayrıl
 pencereler, takvim/kişiler/görevler bölümleri ile pdf dışa aktarma yolu istendiğinde
 yüklenir. yeni bir ekran eklerken bunu koru: ilk boyama gerçekten gerektirmiyorsa
 `lazy()` kullan.
+
+### tarayıcı demosu
+
+[try.guvercin.email](https://try.guvercin.email), bu ön yüzün `vite --mode demo`
+ile derlenmiş hâlidir. bu modda [vite.config.js](frontend/vite.config.js) her
+`@tauri-apps/*` içe aktarımını [src/demo/tauri](frontend/src/demo/tauri) altındaki
+tarayıcı karşılığına yönlendirir, `main.jsx` de [src/demo/server.js](frontend/src/demo/server.js)
+dosyasını `window.fetch` önüne kurar; api istekleri bellekteki örnek veriden
+yanıtlanır ve sekmeden hiçbir şey çıkmaz. masaüstü derlemesi aynı kancaları hiçbir
+şey yapmayan [src/demo/desktop.js](frontend/src/demo/desktop.js) dosyasına bağlar,
+yani demonun hiçbir parçası uygulamaya girmez. ci demoyu her gönderimde derler; bir
+arka uç rotasının biçimi değişirse `server.js` içindeki sahte rotayı da güncelle.
+[guvercin-try](https://github.com/guvercin-email/guvercin-try) deposu yalnızca bu
+deponun demosunu derleyip yayımlayan iş akışını tutar.
 
 ---
 

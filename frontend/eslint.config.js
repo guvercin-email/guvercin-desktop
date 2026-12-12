@@ -5,7 +5,7 @@ import reactRefresh from 'eslint-plugin-react-refresh'
 import { defineConfig, globalIgnores } from 'eslint/config'
 
 export default defineConfig([
-  globalIgnores(['dist', 'src-tauri/target/**', 'src-tauri/gen/**', 'src-tauri/.tauri/**']),
+  globalIgnores(['dist', 'dist-demo', 'src-tauri/target/**', 'src-tauri/gen/**', 'src-tauri/.tauri/**']),
   {
     files: ['**/*.{js,jsx}'],
     extends: [
@@ -49,6 +49,11 @@ export default defineConfig([
       ],
       'react-refresh/only-export-components': 'off',
       'react-hooks/set-state-in-effect': 'off',
+      // These two report what would stop the React Compiler from optimising a
+      // component. The app does not use the compiler, and reading refs from
+      // handlers created during render is how much of it is written.
+      'react-hooks/refs': 'off',
+      'react-hooks/preserve-manual-memoization': 'off',
     },
   },
   {

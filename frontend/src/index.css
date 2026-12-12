@@ -1,5 +1,10 @@
 
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
+/* Inter ships with the app (SIL OFL, via @fontsource/inter) instead of being
+   fetched from Google Fonts, so starting guvercin contacts no third party. */
+@import '@fontsource/inter/400.css';
+@import '@fontsource/inter/500.css';
+@import '@fontsource/inter/600.css';
+@import '@fontsource/inter/700.css';
 @import url('./fonts.css');
 
 *,

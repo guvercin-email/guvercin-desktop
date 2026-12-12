@@ -695,9 +695,7 @@ pub async fn get_mail_raw(
     .flatten();
 
     if let Some(raw_bytes) = raw {
-        let escaped = file_name.replace('"', "\\\"");
-        let encoded = percent_encode_filename(&file_name);
-        let disposition = format!("attachment; filename=\"{escaped}\"; filename*=UTF-8''{encoded}");
+        let disposition = crate::http_headers::attachment_disposition(&file_name);
         return Response::builder()
             .status(StatusCode::OK)
             .header(CONTENT_TYPE, "application/vnd.ms-outlook")
@@ -803,13 +801,10 @@ pub async fn download_attachment(
         if let Some((info, data)) =
             imap_session::find_attachment_bytes(&raw_bytes, attachment_index)
         {
-            let escaped = info.filename.replace('"', "\\\"");
-            let encoded = percent_encode_filename(&info.filename);
-            let disposition =
-                format!("attachment; filename=\"{escaped}\"; filename*=UTF-8''{encoded}");
+            let disposition = crate::http_headers::attachment_disposition(&info.filename);
             let response = Response::builder()
                 .status(StatusCode::OK)
-                .header(CONTENT_TYPE, info.content_type)
+                .header(CONTENT_TYPE, crate::http_headers::safe_content_type(&info.content_type))
                 .header(CONTENT_LENGTH, data.len().to_string())
                 .header(CONTENT_DISPOSITION, disposition)
                 .body(Body::from(data))
@@ -847,17 +842,6 @@ pub async fn disconnect_imap(
     .ok();
 
     (StatusCode::OK, Json(json!({"status": "disconnected"}))).into_response()
-}
-
-fn percent_encode_filename(input: &str) -> String {
-    input
-        .as_bytes()
-        .iter()
-        .map(|&b| match b {
-            0x21..=0x7e if b != b'%' && b != b'"' && b != b'\\' => (b as char).to_string(),
-            _ => format!("%{:02X}", b),
-        })
-        .collect()
 }
 
 #[cfg(test)]

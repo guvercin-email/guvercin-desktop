@@ -1260,12 +1260,10 @@ pub async fn download_local_attachment(
     };
 
     if let Some((info, data)) = imap_session::find_attachment_bytes(&raw, attachment_index) {
-        let escaped = info.filename.replace('"', "\\\"");
-        let encoded = percent_encode_filename(&info.filename);
-        let disposition = format!("attachment; filename=\"{escaped}\"; filename*=UTF-8''{encoded}");
+        let disposition = crate::http_headers::attachment_disposition(&info.filename);
         return Response::builder()
             .status(StatusCode::OK)
-            .header(CONTENT_TYPE, info.content_type)
+            .header(CONTENT_TYPE, crate::http_headers::safe_content_type(&info.content_type))
             .header(CONTENT_LENGTH, data.len().to_string())
             .header(CONTENT_DISPOSITION, disposition)
             .body(Body::from(data))
@@ -1339,9 +1337,7 @@ pub async fn get_local_mail_raw(
     } else {
         format!("{uid}.msg")
     };
-    let escaped = file_name.replace('"', "\\\"");
-    let encoded = percent_encode_filename(&file_name);
-    let disposition = format!("attachment; filename=\"{escaped}\"; filename*=UTF-8''{encoded}");
+    let disposition = crate::http_headers::attachment_disposition(&file_name);
 
     Response::builder()
         .status(StatusCode::OK)

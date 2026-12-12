@@ -19,14 +19,14 @@
         "minWidth": 850,
         "minHeight": 600,
         "resizable": true,
-        "devtools": false,
+        "devtools": true,
         "fullscreen": false,
         "maximized": false
       }
     ],
     "security": {
-      "csp": "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self' ipc: http://ipc.localhost https://ipc.localhost http://127.0.0.1:*; img-src 'self' data: blob:; font-src 'self' data:; media-src 'self' data: blob:; frame-src 'self' blob:; worker-src 'self' blob:; base-uri 'none'; form-action 'none'; object-src 'none'; frame-ancestors 'none'",
-      "devCsp": "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self' ipc: http://ipc.localhost https://ipc.localhost http://127.0.0.1:* ws://127.0.0.1:5173; img-src 'self' data: blob:; font-src 'self' data:; media-src 'self' data: blob:; frame-src 'self' blob:; worker-src 'self' blob:; base-uri 'none'; form-action 'none'; object-src 'none'; frame-ancestors 'none'"
+      "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: http: https:; font-src 'self' data:; connect-src 'self' ipc: http://ipc.localhost http://127.0.0.1:*; frame-src 'self' blob: data: http://127.0.0.1:*; worker-src 'self' blob:; media-src 'self' blob: data: http://127.0.0.1:*; object-src 'none'; base-uri 'self'; form-action 'none'",
+      "devCsp": null
     }
   },
   "plugins": {
@@ -37,11 +37,19 @@
           "guvercin"
         ]
       }
+    },
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDgzQTNFMjlCQ0Y0MTRFMEIKUldRTFRrSFBtK0tqZzJmQ1VQZFAzSHN3aEhHMG9BUHI1NVpNS0FFQkZJWnlGNHFyYnRJZHRETU4K",
+      "endpoints": [
+        "https://github.com/guvercin-email/guvercin-desktop/releases/latest/download/latest.json"
+      ],
+      "windows": {
+        "installMode": "passive"
+      }
     }
   },
   "bundle": {
     "active": true,
-    "createUpdaterArtifacts": false,
     "targets": [
       "app",
       "nsis",

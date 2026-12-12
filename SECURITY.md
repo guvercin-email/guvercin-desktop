@@ -40,7 +40,9 @@ about the current code, not an aspiration.
   untouched. The default is per-message prompting; Settings → Remote Images
   can make it always-load or never-load.
 - Local network exposure. The HTTP API binds `127.0.0.1:0` and is an in-process
-  boundary, not a service. Nothing listens on an external interface.
+  boundary, not a service. Nothing listens on an external interface. Every
+  request must carry the per-launch API token, and CORS admits only the app's
+  own origins.
 
 **Not covered — read this before trusting the encryption claim.**
 
@@ -59,15 +61,18 @@ about the current code, not an aspiration.
   machine directly — there is no relay. The `proxy-image` endpoint exists but
   is used only by the PDF/print export, and it would not help anyway: it runs
   on the same machine.
-- **Mail HTML is filtered by a denylist, in an iframe that is not a real
-  sandbox.** The reading pane iframe carries
-  `sandbox="allow-same-origin allow-scripts"`, a combination that grants no
-  meaningful isolation — `allow-scripts` is present because the parent needs
-  to attach listeners inside the frame. Safety therefore rests entirely on the
-  hand-written filter described above, which removes known-dangerous elements
-  and attributes rather than allowing only known-safe ones. A gap in that
-  filter means script execution in the app's origin. This is the highest-value
-  place to look for a bug, and reports here are especially welcome.
+- **Mail HTML is filtered by a denylist.** The filter described above removes
+  known-dangerous elements and attributes rather than allowing only known-safe
+  ones. Two layers sit behind it: the reading-pane iframes carry
+  `sandbox="allow-same-origin"` without `allow-scripts`, so script in a message
+  does not run even if it gets past the filter, and the webview enforces a
+  Content Security Policy (`frontend/src-tauri/tauri.conf.json`) that allows
+  scripts only from the app bundle and API requests only to the loopback
+  backend. `allow-same-origin` is what lets the parent attach its link and
+  resize listeners inside the frame, so the frame shares the app's origin; a
+  gap in the filter that also defeated the sandbox and the CSP would mean
+  script execution in that origin. This is the highest-value place to look
+  for a bug, and reports here are especially welcome.
 - Deleting the OS master-key credential destroys access to the encrypted databases.
   Recovery requires a backed-up copy of the key.
 

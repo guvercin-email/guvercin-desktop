@@ -50,7 +50,8 @@ before you rely on it.
 
 **no cloud in the middle.** the app talks straight to your provider. no telemetry,
 no crash reporting, no account to create, nothing of yours passes through a server
-of ours.
+of ours. the only request the app makes on its own is a once-a-day look at
+github for a newer release, which you can switch off in settings → general.
 
 ---
 
@@ -108,7 +109,10 @@ downloaded from the official release, follow Apple’s instructions for
 may offer **More info → Run anyway**. [Apple’s guide](https://support.apple.com/en-us/102445)
 
 to upgrade from 0.1.0, quit guvercin and install the new package over the old
-one. for an AppImage, replace the file. updates are installed manually. on Linux,
+one. for an AppImage, replace the file. later releases are offered inside the
+app on macos, windows and the appimage: guvercin checks github once a day,
+verifies the download's signature and installs it on request. with the `.deb` or
+`.rpm`, install the new package over the old one. on Linux,
 keep a Secret Service provider running and the keyring unlocked so guvercin
 can open encrypted mail and migrate the old database key.
 
@@ -126,8 +130,8 @@ listen for — rather than through `libunity`, which only a real unity session h
 
 **prerequisites**
 
-- node.js 20.19+, 22.12+ or 24+ (vite 7's floor)
-- rust 1.96+
+- node.js 20.19+, 22.12+ or 24+ (vite 8’s floor)
+- rust 1.92+
 - a c toolchain — sqlcipher is compiled from source
 - macos: xcode command line tools
 - windows: msvc build tools and the webview2 runtime
@@ -148,19 +152,6 @@ npm run app:build
 
 installers land in `frontend/src-tauri/target/release/bundle/`.
 
-For tagged releases, GitHub Actions attaches `SHA256SUMS.txt` alongside the installers.
-The workflow accepts these optional signing settings:
-
-| Repository variable | Required configuration |
-| --- | --- |
-| `MACOS_SIGNING=true` | Developer ID Application certificate in `APPLE_CERTIFICATE` and `APPLE_CERTIFICATE_PASSWORD`. Set `APPLE_SIGNING_IDENTITY` and `APPLE_TEAM_ID` as variables, and `APPLE_ID` and the app-specific `APPLE_PASSWORD` as secrets for notarization. |
-| `WINDOWS_SIGNING=true` | Authenticode certificate in `WINDOWS_CERTIFICATE`, a base64-encoded PFX, and `WINDOWS_CERTIFICATE_PASSWORD`. |
-| `UPDATER_SIGNING=true` | Tauri key pair with `UPDATER_PUBLIC_KEY` and an HTTPS `UPDATER_ENDPOINT` as variables. Set `TAURI_SIGNING_PRIVATE_KEY` and its password, if applicable, as secrets. |
-
-Updater signing prepares artifacts and signatures. Automatic updates also require
-the Tauri updater plugin in the app and a hosted update manifest for each supported
-platform and architecture.
-
 ---
 
 ## development
@@ -175,6 +166,7 @@ process, hot reload on the frontend.
 | | command | from |
 | --- | --- | --- |
 | frontend only, in a browser | `npm run dev` | root |
+| browser demo (mock backend) | `npm run dev:demo` / `npm run build:demo` | root |
 | lint | `npm run lint` | root or `frontend/` |
 | frontend tests | `npm test` | root or `frontend/` |
 | backend tests | `cargo test` | `rust-backend/` |
@@ -201,6 +193,21 @@ locale bundled — the other 63 are fetched per language — and the settings sc
 the detached windows, the calendar/contacts/tasks sections and the pdf export path
 are all loaded on demand. keep it that way when adding a screen: reach for
 `lazy()` unless the first paint genuinely needs it.
+
+### the browser demo
+
+[try.guvercin.email](https://try.guvercin.email) is this same frontend built with
+`vite --mode demo`. in that mode [vite.config.js](frontend/vite.config.js) points
+every `@tauri-apps/*` import at a browser stand-in in
+[src/demo/tauri](frontend/src/demo/tauri), and `main.jsx` installs
+[src/demo/server.js](frontend/src/demo/server.js) in front of `window.fetch`, so
+api requests are answered from an in-memory dataset and nothing leaves the tab.
+the desktop build resolves the same hooks to [src/demo/desktop.js](frontend/src/demo/desktop.js),
+which does nothing, so none of the demo ships in the app. ci builds the demo on
+every push; when a backend route changes shape, update the mock in `server.js`
+with it. the
+[guvercin-try](https://github.com/guvercin-email/guvercin-try) repository only
+holds the workflow that builds this repository's demo and publishes it.
 
 ---
 

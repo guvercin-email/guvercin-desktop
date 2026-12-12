@@ -609,10 +609,9 @@ export default function ContactsSection({ accountId, toolbarStyle = 'icon_text_s
         <aside className="cs-list-pane">
           <div className="cs-count">{loading ? t('Loading…') : t('{{n}} contacts', { n: contacts.length })}</div>
 
-          <label className="cs-count">
+          <label className="cs-count cs-sort">
             {t('Sort contacts')}
-            {' '}
-            <select value={sortOrder} onChange={(e) => {
+            <select className="cs-select cs-sort-select" value={sortOrder} onChange={(e) => {
               localStorage.setItem('contacts_sort_order', e.target.value)
               setSortOrder(e.target.value)
             }}>
@@ -1148,6 +1147,7 @@ function NewListInline({ placeholder, onAdd, addLabel }) {
 }
 
 function MultiField({ title, keyName, list, labels, labelText, placeholder, type, addLabel, onAdd, onChange, onRemove }) {
+    const { t } = useTranslation()
   return (
     <div className="cs-form-section">
       <div className="cs-form-section-title">{title}</div>
@@ -1157,7 +1157,7 @@ function MultiField({ title, keyName, list, labels, labelText, placeholder, type
             {labels.map((l) => <option key={l} value={l}>{labelText(l)}</option>)}
           </select>
           <input className="cs-input" type={type} placeholder={placeholder} value={item.value} onChange={(e) => onChange(keyName, idx, 'value', e.target.value)} />
-          <button className="cs-icon-btn" title="Remove" onClick={() => onRemove(keyName, idx)}>✕</button>
+          <button className="cs-icon-btn" title={t('Remove')} onClick={() => onRemove(keyName, idx)}>✕</button>
         </div>
       ))}
       <button className="cs-add-btn" onClick={onAdd}>＋ {addLabel}</button>
@@ -1175,7 +1175,7 @@ function AddressList({ t, list, labels, labelText, onAdd, onRemove, onChange }) 
             <select className="cs-select" value={a.label} onChange={(e) => onChange(idx, 'label', e.target.value)}>
               {labels.map((l) => <option key={l} value={l}>{labelText(l)}</option>)}
             </select>
-            <button className="cs-icon-btn" title="Remove" onClick={() => onRemove(idx)}>✕</button>
+            <button className="cs-icon-btn" title={t('Remove')} onClick={() => onRemove(idx)}>✕</button>
           </div>
           <input className="cs-input" placeholder={t('Street address')} value={a.street} onChange={(e) => onChange(idx, 'street', e.target.value)} />
           <div className="cs-address-grid">

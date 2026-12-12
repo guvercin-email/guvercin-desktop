@@ -1005,12 +1005,12 @@ function CalDavSettings({ t, accountId, onClose, onChanged, pushToast }) {
           </p>
           <label className="cal-caldav-field">
             <span>{t('Server URL')}</span>
-            <input className="cal-input" type="url" inputMode="url" autoFocus placeholder="https://caldav.example.com/"
+            <input className="cal-input" type="url" inputMode="url" autoFocus placeholder={t('https://caldav.example.com/')}
               value={url} onChange={(e) => setUrl(e.target.value)} />
           </label>
           <label className="cal-caldav-field">
             <span>{t('Username')}</span>
-            <input className="cal-input" type="text" autoComplete="username" placeholder="you@example.com"
+            <input className="cal-input" type="text" autoComplete="username" placeholder={t('you@example.com')}
               value={username} onChange={(e) => setUsername(e.target.value)} />
           </label>
           <label className="cal-caldav-field">
@@ -1383,23 +1383,23 @@ function EventDetail({ inst, locale, t, onClose, onEdit, onDelete, onEmail, onNe
         <div className="cal-detail-head" style={{ borderColor: eventColor(inst) }}>
           <span className="cal-detail-dot" style={{ background: eventColor(inst) }} />
           <h3>{card.title || t('(untitled event)')}</h3>
-          <button className="cal-detail-close" onClick={onClose} title={t('Close')}><img src="/img/icons/close.svg" className="svg-icon-inline" /></button>
+          <button className="cal-detail-close" onClick={onClose} title={t('Close')}><img alt="" src="/img/icons/close.svg" className="svg-icon-inline" /></button>
         </div>
         <div className="cal-detail-body">
-          <div className="cal-detail-row"><span className="cal-detail-ic"><img src="/img/icons/clock.svg" className="svg-icon-inline" /></span><span>{dateText}{card.allDay ? ` · ${t('All day')}` : ''}</span></div>
-          {inst.isRecurring && <div className="cal-detail-row"><span className="cal-detail-ic"><img src="/img/icons/reload.svg" className="svg-icon-inline" /></span><span>{t('Repeating event')}</span></div>}
-          {inst.calendarName && <div className="cal-detail-row"><span className="cal-detail-ic"><img src="/img/icons/folder.svg" className="svg-icon-inline" /></span><span>{inst.calendarName}</span></div>}
-          {card.location && <div className="cal-detail-row"><span className="cal-detail-ic"><img src="/img/icons/location.svg" className="svg-icon-inline" /></span><span>{card.location}</span></div>}
-          {card.description && <div className="cal-detail-row"><span className="cal-detail-ic"><img src="/img/icons/note.svg" className="svg-icon-inline" /></span><span className="cal-detail-desc">{card.description}</span></div>}
+          <div className="cal-detail-row"><span className="cal-detail-ic"><img alt="" src="/img/icons/clock.svg" className="svg-icon-inline" /></span><span>{dateText}{card.allDay ? ` · ${t('All day')}` : ''}</span></div>
+          {inst.isRecurring && <div className="cal-detail-row"><span className="cal-detail-ic"><img alt="" src="/img/icons/reload.svg" className="svg-icon-inline" /></span><span>{t('Repeating event')}</span></div>}
+          {inst.calendarName && <div className="cal-detail-row"><span className="cal-detail-ic"><img alt="" src="/img/icons/folder.svg" className="svg-icon-inline" /></span><span>{inst.calendarName}</span></div>}
+          {card.location && <div className="cal-detail-row"><span className="cal-detail-ic"><img alt="" src="/img/icons/location.svg" className="svg-icon-inline" /></span><span>{card.location}</span></div>}
+          {card.description && <div className="cal-detail-row"><span className="cal-detail-ic"><img alt="" src="/img/icons/note.svg" className="svg-icon-inline" /></span><span className="cal-detail-desc">{card.description}</span></div>}
           {attendees.length > 0 && (
-            <div className="cal-detail-row"><span className="cal-detail-ic"><img src="/img/icons/contacts.svg" className="svg-icon-inline" /></span>
+            <div className="cal-detail-row"><span className="cal-detail-ic"><img alt="" src="/img/icons/contacts.svg" className="svg-icon-inline" /></span>
               <span className="cal-detail-attendees">
                 {attendees.map((a, i) => <span key={i} className="cal-detail-att">{a.name || a.email}</span>)}
               </span>
             </div>
           )}
           {(card.reminders || []).length > 0 && (
-            <div className="cal-detail-row"><span className="cal-detail-ic"><img src="/img/icons/notification.svg" className="svg-icon-inline" /></span>
+            <div className="cal-detail-row"><span className="cal-detail-ic"><img alt="" src="/img/icons/notification.svg" className="svg-icon-inline" /></span>
               <span>{card.reminders.map((m) => reminderLabel(m, t)).join(', ')}</span>
             </div>
           )}
@@ -1719,10 +1719,11 @@ function InlineNameInput({ initial = '', placeholder, onSubmit, onCancel }) {
 }
 
 function ColorDot({ color, onPick }) {
+  const { t } = useTranslation()
   const [open, setOpen] = useState(false)
   return (
     <span className="cal-colordot-wrap" onClick={(e) => e.preventDefault()}>
-      <button type="button" className="cal-colordot" style={{ background: color }} onClick={(e) => { e.preventDefault(); setOpen((o) => !o) }} />
+      <button type="button" className="cal-colordot" style={{ background: color }} aria-label={t('Change color')} title={t('Change color')} aria-expanded={open} onClick={(e) => { e.preventDefault(); setOpen((o) => !o) }} />
       {open && (
         <span className="cal-colorpop" onMouseLeave={() => setOpen(false)}>
           {CALENDAR_COLORS.map((c) => (

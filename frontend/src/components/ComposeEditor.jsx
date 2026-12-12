@@ -729,14 +729,14 @@ export default function ComposeEditor({
                 {/* Font family */}
                 <div className="ce-toolbar-group">
                     <select value={currentFontFamily} onChange={handleFontFamily} title={t('Font Family')}>
-                        <option value="sans-serif">Sans Serif</option>
-                        <option value="Arial, sans-serif">Arial</option>
-                        <option value="'Aptos', sans-serif">Aptos</option>
-                        <option value="'Georgia', serif">Georgia</option>
-                        <option value="'Times New Roman', serif">Times New Roman</option>
-                        <option value="'Courier New', monospace">Courier New</option>
-                        <option value="'Verdana', sans-serif">Verdana</option>
-                        <option value="'Trebuchet MS', sans-serif">Trebuchet MS</option>
+                        <option value="sans-serif">{t('Sans Serif')}</option>
+                        <option value="Arial, sans-serif">{t('Arial')}</option>
+                        <option value="'Aptos', sans-serif">{t('Aptos')}</option>
+                        <option value="'Georgia', serif">{t('Georgia')}</option>
+                        <option value="'Times New Roman', serif">{t('Times New Roman')}</option>
+                        <option value="'Courier New', monospace">{t('Courier New')}</option>
+                        <option value="'Verdana', sans-serif">{t('Verdana')}</option>
+                        <option value="'Trebuchet MS', sans-serif">{t('Trebuchet MS')}</option>
                     </select>
                 </div>
 
@@ -886,7 +886,7 @@ export default function ComposeEditor({
                         <div className="ce-link-dialog">
                             <input
                                 type="url"
-                                placeholder="https://example.com"
+                                placeholder={t('https://example.com')}
                                 value={linkUrl}
                                 onChange={(e) => setLinkUrl(e.target.value)}
                                 onKeyDown={(e) => e.key === 'Enter' && handleInsertLink()}

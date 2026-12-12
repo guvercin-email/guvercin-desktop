@@ -10,7 +10,10 @@ export const BUILTIN_THEMES = ['light', 'dark']
 
 export function getStoredThemePreference() {
   const mode = localStorage.getItem(THEME_MODE_KEY) || 'manual'
-  const name = localStorage.getItem(THEME_NAME_KEY) || 'light'
+  // The browser demo opens in dark; the desktop app defaults to light. Picking a
+  // theme in Settings writes the key, so it overrides either default.
+  const name = localStorage.getItem(THEME_NAME_KEY)
+    || (import.meta.env?.MODE === 'demo' ? 'dark' : 'light')
   return { mode, name }
 }
 

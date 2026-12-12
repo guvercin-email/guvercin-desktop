@@ -623,3 +623,53 @@
   padding: 0.25rem 0.5rem;
   white-space: pre-wrap;
 }
+
+/* Template and signature pickers, and the send options beside the Send
+   button: native controls, dressed to match the rest of the composer. */
+.cv-snippets select,
+.cv-snippets button,
+.cv-actions select,
+.cv-actions input[type="datetime-local"] {
+    min-height: 28px;
+    padding: 4px 10px;
+    border: 1px solid var(--c-border-1, #d7dde8);
+    border-radius: 6px;
+    background: var(--c-surface-2, #fff);
+    color: var(--c-text-1, #1f2937);
+    font: inherit;
+    font-size: 12px;
+    color-scheme: light dark;
+}
+
+.cv-snippets button {
+    cursor: pointer;
+    transition: background 0.15s;
+}
+
+.cv-snippets button:hover {
+    background: var(--c-surface-3, #e8e8e8);
+}
+
+.cv-actions {
+    flex-wrap: wrap;
+}
+
+.cv-actions label {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--c-text-2, #666);
+    font-size: 12px;
+    white-space: nowrap;
+}
+
+.cv-actions input[type="checkbox"] {
+    margin: 0;
+    accent-color: var(--c-primary, #3b82f6);
+}
+
+.cv-actions .cv-send-btn {
+    margin-left: auto;
+}
+
+.cv-editor-loading { flex: 1; min-height: 200px; }

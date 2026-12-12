@@ -57,6 +57,9 @@ export async function setAsDefaultMailClient() {
 
 // Whether the first-launch prompt has already been shown (and answered) once.
 export function hasShownDefaultPrompt() {
+  // A web page cannot become the OS mail handler, so the browser demo treats
+  // the prompt as already answered and never asks.
+  if (import.meta.env?.MODE === 'demo') return true
   try {
     return localStorage.getItem(PROMPT_FLAG) === '1'
   } catch {

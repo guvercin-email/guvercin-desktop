@@ -1,0 +1,46 @@
+.update-banner {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 16px;
+  background: var(--c-surface-2);
+  border-bottom: 1px solid var(--c-border-1);
+  color: var(--c-text-1);
+  font-size: 13px;
+}
+
+.update-banner__actions {
+  display: flex;
+  gap: 8px;
+  flex: none;
+}
+
+.update-banner__primary,
+.update-banner__secondary {
+  padding: 5px 12px;
+  border-radius: 6px;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.update-banner__primary {
+  border: none;
+  background: var(--c-primary, #3b82f6);
+  color: var(--c-primary-contrast, #fff);
+  font-weight: 600;
+}
+
+.update-banner__secondary {
+  border: 1px solid var(--c-border-1);
+  background: transparent;
+  color: var(--c-text-2);
+}
+
+.update-banner__primary:disabled,
+.update-banner__secondary:disabled {
+  opacity: 0.6;
+  cursor: default;
+}

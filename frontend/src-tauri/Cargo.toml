@@ -6,7 +6,7 @@ authors = ["Hidayet Erdem"]
 license = "Apache-2.0 WITH Commons-Clause"
 repository = "https://github.com/guvercin-email/guvercin-desktop"
 edition = "2021"
-rust-version = "1.96"
+rust-version = "1.92"
 
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
 
@@ -15,32 +15,36 @@ name = "app_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]
-tauri-build = { version = "2.5.4", features = [] }
+tauri-build = { version = "2.8.0", features = [] }
 
 [dependencies]
 serde_json = "1.0"
 serde = { version = "1.0", features = ["derive"] }
 log = "0.4"
-tauri = { version = "2.10.0", features = ["tray-icon", "image-png"] }
+tauri = { version = "2.13.0", features = ["tray-icon", "image-png"] }
 tauri-plugin-log = "2"
 tauri-plugin-notification = "2"
 tokio = { version = "1.37", features = ["full", "rt-multi-thread"] }
 rust-backend = { path = "../../rust-backend" }
 tauri-plugin-dialog = "2.6.0"
+tauri-plugin-process = "2"
 # Must match rust-backend: both link the same libsqlite3-sys, and a feature
 # mismatch would silently pick one build for the whole graph.
-libsqlite3-sys = { version = "0.30.1", features = ["bundled-sqlcipher-vendored-openssl"] }
+libsqlite3-sys = { version = "0.27", features = ["bundled-sqlcipher-vendored-openssl"] }
 open = "5.3.2"
 arboard = "3.4.0"
 tauri-plugin-deep-link = "2"
-base64 = "0.22"
-tempfile = "3"
+base64 = "0.23"
 
 [target.'cfg(any(target_os = "windows", target_os = "linux"))'.dependencies]
 tauri-plugin-single-instance = { version = "2", features = ["deep-link"] }
 
+# In-app updates. Mobile targets have no updater, so it is desktop-only.
+[target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
+tauri-plugin-updater = "2"
+
 [target.'cfg(any(target_os = "linux", target_os = "dragonfly", target_os = "freebsd", target_os = "netbsd", target_os = "openbsd"))'.dependencies]
-webkit2gtk = "2.0.2"
+webkit2gtk = "3"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 core-foundation = "0.10"
@@ -48,4 +52,4 @@ core-foundation = "0.10"
 [target.'cfg(target_os = "windows")'.dependencies]
 # Mail-client capabilities, the Explorer context-menu verb and the installer's
 # uninstall entry all live in the registry (HKCU only — no elevation).
-winreg = "0.52"
+winreg = "0.56"
