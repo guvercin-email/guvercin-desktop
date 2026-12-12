@@ -20,6 +20,7 @@ mod keystore;
 pub mod mail_auth;
 mod mail_models;
 mod mail_routes;
+pub mod mbox;
 mod models;
 mod oauth;
 mod oauth_routes;
