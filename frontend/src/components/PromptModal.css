@@ -1,0 +1,61 @@
+.prompt-modal {
+  width: min(420px, calc(100vw - 32px));
+  max-height: calc(100vh - 32px);
+  margin: auto;
+  padding: 20px;
+  border: 1px solid var(--c-border-1);
+  border-radius: 12px;
+  background: var(--c-surface-2);
+  color: var(--c-text-1);
+  box-shadow: 0 22px 46px var(--shadow-color-6);
+}
+
+.prompt-modal::backdrop {
+  background: rgb(0 0 0 / 45%);
+}
+
+.prompt-modal form {
+  display: grid;
+  gap: 14px;
+}
+
+.prompt-modal label {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.prompt-modal input,
+.prompt-modal button {
+  font: inherit;
+  border: 1px solid var(--c-border-1);
+  border-radius: 6px;
+  padding: 8px 12px;
+  background: var(--c-surface-1);
+  color: inherit;
+}
+
+.prompt-modal input {
+  width: 100%;
+}
+
+.prompt-modal input:focus-visible,
+.prompt-modal button:focus-visible {
+  outline: 2px solid var(--c-primary);
+  outline-offset: 2px;
+}
+
+.prompt-modal__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.prompt-modal button {
+  cursor: pointer;
+}
+
+.prompt-modal button[type='submit'] {
+  background: var(--c-primary);
+  color: var(--c-primary-contrast);
+  border-color: var(--c-primary);
+}

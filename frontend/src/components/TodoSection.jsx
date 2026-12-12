@@ -1,3 +1,4 @@
+import { confirmDialog } from '../utils/dialog.js'
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { isRtlLanguage } from '../i18n.js'
@@ -379,7 +380,7 @@ export default function TodoSection({ accountId, toolbarStyle = 'icon_text_small
   const handleDelete = useCallback(async (rec) => {
     const id = rec ? rec.id : draftId
     if (!id) return
-    if (rec && !window.confirm(t('Delete this task?'))) return
+    if (rec && !await confirmDialog(t('Delete this task?'))) return
     try {
       await deleteTask(accountId, id)
       setDraft(null); setDraftId(null)
@@ -419,7 +420,7 @@ export default function TodoSection({ accountId, toolbarStyle = 'icon_text_small
 
   const handleClearCompleted = useCallback(async () => {
     if (!completed.length) return
-    if (!window.confirm(t('Remove all completed tasks here?'))) return
+    if (!await confirmDialog(t('Remove all completed tasks here?'))) return
     try {
       await clearCompleted(accountId, view.kind === 'list' ? view.listId : null)
       await refreshAll()
@@ -462,7 +463,7 @@ export default function TodoSection({ accountId, toolbarStyle = 'icon_text_small
   }, [accountId, pushToast, reloadLists])
 
   const handleDeleteList = useCallback(async (list) => {
-    if (!window.confirm(t('Delete the list “{{name}}” and all its tasks?', { name: list.name }))) return
+    if (!await confirmDialog(t('Delete the list “{{name}}” and all its tasks?', { name: list.name }))) return
     try {
       await deleteTaskList(accountId, list.listId)
       if (view.kind === 'list' && view.listId === list.listId) setView({ kind: 'all', listId: null })

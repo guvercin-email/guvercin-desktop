@@ -1,3 +1,4 @@
+import { confirmDialog } from '../utils/dialog.js'
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import CalendarSharing from './CalendarSharing.jsx'
@@ -450,7 +451,7 @@ export default function CalendarSection({ accountId, toolbarStyle = 'icon_text_s
     const msg = occurrenceOnly ? t('Delete only this occurrence?') : target.isRecurring
       ? t('Delete the whole repeating series “{{title}}”?', { title: target.card.title || t('(untitled event)') })
       : t('Delete this event?')
-    if (!window.confirm(msg)) return
+    if (!await confirmDialog(msg)) return
     try {
       if (occurrenceOnly) {
         await changeEventOccurrence(accountId, target.id, Number(target.instanceKey.split('@').at(-1)))
@@ -641,7 +642,7 @@ export default function CalendarSection({ accountId, toolbarStyle = 'icon_text_s
   }, [accountId, refreshAll, pushToast])
 
   const handleDeleteCal = useCallback(async (cal) => {
-    if (!window.confirm(t('Delete the calendar “{{name}}” and all its events?', { name: cal.name }))) return
+    if (!await confirmDialog(t('Delete the calendar “{{name}}” and all its events?', { name: cal.name }))) return
     try {
       await deleteCalendar(accountId, cal.calendarId)
       await refreshAll()

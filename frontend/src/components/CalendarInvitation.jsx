@@ -1,3 +1,4 @@
+import { confirmDialog } from '../utils/dialog.js'
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { apiFetch } from '../utils/api.js'
@@ -48,7 +49,7 @@ export default function CalendarInvitation({ attachment, href, accountId, email 
     const answer = async (invitation, index, choice, label) => {
         const id = JSON.stringify([accountId, invitation.uid, invitation.recurrence?.value, invitation.sequence, index])
         if (status[id] === 'sending' || status[id] === 'queued') return
-        if (!window.confirm(t('Send your calendar response to {{email}}?', { email: invitation.organizer }))) return
+        if (!await confirmDialog(t('Send your calendar response to {{email}}?', { email: invitation.organizer }))) return
         setStatus((previous) => ({ ...previous, [id]: 'sending' }))
         try {
             const response = await apiFetch(`/api/offline/${accountId}/actions`, {

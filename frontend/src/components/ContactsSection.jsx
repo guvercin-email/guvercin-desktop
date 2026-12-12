@@ -1,3 +1,4 @@
+import { confirmDialog } from '../utils/dialog.js'
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { requestNewCompose } from '../utils/mailtoInbox.js'
@@ -281,7 +282,7 @@ export default function ContactsSection({ accountId, toolbarStyle = 'icon_text_s
   const handleDelete = useCallback(async (rec) => {
     const target = rec || selected
     if (!target) return
-    if (!window.confirm(t('Delete this contact?'))) return
+    if (!await confirmDialog(t('Delete this contact?'))) return
     try {
       await deleteContact(accountId, target.id)
       if (selectedId === target.id) { setSelectedId(null); setMode('view') }
@@ -471,7 +472,7 @@ export default function ContactsSection({ accountId, toolbarStyle = 'icon_text_s
   }, [accountId, refreshAll, pushToast])
 
   const handleDeleteList = useCallback(async (list) => {
-    if (!window.confirm(t('Delete the list “{{name}}”? Contacts stay, only the list is removed.', { name: list.name }))) return
+    if (!await confirmDialog(t('Delete the list “{{name}}”? Contacts stay, only the list is removed.', { name: list.name }))) return
     try {
       await deleteList(accountId, list.list_id)
       if (activeList === list.list_id) setActiveList(null)

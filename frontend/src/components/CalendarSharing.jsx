@@ -1,3 +1,4 @@
+import { confirmDialog } from '../utils/dialog.js'
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { googleCalendarPermissions } from '../utils/calendarApi.js'
@@ -58,8 +59,8 @@ export default function CalendarSharing({ accountId, calendar, onClose, onSendCo
                             {rules.map((rule) => <li key={rule.id}>
                                 {rule.scope.value || rule.scope.type} · {t(ROLES[rule.role] || rule.role)}
                                 {rule.scope.type === 'user' && rule.role !== 'owner' && (
-                                    <button type="button" className="cal-btn" disabled={busy} onClick={() => {
-                                        if (window.confirm(t('Remove calendar access for {{email}}?', { email: rule.scope.value }))) {
+                                    <button type="button" className="cal-btn" disabled={busy} onClick={async () => {
+                                        if (await confirmDialog(t('Remove calendar access for {{email}}?', { email: rule.scope.value }))) {
                                             void changeAccess({ ruleId: rule.id })
                                         }
                                     }}>{t('Remove access')}</button>

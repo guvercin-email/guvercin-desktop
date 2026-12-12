@@ -1,3 +1,4 @@
+import { confirmDialog } from '../utils/dialog.js'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { apiFetch } from '../utils/api'
@@ -300,11 +301,11 @@ export default function DetachedComposeWindow({ initialLabel = '' } = {}) {
                     if (context?.type === 'forward_many') {
                         const forwardCount = Number(context?.count) || 0
                         if (forwardCount <= 1) return true
-                        return window.confirm(`Send ${forwardCount} separate forwards?`)
+                        return confirmDialog(`Send ${forwardCount} separate forwards?`)
                     }
                     const count = Array.isArray(normalized?.bulkReplyTargets) ? normalized.bulkReplyTargets.length : 0
                     if (count <= 0) return true
-                    return window.confirm(`Send ${count} separate replies?`)
+                    return confirmDialog(`Send ${count} separate replies?`)
                 },
             })
             if (!ok) return false
