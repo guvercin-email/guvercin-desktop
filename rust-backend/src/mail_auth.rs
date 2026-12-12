@@ -24,8 +24,11 @@ pub enum Verdict {
 /// the same as it reporting `none`.
 #[derive(Debug, Default, PartialEq, Eq, Serialize)]
 pub struct AuthResults {
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub spf: Option<Verdict>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub dkim: Option<Verdict>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub dmarc: Option<Verdict>,
 }
 
@@ -48,10 +51,13 @@ pub enum PhishingSignal {
 pub struct MailAuthReport {
     #[serde(flatten)]
     pub auth: AuthResults,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
     pub signals: Vec<PhishingSignal>,
 }
 
-pub fn analyze(headers: &[MailHeader]) -> MailAuthReport {
+pub use analyze_message_auth as analyze;
+
+pub fn analyze_message_auth(headers: &[MailHeader]) -> MailAuthReport {
     MailAuthReport {
         auth: headers
             .get_first_value("Authentication-Results")

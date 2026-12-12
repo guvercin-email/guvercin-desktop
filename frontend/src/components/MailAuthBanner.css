@@ -1,0 +1,18 @@
+.mail-auth-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  flex-shrink: 0;
+  gap: 4px 8px;
+  margin-block: 8px;
+  padding: 8px 12px;
+  border: 1px solid var(--c-warm-border-3);
+  border-radius: 8px;
+  background: var(--c-warm-surface-2);
+  color: var(--c-text-2);
+  font-size: 13px;
+}
+
+.mail-auth-banner strong {
+  color: var(--c-text-1);
+}

@@ -1068,6 +1068,7 @@ pub async fn get_local_mail_content(
                 plain_body,
                 attachments,
                 list_unsubscribe: None,
+                auth_status: None,
                 draft_send_options,
             })
             .into_response()

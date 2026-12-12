@@ -1830,6 +1830,7 @@ fn build_mail_content_with_options(
         plain_body: plain.unwrap_or_default(),
         attachments: collect_attachment_infos(parsed, include_attachment_data),
         list_unsubscribe: crate::list_unsubscribe::parse(&parsed.headers),
+        auth_status: Some(crate::mail_auth::analyze_message_auth(&parsed.headers)),
         draft_send_options: None,
     }
 }
@@ -2029,6 +2030,9 @@ fn fallback_parse_rfc822(uid: String, raw: &[u8]) -> MailContent {
     let bcc = parse_header(header_part, "Bcc");
     let date = parse_header(header_part, "Date");
 
+    let headers = parse_headers(header_part.as_bytes()).ok();
+    let headers = headers.as_ref().map(|(headers, _)| headers.as_slice());
+
     MailContent {
         id: uid,
         subject,
@@ -2040,9 +2044,8 @@ fn fallback_parse_rfc822(uid: String, raw: &[u8]) -> MailContent {
         html_body: String::new(),
         plain_body: body_part.chars().take(10000).collect(),
         attachments: vec![],
-        list_unsubscribe: parse_headers(header_part.as_bytes())
-            .ok()
-            .and_then(|(headers, _)| crate::list_unsubscribe::parse(&headers)),
+        list_unsubscribe: headers.and_then(crate::list_unsubscribe::parse),
+        auth_status: headers.map(crate::mail_auth::analyze_message_auth),
         draft_send_options: None,
     }
 }
@@ -2404,11 +2407,23 @@ mod tests {
                     mailbox: "INBOX".into(), uid_validity: Some(7),
                 })).await.into_response();
                 assert_eq!(new_remote.status(), StatusCode::OK);
+                let remote_body = axum::body::to_bytes(new_remote.into_body(), 4096).await.unwrap();
+                let remote_body: serde_json::Value = serde_json::from_slice(&remote_body).unwrap();
+                assert_eq!(remote_body["auth_status"], serde_json::json!({
+                    "spf": "softfail",
+                    "dkim": "pass",
+                    "signals": [{
+                        "kind": "reply_to_mismatch",
+                        "from_domain": "example.test",
+                        "reply_to_domain": "another.test"
+                    }]
+                }));
                 let local = offline_routes::get_local_mail_content(State(state.clone()), Path((1, "42".into())), Query(local_query(7)))
                     .await.into_response();
                 let body = axum::body::to_bytes(local.into_body(), 4096).await.unwrap();
                 let body: serde_json::Value = serde_json::from_slice(&body).unwrap();
                 assert_eq!(body["plain_body"].as_str().unwrap().trim(), "Replacement body");
+                assert_eq!(body["auth_status"], remote_body["auth_status"]);
 
                 let rows: Vec<(String, String, u32, String, Option<String>)> = sqlx::query_as(
                     "SELECT folder, uid, uid_validity, subject, plain_body FROM local_mail_cache ORDER BY folder",
@@ -2749,7 +2764,12 @@ mod tests {
                             }
                         }
                         if cmd.starts_with("UID FETCH 42 (UID BODY.PEEK[]") {
-                            let raw = "Subject: Replacement\r\nFrom: fixture@example.test\r\n\r\nReplacement body\r\n";
+                            let raw = concat!(
+                                "Subject: Replacement\r\nFrom: fixture@example.test\r\n",
+                                "Reply-To: fixture@another.test\r\n",
+                                "Authentication-Results: mx.example.test; spf=softfail; dkim=pass\r\n",
+                                "\r\nReplacement body\r\n",
+                            );
                             write!(
                                 stream,
                                 "* 1 FETCH (UID 42 BODY[] {{{}}}\r\n{})\r\n",
