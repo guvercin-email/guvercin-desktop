@@ -15,6 +15,7 @@
 //! [`Recurrence`]; the concrete occurrences are expanded on read, only within the
 //! requested window, and returned as individual [`EventInstance`]s.
 
+use crate::offline_search_helpers::fold_for_search;
 use std::sync::Arc;
 
 use axum::{
@@ -617,13 +618,6 @@ pub async fn list_events(
     let from = q.from.unwrap_or(now - 365 * DAY_MS);
     let to = q.to.unwrap_or(now + 365 * DAY_MS);
     let cal_ids = parse_id_csv(&q.calendars);
-    let search = q
-        .search
-        .as_deref()
-        .map(str::trim)
-        .unwrap_or("")
-        .to_lowercase();
-
     let mut sql = format!("SELECT {SELECT_COLS} FROM events WHERE deleted = 0 AND ");
     // Overlap for one-off events, or a live recurrence that could reach the window.
     sql.push_str(
@@ -635,11 +629,6 @@ pub async fn list_events(
     if !cal_ids.is_empty() {
         let placeholders = cal_ids.iter().map(|_| "?").collect::<Vec<_>>().join(",");
         sql.push_str(&format!(" AND calendar_id IN ({placeholders})"));
-    }
-    if !search.is_empty() {
-        sql.push_str(
-            " AND (LOWER(COALESCE(title,'')) LIKE ? OR LOWER(COALESCE(location,'')) LIKE ? OR LOWER(COALESCE(event_json,'')) LIKE ?)",
-        );
     }
     sql.push_str(" ORDER BY start_ms ASC");
 
@@ -653,12 +642,20 @@ pub async fn list_events(
     for id in &cal_ids {
         query = query.bind(id);
     }
-    if !search.is_empty() {
-        let pat = format!("%{search}%");
-        query = query.bind(pat.clone()).bind(pat.clone()).bind(pat);
-    }
 
-    let rows = query.fetch_all(&pool).await?;
+    let mut rows = query.fetch_all(&pool).await?;
+    // Matched here because SQLite folds only ASCII case.
+    let needle = fold_for_search(q.search.as_deref().unwrap_or("").trim());
+    if !needle.is_empty() {
+        rows.retain(|row| {
+            ["title", "location", "event_json"].iter().any(|column| {
+                row.try_get::<Option<String>, _>(*column)
+                    .ok()
+                    .flatten()
+                    .is_some_and(|value| fold_for_search(&value).contains(&needle))
+            })
+        });
+    }
     let cals = calendar_lookup(&pool).await;
 
     #[derive(sqlx::FromRow)]
@@ -2350,6 +2347,42 @@ pub fn new_uid() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn event_search_folds_turkish_case() {
+        let directory =
+            std::env::temp_dir().join(format!("guvercin-events-{}", rand::random::<u64>()));
+        std::fs::create_dir(&directory).unwrap();
+        std::fs::write(
+            directory.join("security_settings.json"),
+            r#"{"data_encrypted":false}"#,
+        )
+        .unwrap();
+        let state = Arc::new(AppState::initialize(Some(directory.clone())).await.unwrap());
+        let pool = db::get_user_db_pool(&state, 1).await.unwrap();
+        ensure_default_calendar(&pool).await.unwrap();
+        sqlx::query(
+            "INSERT INTO events (calendar_id, uid, title, start_ms, end_ms) \
+             SELECT calendar_id, 'a', 'IŞIK Toplantısı', 1000, 2000 FROM calendars LIMIT 1",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        for (search, expected) in [("ışık", 1), ("TOPLANTISI", 1), ("yok", 0)] {
+            let query = RangeQuery {
+                from: Some(0),
+                to: Some(10_000),
+                search: Some(search.into()),
+                calendars: None,
+            };
+            let Json(found) = list_events(State(state.clone()), Path(1), Query(query))
+                .await
+                .unwrap();
+            assert_eq!(found.len(), expected, "{search}");
+        }
+        pool.close().await;
+        std::fs::remove_dir_all(directory).unwrap();
+    }
 
     fn ev(start: &str, end: &str, all_day: bool) -> EventCard {
         EventCard {

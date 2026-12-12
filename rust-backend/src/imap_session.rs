@@ -1,3 +1,4 @@
+use crate::offline_search_helpers::fold_for_search;
 use std::{
     collections::{HashMap, VecDeque},
     io::{self, BufRead, BufReader, Read, Write},
@@ -1119,7 +1120,7 @@ fn imap_expression(
         // decided here rather than by the server.
         Term(Field::In, folder) => {
             let identity = crate::mail_models::mailbox_identity;
-            if identity(mailbox).to_lowercase() == identity(&folder).to_lowercase() {
+            if fold_for_search(identity(mailbox)) == fold_for_search(identity(&folder)) {
                 "ALL".to_string()
             } else {
                 "NOT ALL".to_string()
@@ -2819,6 +2820,16 @@ mod tests {
     fn parse_labels_returns_empty_without_keywords_or_category() {
         let labels = parse_labels("Subject: Hello\r\n");
         assert!(labels.is_empty());
+    }
+
+    #[test]
+    fn folder_terms_fold_turkish_case() {
+        let request = AdvancedSearchRequest {
+            keywords: Some("in:işler".into()),
+            ..Default::default()
+        };
+        assert_eq!(build_imap_advanced_query(&request, "İŞLER"), "ALL");
+        assert_eq!(build_imap_advanced_query(&request, "Archive"), "NOT ALL");
     }
 
     #[test]

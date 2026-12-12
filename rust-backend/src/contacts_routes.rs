@@ -475,6 +475,11 @@ pub struct ListQuery {
     pub list: Option<i64>,
     #[serde(rename = "addressBook")]
     pub address_book: Option<String>,
+    /// Page size; omitted returns everything.
+    #[serde(default)]
+    pub limit: Option<usize>,
+    #[serde(default)]
+    pub offset: Option<usize>,
 }
 
 pub async fn list_contacts(
@@ -501,7 +506,7 @@ pub async fn list_contacts(
         sql.push_str(" WHERE ");
         sql.push_str(&clauses.join(" AND "));
     }
-    sql.push_str(" ORDER BY is_favorite DESC, LOWER(COALESCE(display_name, mail_address, '')) ASC");
+    sql.push_str(" ORDER BY is_favorite DESC, LOWER(COALESCE(display_name, mail_address, '')) ASC, contact_id ASC");
 
     let mut query = sqlx::query(&sql);
     if let Some(book) = q.address_book {
@@ -515,6 +520,12 @@ pub async fn list_contacts(
     if !needle.is_empty() {
         records.retain(|record| card_matches(&record.card, &needle));
     }
+    // Paged after the search so pages count matches only.
+    let mut records: Vec<ContactRecord> = records
+        .into_iter()
+        .skip(q.offset.unwrap_or(0))
+        .take(q.limit.unwrap_or(usize::MAX))
+        .collect();
     attach_categories(&pool, &mut records).await?;
     Ok(Json(records))
 }
@@ -2028,11 +2039,31 @@ mod tests {
                 favorites: None,
                 list: None,
                 address_book: None,
+                limit: None,
+                offset: None,
             };
             let Json(found) = list_contacts(State(state.clone()), Path(1), Query(query))
                 .await
                 .unwrap();
             assert_eq!(found.len(), expected, "{search}");
+        }
+        for (limit, offset, expected) in [
+            (Some(2), None, 2),
+            (Some(2), Some(2), 1),
+            (None, Some(9), 0),
+        ] {
+            let query = ListQuery {
+                search: None,
+                favorites: None,
+                list: None,
+                address_book: None,
+                limit,
+                offset,
+            };
+            let Json(page) = list_contacts(State(state.clone()), Path(1), Query(query))
+                .await
+                .unwrap();
+            assert_eq!(page.len(), expected, "{limit:?} {offset:?}");
         }
         pool.close().await;
         std::fs::remove_dir_all(directory).unwrap();

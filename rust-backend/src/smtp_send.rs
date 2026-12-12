@@ -48,13 +48,8 @@ enum MessageBody {
 
 fn is_loopback_smtp_host(host: &str) -> bool {
     let host = host.trim();
-    if host.eq_ignore_ascii_case("localhost") || host == "::1" {
-        return true;
-    }
-    if let Ok(ip) = host.parse::<IpAddr>() {
-        return ip.is_loopback();
-    }
-    host.starts_with("127.")
+    host.eq_ignore_ascii_case("localhost")
+        || host.parse::<IpAddr>().is_ok_and(|ip| ip.is_loopback())
 }
 
 fn build_local_tls_parameters() -> Result<TlsParameters, String> {
@@ -497,6 +492,22 @@ pub async fn send_mail_with_delivery_receipt(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn only_localhost_and_loopback_addresses_count_as_loopback() {
+        for host in ["localhost", " LocalHost ", "127.0.0.1", "127.9.8.7", "::1"] {
+            assert!(super::is_loopback_smtp_host(host), "{host}");
+        }
+        for host in [
+            "127.evil.com",
+            "127.0.0.1.example.com",
+            "10.0.0.1",
+            "::2",
+            "",
+        ] {
+            assert!(!super::is_loopback_smtp_host(host), "{host}");
+        }
+    }
+
     use super::{
         build_message, build_rfc822_draft, OutgoingAttachment, OutgoingAttachmentDisposition,
         OutgoingMailFormat, OutgoingMessage,

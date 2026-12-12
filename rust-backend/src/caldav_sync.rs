@@ -56,31 +56,29 @@ pub async fn load_config(
     .bind(account_id)
     .fetch_optional(&general)
     .await?;
-    let Some(row) = row else { return Ok(None) };
-    let url: String = row
-        .try_get::<Option<String>, _>("caldav_url")
-        .ok()
-        .flatten()
-        .unwrap_or_default();
-    let username: String = row
-        .try_get::<Option<String>, _>("caldav_username")
-        .ok()
-        .flatten()
-        .unwrap_or_default();
-    let password: String = row
-        .try_get::<Option<String>, _>("caldav_password")
-        .ok()
-        .flatten()
-        .unwrap_or_default();
+    Ok(row.as_ref().and_then(config_from_row))
+}
+
+/// `None` unless the row holds a URL, a username and a password.
+fn config_from_row(row: &sqlx::sqlite::SqliteRow) -> Option<DavConfig> {
+    let text = |column: &str| -> String {
+        row.try_get::<Option<String>, _>(column)
+            .ok()
+            .flatten()
+            .unwrap_or_default()
+    };
+    let url = text("caldav_url");
+    let username = text("caldav_username");
+    let password = text("caldav_password");
     if url.trim().is_empty() || username.trim().is_empty() || password.is_empty() {
-        return Ok(None);
+        return None;
     }
-    Ok(Some(DavConfig {
+    Some(DavConfig {
         kind: DavKind::CalDav,
         url: url.trim().to_string(),
         username,
         password,
-    }))
+    })
 }
 
 pub async fn caldav_status(
@@ -88,11 +86,13 @@ pub async fn caldav_status(
     Path(account_id): Path<i64>,
 ) -> Result<Json<Value>, AppError> {
     let general = state.ensure_ready(false).await?.general_pool.clone();
-    let row = sqlx::query("SELECT caldav_url, caldav_username FROM accounts WHERE account_id = ?")
-        .bind(account_id)
-        .fetch_optional(&general)
-        .await?;
-    let cfg = load_config(&state, account_id).await?;
+    let row = sqlx::query(
+        "SELECT caldav_url, caldav_username, caldav_password FROM accounts WHERE account_id = ?",
+    )
+    .bind(account_id)
+    .fetch_optional(&general)
+    .await?;
+    let configured = row.as_ref().and_then(config_from_row).is_some();
     let (url, username) = row
         .map(|r| {
             (
@@ -108,8 +108,8 @@ pub async fn caldav_status(
         })
         .unwrap_or_default();
     Ok(Json(json!({
-        "configured": cfg.is_some(),
-        "available": cfg.is_some(),
+        "configured": configured,
+        "available": configured,
         "url": url,
         "username": username,
     })))

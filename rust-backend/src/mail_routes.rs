@@ -248,6 +248,10 @@ pub async fn get_proxy_image(
         }
     };
 
+    if safe_fetch::is_tracking_pixel_url(&url) {
+        return (StatusCode::FORBIDDEN, "Tracking pixel blocked").into_response();
+    }
+
     let response = match safe_fetch::get(url).await {
         Ok(resp) => resp,
         Err(e) => {
