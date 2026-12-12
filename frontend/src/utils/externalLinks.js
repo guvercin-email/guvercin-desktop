@@ -37,6 +37,41 @@ function normalizeExternalUrl(input) {
   return null
 }
 
+const TRACKING_PARAMS = new Set([
+  'fbclid', 'gclid', 'dclid', 'msclkid', 'mc_cid', 'mc_eid', 'igshid',
+  '_hsenc', '_hsmi', 'vero_id', 'oly_enc_id', 'oly_anon_id',
+])
+
+function isTrackingParam(pair) {
+  let name = pair.split('=', 1)[0]
+  try {
+    name = decodeURIComponent(name)
+  } catch {
+    // Malformed escapes: compare the name as written.
+  }
+  name = name.toLowerCase()
+  return name.startsWith('utm_') || TRACKING_PARAMS.has(name)
+}
+
+/**
+ * Remove known tracking parameters from a web link's query string. The rest of
+ * the URL is returned exactly as written: re-serializing it could break signed
+ * or unusually encoded links. Non-web URLs are returned unchanged.
+ */
+export function stripTrackingParams(url) {
+  if (typeof url !== 'string' || !/^\s*(?:https?:)?\/\//i.test(url)) return url
+  const hashAt = url.indexOf('#')
+  const beforeHash = hashAt === -1 ? url : url.slice(0, hashAt)
+  const hash = hashAt === -1 ? '' : url.slice(hashAt)
+  const queryAt = beforeHash.indexOf('?')
+  if (queryAt === -1) return url
+  const pairs = beforeHash.slice(queryAt + 1).split('&')
+  const kept = pairs.filter((pair) => !isTrackingParam(pair))
+  if (kept.length === pairs.length) return url
+  const query = kept.length ? `?${kept.join('&')}` : ''
+  return `${beforeHash.slice(0, queryAt)}${query}${hash}`
+}
+
 async function tryInvoke(command, args) {
   try {
     return await invoke(command, args)
@@ -279,7 +314,7 @@ export function sanitizeMailHtml(html, options = {}) {
     const markElementAsExternalLink = (el, url) => {
       const normalized = normalizeExternalUrl(url)
       if (!normalized) return
-      el.setAttribute('data-external-href', normalized)
+      el.setAttribute('data-external-href', stripTrackingParams(normalized))
       if (el.tagName !== 'A') {
         // Make it feel clickable inside the sandboxed iframe.
         if (!el.getAttribute('role')) el.setAttribute('role', 'link')
@@ -372,7 +407,7 @@ export function sanitizeMailHtml(html, options = {}) {
       linkEl.removeAttribute('href')
       if (normalized) {
         // Store original URL and neutralize the link
-        linkEl.setAttribute('data-external-href', normalized)
+        linkEl.setAttribute('data-external-href', stripTrackingParams(normalized))
         linkEl.setAttribute('href', '#')
         linkEl.removeAttribute('target')
         if (linkEl.tagName === 'A') {
@@ -550,7 +585,7 @@ export async function getAllDomainLinkBehaviors() {
 }
 
 export async function openExternalUrl(url) {
-  const normalized = normalizeExternalUrl(url)
+  const normalized = stripTrackingParams(normalizeExternalUrl(url))
   if (!normalized) return
 
   if (isProbablyTauri()) {
