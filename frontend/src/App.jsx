@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useState } from 'react'
 import { Routes, Route, Navigate, useLocation, useNavigate } from 'react-router-dom'
-import { apiUrl, apiReady } from './utils/api'
+import { apiFetch, apiReady } from './utils/api'
 import LoginPage from './pages/LoginPage.jsx'
 import OfflineSetupPage from './pages/OfflineSetupPage.jsx'
 import NotAuthPage from './pages/NotAuthPage.jsx'
@@ -176,7 +176,7 @@ function StartupRouter() {
 
         await apiReady
         await applyMailSyncInterval(getGeneralSettings().autoSyncInterval).catch(() => {})
-        const response = await fetch(apiUrl('/api/auth/accounts'))
+        const response = await apiFetch('/api/auth/accounts')
         if (!response.ok) {
           throw new Error('Failed to load accounts')
         }

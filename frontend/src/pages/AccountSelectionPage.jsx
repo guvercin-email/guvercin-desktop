@@ -1,4 +1,4 @@
-import { apiUrl } from '../utils/api'
+import { apiFetch } from '../utils/api'
 import { useEffect, useState, useRef } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
@@ -94,7 +94,7 @@ function AccountSelectionPage() {
     const loadAccounts = async () => {
       setLoading(true)
       try {
-        const response = await fetch(apiUrl('/api/auth/accounts'))
+        const response = await apiFetch('/api/auth/accounts')
         if (!response.ok) {
           throw new Error('Unable to fetch accounts')
         }

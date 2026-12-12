@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
-import { apiUrl } from '../utils/api'
+import { apiFetch } from '../utils/api'
 import { hydrateAccountSession } from '../utils/accountStorage.js'
 import LanguageSelector from '../components/LanguageSelector.jsx'
 import './OfflineSetupPage.css'
@@ -103,12 +103,12 @@ function OfflineSetupPage() {
       }
       const isGmail = formData.provider === 'gmail'
       const response = isGmail
-        ? await fetch(apiUrl('/api/oauth/google/mailboxes-preview'), {
+        ? await apiFetch('/api/oauth/google/mailboxes-preview', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ flow_id: formData.flowId || '' }),
           })
-        : await fetch(apiUrl('/api/auth/mailboxes-preview'), {
+        : await apiFetch('/api/auth/mailboxes-preview', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
@@ -272,7 +272,7 @@ function OfflineSetupPage() {
     try {
       const isGmail = formData.provider === 'gmail'
       const response = isGmail
-        ? await fetch(apiUrl('/api/oauth/google/finalize'), {
+        ? await apiFetch('/api/oauth/google/finalize', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
@@ -283,7 +283,7 @@ function OfflineSetupPage() {
               offline,
             }),
           })
-        : await fetch(apiUrl('/api/account/finalize'), {
+        : await apiFetch('/api/account/finalize', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({

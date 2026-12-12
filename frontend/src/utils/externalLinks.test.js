@@ -130,8 +130,9 @@ test('cached inline attachments work with relative and legacy backend URLs while
     const path = '/api/offline/1/local-content/42/attachments/0?mailbox=INBOX'
     const html = `<img src="${path}"><img src="http://127.0.0.1:5000${path}">`
     const out = new DOMParser().parseFromString(sanitizeMailHtml(html), 'text/html')
-    assert.equal(out.images[0].getAttribute('src'), out.images[1].getAttribute('src'))
-    assert.equal(new URL(out.images[0].src).pathname, path.split('?')[0])
+    assert.equal(out.images[1].getAttribute('data-guv-image'), path)
+    assert.equal(out.images[0].getAttribute('data-guv-image'), path)
+    assert.equal(out.images[0].getAttribute('src'), null)
     assert.equal(out.querySelector('[data-blocked-src]'), null)
   })
 })

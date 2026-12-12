@@ -19,13 +19,14 @@
         "minWidth": 850,
         "minHeight": 600,
         "resizable": true,
-        "devtools": true,
+        "devtools": false,
         "fullscreen": false,
         "maximized": false
       }
     ],
     "security": {
-      "csp": null
+      "csp": "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self' ipc: http://ipc.localhost https://ipc.localhost http://127.0.0.1:*; img-src 'self' data: blob:; font-src 'self' data:; media-src 'self' data: blob:; frame-src 'self' blob:; worker-src 'self' blob:; base-uri 'none'; form-action 'none'; object-src 'none'; frame-ancestors 'none'",
+      "devCsp": "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self' ipc: http://ipc.localhost https://ipc.localhost http://127.0.0.1:* ws://127.0.0.1:5173; img-src 'self' data: blob:; font-src 'self' data:; media-src 'self' data: blob:; frame-src 'self' blob:; worker-src 'self' blob:; base-uri 'none'; form-action 'none'; object-src 'none'; frame-ancestors 'none'"
     }
   },
   "plugins": {
@@ -40,6 +41,7 @@
   },
   "bundle": {
     "active": true,
+    "createUpdaterArtifacts": false,
     "targets": [
       "app",
       "nsis",
@@ -57,7 +59,9 @@
     ],
     "fileAssociations": [
       {
-        "ext": ["eml"],
+        "ext": [
+          "eml"
+        ],
         "name": "Email Message",
         "description": "Email message file",
         "mimeType": "message/rfc822",

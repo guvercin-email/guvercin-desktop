@@ -10,7 +10,7 @@
 // UTC, and every window bound we send is computed the same way (see naiveMsLocal),
 // so month/week/day math lines up regardless of the machine's timezone.
 
-import { apiUrl } from './api.js'
+import { apiFetch } from './api.js'
 
 async function jsonOrThrow(res) {
   if (!res.ok) {
@@ -100,17 +100,17 @@ export async function fetchEvents(accountId, { from, to, search = '', calendars 
   if (search) params.set('search', search)
   if (Array.isArray(calendars) && calendars.length) params.set('calendars', calendars.join(','))
   const qs = params.toString()
-  const res = await fetch(apiUrl(`/api/calendar/${accountId}/events${qs ? `?${qs}` : ''}`))
+  const res = await apiFetch(`/api/calendar/${accountId}/events${qs ? `?${qs}` : ''}`)
   return jsonOrThrow(res)
 }
 
 export async function getEvent(accountId, id) {
-  const res = await fetch(apiUrl(`/api/calendar/${accountId}/events/${id}`))
+  const res = await apiFetch(`/api/calendar/${accountId}/events/${id}`)
   return jsonOrThrow(res)
 }
 
 export async function createEvent(accountId, card) {
-  const res = await fetch(apiUrl(`/api/calendar/${accountId}/events`), {
+  const res = await apiFetch(`/api/calendar/${accountId}/events`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(card),
@@ -119,7 +119,7 @@ export async function createEvent(accountId, card) {
 }
 
 export async function updateEvent(accountId, id, card) {
-  const res = await fetch(apiUrl(`/api/calendar/${accountId}/events/${id}`), {
+  const res = await apiFetch(`/api/calendar/${accountId}/events/${id}`, {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(card),
@@ -128,7 +128,7 @@ export async function updateEvent(accountId, id, card) {
 }
 
 export async function changeEventOccurrence(accountId, id, original, card = null) {
-  const response = await fetch(apiUrl(`/api/calendar/${accountId}/events/${id}/occurrence`), {
+  const response = await apiFetch(`/api/calendar/${accountId}/events/${id}/occurrence`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ original, card }),
@@ -137,19 +137,19 @@ export async function changeEventOccurrence(accountId, id, original, card = null
 }
 
 export async function deleteEvent(accountId, id) {
-  const res = await fetch(apiUrl(`/api/calendar/${accountId}/events/${id}`), { method: 'DELETE' })
+  const res = await apiFetch(`/api/calendar/${accountId}/events/${id}`, { method: 'DELETE' })
   return jsonOrThrow(res)
 }
 
 // ── Calendars ──
 
 export async function fetchCalendars(accountId) {
-  const res = await fetch(apiUrl(`/api/calendar/${accountId}/calendars`))
+  const res = await apiFetch(`/api/calendar/${accountId}/calendars`)
   return jsonOrThrow(res)
 }
 
 export async function createCalendar(accountId, { name, color }) {
-  const res = await fetch(apiUrl(`/api/calendar/${accountId}/calendars`), {
+  const res = await apiFetch(`/api/calendar/${accountId}/calendars`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ name, color }),
@@ -158,7 +158,7 @@ export async function createCalendar(accountId, { name, color }) {
 }
 
 export async function updateCalendar(accountId, calendarId, patch) {
-  const res = await fetch(apiUrl(`/api/calendar/${accountId}/calendars/${calendarId}`), {
+  const res = await apiFetch(`/api/calendar/${accountId}/calendars/${calendarId}`, {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(patch),
@@ -167,14 +167,14 @@ export async function updateCalendar(accountId, calendarId, patch) {
 }
 
 export async function deleteCalendar(accountId, calendarId) {
-  const res = await fetch(apiUrl(`/api/calendar/${accountId}/calendars/${calendarId}`), { method: 'DELETE' })
+  const res = await apiFetch(`/api/calendar/${accountId}/calendars/${calendarId}`, { method: 'DELETE' })
   return jsonOrThrow(res)
 }
 
 // ── Import / export ──
 
 export async function importIcs(accountId, icsText, { calendarId = null } = {}) {
-  const res = await fetch(apiUrl(`/api/calendar/${accountId}/import`), {
+  const res = await apiFetch(`/api/calendar/${accountId}/import`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ ics: icsText, calendarId }),
@@ -187,7 +187,7 @@ export async function exportIcs(accountId, { ids = [], calendars = [] } = {}) {
   if (ids.length) params.set('ids', ids.join(','))
   if (calendars.length) params.set('calendars', calendars.join(','))
   const qs = params.toString()
-  const res = await fetch(apiUrl(`/api/calendar/${accountId}/export${qs ? `?${qs}` : ''}`))
+  const res = await apiFetch(`/api/calendar/${accountId}/export${qs ? `?${qs}` : ''}`)
   if (!res.ok) throw new Error(`Export failed (${res.status})`)
   return res.text()
 }
@@ -197,7 +197,7 @@ export async function exportIcs(accountId, { ids = [], calendars = [] } = {}) {
 // Whether the account can sync with Google (signed in with Google + client configured).
 export async function googleStatus(accountId) {
   try {
-    const res = await fetch(apiUrl(`/api/google/${accountId}/status`))
+    const res = await apiFetch(`/api/google/${accountId}/status`)
     if (!res.ok) return { available: false }
     return res.json()
   } catch {
@@ -206,7 +206,7 @@ export async function googleStatus(accountId) {
 }
 
 export async function googleSyncCalendar(accountId) {
-  const res = await fetch(apiUrl(`/api/calendar/${accountId}/google-sync`), { method: 'POST' })
+  const res = await apiFetch(`/api/calendar/${accountId}/google-sync`, { method: 'POST' })
   return jsonOrThrow(res)
 }
 
@@ -215,7 +215,7 @@ export async function googleSyncCalendar(accountId) {
 // gmail:true, granted:false until the user reconnects.
 export async function googleCalendarAccess(accountId) {
   try {
-    const res = await fetch(apiUrl(`/api/google/${accountId}/calendar-access`))
+    const res = await apiFetch(`/api/google/${accountId}/calendar-access`)
     if (!res.ok) return { gmail: false, configured: false, granted: false }
     return res.json()
   } catch {
@@ -228,7 +228,7 @@ export async function googleCalendarAccess(accountId) {
 // `onProgress(text)` is called with human-readable status while the browser
 // consent is pending. Resolves once the account can sync; throws on failure.
 export async function googleReconnect(accountId, onProgress) {
-  const beginRes = await fetch(apiUrl('/api/oauth/google/begin'), {
+  const beginRes = await apiFetch('/api/oauth/google/begin', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: '{}',
@@ -242,11 +242,11 @@ export async function googleReconnect(accountId, onProgress) {
   const deadline = Date.now() + 5 * 60 * 1000
   while (Date.now() <= deadline) {
     await new Promise((r) => setTimeout(r, 1500))
-    const statusRes = await fetch(apiUrl(`/api/oauth/google/status/${encodeURIComponent(begin.flow_id)}`))
+    const statusRes = await apiFetch(`/api/oauth/google/status/${encodeURIComponent(begin.flow_id)}`)
     const status = await statusRes.json().catch(() => ({}))
     if (status.status === 'pending') continue
     if (status.status === 'ready') {
-      const finRes = await fetch(apiUrl('/api/oauth/google/reconnect'), {
+      const finRes = await apiFetch('/api/oauth/google/reconnect', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ flow_id: begin.flow_id, account_id: accountId }),
@@ -262,7 +262,7 @@ export async function googleReconnect(accountId, onProgress) {
 // Which sync backend the account uses: '', 'google', 'caldav' or 'local'.
 export async function getCalendarBackend(accountId) {
   try {
-    const res = await fetch(apiUrl(`/api/calendar/${accountId}/backend`))
+    const res = await apiFetch(`/api/calendar/${accountId}/backend`)
     if (!res.ok) return { backend: '' }
     return res.json()
   } catch {
@@ -271,7 +271,7 @@ export async function getCalendarBackend(accountId) {
 }
 
 export async function setCalendarBackend(accountId, backend) {
-  const res = await fetch(apiUrl(`/api/calendar/${accountId}/backend`), {
+  const res = await apiFetch(`/api/calendar/${accountId}/backend`, {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ backend }),
@@ -284,7 +284,7 @@ export async function setCalendarBackend(accountId, backend) {
 // Whether the account has a working CalDAV connection configured.
 export async function caldavStatus(accountId) {
   try {
-    const res = await fetch(apiUrl(`/api/caldav/${accountId}/status`))
+    const res = await apiFetch(`/api/caldav/${accountId}/status`)
     if (!res.ok) return { available: false, configured: false }
     return res.json()
   } catch {
@@ -294,14 +294,14 @@ export async function caldavStatus(accountId) {
 
 // Current CalDAV connection settings (never returns the password, only hasPassword).
 export async function caldavGetConfig(accountId) {
-  const res = await fetch(apiUrl(`/api/caldav/${accountId}/config`))
+  const res = await apiFetch(`/api/caldav/${accountId}/config`)
   return jsonOrThrow(res)
 }
 
 // Save connection settings. An empty url disconnects. Validated server-side against
 // the CalDAV server before it is persisted, so this throws on bad credentials/URL.
 export async function caldavSetConfig(accountId, { url, username, password }) {
-  const res = await fetch(apiUrl(`/api/caldav/${accountId}/config`), {
+  const res = await apiFetch(`/api/caldav/${accountId}/config`, {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ url, username, password }),
@@ -310,13 +310,13 @@ export async function caldavSetConfig(accountId, { url, username, password }) {
 }
 
 export async function caldavSyncCalendar(accountId) {
-  const res = await fetch(apiUrl(`/api/calendar/${accountId}/caldav-sync`), { method: 'POST' })
+  const res = await apiFetch(`/api/calendar/${accountId}/caldav-sync`, { method: 'POST' })
   return jsonOrThrow(res)
 }
 
 export async function googleCalendarPermissions(accountId, calendarId, { grant, ruleId, signal } = {}) {
   const base = `/api/calendar/${accountId}/calendars/${calendarId}/google-access`
-  const response = await fetch(apiUrl(ruleId ? `${base}/${encodeURIComponent(ruleId)}` : base), {
+  const response = await apiFetch(ruleId ? `${base}/${encodeURIComponent(ruleId)}` : base, {
     method: grant ? 'PUT' : ruleId ? 'DELETE' : 'GET',
     ...(grant ? { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(grant) } : {}),
     signal,

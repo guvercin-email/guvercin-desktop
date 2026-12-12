@@ -9,7 +9,7 @@
 //     personal:{birthday,anniversary,spouse,notes},
 //     categories:[], isFavorite:bool, photo:"data:..." }
 
-import { apiUrl } from './api.js'
+import { apiFetch } from './api.js'
 
 async function jsonOrThrow(res) {
   if (!res.ok) {
@@ -102,19 +102,19 @@ export async function fetchContacts(accountId, { search = '', favorites = false,
   if (list != null) params.set('list', String(list))
   if (addressBook) params.set('addressBook', addressBook)
   const qs = params.toString()
-  const res = await fetch(apiUrl(`/api/contacts/${accountId}${qs ? `?${qs}` : ''}`))
+  const res = await apiFetch(`/api/contacts/${accountId}${qs ? `?${qs}` : ''}`)
   return jsonOrThrow(res)
 }
 
 // ── Lists ──
 
 export async function fetchLists(accountId) {
-  const res = await fetch(apiUrl(`/api/contacts/${accountId}/lists`))
+  const res = await apiFetch(`/api/contacts/${accountId}/lists`)
   return jsonOrThrow(res)
 }
 
 export async function createList(accountId, name) {
-  const res = await fetch(apiUrl(`/api/contacts/${accountId}/lists`), {
+  const res = await apiFetch(`/api/contacts/${accountId}/lists`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ name }),
@@ -123,7 +123,7 @@ export async function createList(accountId, name) {
 }
 
 export async function renameList(accountId, listId, name) {
-  const res = await fetch(apiUrl(`/api/contacts/${accountId}/lists/${listId}`), {
+  const res = await apiFetch(`/api/contacts/${accountId}/lists/${listId}`, {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ name }),
@@ -132,12 +132,12 @@ export async function renameList(accountId, listId, name) {
 }
 
 export async function deleteList(accountId, listId) {
-  const res = await fetch(apiUrl(`/api/contacts/${accountId}/lists/${listId}`), { method: 'DELETE' })
+  const res = await apiFetch(`/api/contacts/${accountId}/lists/${listId}`, { method: 'DELETE' })
   return jsonOrThrow(res)
 }
 
 export async function createContact(accountId, card) {
-  const res = await fetch(apiUrl(`/api/contacts/${accountId}`), {
+  const res = await apiFetch(`/api/contacts/${accountId}`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(card),
@@ -146,7 +146,7 @@ export async function createContact(accountId, card) {
 }
 
 export async function updateContact(accountId, id, card) {
-  const res = await fetch(apiUrl(`/api/contacts/${accountId}/${id}`), {
+  const res = await apiFetch(`/api/contacts/${accountId}/${id}`, {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(card),
@@ -155,12 +155,12 @@ export async function updateContact(accountId, id, card) {
 }
 
 export async function deleteContact(accountId, id) {
-  const res = await fetch(apiUrl(`/api/contacts/${accountId}/${id}`), { method: 'DELETE' })
+  const res = await apiFetch(`/api/contacts/${accountId}/${id}`, { method: 'DELETE' })
   return jsonOrThrow(res)
 }
 
 export async function importVcf(accountId, vcfText, { merge = true, addressBook = null } = {}) {
-  const res = await fetch(apiUrl(`/api/contacts/${accountId}/import`), {
+  const res = await apiFetch(`/api/contacts/${accountId}/import`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ vcf: vcfText, merge, addressBook }),
@@ -174,14 +174,14 @@ export async function exportVcf(accountId, ids = [], addressBook = null) {
   if (ids.length) params.set('ids', ids.join(','))
   if (addressBook) params.set('addressBook', addressBook)
   const qs = params.toString()
-  const res = await fetch(apiUrl(`/api/contacts/${accountId}/export${qs ? `?${qs}` : ''}`))
+  const res = await apiFetch(`/api/contacts/${accountId}/export${qs ? `?${qs}` : ''}`)
   if (!res.ok) throw new Error(`Export failed (${res.status})`)
   return res.text()
 }
 
 export async function fetchSuggestions(accountId) {
   try {
-    const res = await fetch(apiUrl(`/api/contacts/${accountId}/suggestions`))
+    const res = await apiFetch(`/api/contacts/${accountId}/suggestions`)
     if (!res.ok) return []
     return res.json()
   } catch {
@@ -194,7 +194,7 @@ export async function fetchSuggestions(accountId) {
 // Whether the account can sync with Google (signed in with Google + client configured).
 export async function googleStatus(accountId) {
   try {
-    const res = await fetch(apiUrl(`/api/google/${accountId}/status`))
+    const res = await apiFetch(`/api/google/${accountId}/status`)
     if (!res.ok) return { available: false }
     return res.json()
   } catch {
@@ -203,7 +203,7 @@ export async function googleStatus(accountId) {
 }
 
 export async function googleSyncContacts(accountId) {
-  const res = await fetch(apiUrl(`/api/contacts/${accountId}/google-sync`), { method: 'POST' })
+  const res = await apiFetch(`/api/contacts/${accountId}/google-sync`, { method: 'POST' })
   return jsonOrThrow(res)
 }
 
@@ -213,7 +213,7 @@ export async function googleSyncContacts(accountId) {
 // calendarApi upgrades the scopes for the whole account).
 export async function googleContactsAccess(accountId) {
   try {
-    const res = await fetch(apiUrl(`/api/google/${accountId}/contacts-access`))
+    const res = await apiFetch(`/api/google/${accountId}/contacts-access`)
     if (!res.ok) return { gmail: false, configured: false, granted: false }
     return res.json()
   } catch {
@@ -225,7 +225,7 @@ export async function googleContactsAccess(accountId) {
 // Which backend the account uses: '', 'google', 'carddav' or 'local'.
 export async function getContactsBackend(accountId) {
   try {
-    const res = await fetch(apiUrl(`/api/contacts/${accountId}/backend`))
+    const res = await apiFetch(`/api/contacts/${accountId}/backend`)
     if (!res.ok) return { backend: '' }
     return res.json()
   } catch {
@@ -234,7 +234,7 @@ export async function getContactsBackend(accountId) {
 }
 
 export async function setContactsBackend(accountId, backend) {
-  const res = await fetch(apiUrl(`/api/contacts/${accountId}/backend`), {
+  const res = await apiFetch(`/api/contacts/${accountId}/backend`, {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ backend }),
@@ -247,7 +247,7 @@ export async function setContactsBackend(accountId, backend) {
 // Whether the account has a working CardDAV connection configured.
 export async function carddavStatus(accountId) {
   try {
-    const res = await fetch(apiUrl(`/api/carddav/${accountId}/status`))
+    const res = await apiFetch(`/api/carddav/${accountId}/status`)
     if (!res.ok) return { available: false, configured: false }
     return res.json()
   } catch {
@@ -258,14 +258,14 @@ export async function carddavStatus(accountId) {
 // Current CardDAV settings. Never returns the password — only hasPassword, plus a
 // suggestedUsername to pre-fill an empty form.
 export async function carddavGetConfig(accountId) {
-  const res = await fetch(apiUrl(`/api/carddav/${accountId}/config`))
+  const res = await apiFetch(`/api/carddav/${accountId}/config`)
   return jsonOrThrow(res)
 }
 
 // Save connection settings. An empty url disconnects. Validated server-side against
 // the CardDAV server before it is persisted, so this throws on bad credentials/URL.
 export async function carddavSetConfig(accountId, { url, username, password }) {
-  const res = await fetch(apiUrl(`/api/carddav/${accountId}/config`), {
+  const res = await apiFetch(`/api/carddav/${accountId}/config`, {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ url, username, password }),
@@ -274,12 +274,12 @@ export async function carddavSetConfig(accountId, { url, username, password }) {
 }
 
 export async function carddavSyncContacts(accountId) {
-  const res = await fetch(apiUrl(`/api/contacts/${accountId}/carddav-sync`), { method: 'POST' })
+  const res = await apiFetch(`/api/contacts/${accountId}/carddav-sync`, { method: 'POST' })
   return jsonOrThrow(res)
 }
 
 
 export async function fetchCarddavBooks(accountId) {
-  const response = await fetch(apiUrl(`/api/carddav/${accountId}/address-books`))
+  const response = await apiFetch(`/api/carddav/${accountId}/address-books`)
   return jsonOrThrow(response)
 }

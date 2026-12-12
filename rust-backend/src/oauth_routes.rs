@@ -341,7 +341,10 @@ pub async fn google_reconnect(
 
     // Guard against reconnecting with a different Google identity, which would
     // silently point one account's calendar at another mailbox.
-    if !account_email.trim().eq_ignore_ascii_case(completed.email.trim()) {
+    if !account_email
+        .trim()
+        .eq_ignore_ascii_case(completed.email.trim())
+    {
         return (
             StatusCode::CONFLICT,
             Json(json!({

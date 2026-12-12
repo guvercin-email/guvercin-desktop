@@ -64,7 +64,9 @@ pub struct MailboxListResponse {
 
 pub fn is_label_mailbox(mailbox: &str) -> bool {
     let lower = mailbox.trim().to_lowercase();
-    lower.starts_with("labels/") || lower.starts_with("etiketler/") || lower.starts_with("[labels]/")
+    lower.starts_with("labels/")
+        || lower.starts_with("etiketler/")
+        || lower.starts_with("[labels]/")
 }
 
 pub fn label_key_from_mailbox(mailbox: &str) -> Option<String> {
@@ -215,7 +217,6 @@ pub enum SearchScope {
     Mailboxes,
 }
 
-
 #[derive(Debug, Deserialize, Clone, Copy, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 #[derive(Default)]
@@ -225,7 +226,6 @@ pub enum ReadStatus {
     Read,
     Unread,
 }
-
 
 #[derive(Debug, Deserialize, Clone, Default)]
 #[serde(rename_all = "camelCase")]
@@ -295,7 +295,10 @@ mod tests {
         ];
         let response = MailboxListResponse::from_entries(entries);
         assert_eq!(response.mailboxes.len(), 3);
-        assert_eq!(response.roles.get("INBOX").map(String::as_str), Some("inbox"));
+        assert_eq!(
+            response.roles.get("INBOX").map(String::as_str),
+            Some("inbox")
+        );
         assert_eq!(
             response.roles.get("[Gmail]/Çöp kutusu").map(String::as_str),
             Some("trash")
@@ -311,7 +314,10 @@ mod tests {
     #[test]
     fn label_classifier_matches_turkish_labels_namespace() {
         assert!(is_label_mailbox("Etiketler/Projeler"));
-        assert_eq!(label_key_from_mailbox("Etiketler/Projeler").as_deref(), Some("Projeler"));
+        assert_eq!(
+            label_key_from_mailbox("Etiketler/Projeler").as_deref(),
+            Some("Projeler")
+        );
     }
 
     #[test]

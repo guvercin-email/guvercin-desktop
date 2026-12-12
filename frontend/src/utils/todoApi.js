@@ -7,7 +7,7 @@
 //
 // Due dates use the same naive wall-clock convention as the calendar.
 
-import { apiUrl } from './api.js'
+import { apiFetch } from './api.js'
 
 async function jsonOrThrow(res) {
   if (!res.ok) {
@@ -60,12 +60,12 @@ export async function fetchTasks(accountId, { list = null, search = '', complete
   if (completed != null) params.set('completed', completed ? 'true' : 'false')
   if (starred) params.set('starred', 'true')
   const qs = params.toString()
-  const res = await fetch(apiUrl(`/api/tasks/${accountId}${qs ? `?${qs}` : ''}`))
+  const res = await apiFetch(`/api/tasks/${accountId}${qs ? `?${qs}` : ''}`)
   return jsonOrThrow(res)
 }
 
 export async function createTask(accountId, card) {
-  const res = await fetch(apiUrl(`/api/tasks/${accountId}`), {
+  const res = await apiFetch(`/api/tasks/${accountId}`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(card),
@@ -74,7 +74,7 @@ export async function createTask(accountId, card) {
 }
 
 export async function reorderTask(accountId, listId, source, target, after = false) {
-  const response = await fetch(apiUrl(`/api/tasks/${accountId}/lists/${listId}/reorder`), {
+  const response = await apiFetch(`/api/tasks/${accountId}/lists/${listId}/reorder`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ source, before: target, after }),
@@ -83,7 +83,7 @@ export async function reorderTask(accountId, listId, source, target, after = fal
 }
 
 export async function updateTask(accountId, id, card) {
-  const res = await fetch(apiUrl(`/api/tasks/${accountId}/${id}`), {
+  const res = await apiFetch(`/api/tasks/${accountId}/${id}`, {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(card),
@@ -92,12 +92,12 @@ export async function updateTask(accountId, id, card) {
 }
 
 export async function deleteTask(accountId, id) {
-  const res = await fetch(apiUrl(`/api/tasks/${accountId}/${id}`), { method: 'DELETE' })
+  const res = await apiFetch(`/api/tasks/${accountId}/${id}`, { method: 'DELETE' })
   return jsonOrThrow(res)
 }
 
 export async function clearCompleted(accountId, list = null) {
-  const res = await fetch(apiUrl(`/api/tasks/${accountId}/clear-completed`), {
+  const res = await apiFetch(`/api/tasks/${accountId}/clear-completed`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ list }),
@@ -108,12 +108,12 @@ export async function clearCompleted(accountId, list = null) {
 // ── Lists ──
 
 export async function fetchTaskLists(accountId) {
-  const res = await fetch(apiUrl(`/api/tasks/${accountId}/lists`))
+  const res = await apiFetch(`/api/tasks/${accountId}/lists`)
   return jsonOrThrow(res)
 }
 
 export async function createTaskList(accountId, { name, color }) {
-  const res = await fetch(apiUrl(`/api/tasks/${accountId}/lists`), {
+  const res = await apiFetch(`/api/tasks/${accountId}/lists`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ name, color }),
@@ -122,7 +122,7 @@ export async function createTaskList(accountId, { name, color }) {
 }
 
 export async function updateTaskList(accountId, listId, patch) {
-  const res = await fetch(apiUrl(`/api/tasks/${accountId}/lists/${listId}`), {
+  const res = await apiFetch(`/api/tasks/${accountId}/lists/${listId}`, {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(patch),
@@ -131,7 +131,7 @@ export async function updateTaskList(accountId, listId, patch) {
 }
 
 export async function deleteTaskList(accountId, listId) {
-  const res = await fetch(apiUrl(`/api/tasks/${accountId}/lists/${listId}`), { method: 'DELETE' })
+  const res = await apiFetch(`/api/tasks/${accountId}/lists/${listId}`, { method: 'DELETE' })
   return jsonOrThrow(res)
 }
 
@@ -139,7 +139,7 @@ export async function deleteTaskList(accountId, listId) {
 
 export async function googleStatus(accountId) {
   try {
-    const res = await fetch(apiUrl(`/api/google/${accountId}/status`))
+    const res = await apiFetch(`/api/google/${accountId}/status`)
     if (!res.ok) return { available: false }
     return res.json()
   } catch {
@@ -148,7 +148,7 @@ export async function googleStatus(accountId) {
 }
 
 export async function googleSyncTasks(accountId) {
-  const res = await fetch(apiUrl(`/api/tasks/${accountId}/google-sync`), { method: 'POST' })
+  const res = await apiFetch(`/api/tasks/${accountId}/google-sync`, { method: 'POST' })
   return jsonOrThrow(res)
 }
 
@@ -158,7 +158,7 @@ export async function googleSyncTasks(accountId) {
 // calendarApi upgrades the scopes for the whole account).
 export async function googleTasksAccess(accountId) {
   try {
-    const res = await fetch(apiUrl(`/api/google/${accountId}/tasks-access`))
+    const res = await apiFetch(`/api/google/${accountId}/tasks-access`)
     if (!res.ok) return { gmail: false, configured: false, granted: false }
     return res.json()
   } catch {
@@ -170,7 +170,7 @@ export async function googleTasksAccess(accountId) {
 // Which backend the account uses: '', 'google', 'caldav' or 'local'.
 export async function getTasksBackend(accountId) {
   try {
-    const res = await fetch(apiUrl(`/api/tasks/${accountId}/backend`))
+    const res = await apiFetch(`/api/tasks/${accountId}/backend`)
     if (!res.ok) return { backend: '' }
     return res.json()
   } catch {
@@ -179,7 +179,7 @@ export async function getTasksBackend(accountId) {
 }
 
 export async function setTasksBackend(accountId, backend) {
-  const res = await fetch(apiUrl(`/api/tasks/${accountId}/backend`), {
+  const res = await apiFetch(`/api/tasks/${accountId}/backend`, {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ backend }),
@@ -194,6 +194,6 @@ export async function setTasksBackend(accountId, backend) {
 export { caldavGetConfig, caldavSetConfig, caldavStatus } from './calendarApi.js'
 
 export async function caldavSyncTasks(accountId) {
-  const res = await fetch(apiUrl(`/api/tasks/${accountId}/caldav-sync`), { method: 'POST' })
+  const res = await apiFetch(`/api/tasks/${accountId}/caldav-sync`, { method: 'POST' })
   return jsonOrThrow(res)
 }

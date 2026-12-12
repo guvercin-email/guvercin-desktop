@@ -428,13 +428,17 @@ pub async fn run_waterfall(email: String, account_id: i64, state: Arc<AppState>)
     if let Ok(user_pool) = crate::db::get_user_db_pool(&state, account_id).await {
         if let Some((data, ct)) = try_contact(&user_pool, &email).await {
             let _ = cache_avatar(
-            AvatarStore { pool, cache_dir: &cache_dir, crypto: crypto_opt },
-            &email,
-            &hash,
-            &data,
-            &ct,
-            "contact",
-        )
+                AvatarStore {
+                    pool,
+                    cache_dir: &cache_dir,
+                    crypto: crypto_opt,
+                },
+                &email,
+                &hash,
+                &data,
+                &ct,
+                "contact",
+            )
             .await;
             return;
         }
@@ -442,7 +446,11 @@ pub async fn run_waterfall(email: String, account_id: i64, state: Arc<AppState>)
 
     if let Some((data, ct)) = try_bimi(&client, &domain).await {
         let _ = cache_avatar(
-            AvatarStore { pool, cache_dir: &cache_dir, crypto: crypto_opt },
+            AvatarStore {
+                pool,
+                cache_dir: &cache_dir,
+                crypto: crypto_opt,
+            },
             &email,
             &hash,
             &data,
@@ -455,7 +463,11 @@ pub async fn run_waterfall(email: String, account_id: i64, state: Arc<AppState>)
 
     if let Some((data, ct)) = try_google_profile(&client, &email).await {
         let _ = cache_avatar(
-            AvatarStore { pool, cache_dir: &cache_dir, crypto: crypto_opt },
+            AvatarStore {
+                pool,
+                cache_dir: &cache_dir,
+                crypto: crypto_opt,
+            },
             &email,
             &hash,
             &data,
@@ -468,7 +480,11 @@ pub async fn run_waterfall(email: String, account_id: i64, state: Arc<AppState>)
 
     if let Some((data, ct)) = try_gravatar(&client, &email).await {
         let _ = cache_avatar(
-            AvatarStore { pool, cache_dir: &cache_dir, crypto: crypto_opt },
+            AvatarStore {
+                pool,
+                cache_dir: &cache_dir,
+                crypto: crypto_opt,
+            },
             &email,
             &hash,
             &data,
@@ -481,7 +497,11 @@ pub async fn run_waterfall(email: String, account_id: i64, state: Arc<AppState>)
 
     if let Some((data, ct)) = try_clearbit(&client, &domain).await {
         let _ = cache_avatar(
-            AvatarStore { pool, cache_dir: &cache_dir, crypto: crypto_opt },
+            AvatarStore {
+                pool,
+                cache_dir: &cache_dir,
+                crypto: crypto_opt,
+            },
             &email,
             &hash,
             &data,
@@ -494,7 +514,11 @@ pub async fn run_waterfall(email: String, account_id: i64, state: Arc<AppState>)
 
     if let Some((data, ct)) = try_google_favicon(&client, &domain).await {
         let _ = cache_avatar(
-            AvatarStore { pool, cache_dir: &cache_dir, crypto: crypto_opt },
+            AvatarStore {
+                pool,
+                cache_dir: &cache_dir,
+                crypto: crypto_opt,
+            },
             &email,
             &hash,
             &data,
@@ -507,7 +531,11 @@ pub async fn run_waterfall(email: String, account_id: i64, state: Arc<AppState>)
 
     if let Some((data, ct)) = try_og_image(&client, &domain).await {
         let _ = cache_avatar(
-            AvatarStore { pool, cache_dir: &cache_dir, crypto: crypto_opt },
+            AvatarStore {
+                pool,
+                cache_dir: &cache_dir,
+                crypto: crypto_opt,
+            },
             &email,
             &hash,
             &data,
@@ -520,7 +548,11 @@ pub async fn run_waterfall(email: String, account_id: i64, state: Arc<AppState>)
 
     if let Some((data, ct)) = try_favicon_ico(&client, &domain).await {
         let _ = cache_avatar(
-            AvatarStore { pool, cache_dir: &cache_dir, crypto: crypto_opt },
+            AvatarStore {
+                pool,
+                cache_dir: &cache_dir,
+                crypto: crypto_opt,
+            },
             &email,
             &hash,
             &data,

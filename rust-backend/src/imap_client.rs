@@ -73,7 +73,10 @@ fn inner_preview_mailboxes_xoauth2(
             let list = session
                 .list(Some(""), Some("*"))
                 .map_err(|e| format!("list mailbox failed: {e}"))?;
-            let mailboxes = list.iter().map(|n| crate::imap_utf7::decode(n.name())).collect();
+            let mailboxes = list
+                .iter()
+                .map(|n| crate::imap_utf7::decode(n.name()))
+                .collect();
             let _ = session.logout();
             Ok(mailboxes)
         }
@@ -86,7 +89,10 @@ fn inner_preview_mailboxes_xoauth2(
             let list = session
                 .list(Some(""), Some("*"))
                 .map_err(|e| format!("list mailbox failed: {e}"))?;
-            let mailboxes = list.iter().map(|n| crate::imap_utf7::decode(n.name())).collect();
+            let mailboxes = list
+                .iter()
+                .map(|n| crate::imap_utf7::decode(n.name()))
+                .collect();
             let _ = session.logout();
             Ok(mailboxes)
         }
@@ -164,8 +170,7 @@ fn probe_single_server(server: &str, port: u16, ssl_mode: &str) -> Result<(), St
             Ok(())
         }
         "STARTTLS" => {
-            let _ =
-                crate::imap_session::connect_tls(server, port, &tls, true)?;
+            let _ = crate::imap_session::connect_tls(server, port, &tls, true)?;
             Ok(())
         }
         _ => {
@@ -191,7 +196,6 @@ fn inner_authorize(
     port: u16,
     ssl_mode: &str,
 ) -> (bool, String) {
-
     let tls = match TlsConnector::new() {
         Ok(t) => t,
         Err(e) => {
@@ -267,23 +271,23 @@ fn inner_preview_mailboxes(
     port: u16,
     ssl_mode: &str,
 ) -> Result<Vec<String>, String> {
-
-    let tls = TlsConnector::new()
-        .map_err(|e| format!("Unexpected error: {e}"))?;
+    let tls = TlsConnector::new().map_err(|e| format!("Unexpected error: {e}"))?;
 
     match ssl_mode.to_uppercase().as_str() {
         "SSL" => {
-            let client = crate::imap_session::connect_tls(server, port, &tls, false).map_err(|e| {
-                warn!("IMAP SSL probe failed for {}:{} - {}", server, port, e);
-                format!("Unexpected error: {e}")
-            })?;
+            let client =
+                crate::imap_session::connect_tls(server, port, &tls, false).map_err(|e| {
+                    warn!("IMAP SSL probe failed for {}:{} - {}", server, port, e);
+                    format!("Unexpected error: {e}")
+                })?;
             perform_preview(client, email, password)
         }
         "STARTTLS" => {
-            let client = crate::imap_session::connect_tls(server, port, &tls, true).map_err(|e| {
-                warn!("IMAP STARTTLS probe failed for {}:{} - {}", server, port, e);
-                format!("Unexpected error: {e}")
-            })?;
+            let client =
+                crate::imap_session::connect_tls(server, port, &tls, true).map_err(|e| {
+                    warn!("IMAP STARTTLS probe failed for {}:{} - {}", server, port, e);
+                    format!("Unexpected error: {e}")
+                })?;
             perform_preview(client, email, password)
         }
         _ => {
@@ -312,7 +316,10 @@ fn perform_preview<T: Read + Write>(
     let list = session
         .list(Some(""), Some("*"))
         .map_err(|e| format!("list mailbox failed: {e}"))?;
-    let mailboxes = list.iter().map(|n| crate::imap_utf7::decode(n.name())).collect();
+    let mailboxes = list
+        .iter()
+        .map(|n| crate::imap_utf7::decode(n.name()))
+        .collect();
     let _ = session.logout();
     Ok(mailboxes)
 }

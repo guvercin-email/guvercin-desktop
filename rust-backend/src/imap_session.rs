@@ -11,8 +11,8 @@ use native_tls::TlsConnector;
 use tracing::{info, warn};
 
 use crate::mail_models::{
-    merge_mailbox_label_into_preview, AdvancedSearchRequest, AttachmentInfo, MailboxEntry,
-    MailContent, MailPreview, MailSearchPreview, ReadStatus, SearchScope,
+    merge_mailbox_label_into_preview, AdvancedSearchRequest, AttachmentInfo, MailContent,
+    MailPreview, MailSearchPreview, MailboxEntry, ReadStatus, SearchScope,
 };
 use mailparse::{
     addrparse_header, parse_headers, parse_mail, DispositionType, MailAddr, MailHeaderMap,
@@ -52,13 +52,19 @@ impl ImapState {
     }
 
     fn session(&self, account_id: i64) -> Option<SharedSession> {
-        self.sessions.lock().unwrap().get(&account_id).cloned()
+        self.sessions
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get(&account_id)
+            .cloned()
     }
 
     fn insert_session(&self, account_id: i64, session: ImapSession) {
-        self.sessions.lock().unwrap().insert(account_id, Arc::new(Mutex::new(session)));
+        self.sessions
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .insert(account_id, Arc::new(Mutex::new(session)));
     }
-
 }
 
 const UTF8_UID_SEARCH: &str = "UID SEARCH CHARSET UTF-8 ";
@@ -85,7 +91,10 @@ impl<T: Read + Write> ImapTransport<T> {
     }
 
     fn flush_search(&mut self, search: &[u8]) -> io::Result<()> {
-        let tag = search.split(|byte| *byte == b' ').next().unwrap_or_default();
+        let tag = search
+            .split(|byte| *byte == b' ')
+            .next()
+            .unwrap_or_default();
         let mut lines = search.split_inclusive(|byte| *byte == b'\n').peekable();
         let mut response = Vec::new();
 
@@ -98,9 +107,15 @@ impl<T: Read + Write> ImapTransport<T> {
 
             loop {
                 response.clear();
-                self.io.by_ref().take(65_536).read_until(b'\n', &mut response)?;
+                self.io
+                    .by_ref()
+                    .take(65_536)
+                    .read_until(b'\n', &mut response)?;
                 if !response.ends_with(b"\r\n") {
-                    return Err(io::Error::new(io::ErrorKind::UnexpectedEof, "Incomplete IMAP literal continuation"));
+                    return Err(io::Error::new(
+                        io::ErrorKind::UnexpectedEof,
+                        "Incomplete IMAP literal continuation",
+                    ));
                 }
                 if response.starts_with(b"+") {
                     break;
@@ -109,7 +124,10 @@ impl<T: Read + Write> ImapTransport<T> {
                 // Pass unsolicited responses and any tagged rejection to the
                 // IMAP parser. No literal follows a tagged rejection.
                 if self.responses.len() + response.len() > 1024 * 1024 {
-                    return Err(io::Error::new(io::ErrorKind::InvalidData, "Too much IMAP data before the literal continuation"));
+                    return Err(io::Error::new(
+                        io::ErrorKind::InvalidData,
+                        "Too much IMAP data before the literal continuation",
+                    ));
                 }
                 self.responses.extend(&response);
                 if response.split(|byte| *byte == b' ').next() == Some(tag)
@@ -136,13 +154,20 @@ impl<T: Read> Read for ImapTransport<T> {
 impl<T: Read + Write> Write for ImapTransport<T> {
     fn write(&mut self, input: &[u8]) -> io::Result<usize> {
         if self.search_failed {
-            return Err(io::Error::new(io::ErrorKind::BrokenPipe, "IMAP literal exchange was interrupted"));
+            return Err(io::Error::new(
+                io::ErrorKind::BrokenPipe,
+                "IMAP literal exchange was interrupted",
+            ));
         }
         let mut words = input.splitn(2, |byte| *byte == b' ');
-        let tagged = words.next().and_then(|tag| tag.strip_prefix(b"a"))
+        let tagged = words
+            .next()
+            .and_then(|tag| tag.strip_prefix(b"a"))
             .is_some_and(|digits| !digits.is_empty() && digits.iter().all(u8::is_ascii_digit));
-        let utf8_search = tagged && words.next()
-            .is_some_and(|command| command.starts_with(UTF8_UID_SEARCH.as_bytes()));
+        let utf8_search = tagged
+            && words
+                .next()
+                .is_some_and(|command| command.starts_with(UTF8_UID_SEARCH.as_bytes()));
         if !self.search.is_empty() || utf8_search {
             self.search.extend_from_slice(input);
             Ok(input.len())
@@ -164,30 +189,55 @@ impl<T: Read + Write> Write for ImapTransport<T> {
 }
 
 impl imap::extensions::idle::SetReadTimeout for ImapTransport<TcpStream> {
-    fn set_read_timeout(&mut self, timeout: Option<std::time::Duration>) -> imap::error::Result<()> {
-        TcpStream::set_read_timeout(self.io.get_mut(), timeout.or(Some(std::time::Duration::from_secs(15))))
-            .map_err(imap::Error::Io)
+    fn set_read_timeout(
+        &mut self,
+        timeout: Option<std::time::Duration>,
+    ) -> imap::error::Result<()> {
+        TcpStream::set_read_timeout(
+            self.io.get_mut(),
+            timeout.or(Some(std::time::Duration::from_secs(15))),
+        )
+        .map_err(imap::Error::Io)
     }
 }
 
 impl imap::extensions::idle::SetReadTimeout for ImapTransport<native_tls::TlsStream<TcpStream>> {
-    fn set_read_timeout(&mut self, timeout: Option<std::time::Duration>) -> imap::error::Result<()> {
-        self.io.get_mut().get_ref().set_read_timeout(timeout.or(Some(std::time::Duration::from_secs(15))))
+    fn set_read_timeout(
+        &mut self,
+        timeout: Option<std::time::Duration>,
+    ) -> imap::error::Result<()> {
+        self.io
+            .get_mut()
+            .get_ref()
+            .set_read_timeout(timeout.or(Some(std::time::Duration::from_secs(15))))
             .map_err(imap::Error::Io)
     }
 }
 
-pub(crate) fn wait_for_mailbox_change(state: &Arc<ImapState>, account_id: i64, mailbox: &str) -> Result<Option<bool>, String> {
+pub(crate) fn wait_for_mailbox_change(
+    state: &Arc<ImapState>,
+    account_id: i64,
+    mailbox: &str,
+) -> Result<Option<bool>, String> {
     use imap::extensions::idle::{SetReadTimeout, WaitOutcome};
 
-    fn wait<T: Read + Write + SetReadTimeout>(session: &mut imap::Session<T>, mailbox: &str) -> Result<Option<bool>, String> {
+    fn wait<T: Read + Write + SetReadTimeout>(
+        session: &mut imap::Session<T>,
+        mailbox: &str,
+    ) -> Result<Option<bool>, String> {
         let capabilities = session.capabilities().map_err(|error| error.to_string())?;
         if !capabilities.has_str("IDLE") {
             return Ok(None);
         }
-        session.examine(&crate::imap_utf7::encode(mailbox)).map_err(|error| error.to_string())?;
-        let outcome = session.idle().timeout(std::time::Duration::from_secs(45)).keepalive(false)
-            .wait_while(imap::extensions::idle::stop_on_any).map_err(|error| error.to_string())?;
+        session
+            .examine(crate::imap_utf7::encode(mailbox))
+            .map_err(|error| error.to_string())?;
+        let outcome = session
+            .idle()
+            .timeout(std::time::Duration::from_secs(45))
+            .keepalive(false)
+            .wait_while(imap::extensions::idle::stop_on_any)
+            .map_err(|error| error.to_string())?;
         Ok(Some(outcome == WaitOutcome::MailboxChanged))
     }
 
@@ -238,12 +288,16 @@ fn move_uid<T: Read + Write>(
 ) -> Result<(), MoveError> {
     let capabilities = session.capabilities().map_err(|error| error.to_string())?;
     if capabilities.has_str("MOVE") || capabilities.has_str("IMAP4rev2") {
-        return session.uid_mv(uid, destination).map_err(MoveError::after_mutation);
+        return session
+            .uid_mv(uid, destination)
+            .map_err(MoveError::after_mutation);
     }
     if !capabilities.has_str("UIDPLUS") {
-        return Err("Server does not support UID MOVE or UIDPLUS for a targeted move"
-            .to_string()
-            .into());
+        return Err(
+            "Server does not support UID MOVE or UIDPLUS for a targeted move"
+                .to_string()
+                .into(),
+        );
     }
 
     session
@@ -253,7 +307,9 @@ fn move_uid<T: Read + Write>(
         .uid_store(uid, "+FLAGS.SILENT (\\Deleted)")
         .and_then(|_| session.uid_expunge(uid));
     finish.map_err(|error| MoveError {
-        message: format!("IMAP copied the message, but source removal could not be confirmed: {error}"),
+        message: format!(
+            "IMAP copied the message, but source removal could not be confirmed: {error}"
+        ),
         outcome_uncertain: true,
     })?;
     Ok(())
@@ -268,7 +324,9 @@ fn delete_uid<T: Read + Write>(session: &mut imap::Session<T>, uid: &str) -> Res
     session
         .uid_store(uid, "+FLAGS.SILENT (\\Deleted)")
         .map_err(|error| error.to_string())?;
-    session.uid_expunge(uid).map_err(|error| error.to_string())?;
+    session
+        .uid_expunge(uid)
+        .map_err(|error| error.to_string())?;
     Ok(())
 }
 
@@ -313,10 +371,9 @@ impl ImapSession {
                             imap_proto::NameAttribute::Junk => role = Some("junk".to_owned()),
                             imap_proto::NameAttribute::Sent => role = Some("sent".to_owned()),
                             imap_proto::NameAttribute::Trash => role = Some("trash".to_owned()),
-                            imap_proto::NameAttribute::Extension(value)
-                                if role.is_none() => {
-                                    role = special_use_role(value);
-                                }
+                            imap_proto::NameAttribute::Extension(value) if role.is_none() => {
+                                role = special_use_role(value);
+                            }
                             _ => {}
                         }
                     }
@@ -699,8 +756,12 @@ pub(crate) fn connect_tcp(host: &str, port: u16) -> Result<TcpStream, String> {
     for addr in addresses {
         match TcpStream::connect_timeout(&addr, timeout) {
             Ok(stream) => {
-                stream.set_read_timeout(Some(timeout)).map_err(|e| e.to_string())?;
-                stream.set_write_timeout(Some(timeout)).map_err(|e| e.to_string())?;
+                stream
+                    .set_read_timeout(Some(timeout))
+                    .map_err(|e| e.to_string())?;
+                stream
+                    .set_write_timeout(Some(timeout))
+                    .map_err(|e| e.to_string())?;
                 return Ok(stream);
             }
             Err(error) => last_error = error.to_string(),
@@ -720,12 +781,17 @@ pub(crate) fn connect_tls(
         let mut client = imap::Client::new(stream);
         client.read_greeting().map_err(|e| e.to_string())?;
         let mut stream = client.into_inner().map_err(|e| e.to_string())?;
-        stream.write_all(b"guv-starttls STARTTLS\r\n").map_err(|e| e.to_string())?;
+        stream
+            .write_all(b"guv-starttls STARTTLS\r\n")
+            .map_err(|e| e.to_string())?;
         let mut reader = BufReader::new(&mut stream);
         let mut response = Vec::new();
         loop {
             response.clear();
-            let length = reader.by_ref().take(65_536).read_until(b'\n', &mut response)
+            let length = reader
+                .by_ref()
+                .take(65_536)
+                .read_until(b'\n', &mut response)
                 .map_err(|e| e.to_string())?;
             if length == 0 || !response.ends_with(b"\r\n") {
                 return Err("Incomplete IMAP STARTTLS response".into());
@@ -735,17 +801,23 @@ pub(crate) fn connect_tls(
             }
             let mut words = response.split(|byte| byte.is_ascii_whitespace());
             if words.next() == Some(b"guv-starttls")
-                && words.next().is_some_and(|status| status.eq_ignore_ascii_case(b"OK"))
+                && words
+                    .next()
+                    .is_some_and(|status| status.eq_ignore_ascii_case(b"OK"))
             {
                 break;
             }
             return Err("IMAP server declined STARTTLS".into());
         }
-        let mut client = imap::Client::new(ImapTransport::new(tls.connect(host, stream).map_err(|e| e.to_string())?));
+        let mut client = imap::Client::new(ImapTransport::new(
+            tls.connect(host, stream).map_err(|e| e.to_string())?,
+        ));
         client.greeting_read = true;
         return Ok(client);
     }
-    let mut client = imap::Client::new(ImapTransport::new(tls.connect(host, stream).map_err(|e| e.to_string())?));
+    let mut client = imap::Client::new(ImapTransport::new(
+        tls.connect(host, stream).map_err(|e| e.to_string())?,
+    ));
     client.read_greeting().map_err(|e| e.to_string())?;
     Ok(client)
 }
@@ -841,7 +913,10 @@ mod special_use_tests {
         assert_eq!(special_use_role("\\Sent").as_deref(), Some("sent"));
         assert_eq!(special_use_role("\\Trash").as_deref(), Some("trash"));
         assert_eq!(special_use_role("\\All").as_deref(), Some("all"));
-        assert_eq!(special_use_role("\\Important").as_deref(), Some("important"));
+        assert_eq!(
+            special_use_role("\\Important").as_deref(),
+            Some("important")
+        );
         assert_eq!(special_use_role("\\Junk").as_deref(), Some("junk"));
         assert_eq!(special_use_role("\\Flagged").as_deref(), Some("flagged"));
     }
@@ -871,7 +946,10 @@ fn special_use_role(attr: &str) -> Option<String> {
 
 pub fn list_mailboxes(state: &Arc<ImapState>, account_id: i64) -> Vec<String> {
     match state.session(account_id) {
-        Some(session) => session.lock().unwrap().list_mailboxes(),
+        Some(session) => session
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .list_mailboxes(),
         None => {
             warn!("No IMAP session for account {account_id}");
             vec![]
@@ -881,7 +959,10 @@ pub fn list_mailboxes(state: &Arc<ImapState>, account_id: i64) -> Vec<String> {
 
 pub fn list_mailboxes_detailed(state: &Arc<ImapState>, account_id: i64) -> Vec<MailboxEntry> {
     match state.session(account_id) {
-        Some(session) => session.lock().unwrap().list_mailboxes_detailed(),
+        Some(session) => session
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .list_mailboxes_detailed(),
         None => {
             warn!("No IMAP session for account {account_id}");
             vec![]
@@ -904,9 +985,13 @@ pub fn fetch_mail_list(
     expected_generation: Option<u32>,
 ) -> Result<MailboxPage, String> {
     let shared = state.session(account_id).ok_or("No IMAP session")?;
-    let mut session = shared.lock().unwrap();
+    let mut session = shared
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let selected = session.select_mailbox_info(mailbox)?;
-    let generation = selected.uid_validity.filter(|value| *value > 0)
+    let generation = selected
+        .uid_validity
+        .filter(|value| *value > 0)
         .ok_or("Mailbox UIDVALIDITY is unavailable")?;
     if expected_generation.is_some_and(|expected| expected != generation) {
         return Err("Mailbox UIDVALIDITY changed during refresh".into());
@@ -916,7 +1001,11 @@ pub fn fetch_mail_list(
     let total = selected.exists as usize;
     let start_from_end = page.saturating_sub(1).saturating_mul(per_page);
     if start_from_end >= total {
-        return Ok(MailboxPage { generation, total, previews: vec![] });
+        return Ok(MailboxPage {
+            generation,
+            total,
+            previews: vec![],
+        });
     }
 
     let hi = total - start_from_end;
@@ -940,7 +1029,11 @@ pub fn fetch_mail_list(
             .then_with(|| uid_num(&b.id).cmp(&uid_num(&a.id)))
             .then_with(|| b.id.cmp(&a.id))
     });
-    Ok(MailboxPage { generation, total, previews })
+    Ok(MailboxPage {
+        generation,
+        total,
+        previews,
+    })
 }
 
 fn quote_imap_string(value: &str) -> String {
@@ -1005,7 +1098,11 @@ fn imap_expression(expression: crate::search_expression::SearchExpression) -> St
         }
         Not(inner) => format!("NOT ({})", imap_expression(*inner)),
         And(left, right) => format!("({} {})", imap_expression(*left), imap_expression(*right)),
-        Or(left, right) => format!("OR ({}) ({})", imap_expression(*left), imap_expression(*right)),
+        Or(left, right) => format!(
+            "OR ({}) ({})",
+            imap_expression(*left),
+            imap_expression(*right)
+        ),
     }
 }
 
@@ -1088,9 +1185,12 @@ pub fn advanced_search(
     account_id: i64,
     req: &AdvancedSearchRequest,
 ) -> Result<Vec<MailSearchPreview>, String> {
-    let shared = state.session(account_id)
+    let shared = state
+        .session(account_id)
         .ok_or_else(|| format!("No IMAP session for account {account_id}"))?;
-    let mut session = shared.lock().unwrap();
+    let mut session = shared
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
 
     let mut query = build_imap_advanced_query(req);
     let unicode = !query.is_ascii();
@@ -1106,7 +1206,10 @@ pub fn advanced_search(
     let mut seen = std::collections::HashSet::new();
     mailboxes.retain(|value| {
         if value.is_empty()
-            || matches!(value.to_ascii_lowercase().as_str(), "folders" | "labels" | "etiketler" | "[labels]")
+            || matches!(
+                value.to_ascii_lowercase().as_str(),
+                "folders" | "labels" | "etiketler" | "[labels]"
+            )
         {
             return false;
         }
@@ -1126,7 +1229,9 @@ pub fn advanced_search(
             Ok(v) => v,
             Err(e) => {
                 warn!("advanced_search UID SEARCH error (mailbox={mailbox}): {e}");
-                if unicode { return Err(e); }
+                if unicode {
+                    return Err(e);
+                }
                 continue;
             }
         };
@@ -1141,7 +1246,12 @@ pub fn advanced_search(
                 .map(|u| u.to_string())
                 .collect::<Vec<_>>()
                 .join(",");
-            let mut previews = session.fetch_headers_by_uid_set(&uid_set, selected.uid_validity, account_id, &mailbox);
+            let mut previews = session.fetch_headers_by_uid_set(
+                &uid_set,
+                selected.uid_validity,
+                account_id,
+                &mailbox,
+            );
 
             for preview in previews.iter_mut() {
                 merge_mailbox_label_into_preview(preview, &mailbox);
@@ -1186,7 +1296,8 @@ pub fn fetch_mail_raw_in_mailbox(
     uid: &str,
     expected_validity: Option<u32>,
 ) -> Option<Vec<u8>> {
-    fetch_mail_raw_with_validity(state, account_id, mailbox, uid, expected_validity).map(|(raw, _)| raw)
+    fetch_mail_raw_with_validity(state, account_id, mailbox, uid, expected_validity)
+        .map(|(raw, _)| raw)
 }
 
 pub fn fetch_mail_raw_with_validity(
@@ -1197,12 +1308,18 @@ pub fn fetch_mail_raw_with_validity(
     expected_validity: Option<u32>,
 ) -> Option<(Vec<u8>, Option<u32>)> {
     let shared = state.session(account_id)?;
-    let mut session = shared.lock().unwrap();
+    let mut session = shared
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let selected = session.select_mailbox_info(mailbox).ok()?;
-    if expected_validity.is_some_and(|expected| expected == 0 || selected.uid_validity != Some(expected)) {
+    if expected_validity
+        .is_some_and(|expected| expected == 0 || selected.uid_validity != Some(expected))
+    {
         return None;
     }
-    session.fetch_mail_raw(uid).map(|raw| (raw, selected.uid_validity))
+    session
+        .fetch_mail_raw(uid)
+        .map(|raw| (raw, selected.uid_validity))
 }
 
 pub fn fetch_new_uids_since(
@@ -1212,11 +1329,19 @@ pub fn fetch_new_uids_since(
     checkpoint: (u32, u32),
 ) -> Result<(u32, u32, Vec<u32>), String> {
     let shared = state.session(account_id).ok_or("No IMAP session")?;
-    let mut session = shared.lock().unwrap();
+    let mut session = shared
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let selected = session.select_mailbox_info(mailbox)?;
-    let generation = selected.uid_validity.filter(|value| *value > 0)
+    let generation = selected
+        .uid_validity
+        .filter(|value| *value > 0)
         .ok_or("Mailbox UIDVALIDITY is unavailable")?;
-    let since_uid = if generation == checkpoint.1 { checkpoint.0 } else { 0 };
+    let since_uid = if generation == checkpoint.1 {
+        checkpoint.0
+    } else {
+        0
+    };
     let uids = if selected.exists == 0 {
         vec![]
     } else {
@@ -1238,7 +1363,9 @@ pub fn fetch_headers_for_uids(
     let Some(shared) = state.session(account_id) else {
         return vec![];
     };
-    let mut session = shared.lock().unwrap();
+    let mut session = shared
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
 
     let selected = match session.select_mailbox_info(mailbox) {
         Ok(selected) => selected,
@@ -1291,9 +1418,16 @@ pub fn find_attachment_bytes(
 }
 
 pub fn disconnect(state: &Arc<ImapState>, account_id: i64) {
-    let removed = state.sessions.lock().unwrap().remove(&account_id);
+    let removed = state
+        .sessions
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .remove(&account_id);
     if let Some(session) = removed {
-        match &mut *session.lock().unwrap() {
+        match &mut *session
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+        {
             ImapSession::Plain(sess) => {
                 let _ = sess.logout();
             }
@@ -1308,18 +1442,30 @@ pub fn disconnect(state: &Arc<ImapState>, account_id: i64) {
 pub fn has_session(state: &Arc<ImapState>, account_id: i64) -> bool {
     // The map lock only protects membership. Network I/O holds the account's
     // own session lock so polling and operations on other accounts can proceed.
-    state.sessions.lock().unwrap().contains_key(&account_id)
+    state
+        .sessions
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .contains_key(&account_id)
 }
 
 pub fn is_connected(state: &Arc<ImapState>, account_id: i64) -> bool {
     let Some(shared) = state.session(account_id) else {
         return false;
     };
-    let mut session = shared.lock().unwrap();
+    let mut session = shared
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     if let Err(err) = session.noop() {
         warn!("IMAP session unhealthy for account {account_id}: {err}");
-        let mut sessions = state.sessions.lock().unwrap();
-        if sessions.get(&account_id).is_some_and(|current| Arc::ptr_eq(current, &shared)) {
+        let mut sessions = state
+            .sessions
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if sessions
+            .get(&account_id)
+            .is_some_and(|current| Arc::ptr_eq(current, &shared))
+        {
             sessions.remove(&account_id);
         }
         return false;
@@ -1344,7 +1490,10 @@ pub struct QueuedMailError {
 
 impl From<String> for QueuedMailError {
     fn from(message: String) -> Self {
-        Self { message, retryable: true }
+        Self {
+            message,
+            retryable: true,
+        }
     }
 }
 
@@ -1355,13 +1504,19 @@ fn with_queued_mailbox<T>(
     expected_validity: Option<u32>,
     action: impl FnOnce(&mut ImapSession) -> Result<T, QueuedMailError>,
 ) -> Result<T, QueuedMailError> {
-    let expected = expected_validity.filter(|value| *value > 0).ok_or_else(|| QueuedMailError {
-        message: "Queued message has no UIDVALIDITY. Refresh the folder and repeat the action.".into(),
-        retryable: false,
-    })?;
-    let shared = state.session(account_id)
+    let expected = expected_validity
+        .filter(|value| *value > 0)
+        .ok_or_else(|| QueuedMailError {
+            message: "Queued message has no UIDVALIDITY. Refresh the folder and repeat the action."
+                .into(),
+            retryable: false,
+        })?;
+    let shared = state
+        .session(account_id)
         .ok_or_else(|| format!("No IMAP session for account {account_id}"))?;
-    let mut session = shared.lock().unwrap();
+    let mut session = shared
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let selected = session.select_mailbox_info(mailbox)?;
     if selected.uid_validity != Some(expected) {
         return Err(QueuedMailError {
@@ -1383,13 +1538,22 @@ pub fn apply_queued_mail_action(
     with_queued_mailbox(state, account_id, mailbox, expected_validity, |session| {
         match action {
             QueuedMailAction::Seen(seen) => session.uid_store_flag(uid, "\\Seen", seen)?,
-            QueuedMailAction::Flagged(flagged) => session.uid_store_flag(uid, "\\Flagged", flagged)?,
+            QueuedMailAction::Flagged(flagged) => {
+                session.uid_store_flag(uid, "\\Flagged", flagged)?
+            }
             QueuedMailAction::Answered => session.uid_store_flag(uid, "\\Answered", true)?,
             QueuedMailAction::Forwarded => session.uid_store_keyword(uid, "$Forwarded", true)?,
-            QueuedMailAction::Label(label, add) => set_selected_mailbox_label(session, mailbox, uid, label.trim(), add)?,
-            QueuedMailAction::Move(destination) => session.uid_move_to(uid, &destination).map_err(|error| {
-                QueuedMailError { message: error.message, retryable: !error.outcome_uncertain }
-            })?,
+            QueuedMailAction::Label(label, add) => {
+                set_selected_mailbox_label(session, mailbox, uid, label.trim(), add)?
+            }
+            QueuedMailAction::Move(destination) => {
+                session
+                    .uid_move_to(uid, &destination)
+                    .map_err(|error| QueuedMailError {
+                        message: error.message,
+                        retryable: !error.outcome_uncertain,
+                    })?
+            }
             QueuedMailAction::Delete => session.uid_delete(uid)?,
         }
         Ok(())
@@ -1410,9 +1574,11 @@ pub fn fetch_queued_mail_raw(
 }
 
 fn is_imap_keyword(value: &str) -> bool {
-    !value.is_empty() && value.bytes().all(|byte| {
-        byte.is_ascii_graphic() && !matches!(byte, b'(' | b')' | b'{' | b'%' | b'*' | b'"' | b'\\' | b']')
-    })
+    !value.is_empty()
+        && value.bytes().all(|byte| {
+            byte.is_ascii_graphic()
+                && !matches!(byte, b'(' | b')' | b'{' | b'%' | b'*' | b'"' | b'\\' | b']')
+        })
 }
 
 fn uid_message_id(session: &mut ImapSession, uid: &str) -> Result<Option<String>, String> {
@@ -1420,11 +1586,15 @@ fn uid_message_id(session: &mut ImapSession, uid: &str) -> Result<Option<String>
     let fetches = match session {
         ImapSession::Plain(session) => session.uid_fetch(uid, QUERY),
         ImapSession::Tls(session) => session.uid_fetch(uid, QUERY),
-    }.map_err(|error| error.to_string())?;
+    }
+    .map_err(|error| error.to_string())?;
     let expected_uid = uid.parse::<u32>().ok();
-    let header = fetches.iter().find(|fetch| fetch.uid.is_some() && fetch.uid == expected_uid)
+    let header = fetches
+        .iter()
+        .find(|fetch| fetch.uid.is_some() && fetch.uid == expected_uid)
         .and_then(|fetch| fetch.header());
-    Ok(header.and_then(|header| parse_headers(header).ok())
+    Ok(header
+        .and_then(|header| parse_headers(header).ok())
         .and_then(|(headers, _)| headers.get_first_value("Message-ID"))
         .map(|value| value.trim().to_string())
         .filter(|value| !value.is_empty()))
@@ -1438,10 +1608,14 @@ fn set_selected_mailbox_label(
     add: bool,
 ) -> Result<(), QueuedMailError> {
     let mailboxes = session.list_mailboxes();
-    let folder = ["Labels", "Etiketler", "[Labels]"].into_iter().find_map(|root| {
-        let candidate = format!("{root}/{label}");
-        mailboxes.iter().find(|mailbox| mailbox.eq_ignore_ascii_case(&candidate))
-    });
+    let folder = ["Labels", "Etiketler", "[Labels]"]
+        .into_iter()
+        .find_map(|root| {
+            let candidate = format!("{root}/{label}");
+            mailboxes
+                .iter()
+                .find(|mailbox| mailbox.eq_ignore_ascii_case(&candidate))
+        });
 
     if is_imap_keyword(label) || folder.is_none() {
         session.uid_store_keyword(uid, label, add)?;
@@ -1453,7 +1627,8 @@ fn set_selected_mailbox_label(
             match session {
                 ImapSession::Plain(session) => session.uid_copy(uid, &wire_folder),
                 ImapSession::Tls(session) => session.uid_copy(uid, &wire_folder),
-            }.map_err(|error| {
+            }
+            .map_err(|error| {
                 let error = MoveError::after_mutation(error);
                 QueuedMailError {
                     message: format!("Could not copy message to label folder: {}", error.message),
@@ -1463,11 +1638,13 @@ fn set_selected_mailbox_label(
         } else if !add && folder == mailbox {
             session.uid_delete(uid)?;
         } else if !add {
-            let message_id = uid_message_id(session, uid)?
-                .ok_or_else(|| "Cannot identify the copy in the label folder without a Message-ID".to_string())?;
+            let message_id = uid_message_id(session, uid)?.ok_or_else(|| {
+                "Cannot identify the copy in the label folder without a Message-ID".to_string()
+            })?;
             session.select_mailbox_info(folder)?;
             let matches = session.uid_search_query(&format!(
-                "HEADER Message-ID {}", quote_imap_string(&message_id),
+                "HEADER Message-ID {}",
+                quote_imap_string(&message_id),
             ))?;
             let mut exact_uid = None;
             for candidate in matches {
@@ -1492,9 +1669,12 @@ pub fn create_mailbox(
     account_id: i64,
     mailbox: &str,
 ) -> Result<(), String> {
-    let shared = state.session(account_id)
+    let shared = state
+        .session(account_id)
         .ok_or_else(|| format!("No IMAP session for account {account_id}"))?;
-    let mut session = shared.lock().unwrap();
+    let mut session = shared
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let mailbox = crate::imap_utf7::encode(mailbox);
     let result = match &mut *session {
         ImapSession::Plain(s) => s.create(&mailbox),
@@ -1521,7 +1701,9 @@ pub fn append_draft(
         message: format!("No IMAP session for account {account_id}"),
         may_exist: !append_new,
     })?;
-    let mut session = shared.lock().unwrap();
+    let mut session = shared
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
 
     if append_new {
         let flags = [imap::types::Flag::Draft, imap::types::Flag::Seen];
@@ -1531,8 +1713,12 @@ pub fn append_draft(
         let appended = match &mut *session {
             ImapSession::Plain(s) => s.append(wire_mailbox, raw).flags(flags).finish(),
             ImapSession::Tls(s) => s.append(wire_mailbox, raw).flags(flags).finish(),
-        }.map_err(|error| DraftAppendError {
-            may_exist: !matches!(error, imap::Error::No(_) | imap::Error::Bad(_) | imap::Error::Append),
+        }
+        .map_err(|error| DraftAppendError {
+            may_exist: !matches!(
+                error,
+                imap::Error::No(_) | imap::Error::Bad(_) | imap::Error::Append
+            ),
             message: error.to_string(),
         })?;
         if let (Some(generation), Some([imap_proto::UidSetMember::Uid(uid)])) =
@@ -1545,16 +1731,24 @@ pub fn append_draft(
     }
 
     let mut lookup = || {
-        let generation = session.select_mailbox_info(mailbox)?.uid_validity
+        let generation = session
+            .select_mailbox_info(mailbox)?
+            .uid_validity
             .filter(|value| *value > 0)
             .ok_or("Mailbox UIDVALIDITY is unavailable")?;
-        let query = format!("HEADER X-GUVERCIN-DRAFT-KEY {}", quote_imap_string(tracking_key));
+        let query = format!(
+            "HEADER X-GUVERCIN-DRAFT-KEY {}",
+            quote_imap_string(tracking_key)
+        );
         match session.uid_search_query(&query)?.as_slice() {
             [uid] => Ok((uid.to_string(), generation)),
             _ => Err("A unique draft UID is not yet available".to_owned()),
         }
     };
-    lookup().map_err(|message| DraftAppendError { message, may_exist: true })
+    lookup().map_err(|message| DraftAppendError {
+        message,
+        may_exist: true,
+    })
 }
 
 fn build_mail_content(uid: String, parsed: &ParsedMail) -> MailContent {
@@ -1663,13 +1857,19 @@ fn iterate_attachment_parts<F>(part: &ParsedMail, visitor: &mut F) -> bool
 where
     F: FnMut(&ParsedMail, usize) -> bool,
 {
-    fn recurse<F>(part: &ParsedMail, counter: &mut usize, visitor: &mut F, implicit_calendar: bool) -> bool
+    fn recurse<F>(
+        part: &ParsedMail,
+        counter: &mut usize,
+        visitor: &mut F,
+        implicit_calendar: bool,
+    ) -> bool
     where
         F: FnMut(&ParsedMail, usize) -> bool,
     {
         if part.subparts.is_empty() {
             let matches = if implicit_calendar {
-                part.ctype.mimetype.eq_ignore_ascii_case("text/calendar") && !should_treat_as_attachment(part)
+                part.ctype.mimetype.eq_ignore_ascii_case("text/calendar")
+                    && !should_treat_as_attachment(part)
             } else {
                 should_treat_as_attachment(part)
             };
@@ -1877,8 +2077,6 @@ fn parse_labels_from_headers(headers: &[mailparse::MailHeader]) -> Vec<String> {
     vec![category]
 }
 
-
-
 #[cfg(test)]
 fn parse_labels(headers: &str) -> Vec<String> {
     match parse_headers(headers.as_bytes()) {
@@ -1918,7 +2116,10 @@ mod tests {
             ("", vec![], false),
         ] {
             let commands = record_imap_commands(capability, None, |mut session| {
-                assert_eq!(super::move_uid(&mut session, "42", "Project Archive").is_ok(), succeeds);
+                assert_eq!(
+                    super::move_uid(&mut session, "42", "Project Archive").is_ok(),
+                    succeeds
+                );
             });
             assert_eq!(commands, expected_commands);
         }
@@ -1929,7 +2130,10 @@ mod tests {
         let commands = record_imap_commands("UIDPLUS", None, |mut session| {
             super::delete_uid(&mut session, "42").unwrap();
         });
-        assert_eq!(commands, ["UID STORE 42 +FLAGS.SILENT (\\Deleted)", "UID EXPUNGE 42"]);
+        assert_eq!(
+            commands,
+            ["UID STORE 42 +FLAGS.SILENT (\\Deleted)", "UID EXPUNGE 42"]
+        );
         let commands = record_imap_commands("", None, |mut session| {
             assert!(super::delete_uid(&mut session, "42").is_err());
         });
@@ -1939,14 +2143,19 @@ mod tests {
     #[test]
     fn uidplus_move_reports_a_partial_copy_when_source_removal_fails() {
         let commands = record_imap_commands("UIDPLUS", Some("UID STORE"), |mut session| {
-            let error = super::move_uid(&mut session, "42", "Archive").err().unwrap();
+            let error = super::move_uid(&mut session, "42", "Archive")
+                .err()
+                .unwrap();
             assert!(error.outcome_uncertain);
             assert!(error.message.contains("copied the message"));
         });
-        assert_eq!(commands, [
-            "UID COPY 42 \"Archive\"",
-            "UID STORE 42 +FLAGS.SILENT (\\Deleted)",
-        ]);
+        assert_eq!(
+            commands,
+            [
+                "UID COPY 42 \"Archive\"",
+                "UID STORE 42 +FLAGS.SILENT (\\Deleted)",
+            ]
+        );
     }
 
     #[test]
@@ -1954,7 +2163,9 @@ mod tests {
         let commands = record_imap_commands("UIDPLUS", Some("SELECT"), |session| {
             let state = std::sync::Arc::new(super::ImapState::new());
             state.insert_session(1, super::ImapSession::Plain(session));
-            assert!(super::fetch_headers_for_uids(&state, 1, "Missing folder", &[42], 7).is_empty());
+            assert!(
+                super::fetch_headers_for_uids(&state, 1, "Missing folder", &[42], 7).is_empty()
+            );
         });
         assert_eq!(commands, ["SELECT \"Missing folder\""]);
     }
@@ -1978,20 +2189,37 @@ mod tests {
             state.insert_session(1, ImapSession::Plain(session));
             for stale in [None, Some(6)] {
                 let error = apply_queued_mail_action(
-                    &state, 1, "INBOX", "42", stale, QueuedMailAction::Delete,
-                ).err().unwrap();
+                    &state,
+                    1,
+                    "INBOX",
+                    "42",
+                    stale,
+                    QueuedMailAction::Delete,
+                )
+                .err()
+                .unwrap();
                 assert!(!error.retryable);
                 assert!(error.message.contains("UIDVALIDITY"));
             }
             apply_queued_mail_action(
-                &state, 1, "INBOX", "42", Some(7), QueuedMailAction::Seen(true),
-            ).ok().unwrap();
+                &state,
+                1,
+                "INBOX",
+                "42",
+                Some(7),
+                QueuedMailAction::Seen(true),
+            )
+            .ok()
+            .unwrap();
         });
-        assert_eq!(commands, [
-            "SELECT \"INBOX\"",
-            "SELECT \"INBOX\"",
-            "UID STORE 42 +FLAGS (\\Seen)",
-        ]);
+        assert_eq!(
+            commands,
+            [
+                "SELECT \"INBOX\"",
+                "SELECT \"INBOX\"",
+                "UID STORE 42 +FLAGS (\\Seen)",
+            ]
+        );
     }
 
     #[test]
@@ -2001,12 +2229,22 @@ mod tests {
             state.insert_session(1, super::ImapSession::Plain(session));
             for enabled in [true, false] {
                 assert!(super::apply_queued_mail_action(
-                    &state, 1, "INBOX", "42", Some(7), super::QueuedMailAction::Flagged(enabled),
-                ).is_ok());
+                    &state,
+                    1,
+                    "INBOX",
+                    "42",
+                    Some(7),
+                    super::QueuedMailAction::Flagged(enabled),
+                )
+                .is_ok());
             }
         });
-        assert!(commands.iter().any(|command| command == "UID STORE 42 +FLAGS (\\Flagged)"));
-        assert!(commands.iter().any(|command| command == "UID STORE 42 -FLAGS (\\Flagged)"));
+        assert!(commands
+            .iter()
+            .any(|command| command == "UID STORE 42 +FLAGS (\\Flagged)"));
+        assert!(commands
+            .iter()
+            .any(|command| command == "UID STORE 42 -FLAGS (\\Flagged)"));
     }
 
     #[test]
@@ -2024,24 +2262,38 @@ mod tests {
             );
             assert!(super::fetch_new_uids_since(&state, 1, "Unknown validity", (42, 7)).is_err());
         });
-        assert_eq!(commands, [
-            "SELECT \"INBOX\"",
-            "UID SEARCH UID 1:*",
-            "SELECT \"INBOX\"",
-            "UID SEARCH UID 43:*",
-            "SELECT \"Unknown validity\"",
-        ]);
+        assert_eq!(
+            commands,
+            [
+                "SELECT \"INBOX\"",
+                "UID SEARCH UID 1:*",
+                "SELECT \"INBOX\"",
+                "UID SEARCH UID 43:*",
+                "SELECT \"Unknown validity\"",
+            ]
+        );
     }
 
     #[test]
-    fn refresh_replaces_a_generation_without_retargeting_queued_or_open_mail() {
-        use axum::{extract::{Path, Query, State}, http::StatusCode, response::IntoResponse, Json};
+    fn refresh_replaces_a_generation_without_retargeting_queued_or_open_mail() -> std::io::Result<()>
+    {
+        use axum::{
+            extract::{Path, Query, State},
+            http::StatusCode,
+            response::IntoResponse,
+            Json,
+        };
         use std::sync::Arc;
 
-        use crate::{db, mail_routes::{self, MailAppState}, offline_routes};
+        use crate::{
+            db,
+            mail_routes::{self, MailAppState},
+            offline_routes,
+        };
 
+        let runtime = tokio::runtime::Runtime::new()?;
         let commands = record_imap_commands("UIDPLUS SINGLE-UID-FIXTURE", None, |session| {
-            tokio::runtime::Runtime::new().unwrap().block_on(async {
+            runtime.block_on(async {
                 let timestamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
                 let dir = std::env::temp_dir().join(format!("guvercin-uid-{}-{timestamp}", std::process::id()));
                 struct ScratchDirectory(std::path::PathBuf);
@@ -2148,7 +2400,10 @@ mod tests {
                 pool.close().await;
             });
         });
-        let commands: Vec<_> = commands.iter().filter(|command| *command != "NOOP").collect();
+        let commands: Vec<_> = commands
+            .iter()
+            .filter(|command| *command != "NOOP")
+            .collect();
         assert_eq!(commands.len(), 13, "{commands:?}");
         assert_eq!(commands[0], "SELECT \"INBOX\"");
         assert_eq!(commands[1], "UID SEARCH UID 1:*");
@@ -2163,6 +2418,7 @@ mod tests {
         assert_eq!(commands[10], "UID SEARCH UID 41:*");
         assert_eq!(commands[11], "SELECT \"INBOX\"");
         assert!(commands[12].starts_with("UID FETCH 42 "));
+        Ok(())
     }
 
     #[test]
@@ -2172,20 +2428,31 @@ mod tests {
                 let state = std::sync::Arc::new(super::ImapState::new());
                 state.insert_session(1, super::ImapSession::Plain(session));
                 let result = super::apply_queued_mail_action(
-                    &state, 1, "INBOX", "42", Some(7),
+                    &state,
+                    1,
+                    "INBOX",
+                    "42",
+                    Some(7),
                     super::QueuedMailAction::Label("My Label".to_string(), true),
                 );
                 assert_eq!(result.is_err(), reject.is_some());
             });
-            assert!(commands.iter().any(|command| command == "UID COPY 42 \"Etiketler/My Label\""));
-            assert!(!commands.iter().any(|command| command.starts_with("UID STORE")));
+            assert!(commands
+                .iter()
+                .any(|command| command == "UID COPY 42 \"Etiketler/My Label\""));
+            assert!(!commands
+                .iter()
+                .any(|command| command.starts_with("UID STORE")));
         }
     }
 
     #[test]
     fn unicode_search_counts_utf8_literal_bytes() {
         assert_eq!(super::imap_search_string("güvercin"), "{9}\r\ngüvercin");
-        assert_eq!(super::imap_search_string("first\r\nsecond"), "\"first  second\"");
+        assert_eq!(
+            super::imap_search_string("first\r\nsecond"),
+            "\"first  second\""
+        );
     }
 
     #[test]
@@ -2194,17 +2461,21 @@ mod tests {
             let mut session = super::ImapSession::Plain(session);
             let subject = super::imap_search_string("güvercin");
             let text = super::imap_search_string("İstanbul");
-            let uids = session.uid_search_query(&format!("CHARSET UTF-8 SUBJECT {subject} TEXT {text}"))
+            let uids = session
+                .uid_search_query(&format!("CHARSET UTF-8 SUBJECT {subject} TEXT {text}"))
                 .unwrap();
             assert_eq!(uids, [41, 42]);
             assert!(session.noop().is_ok());
         });
-        assert_eq!(commands, [
-            "UID SEARCH CHARSET UTF-8 SUBJECT {9}",
-            "güvercin TEXT {9}",
-            "İstanbul",
-            "NOOP",
-        ]);
+        assert_eq!(
+            commands,
+            [
+                "UID SEARCH CHARSET UTF-8 SUBJECT {9}",
+                "güvercin TEXT {9}",
+                "İstanbul",
+                "NOOP",
+            ]
+        );
     }
 
     #[test]
@@ -2212,7 +2483,9 @@ mod tests {
         let commands = record_imap_commands("", Some(super::UTF8_UID_SEARCH), |session| {
             let mut session = super::ImapSession::Plain(session);
             let subject = super::imap_search_string("güvercin");
-            assert!(session.uid_search_query(&format!("CHARSET UTF-8 SUBJECT {subject}")).is_err());
+            assert!(session
+                .uid_search_query(&format!("CHARSET UTF-8 SUBJECT {subject}"))
+                .is_err());
             assert!(session.noop().is_ok());
         });
         assert_eq!(commands, ["UID SEARCH CHARSET UTF-8 SUBJECT {9}", "NOOP"]);
@@ -2229,8 +2502,20 @@ mod tests {
             let recovered = super::append_draft(&state, 1, "Drafts", raw, "unique", false).unwrap();
             assert_eq!(recovered, ("42".into(), 7));
         });
-        assert_eq!(commands.iter().filter(|command| command.starts_with("APPEND ")).count(), 1);
-        assert_eq!(commands.iter().filter(|command| command.starts_with("UID SEARCH HEADER ")).count(), 1);
+        assert_eq!(
+            commands
+                .iter()
+                .filter(|command| command.starts_with("APPEND "))
+                .count(),
+            1
+        );
+        assert_eq!(
+            commands
+                .iter()
+                .filter(|command| command.starts_with("UID SEARCH HEADER "))
+                .count(),
+            1
+        );
     }
 
     #[test]
@@ -2245,8 +2530,20 @@ mod tests {
                 assert!(super::append_draft(&state, 1, "Drafts", raw, key, true).is_err());
             }
         });
-        assert_eq!(commands.iter().filter(|command| command.starts_with("APPEND ")).count(), 3);
-        assert_eq!(commands.iter().filter(|command| command.starts_with("UID SEARCH HEADER ")).count(), 3);
+        assert_eq!(
+            commands
+                .iter()
+                .filter(|command| command.starts_with("APPEND "))
+                .count(),
+            3
+        );
+        assert_eq!(
+            commands
+                .iter()
+                .filter(|command| command.starts_with("UID SEARCH HEADER "))
+                .count(),
+            3
+        );
         assert!(commands.iter().all(|command| command != "UID SEARCH ALL"));
     }
 
@@ -2255,7 +2552,10 @@ mod tests {
         let commands = record_imap_commands("IDLE", None, |session| {
             let state = std::sync::Arc::new(super::ImapState::new());
             state.insert_session(1, super::ImapSession::Plain(session));
-            assert_eq!(super::wait_for_mailbox_change(&state, 1, "INBOX").unwrap(), Some(true));
+            assert_eq!(
+                super::wait_for_mailbox_change(&state, 1, "INBOX").unwrap(),
+                Some(true)
+            );
             super::disconnect(&state, 1);
         });
         assert_eq!(commands, ["EXAMINE \"INBOX\"", "IDLE", "DONE"]);
@@ -2266,11 +2566,21 @@ mod tests {
         let commands = record_imap_commands("IDLE", None, |session| {
             let state = std::sync::Arc::new(super::ImapState::new());
             state.insert_session(9, super::ImapSession::Plain(session));
-            assert_eq!(super::wait_for_mailbox_change(&state, 9, "Projects/İstanbul").unwrap(), Some(true));
+            assert_eq!(
+                super::wait_for_mailbox_change(&state, 9, "Projects/İstanbul").unwrap(),
+                Some(true)
+            );
             super::disconnect(&state, 9);
         });
         let encoded = crate::imap_utf7::encode("Projects/İstanbul");
-        assert_eq!(commands, [format!("EXAMINE \"{encoded}\""), "IDLE".into(), "DONE".into()]);
+        assert_eq!(
+            commands,
+            [
+                format!("EXAMINE \"{encoded}\""),
+                "IDLE".into(),
+                "DONE".into()
+            ]
+        );
     }
 
     #[test]
@@ -2280,7 +2590,10 @@ mod tests {
         assert_eq!(content.attachments[0].filename, "data.bin");
         assert_eq!(content.attachments[1].content_type, "text/calendar");
         assert_eq!(super::find_attachment_bytes(raw, 0).unwrap().1, b"data\r\n");
-        assert!(super::find_attachment_bytes(raw, 1).unwrap().1.starts_with(b"BEGIN:VCALENDAR"));
+        assert!(super::find_attachment_bytes(raw, 1)
+            .unwrap()
+            .1
+            .starts_with(b"BEGIN:VCALENDAR"));
     }
 
     fn record_imap_commands(
@@ -2296,7 +2609,9 @@ mod tests {
         let address = listener.local_addr().unwrap();
         let server = std::thread::spawn(move || {
             let (mut stream, _) = listener.accept().unwrap();
-            stream.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
+            stream
+                .set_read_timeout(Some(Duration::from_secs(3)))
+                .unwrap();
             write!(stream, "* OK test server\r\n").unwrap();
             let mut reader = BufReader::new(stream.try_clone().unwrap());
             let mut commands = Vec::new();
@@ -2326,7 +2641,8 @@ mod tests {
                             commands.push("DONE".into());
                         }
                         if cmd.starts_with("EXAMINE ") {
-                            write!(stream, "* 1 EXISTS\r\n* OK [UIDVALIDITY 7] fixture\r\n").unwrap();
+                            write!(stream, "* 1 EXISTS\r\n* OK [UIDVALIDITY 7] fixture\r\n")
+                                .unwrap();
                         }
                         if cmd.starts_with("APPEND ") {
                             let (_, size) = cmd.rsplit_once('{').unwrap();
@@ -2353,7 +2669,9 @@ mod tests {
                             }
                         }
                         if cmd.starts_with("UID SEARCH ") {
-                            let result = if capability.contains("SINGLE-UID-FIXTURE") || cmd.ends_with("\"unique\"") {
+                            let result = if capability.contains("SINGLE-UID-FIXTURE")
+                                || cmd.ends_with("\"unique\"")
+                            {
                                 " 42"
                             } else if cmd.ends_with("\"missing\"") {
                                 ""
@@ -2375,16 +2693,26 @@ mod tests {
                         if cmd.starts_with("LIST ") {
                             write!(stream, "* LIST () \"/\" \"INBOX\"\r\n").unwrap();
                             if capability.contains("LABEL-FIXTURE") {
-                                write!(stream, "* LIST () \"/\" \"Etiketler/My Label\"\r\n").unwrap();
+                                write!(stream, "* LIST () \"/\" \"Etiketler/My Label\"\r\n")
+                                    .unwrap();
                             }
                         }
                         if cmd.starts_with("UID FETCH 42 (UID BODY.PEEK[]") {
                             let raw = "Subject: Replacement\r\nFrom: fixture@example.test\r\n\r\nReplacement body\r\n";
-                            write!(stream, "* 1 FETCH (UID 42 BODY[] {{{}}}\r\n{})\r\n", raw.len(), raw).unwrap();
+                            write!(
+                                stream,
+                                "* 1 FETCH (UID 42 BODY[] {{{}}}\r\n{})\r\n",
+                                raw.len(),
+                                raw
+                            )
+                            .unwrap();
                         }
-                        if cmd.starts_with("FETCH 1:1 ") || cmd.starts_with("UID FETCH 41,42 ")
-                            || cmd.starts_with("UID FETCH 42 (BODY.PEEK[HEADER.FIELDS ") {
-                            let headers = "Subject: Replacement\r\nFrom: fixture@example.test\r\n\r\n";
+                        if cmd.starts_with("FETCH 1:1 ")
+                            || cmd.starts_with("UID FETCH 41,42 ")
+                            || cmd.starts_with("UID FETCH 42 (BODY.PEEK[HEADER.FIELDS ")
+                        {
+                            let headers =
+                                "Subject: Replacement\r\nFrom: fixture@example.test\r\n\r\n";
                             write!(stream, "* 1 FETCH (UID 42 FLAGS () RFC822.SIZE 100 BODY[HEADER.FIELDS (SUBJECT FROM)] {{{}}}\r\n{})\r\n", headers.len(), headers).unwrap();
                         }
                     }
@@ -2394,7 +2722,9 @@ mod tests {
             commands
         });
         let stream = TcpStream::connect(address).unwrap();
-        stream.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
+        stream
+            .set_read_timeout(Some(Duration::from_secs(3)))
+            .unwrap();
         let mut client = imap::Client::new(super::ImapTransport::new(stream));
         client.read_greeting().unwrap();
         let session = client.login("test", "test").unwrap();

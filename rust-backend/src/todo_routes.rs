@@ -129,7 +129,9 @@ fn parse_iso_ms(s: &str) -> Option<i64> {
         }
     }
     if let Ok(d) = NaiveDate::parse_from_str(s, "%Y-%m-%d") {
-        return d.and_hms_opt(0, 0, 0).map(|dt| dt.and_utc().timestamp_millis());
+        return d
+            .and_hms_opt(0, 0, 0)
+            .map(|dt| dt.and_utc().timestamp_millis());
     }
     None
 }
@@ -279,7 +281,11 @@ pub async fn sync_write_task(
     let due_ms = card.due_ms();
     let has_time = card.has_time() as i64;
     let priority = card.priority_int();
-    let completed_at = if card.completed { Some(chrono::Utc::now().to_rfc3339()) } else { None };
+    let completed_at = if card.completed {
+        Some(chrono::Utc::now().to_rfc3339())
+    } else {
+        None
+    };
     if let Some(id) = id {
         sqlx::query(
             r#"
@@ -291,10 +297,24 @@ pub async fn sync_write_task(
             WHERE task_id = ?
             "#,
         )
-        .bind(card.list_id).bind(&card.uid).bind(&card.title).bind(&card.notes).bind(due_ms)
-        .bind(has_time).bind(priority).bind(card.completed as i64).bind(card.starred as i64)
-        .bind(&task_json).bind(&completed_at).bind(remote_id).bind(etag).bind(remote_ms).bind(remote_ms).bind(id)
-        .execute(pool).await?;
+        .bind(card.list_id)
+        .bind(&card.uid)
+        .bind(&card.title)
+        .bind(&card.notes)
+        .bind(due_ms)
+        .bind(has_time)
+        .bind(priority)
+        .bind(card.completed as i64)
+        .bind(card.starred as i64)
+        .bind(&task_json)
+        .bind(&completed_at)
+        .bind(remote_id)
+        .bind(etag)
+        .bind(remote_ms)
+        .bind(remote_ms)
+        .bind(id)
+        .execute(pool)
+        .await?;
         Ok(id)
     } else {
         let res = sqlx::query(
@@ -308,20 +328,34 @@ pub async fn sync_write_task(
                     CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
             "#,
         )
-        .bind(card.list_id).bind(&card.uid).bind(&card.title).bind(&card.notes).bind(due_ms)
-        .bind(has_time).bind(priority).bind(card.completed as i64).bind(card.starred as i64)
-        .bind(&completed_at).bind(&task_json).bind(remote_id).bind(etag).bind(remote_ms).bind(remote_ms)
-        .execute(pool).await?;
+        .bind(card.list_id)
+        .bind(&card.uid)
+        .bind(&card.title)
+        .bind(&card.notes)
+        .bind(due_ms)
+        .bind(has_time)
+        .bind(priority)
+        .bind(card.completed as i64)
+        .bind(card.starred as i64)
+        .bind(&completed_at)
+        .bind(&task_json)
+        .bind(remote_id)
+        .bind(etag)
+        .bind(remote_ms)
+        .bind(remote_ms)
+        .execute(pool)
+        .await?;
         Ok(res.last_insert_rowid())
     }
 }
 
 /// Find or create a task list by name (used to mirror Google task lists).
 pub async fn ensure_named_list(pool: &SqlitePool, name: &str) -> Result<i64, AppError> {
-    if let Some(id) = sqlx::query_scalar::<_, i64>("SELECT list_id FROM task_lists WHERE name = ? LIMIT 1")
-        .bind(name)
-        .fetch_optional(pool)
-        .await?
+    if let Some(id) =
+        sqlx::query_scalar::<_, i64>("SELECT list_id FROM task_lists WHERE name = ? LIMIT 1")
+            .bind(name)
+            .fetch_optional(pool)
+            .await?
     {
         return Ok(id);
     }
@@ -336,7 +370,10 @@ pub async fn ensure_named_list(pool: &SqlitePool, name: &str) -> Result<i64, App
 
 fn sanitize_color(input: &str) -> String {
     let s = input.trim();
-    if s.starts_with('#') && (s.len() == 7 || s.len() == 4) && s[1..].chars().all(|c| c.is_ascii_hexdigit()) {
+    if s.starts_with('#')
+        && (s.len() == 7 || s.len() == 4)
+        && s[1..].chars().all(|c| c.is_ascii_hexdigit())
+    {
         s.to_string()
     } else {
         "#246bce".to_string()
@@ -349,7 +386,11 @@ fn new_uid() -> String {
         .duration_since(UNIX_EPOCH)
         .map(|d| d.subsec_nanos())
         .unwrap_or(0);
-    format!("guvercin-task-{}-{:08x}", chrono::Utc::now().timestamp_millis(), nanos)
+    format!(
+        "guvercin-task-{}-{:08x}",
+        chrono::Utc::now().timestamp_millis(),
+        nanos
+    )
 }
 
 // ─────────────────────────── Backend preference ───────────────────────────
@@ -414,18 +455,28 @@ pub async fn reorder_task(
     let mut ids: Vec<i64> = sqlx::query_scalar(
         "SELECT task_id FROM tasks WHERE list_id = ? AND deleted = 0 AND completed = 0
          ORDER BY position, task_id",
-    ).bind(list_id).fetch_all(&mut *tx).await?;
-    if !ids.contains(&order.source) || !ids.contains(&order.before) || order.source == order.before {
-        return Err(AppError::BadRequest("Select two open tasks in the same list.".into()));
+    )
+    .bind(list_id)
+    .fetch_all(&mut *tx)
+    .await?;
+    if !ids.contains(&order.source) || !ids.contains(&order.before) || order.source == order.before
+    {
+        return Err(AppError::BadRequest(
+            "Select two open tasks in the same list.".into(),
+        ));
     }
     ids.retain(|id| *id != order.source);
-    let target = ids.iter().position(|id| *id == order.before).unwrap_or(ids.len());
+    let target = ids
+        .iter()
+        .position(|id| *id == order.before)
+        .unwrap_or(ids.len());
     ids.insert(target + usize::from(order.after), order.source);
     for (position, id) in ids.into_iter().enumerate() {
         sqlx::query("UPDATE tasks SET position = ? WHERE task_id = ?")
             .bind(position as i64)
             .bind(id)
-            .execute(&mut *tx).await?;
+            .execute(&mut *tx)
+            .await?;
     }
     tx.commit().await?;
     Ok(Json(serde_json::json!({ "ok": true })))
@@ -450,7 +501,12 @@ pub async fn list_tasks(
     if q.starred.unwrap_or(false) {
         clauses.push("starred = 1".to_string());
     }
-    let search = q.search.as_deref().map(str::trim).unwrap_or("").to_lowercase();
+    let search = q
+        .search
+        .as_deref()
+        .map(str::trim)
+        .unwrap_or("")
+        .to_lowercase();
     if !search.is_empty() {
         clauses.push(
             "(LOWER(COALESCE(title,'')) LIKE ? OR LOWER(COALESCE(notes,'')) LIKE ?)".to_string(),
@@ -548,7 +604,10 @@ pub async fn clear_completed(
 ) -> Result<Json<Value>, AppError> {
     let pool = db::get_user_db_pool(&state, account_id).await?;
     let now_ms = chrono::Utc::now().timestamp_millis();
-    let list_filter = body.list.map(|id| format!(" AND list_id = {id}")).unwrap_or_default();
+    let list_filter = body
+        .list
+        .map(|id| format!(" AND list_id = {id}"))
+        .unwrap_or_default();
     // Linked tasks are tombstoned (so the deletion syncs); local-only ones are dropped.
     let soft = sqlx::query(&format!(
         "UPDATE tasks SET deleted = 1, dirty = 1, local_updated_ms = ? WHERE completed = 1 AND deleted = 0 AND remote_id IS NOT NULL AND remote_id <> ''{list_filter}"
@@ -561,7 +620,9 @@ pub async fn clear_completed(
     ))
     .execute(&pool)
     .await?;
-    Ok(Json(json!({ "status": "success", "removed": soft.rows_affected() + hard.rows_affected() })))
+    Ok(Json(
+        json!({ "status": "success", "removed": soft.rows_affected() + hard.rows_affected() }),
+    ))
 }
 
 // ─────────────────────────── List handlers ───────────────────────────
@@ -598,20 +659,23 @@ pub async fn get_lists(
     // Cross-cutting counters used by the sidebar's smart views.
     let now = chrono::Utc::now().timestamp_millis();
     let today_end = (now / DAY_MS) * DAY_MS + DAY_MS;
-    let total: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM tasks WHERE completed = 0 AND deleted = 0")
-        .fetch_one(&pool)
-        .await
-        .unwrap_or(0);
+    let total: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM tasks WHERE completed = 0 AND deleted = 0")
+            .fetch_one(&pool)
+            .await
+            .unwrap_or(0);
     let today: i64 =
         sqlx::query_scalar("SELECT COUNT(*) FROM tasks WHERE completed = 0 AND deleted = 0 AND due_ms IS NOT NULL AND due_ms < ?")
             .bind(today_end)
             .fetch_one(&pool)
             .await
             .unwrap_or(0);
-    let starred: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM tasks WHERE completed = 0 AND deleted = 0 AND starred = 1")
-        .fetch_one(&pool)
-        .await
-        .unwrap_or(0);
+    let starred: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM tasks WHERE completed = 0 AND deleted = 0 AND starred = 1",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap_or(0);
 
     Ok(Json(json!({
         "lists": lists,
@@ -635,7 +699,12 @@ pub async fn create_list(
     Json(body): Json<ListBody>,
 ) -> Result<Json<TaskListSummary>, AppError> {
     let pool = db::get_user_db_pool(&state, account_id).await?;
-    let name = body.name.as_deref().map(str::trim).unwrap_or("").to_string();
+    let name = body
+        .name
+        .as_deref()
+        .map(str::trim)
+        .unwrap_or("")
+        .to_string();
     if name.is_empty() {
         return Err(AppError::BadRequest("List name is required".into()));
     }
@@ -691,7 +760,9 @@ pub async fn delete_list(
         .await
         .unwrap_or(0);
     if count <= 1 {
-        return Err(AppError::BadRequest("You can't delete your only list.".into()));
+        return Err(AppError::BadRequest(
+            "You can't delete your only list.".into(),
+        ));
     }
     sqlx::query("DELETE FROM tasks WHERE list_id = ?")
         .bind(list_id)

@@ -129,7 +129,7 @@ dinlediği sinyal — yalnızca gerçek bir unity oturumunda bulunan `libunity`
 **gerekenler**
 
 - node.js 20.19+, 22.12+ veya 24+ (vite 7'nin alt sınırı)
-- rust 1.77.2+
+- rust 1.96+
 - bir c araç zinciri — sqlcipher kaynaktan derleniyor
 - macos: xcode command line tools
 - windows: msvc build tools ve webview2 çalışma zamanı

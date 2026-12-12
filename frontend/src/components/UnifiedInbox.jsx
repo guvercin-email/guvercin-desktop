@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { apiUrl } from '../utils/api.js'
+import { apiFetch } from '../utils/api.js'
 import { mailKey } from '../utils/mailIdentity.js'
 import { readSnoozedMail } from '../utils/snoozedMail.js'
 
@@ -22,7 +22,7 @@ const standardFolders = {
 }
 
 async function request(path, options) {
-    const response = await fetch(apiUrl(path), { cache: 'no-store', ...options })
+    const response = await apiFetch(path, { cache: 'no-store', ...options })
     if (!response.ok) throw new Error(`HTTP ${response.status}`)
     return response.json()
 }

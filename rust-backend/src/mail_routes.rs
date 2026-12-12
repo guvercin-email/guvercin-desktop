@@ -35,7 +35,12 @@ pub struct MailAppState {
 
 impl MailAppState {
     pub(crate) async fn account_sync_lock(&self, account_id: i64) -> Arc<Mutex<()>> {
-        self.sync_locks.lock().await.entry(account_id).or_default().clone()
+        self.sync_locks
+            .lock()
+            .await
+            .entry(account_id)
+            .or_default()
+            .clone()
     }
 }
 
@@ -222,11 +227,19 @@ fn is_public_image_ip(ip: std::net::IpAddr) -> bool {
     match ip {
         IpAddr::V4(ip) => {
             let [a, b, c, _] = ip.octets();
-            !matches!((a, b, c),
+            !matches!(
+                (a, b, c),
                 (0 | 10 | 127 | 224..=255, _, _)
-                | (100, 64..=127, _) | (169, 254, _) | (172, 16..=31, _)
-                | (192, 0, 0 | 2) | (192, 88, 99) | (192, 168, _)
-                | (198, 18 | 19, _) | (198, 51, 100) | (203, 0, 113))
+                    | (100, 64..=127, _)
+                    | (169, 254, _)
+                    | (172, 16..=31, _)
+                    | (192, 0, 0 | 2)
+                    | (192, 88, 99)
+                    | (192, 168, _)
+                    | (198, 18 | 19, _)
+                    | (198, 51, 100)
+                    | (203, 0, 113)
+            )
         }
         IpAddr::V6(ip) => {
             let segments = ip.segments();
@@ -240,7 +253,10 @@ fn is_public_image_ip(ip: std::net::IpAddr) -> bool {
 }
 
 fn is_public_image_url(url: &reqwest::Url) -> bool {
-    if !matches!(url.scheme(), "http" | "https") || !url.username().is_empty() || url.password().is_some() {
+    if !matches!(url.scheme(), "http" | "https")
+        || !url.username().is_empty()
+        || url.password().is_some()
+    {
         return false;
     }
     match url.host() {
@@ -262,7 +278,11 @@ impl reqwest::dns::Resolve for PublicImageDns {
                 .filter(|address| is_public_image_ip(address.ip()))
                 .collect();
             if addresses.is_empty() {
-                return Err(std::io::Error::new(std::io::ErrorKind::PermissionDenied, "Image host has no public address").into());
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::PermissionDenied,
+                    "Image host has no public address",
+                )
+                .into());
             }
             Ok(Box::new(addresses.into_iter()) as reqwest::dns::Addrs)
         })
@@ -276,16 +296,27 @@ mod image_proxy_tests {
     #[test]
     fn only_public_image_destinations_are_allowed() {
         for address in [
-            "127.0.0.1", "169.254.3.1", "100.64.0.1",
-            "10.0.0.1", "192.168.1.1", "172.16.0.1", "::1", "::ffff:127.0.0.1", "fe80::1",
+            "127.0.0.1",
+            "169.254.3.1",
+            "100.64.0.1",
+            "10.0.0.1",
+            "192.168.1.1",
+            "172.16.0.1",
+            "::1",
+            "::ffff:127.0.0.1",
+            "fe80::1",
         ] {
             assert!(!is_public_image_ip(address.parse().unwrap()), "{address}");
         }
         for address in ["8.8.8.8", "2606:4700:4700::1111"] {
             assert!(is_public_image_ip(address.parse().unwrap()), "{address}");
         }
-        assert!(!is_public_image_url(&reqwest::Url::parse("http://127.0.0.1:5500/health").unwrap()));
-        assert!(!is_public_image_url(&reqwest::Url::parse("https://user:pass@example.test/image").unwrap()));
+        assert!(!is_public_image_url(
+            &reqwest::Url::parse("http://127.0.0.1:5500/health").unwrap()
+        ));
+        assert!(!is_public_image_url(
+            &reqwest::Url::parse("https://user:pass@example.test/image").unwrap()
+        ));
     }
 }
 
@@ -303,7 +334,13 @@ pub async fn get_proxy_image(
     }
     let url = match reqwest::Url::parse(url) {
         Ok(url) if is_public_image_url(&url) => url,
-        _ => return (StatusCode::BAD_REQUEST, "Image URL must have a public HTTP or HTTPS destination").into_response(),
+        _ => {
+            return (
+                StatusCode::BAD_REQUEST,
+                "Image URL must have a public HTTP or HTTPS destination",
+            )
+                .into_response()
+        }
     };
 
     let client = match reqwest::Client::builder()
@@ -361,21 +398,40 @@ pub async fn get_proxy_image(
         .to_string();
 
     let mime = content_type.split(';').next().unwrap_or_default().trim();
-    if !matches!(mime.to_ascii_lowercase().as_str(),
-        "image/jpeg" | "image/png" | "image/gif" | "image/webp" | "image/avif"
-        | "image/bmp" | "image/x-icon" | "image/vnd.microsoft.icon") {
-        return (StatusCode::UNSUPPORTED_MEDIA_TYPE, "Unsupported image format").into_response();
+    if !matches!(
+        mime.to_ascii_lowercase().as_str(),
+        "image/jpeg"
+            | "image/png"
+            | "image/gif"
+            | "image/webp"
+            | "image/avif"
+            | "image/bmp"
+            | "image/x-icon"
+            | "image/vnd.microsoft.icon"
+    ) {
+        return (
+            StatusCode::UNSUPPORTED_MEDIA_TYPE,
+            "Unsupported image format",
+        )
+            .into_response();
     }
 
     const MAX_IMAGE_BYTES: usize = 10 * 1024 * 1024;
-    if response.content_length().is_some_and(|size| size > MAX_IMAGE_BYTES as u64) {
+    if response
+        .content_length()
+        .is_some_and(|size| size > MAX_IMAGE_BYTES as u64)
+    {
         return (StatusCode::PAYLOAD_TOO_LARGE, "Image is too large").into_response();
     }
     let mut bytes = Vec::new();
     loop {
         match response.chunk().await {
-            Ok(Some(chunk)) if bytes.len() + chunk.len() <= MAX_IMAGE_BYTES => bytes.extend_from_slice(&chunk),
-            Ok(Some(_)) => return (StatusCode::PAYLOAD_TOO_LARGE, "Image is too large").into_response(),
+            Ok(Some(chunk)) if bytes.len() + chunk.len() <= MAX_IMAGE_BYTES => {
+                bytes.extend_from_slice(&chunk)
+            }
+            Ok(Some(_)) => {
+                return (StatusCode::PAYLOAD_TOO_LARGE, "Image is too large").into_response()
+            }
             Ok(None) => break,
             Err(_) => return (StatusCode::BAD_GATEWAY, "Could not read image").into_response(),
         }
@@ -594,17 +650,31 @@ pub async fn get_mail_list(
     let sync_lock = state.account_sync_lock(account_id).await;
     let _guard = sync_lock.lock().await;
     let mailbox = crate::mail_models::mailbox_identity(&q.mailbox).to_string();
-    let imap_session::MailboxPage { generation, total, mut previews } =
-        tokio::task::spawn_blocking({
-            let imap_state = state.imap.clone();
-            let mailbox = mailbox.clone();
-            move || imap_session::fetch_mail_list(&imap_state, account_id, &mailbox, q.page, q.per_page, None)
-        })
-        .await
-        .map_err(|error| AppError::BadRequest(error.to_string()))?
-        .map_err(AppError::BadRequest)?;
+    let imap_session::MailboxPage {
+        generation,
+        total,
+        mut previews,
+    } = tokio::task::spawn_blocking({
+        let imap_state = state.imap.clone();
+        let mailbox = mailbox.clone();
+        move || {
+            imap_session::fetch_mail_list(
+                &imap_state,
+                account_id,
+                &mailbox,
+                q.page,
+                q.per_page,
+                None,
+            )
+        }
+    })
+    .await
+    .map_err(|error| AppError::BadRequest(error.to_string()))?
+    .map_err(AppError::BadRequest)?;
 
-    previews.iter_mut().for_each(|mail| merge_mailbox_label_into_preview(mail, &mailbox));
+    previews
+        .iter_mut()
+        .for_each(|mail| merge_mailbox_label_into_preview(mail, &mailbox));
 
     if let Ok(pool) = crate::db::get_user_db_pool(&state._db, account_id).await {
         crate::offline_routes::record_mailbox_generation(&pool, &mailbox, generation).await?;
@@ -613,7 +683,10 @@ pub async fn get_mail_list(
         }
     }
 
-    Ok(Json(MailListResponse { total_count: total, mails: previews }))
+    Ok(Json(MailListResponse {
+        total_count: total,
+        mails: previews,
+    }))
 }
 
 pub async fn search_advanced(
@@ -685,7 +758,15 @@ pub async fn get_mail_content(
         let imap_state = state.imap.clone();
         let uid = uid.clone();
         let mailbox = q.mailbox.clone();
-        move || imap_session::fetch_mail_raw_with_validity(&imap_state, account_id, &mailbox, &uid, q.uid_validity)
+        move || {
+            imap_session::fetch_mail_raw_with_validity(
+                &imap_state,
+                account_id,
+                &mailbox,
+                &uid,
+                q.uid_validity,
+            )
+        }
     })
     .await
     .ok()
@@ -708,8 +789,10 @@ pub async fn get_mail_content(
             content.html_body.clone()
         } else {
             crate::offline_routes::rewrite_inline_attachment_urls(
-                &content, &format!("/api/offline/{account_id}/local-content/{uid}"),
-                &q.mailbox, uid_validity,
+                &content,
+                &format!("/api/offline/{account_id}/local-content/{uid}"),
+                &q.mailbox,
+                uid_validity,
             )
         };
         let cached = if let Ok(pool) = crate::db::get_user_db_pool(&state._db, account_id).await {
@@ -743,8 +826,10 @@ pub async fn get_mail_content(
             content.html_body = local_html;
         } else if !is_drafts_mailbox {
             content.html_body = crate::offline_routes::rewrite_inline_attachment_urls(
-                &content, &format!("/api/mail/{account_id}/content/{uid}"),
-                &q.mailbox, uid_validity,
+                &content,
+                &format!("/api/mail/{account_id}/content/{uid}"),
+                &q.mailbox,
+                uid_validity,
             );
         }
         Json(content).into_response()
@@ -772,7 +857,15 @@ pub async fn get_mail_raw(
         let imap_state = state.imap.clone();
         let uid = uid.clone();
         let mailbox = q.mailbox.clone();
-        move || imap_session::fetch_mail_raw_in_mailbox(&imap_state, account_id, &mailbox, &uid, q.uid_validity)
+        move || {
+            imap_session::fetch_mail_raw_in_mailbox(
+                &imap_state,
+                account_id,
+                &mailbox,
+                &uid,
+                q.uid_validity,
+            )
+        }
     })
     .await
     .ok()
@@ -851,7 +944,15 @@ pub async fn get_reply_seed(
         let imap_state = state.imap.clone();
         let uid = uid.clone();
         let mailbox = q.mailbox.clone();
-        move || imap_session::fetch_mail_raw_in_mailbox(&imap_state, account_id, &mailbox, &uid, q.uid_validity)
+        move || {
+            imap_session::fetch_mail_raw_in_mailbox(
+                &imap_state,
+                account_id,
+                &mailbox,
+                &uid,
+                q.uid_validity,
+            )
+        }
     })
     .await
     .ok()
@@ -877,7 +978,15 @@ pub async fn download_attachment(
         let imap_state = state.imap.clone();
         let uid = uid.clone();
         let mailbox = q.mailbox.clone();
-        move || imap_session::fetch_mail_raw_in_mailbox(&imap_state, account_id, &mailbox, &uid, q.uid_validity)
+        move || {
+            imap_session::fetch_mail_raw_in_mailbox(
+                &imap_state,
+                account_id,
+                &mailbox,
+                &uid,
+                q.uid_validity,
+            )
+        }
     })
     .await
     .ok()
