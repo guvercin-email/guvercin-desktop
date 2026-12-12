@@ -39,6 +39,7 @@ import {
     closeLinkedDraftEditors,
 } from '../utils/compose.js'
 import { queueComposeSend } from '../utils/composeSend.js'
+import { persistDraftRecovery } from '../utils/draftRecovery.js'
 import { getActiveComboMap, matchShortcut } from '../utils/keyboardShortcuts.js'
 import {
     getComposeSettings,
@@ -6914,6 +6915,8 @@ function MailSection({
     const activeComposeTabRef = useRef(null)
     activeComposeTabRef.current = activeComposeTab
 
+    const [recoveryStorageNotice, setRecoveryStorageNotice] = useState('')
+
     // Frequent local recovery is independent from the optional server autosave.
     useEffect(() => {
         const sessionId = inlineComposeSession?.id
@@ -6922,11 +6925,13 @@ function MailSection({
         const timer = window.setInterval(() => {
             const session = inlineComposeSessionRef.current
             if (!session || !isComposeDraftDirty(session.draft)) return
-            try { localStorage.setItem(recoveryKey, JSON.stringify({ savedAt: Date.now(), draft: session.draft })) }
-            catch (error) { console.warn('Could not persist compose recovery copy:', error) }
+            const result = persistDraftRecovery(recoveryKey, session.draft, () => {
+                setRecoveryStorageNotice(t('Local draft recovery could not be saved (storage full or unavailable).'))
+            })
+            if (result.ok) setRecoveryStorageNotice('')
         }, 1500)
         return () => window.clearInterval(timer)
-    }, [accountId, inlineComposeSession?.id])
+    }, [accountId, inlineComposeSession?.id, t])
 
     useEffect(() => {
         const tabId = activeComposeTab?.id
@@ -6935,11 +6940,13 @@ function MailSection({
         const timer = window.setInterval(() => {
             const tab = activeComposeTabRef.current
             if (!tab || !isComposeDraftDirty(tab.draft)) return
-            try { localStorage.setItem(key, JSON.stringify({ savedAt: Date.now(), draft: tab.draft })) }
-            catch (error) { console.warn('Could not persist compose recovery copy:', error) }
+            const result = persistDraftRecovery(key, tab.draft, () => {
+                setRecoveryStorageNotice(t('Local draft recovery could not be saved (storage full or unavailable).'))
+            })
+            if (result.ok) setRecoveryStorageNotice('')
         }, 1500)
         return () => window.clearInterval(timer)
-    }, [accountId, activeComposeTab?.id])
+    }, [accountId, activeComposeTab?.id, t])
 
     // Periodically auto-save the active inline draft when enabled in settings.
     useEffect(() => {
@@ -8484,6 +8491,20 @@ function MailSection({
                                                 </div>
                                             )
                                         })()}
+                                        {recoveryStorageNotice && (
+                                            <div className="db-action-notices" aria-live="polite" role="status">
+                                                <div className="db-action-notice db-action-notice--warning">
+                                                    <div className="db-action-notice__body">
+                                                        <span className="db-action-notice__text">{recoveryStorageNotice}</span>
+                                                        <div className="db-action-notice__actions">
+                                                            <button type="button" className="db-action-notice__undo" onClick={() => setRecoveryStorageNotice('')}>
+                                                                {t('Dismiss')}
+                                                            </button>
+                                                        </div>
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        )}
                                         {mailItemMenuMail && (
                                             <div ref={mailItemMenuRef}>
                                                 <div

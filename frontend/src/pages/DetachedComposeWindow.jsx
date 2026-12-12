@@ -13,6 +13,7 @@ import {
     closeLinkedDraftEditors,
 } from '../utils/compose.js'
 import { queueComposeSend } from '../utils/composeSend.js'
+import { persistDraftRecovery } from '../utils/draftRecovery.js'
 import { getComposeSettings } from '../utils/composeSettings.js'
 import './DashboardPage.css'
 import { invoke } from '@tauri-apps/api/core'
@@ -62,6 +63,7 @@ export default function DetachedComposeWindow({ initialLabel = '' } = {}) {
     const [sent, setSent] = useState(false)
     const [pendingSend, setPendingSend] = useState(null)
     const [noticeNow, setNoticeNow] = useState(Date.now())
+    const [recoveryStorageNotice, setRecoveryStorageNotice] = useState('')
     const [exitPromptOpen, setExitPromptOpen] = useState(false)
     const [actionBusy, setActionBusy] = useState(false)
     const sendTimeoutRef = useRef(null)
@@ -213,16 +215,18 @@ export default function DetachedComposeWindow({ initialLabel = '' } = {}) {
         setDraft(normalizeComposeDraft(draftSource))
     }, [data])
 
-    // Persist locally before the server draft queue runs; attachment payloads
-    // are included so a crash can restore the complete composition.
+    // Persist a sanitized local recovery copy (no attachment bytes or Bcc) before
+    // the server draft queue runs.
     useEffect(() => {
         if (!data || data.linkedEditor || !windowLabel || sent || !isComposeDraftDirty(draft)) return undefined
         const timer = window.setTimeout(() => {
-            try { localStorage.setItem(recoveryKey, JSON.stringify({ savedAt: Date.now(), draft })) }
-            catch (error) { console.warn('Could not persist compose recovery copy:', error) }
+            const result = persistDraftRecovery(recoveryKey, draft, () => {
+                setRecoveryStorageNotice(t('Local draft recovery could not be saved (storage full or unavailable).'))
+            })
+            if (result.ok) setRecoveryStorageNotice('')
         }, 1200)
         return () => window.clearTimeout(timer)
-    }, [data, draft, recoveryKey, sent, windowLabel])
+    }, [data, draft, recoveryKey, sent, t, windowLabel])
 
     useEffect(() => {
         if (!data || data.linkedEditor || !windowLabel) return
@@ -495,6 +499,20 @@ export default function DetachedComposeWindow({ initialLabel = '' } = {}) {
                     />
                 )}
             </div>
+            {recoveryStorageNotice && (
+                <div className="db-action-notices" aria-live="polite" role="status">
+                    <div className="db-action-notice db-action-notice--warning">
+                        <div className="db-action-notice__body">
+                            <span className="db-action-notice__text">{recoveryStorageNotice}</span>
+                            <div className="db-action-notice__actions">
+                                <button type="button" className="db-action-notice__undo" onClick={() => setRecoveryStorageNotice('')}>
+                                    {t('Dismiss')}
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            )}
             {pendingSend && (
                 <div className="db-action-notices" aria-live="polite">
                     <div className="db-action-notice db-action-notice--warning">
