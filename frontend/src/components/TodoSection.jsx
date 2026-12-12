@@ -1,3 +1,5 @@
+import { useEscapeToClose } from '../utils/useEscapeToClose.js'
+import { useToasts } from '../utils/useToasts.js'
 import { confirmDialog } from '../utils/dialog.js'
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -65,8 +67,9 @@ export default function TodoSection({ accountId, toolbarStyle = 'icon_text_small
   const [tasks, setTasks] = useState([])
   const [loading, setLoading] = useState(false)
   const [view, setView] = useState({ kind: 'all', listId: null })
-  // Search is driven entirely by the app navbar (searchQuery prop).
-  const search = searchQuery || ''
+  const [searchState, setSearchState] = useState({ query: searchQuery, cleared: false })
+  if (searchState.query !== searchQuery) setSearchState({ query: searchQuery, cleared: false })
+  const search = searchState.query === searchQuery && searchState.cleared ? '' : searchQuery || ''
   const [draft, setDraft] = useState(null)
   const [draftId, setDraftId] = useState(null)
   const [saving, setSaving] = useState(false)
@@ -81,17 +84,10 @@ export default function TodoSection({ accountId, toolbarStyle = 'icon_text_small
   const [caldavOpen, setCaldavOpen] = useState(false)
   const [cloudOpen, setCloudOpen] = useState(false) // choice modal (onboarding + settings)
   const [reconnecting, setReconnecting] = useState(false)
-  const [toasts, setToasts] = useState([])
+  const { toasts, pushToast, dismissToast } = useToasts(3000)
   const syncBusy = useRef(false)
   const firedReminders = useRef(new Set())
   const reminderTimers = useRef([])
-
-  const pushToast = useCallback((text, type = 'info') => {
-    const id = `${Date.now()}-${Math.random()}`
-    setToasts((prev) => [...prev, { id, text, type }])
-    setTimeout(() => setToasts((prev) => prev.filter((x) => x.id !== id)), type === 'error' ? 5000 : 3000)
-  }, [])
-  const dismissToast = useCallback((id) => setToasts((prev) => prev.filter((x) => x.id !== id)), [])
 
   const reloadLists = useCallback(async () => {
     if (!accountId) return
@@ -475,11 +471,6 @@ export default function TodoSection({ accountId, toolbarStyle = 'icon_text_small
     }
   }, [accountId, view, refreshAll, syncSoon, pushToast, t])
 
-  useEffect(() => {
-    const onKey = (e) => { if (e.key === 'Escape') { setDraft(null); setDraftId(null) } }
-    if (draft) { window.addEventListener('keydown', onKey); return () => window.removeEventListener('keydown', onKey) }
-  }, [draft])
-
   if (!accountId) {
     return <div className="td-root td-empty-account"><p>{t('Select an account to manage tasks.')}</p></div>
   }
@@ -566,6 +557,10 @@ export default function TodoSection({ accountId, toolbarStyle = 'icon_text_small
         <section className="td-main">
           <div className="td-main-head">
             <h2 className="td-main-title">{headerTitle}{loading && <span className="td-loading">•••</span>}</h2>
+            {search && (
+              <button type="button" className="td-btn" aria-label={t('Clear search')} title={t('Clear search')}
+                onClick={() => setSearchState({ query: searchQuery, cleared: true })}>×</button>
+            )}
             {view.kind === 'list' && (
               <label>
                 <input type="checkbox" checked={manualOrder} onChange={(event) => {
@@ -773,6 +768,7 @@ function SubtaskTree({ entries, onChange, t, depth = 0 }) {
 }
 
 function TaskEditor({ t, draft, setDraft, saving, isNew, lists, onCancel, onSave, onDelete, onAddToCalendar }) {
+  useEscapeToClose(onCancel)
   const set = (patch) => setDraft((d) => ({ ...d, ...patch }))
   const { date, time } = splitDue(draft.due)
   const [newSub, setNewSub] = useState('')
@@ -792,7 +788,7 @@ function TaskEditor({ t, draft, setDraft, saving, isNew, lists, onCancel, onSave
 
   return (
     <div className="td-modal-overlay" onClick={onCancel}>
-      <div className="td-editor" onClick={(e) => e.stopPropagation()}>
+      <div className="td-editor" role="dialog" aria-modal="true" aria-label={isNew ? t('New task') : t('Edit task')} onClick={(e) => e.stopPropagation()}>
         <div className="td-editor-topbar">
           <div className="td-editor-title">{isNew ? t('New task') : t('Edit task')}</div>
           <div className="td-editor-actions">

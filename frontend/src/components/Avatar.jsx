@@ -59,6 +59,8 @@ const Avatar = React.memo(function Avatar({ email, name, accountId, size = 36, c
                 <img
                     key={src}
                     src={src}
+                    loading="lazy"
+                    decoding="async"
                     alt={name || email || 'avatar'}
                     onError={() => setImage({ src, cacheKey, failed: true })}
                     style={{

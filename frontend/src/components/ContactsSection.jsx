@@ -1,3 +1,5 @@
+import { copyTextToClipboard } from '../utils/externalLinks.js'
+import { useToasts } from '../utils/useToasts.js'
 import { confirmDialog } from '../utils/dialog.js'
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -96,7 +98,16 @@ export default function ContactsSection({ accountId, toolbarStyle = 'icon_text_s
   const [mode, setMode] = useState('view') // 'view' | 'edit' | 'create'
   const [draft, setDraft] = useState(null)
   const [saving, setSaving] = useState(false)
-  const [toasts, setToasts] = useState([])
+  const { toasts, pushToast, dismissToast } = useToasts(3200)
+  async function copyContactValue(value) {
+    try {
+      await copyTextToClipboard(value)
+      pushToast(t('Copied'))
+    } catch {
+      pushToast(t('Could not copy to clipboard'), 'error')
+    }
+  }
+
   const [creatingList, setCreatingList] = useState(false)
   const [renamingId, setRenamingId] = useState(null)
   // Contacts sync backend: '', 'google', 'carddav' or 'local' (single-choice).
@@ -111,13 +122,6 @@ export default function ContactsSection({ accountId, toolbarStyle = 'icon_text_s
   const syncBusy = useRef(false)
   const syncTimerRef = useRef(null)
   const syncSoonRef = useRef(() => {})
-
-  const pushToast = useCallback((text, type = 'info') => {
-    const id = `${Date.now()}-${Math.random()}`
-    setToasts((prev) => [...prev, { id, text, type }])
-    setTimeout(() => setToasts((prev) => prev.filter((x) => x.id !== id)), type === 'error' ? 5000 : 3200)
-  }, [])
-  const dismissToast = useCallback((id) => setToasts((prev) => prev.filter((x) => x.id !== id)), [])
 
   const reloadLists = useCallback(async () => {
     if (!accountId) return
@@ -632,16 +636,20 @@ export default function ContactsSection({ accountId, toolbarStyle = 'icon_text_s
               <div key={letter} className="cs-group">
                 <div className="cs-group-head">{letter}</div>
                 {items.map((rec) => (
-                  <button key={rec.id} className={`cs-list-item ${selectedId === rec.id ? 'active' : ''}`} onClick={() => { setSelectedId(rec.id); setMode('view') }}>
-                    <ContactAvatar card={rec.card} size={38} />
-                    <div className="cs-list-item-text">
-                      <div className="cs-list-item-name">{displayNameOf(rec.card) || t('(no name)')}</div>
-                      <div className="cs-list-item-sub">{primaryEmailOf(rec.card) || rec.card.organization?.company || primaryPhoneOf(rec.card) || ''}</div>
-                    </div>
-                    <span className={`cs-star ${rec.card.isFavorite ? 'on' : ''}`} role="button" title={t('Toggle favorite')} onClick={(e) => { e.stopPropagation(); handleToggleFavorite(rec) }}>
+                  <div key={rec.id} className={`cs-list-item ${selectedId === rec.id ? 'active' : ''}`}>
+                    <button type="button" className="cs-list-item-open" onClick={() => { setSelectedId(rec.id); setMode('view') }}>
+                      <ContactAvatar card={rec.card} size={38} />
+                      <span className="cs-list-item-text">
+                        <span className="cs-list-item-name">{displayNameOf(rec.card) || t('(no name)')}</span>
+                        <span className="cs-list-item-sub">{primaryEmailOf(rec.card) || rec.card.organization?.company || primaryPhoneOf(rec.card) || ''}</span>
+                      </span>
+                    </button>
+                    <button type="button" className={`cs-star ${rec.card.isFavorite ? 'on' : ''}`}
+                      aria-label={t('Toggle favorite')} aria-pressed={Boolean(rec.card.isFavorite)}
+                      title={t('Toggle favorite')} onClick={() => handleToggleFavorite(rec)}>
                       {rec.card.isFavorite ? '★' : '☆'}
-                    </span>
-                  </button>
+                    </button>
+                  </div>
                 ))}
               </div>
             ))}
@@ -655,7 +663,7 @@ export default function ContactsSection({ accountId, toolbarStyle = 'icon_text_s
           )}
           {mode === 'view' && selected && (
             <ContactView
-              rec={selected} t={t}
+              rec={selected} t={t} onCopy={copyContactValue}
               onEdit={startEdit} onDelete={() => handleDelete(selected)}
               onEmail={() => emailContact(selected)} onExport={() => handleExportOne(selected)}
               onToggleFavorite={() => handleToggleFavorite(selected)}
@@ -819,7 +827,7 @@ function Field({ label, children }) {
   )
 }
 
-function ContactView({ rec, t, onEdit, onDelete, onEmail, onExport, onToggleFavorite, onNewEvent, onNewTask, onOpenList }) {
+function ContactView({ rec, t, onEdit, onDelete, onEmail, onExport, onToggleFavorite, onNewEvent, onNewTask, onOpenList, onCopy }) {
   const card = rec.card
   const org = card.organization || {}
   const person = card.personal || {}
@@ -838,7 +846,7 @@ function ContactView({ rec, t, onEdit, onDelete, onEmail, onExport, onToggleFavo
         <div className="cs-view-heading">
           <div className="cs-view-name">
             {displayNameOf(card) || t('(no name)')}
-            <button className={`cs-star ${card.isFavorite ? 'on' : ''}`} onClick={onToggleFavorite} title={t('Toggle favorite')}>
+            <button type="button" aria-pressed={Boolean(card.isFavorite)} aria-label={t('Toggle favorite')} className={`cs-star ${card.isFavorite ? 'on' : ''}`} onClick={onToggleFavorite} title={t('Toggle favorite')}>
               {card.isFavorite ? '★' : '☆'}
             </button>
           </div>
@@ -863,6 +871,8 @@ function ContactView({ rec, t, onEdit, onDelete, onEmail, onExport, onToggleFavo
             {card.emails.filter((e) => e.value).map((e, i) => (
               <Field key={i} label={labelText(t, e.label)}>
                 <a href={`mailto:${e.value}`} onClick={(ev) => { ev.preventDefault(); requestNewCompose({ to: e.value }) }}>{e.value}</a>
+                <button type="button" className="cs-btn cs-field-copy" aria-label={t('Copy {{value}}', { value: e.value })}
+                  onClick={() => void onCopy(e.value)}>{t('Copy')}</button>
               </Field>
             ))}
           </div>
@@ -872,7 +882,11 @@ function ContactView({ rec, t, onEdit, onDelete, onEmail, onExport, onToggleFavo
           <div className="cs-view-section">
             <div className="cs-view-section-title">{t('Phone')}</div>
             {card.phones.filter((p) => p.value).map((p, i) => (
-              <Field key={i} label={labelText(t, p.label)}><a href={`tel:${p.value}`}>{p.value}</a></Field>
+              <Field key={i} label={labelText(t, p.label)}>
+                <a href={`tel:${p.value}`}>{p.value}</a>
+                <button type="button" className="cs-btn cs-field-copy" aria-label={t('Copy {{value}}', { value: p.value })}
+                  onClick={() => void onCopy(p.value)}>{t('Copy')}</button>
+              </Field>
             ))}
           </div>
         )}

@@ -1,23 +1,36 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { systemHour12Preference } from '../utils/timeFormat.js'
 
 export default function Clock({ stacked }) {
   const [now, setNow] = useState(() => new Date())
 
   useEffect(() => {
-    const timer = setInterval(() => setNow(new Date()), 1000)
-    return () => clearInterval(timer)
+    let timer
+    function schedule() {
+      timer = setTimeout(() => {
+        setNow(new Date())
+        schedule()
+      }, 60_000 - (Date.now() % 60_000))
+    }
+    schedule()
+    return () => clearTimeout(timer)
   }, [])
 
-  const time = new Intl.DateTimeFormat(undefined, {
-    hour: '2-digit',
-    minute: '2-digit',
-    hour12: systemHour12Preference(),
-  }).format(now)
-  const dayMonth = { day: '2-digit', month: '2-digit' }
+  const formatters = useMemo(() => {
+    const dayMonth = { day: '2-digit', month: '2-digit' }
+    return {
+      time: new Intl.DateTimeFormat(undefined, {
+        hour: '2-digit', minute: '2-digit', hour12: systemHour12Preference(),
+      }),
+      dayMonth: new Intl.DateTimeFormat(undefined, dayMonth),
+      year: new Intl.DateTimeFormat(undefined, { year: 'numeric' }),
+      date: new Intl.DateTimeFormat(undefined, { ...dayMonth, year: 'numeric' }),
+    }
+  }, [])
+  const time = formatters.time.format(now)
   const date = stacked
-    ? `${new Intl.DateTimeFormat(undefined, dayMonth).format(now).replace(/[/-]/g, '.')} ${new Intl.DateTimeFormat(undefined, { year: 'numeric' }).format(now)}`
-    : new Intl.DateTimeFormat(undefined, { ...dayMonth, year: 'numeric' }).format(now)
+    ? `${formatters.dayMonth.format(now).replace(/[/-]/g, '.')} ${formatters.year.format(now)}`
+    : formatters.date.format(now)
   const itemClass = stacked ? 'db-clock-item db-clock-item--stack' : 'db-clock-item'
 
   return (

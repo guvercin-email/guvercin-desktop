@@ -632,6 +632,7 @@
   margin-top: 1rem;
 }
 
+.office-attachment-preview th,
 .office-attachment-preview td {
   border: 1px solid var(--c-border-1);
   padding: 0.25rem 0.5rem;

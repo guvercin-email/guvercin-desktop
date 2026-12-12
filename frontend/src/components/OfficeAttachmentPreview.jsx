@@ -59,9 +59,14 @@ export function OfficeAttachmentContents({ name, base64, href }) {
                 <section key={index} aria-label={title || t('Section {{number}}', { number: index + 1 })}>
                     {title && <h4>{title}</h4>}
                     {text && <pre>{text}</pre>}
-                    {rows.length > 0 && <table><tbody>
-                        {rows.map((row, i) => <tr key={i}>{row.map((cell, j) => <td key={j}>{cell}</td>)}</tr>)}
-                    </tbody></table>}
+                    {rows.length > 0 && (
+                        <table>
+                            <thead><tr>{rows[0].map((cell, j) => <th key={j} scope="col">{cell}</th>)}</tr></thead>
+                            <tbody>
+                                {rows.slice(1).map((row, i) => <tr key={i}>{row.map((cell, j) => <td key={j}>{cell}</td>)}</tr>)}
+                            </tbody>
+                        </table>
+                    )}
                 </section>
             ))}
         </div>

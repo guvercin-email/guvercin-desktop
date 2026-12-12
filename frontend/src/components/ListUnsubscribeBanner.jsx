@@ -44,7 +44,8 @@ function UnsubscribeAction({ url, oneClick }) {
 
   function openConfirmedUrl() {
     setConfirming(false)
-    void openExternalUrl(url.href)
+    setStatus('idle')
+    void openExternalUrl(url.href).catch(() => setStatus('error'))
   }
 
   return (

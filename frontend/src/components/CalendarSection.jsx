@@ -1,3 +1,5 @@
+import { useEscapeToClose } from '../utils/useEscapeToClose.js'
+import { useToasts } from '../utils/useToasts.js'
 import { confirmDialog } from '../utils/dialog.js'
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -83,7 +85,7 @@ export default function CalendarSection({ accountId, toolbarStyle = 'icon_text_s
   const [draft, setDraft] = useState(null) // event card being edited
   const [draftMode, setDraftMode] = useState('create') // 'create' | 'edit'
   const [saving, setSaving] = useState(false)
-  const [toasts, setToasts] = useState([])
+  const { toasts, pushToast, dismissToast } = useToasts(3200)
   const [creatingCal, setCreatingCal] = useState(false)
   const [renamingCal, setRenamingCal] = useState(null)
   // Calendar sync backend: '', 'google', 'caldav' or 'local' (single-choice).
@@ -101,13 +103,6 @@ export default function CalendarSection({ accountId, toolbarStyle = 'icon_text_s
   const syncBusy = useRef(false)
   const syncTimerRef = useRef(null)
   const syncSoonRef = useRef(() => {})
-
-  const pushToast = useCallback((text, type = 'info') => {
-    const id = `${Date.now()}-${Math.random()}`
-    setToasts((prev) => [...prev, { id, text, type }])
-    setTimeout(() => setToasts((prev) => prev.filter((x) => x.id !== id)), type === 'error' ? 5000 : 3200)
-  }, [])
-  const dismissToast = useCallback((id) => setToasts((prev) => prev.filter((x) => x.id !== id)), [])
 
   useEffect(() => { localStorage.setItem('calendar_view', view) }, [view])
 
@@ -273,7 +268,7 @@ export default function CalendarSection({ accountId, toolbarStyle = 'icon_text_s
   }, [events, locale, t, pushToast, accountId])
 
   // ── Navigation ──
-  const goToday = () => setCursor(startOfDay(new Date()))
+  const goToday = useCallback(() => setCursor(startOfDay(new Date())), [])
   const goPrev = () => setCursor((c) => (view === 'month' ? addMonths(c, -1) : view === 'week' ? addDays(c, -7) : view === 'day' ? addDays(c, -1) : addDays(c, -45)))
   const goNext = () => setCursor((c) => (view === 'month' ? addMonths(c, 1) : view === 'week' ? addDays(c, 7) : view === 'day' ? addDays(c, 1) : addDays(c, 45)))
 
@@ -653,16 +648,19 @@ export default function CalendarSection({ accountId, toolbarStyle = 'icon_text_s
     }
   }, [accountId, refreshAll, pushToast, t])
 
-  // Esc closes editor / detail.
   useEffect(() => {
-    const onKey = (e) => {
-      if (e.key === 'Escape') { setDraft(null); setSelected(null) }
+    if (!accountId) return
+    const onKey = (event) => {
+      if (event.defaultPrevented || event.repeat || event.isComposing || event.altKey || event.ctrlKey || event.metaKey ||
+          event.key.toLowerCase() !== 't' || document.querySelector('[role="dialog"][aria-modal="true"]')) return
+      if (event.target instanceof HTMLElement &&
+          (event.target.isContentEditable || event.target.closest('input, textarea, select, [role="textbox"]'))) return
+      event.preventDefault()
+      goToday()
     }
-    if (draft || selected) {
-      window.addEventListener('keydown', onKey)
-      return () => window.removeEventListener('keydown', onKey)
-    }
-  }, [draft, selected])
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [accountId, goToday])
 
   if (!accountId) {
     return <div className="cal-root cal-empty-account"><p>{t('Select an account to use the calendar.')}</p></div>
@@ -712,7 +710,7 @@ export default function CalendarSection({ accountId, toolbarStyle = 'icon_text_s
       {/* ── Secondary navigation row ── */}
       <div className="cal-navbar">
         <div className="cal-nav-left">
-          <button className="cal-today-btn" onClick={goToday}>{t('Today')}</button>
+          <button className="cal-today-btn" aria-keyshortcuts="T" onClick={goToday}>{t('Today')}</button>
           <button className="cal-nav-arrow" onClick={goPrev} title={t('Previous')}>‹</button>
           <button className="cal-nav-arrow" onClick={goNext} title={t('Next')}>›</button>
           <span className="cal-range-title">{rangeTitle}</span>
@@ -868,6 +866,7 @@ function syncLabel(t, backend) {
 // Google, another CalDAV server, or local-only. The current choice is marked so
 // the same modal doubles as the settings screen.
 function CloudChoiceModal({ t, backend, googleGmail, reconnecting, onGoogle, onCaldav, onLocal, onClose }) {
+  useEscapeToClose(onClose)
   const opt = (key, iconEl, title, desc, onClick, disabled = false) => (
     <button className={`cal-cloud-opt${backend === key ? ' is-current' : ''}`}
       onClick={onClick} disabled={disabled}>
@@ -881,7 +880,7 @@ function CloudChoiceModal({ t, backend, googleGmail, reconnecting, onGoogle, onC
 
   return (
     <div className="cal-modal-overlay" onClick={onClose}>
-      <div className="cal-editor cal-cloud" onClick={(e) => e.stopPropagation()}>
+      <div className="cal-editor cal-cloud" role="dialog" aria-modal="true" aria-label={t('Calendar sync')} onClick={(e) => e.stopPropagation()}>
         <div className="cal-editor-topbar">
           <div className="cal-editor-title">{t('Calendar sync')}</div>
           <div className="cal-editor-actions">
@@ -925,6 +924,7 @@ function CloudChoiceModal({ t, backend, googleGmail, reconnecting, onGoogle, onC
 // ─────────────────────────── CalDAV settings ───────────────────────────
 
 function CalDavSettings({ t, accountId, onClose, onChanged, pushToast }) {
+  useEscapeToClose(onClose)
   const [url, setUrl] = useState('')
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
@@ -988,7 +988,7 @@ function CalDavSettings({ t, accountId, onClose, onChanged, pushToast }) {
 
   return (
     <div className="cal-modal-overlay" onClick={onClose}>
-      <div className="cal-editor cal-caldav" onClick={(e) => e.stopPropagation()}>
+      <div className="cal-editor cal-caldav" role="dialog" aria-modal="true" aria-label={t('CalDAV account')} onClick={(e) => e.stopPropagation()}>
         <div className="cal-editor-topbar">
           <div className="cal-editor-title">{t('CalDAV account')}</div>
           <div className="cal-editor-actions">
@@ -1213,7 +1213,6 @@ function TimeGridView({ weekStart, days, cursor, events, locale, t, onSlotClick,
     },
   })
 
-
   return (
     <div className="cal-timegrid">
       <div className="cal-tg-header">
@@ -1369,6 +1368,7 @@ function AgendaView({ events, locale, t, onEventClick, onEmptyNew }) {
 // ─────────────────────────── Event detail popover ───────────────────────────
 
 function EventDetail({ inst, locale, t, onClose, onEdit, onDelete, onEmail, onNewTask, onEditOccurrence, onDeleteOccurrence }) {
+  useEscapeToClose(onClose)
   const card = inst.card
   const s = eventStart(inst); const e = eventEnd(inst)
   const dateText = card.allDay
@@ -1379,7 +1379,7 @@ function EventDetail({ inst, locale, t, onClose, onEdit, onDelete, onEmail, onNe
 
   return (
     <div className="cal-modal-overlay" onClick={onClose}>
-      <div className="cal-detail" onClick={(ev) => ev.stopPropagation()}>
+      <div className="cal-detail" role="dialog" aria-modal="true" aria-label={card.title || t('(untitled event)')} onClick={(ev) => ev.stopPropagation()}>
         <div className="cal-detail-head" style={{ borderColor: eventColor(inst) }}>
           <span className="cal-detail-dot" style={{ background: eventColor(inst) }} />
           <h3>{card.title || t('(untitled event)')}</h3>
@@ -1425,6 +1425,7 @@ function splitDateTime(iso, allDay) {
 }
 
 function EventEditor({ weekStart, t, locale, draft, setDraft, saving, isNew, occurrenceOnly, calendars, onCancel, onSave, onDelete }) {
+  useEscapeToClose(onCancel)
   const set = (patch) => setDraft((d) => ({ ...d, ...patch }))
   const setRec = (patch) => setDraft((d) => ({ ...d, recurrence: { ...d.recurrence, ...patch } }))
 
@@ -1476,7 +1477,7 @@ function EventEditor({ weekStart, t, locale, draft, setDraft, saving, isNew, occ
 
   return (
     <div className="cal-modal-overlay" onClick={onCancel}>
-      <div className="cal-editor" onClick={(e) => e.stopPropagation()}>
+      <div className="cal-editor" role="dialog" aria-modal="true" aria-label={isNew ? t('New event') : t('Edit event')} onClick={(e) => e.stopPropagation()}>
         <div className="cal-editor-topbar">
           <div className="cal-editor-title">{isNew ? t('New event') : t('Edit event')}</div>
           <div className="cal-editor-actions">

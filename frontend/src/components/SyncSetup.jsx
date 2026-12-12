@@ -1,3 +1,4 @@
+import { useEscapeToClose } from '../utils/useEscapeToClose.js'
 // Shared sync-setup UI for the Contacts and Todo tabs (the Calendar tab carries its
 // own copy, wired to the same backend routes).
 //
@@ -31,6 +32,7 @@ export function SyncChoiceModal({
   googleTitle, googleDesc, davTitle, davDesc, localTitle, localDesc,
   onGoogle, onDav, onLocal, onClose,
 }) {
+  useEscapeToClose(onClose)
   const opt = (key, iconEl, optTitle, desc, onClick, disabled = false) => (
     <button className={`sync-opt${backend === key ? ' is-current' : ''}`} onClick={onClick} disabled={disabled}>
       <span className="sync-opt-icon">{iconEl}</span>
@@ -43,7 +45,7 @@ export function SyncChoiceModal({
 
   return (
     <div className="sync-modal-overlay" onClick={onClose}>
-      <div className="sync-modal sync-modal--choice" onClick={(e) => e.stopPropagation()}>
+      <div className="sync-modal sync-modal--choice" role="dialog" aria-modal="true" aria-label={title} onClick={(e) => e.stopPropagation()}>
         <div className="sync-modal-topbar">
           <div className="sync-modal-title">{title}</div>
           <div className="sync-modal-actions">
@@ -75,6 +77,7 @@ export function DavAccountModal({
   getConfig, setConfig, describeResult,
   onClose, onChanged, pushToast,
 }) {
+  useEscapeToClose(onClose)
   const [url, setUrl] = useState('')
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
@@ -138,7 +141,7 @@ export function DavAccountModal({
 
   return (
     <div className="sync-modal-overlay" onClick={onClose}>
-      <div className="sync-modal sync-modal--form" onClick={(e) => e.stopPropagation()}>
+      <div className="sync-modal sync-modal--form" role="dialog" aria-modal="true" aria-label={title} onClick={(e) => e.stopPropagation()}>
         <div className="sync-modal-topbar">
           <div className="sync-modal-title">{title}</div>
           <div className="sync-modal-actions">
