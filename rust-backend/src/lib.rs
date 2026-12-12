@@ -20,6 +20,7 @@ mod keystore;
 pub mod mail_auth;
 mod mail_models;
 mod mail_routes;
+mod mbox_routes;
 pub mod mbox;
 mod models;
 mod oauth;
@@ -571,6 +572,7 @@ pub async fn run(
         )
         .merge(rules_engine::routes())
         .merge(identity_routes::routes())
+        .merge(mbox_routes::routes())
         .with_state(mail_state.clone());
 
     let app = auth_router

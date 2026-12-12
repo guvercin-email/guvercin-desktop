@@ -929,7 +929,7 @@ pub(crate) async fn receive_occurrences(
     changes: &[OccurrenceChange],
     replace: bool,
 ) -> Result<(), AppError> {
-    let mut tx = pool.begin().await?;
+    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
     if replace {
         sqlx::query("DELETE FROM calendar_occurrence_moves WHERE event_id = ? AND revision = 0")
             .bind(event_id)

@@ -487,7 +487,7 @@ async fn run_sync(
         remote.extend(fetch_cards(http, cfg, &book.url).await?);
     }
 
-    let mut tx = pool.begin().await?;
+    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
     sqlx::query("DELETE FROM carddav_books")
         .execute(&mut *tx)
         .await?;
