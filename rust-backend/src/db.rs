@@ -1362,7 +1362,7 @@ async fn init_user_db(pool: &SqlitePool) -> Result<(), sqlx::Error> {
     ] {
         if let Err(error) = sqlx::query(migration).execute(pool).await {
             if !error.to_string().contains("duplicate column name") {
-                return Err(error);
+                return Err(error.into());
             }
         }
     }

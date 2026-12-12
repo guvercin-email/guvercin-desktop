@@ -52,7 +52,7 @@ async function inflate(input, declaredSize) {
             offset += value.length
         }
     } finally {
-        await reader.cancel().catch(() => {})
+        await reader.cancel().catch((err) => console.debug('[officePreview] Reader cancel failed:', err))
     }
     if (offset !== declaredSize) throw new Error('Incomplete ZIP output')
     return output

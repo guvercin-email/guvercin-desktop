@@ -75,8 +75,8 @@ function App() {
         const { getCurrentWebviewWindow } = await import('@tauri-apps/api/webviewWindow')
         const label = getCurrentWebviewWindow().label
         if (active) setWindowLabel(label)
-      } catch {
-        
+      } catch (err) {
+        console.debug('[App] Could not detect Tauri window label:', err)
       }
     }
     detectWindowLabel()
@@ -175,7 +175,9 @@ function StartupRouter() {
         setError(null)
 
         await apiReady
-        await applyMailSyncInterval(getGeneralSettings().autoSyncInterval).catch(() => {})
+        await applyMailSyncInterval(getGeneralSettings().autoSyncInterval).catch((err) => {
+          console.warn('[App] Failed to apply mail sync interval:', err)
+        })
         const response = await apiFetch('/api/auth/accounts')
         if (!response.ok) {
           throw new Error('Failed to load accounts')

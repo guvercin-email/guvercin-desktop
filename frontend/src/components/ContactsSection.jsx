@@ -186,9 +186,9 @@ export default function ContactsSection({ accountId, toolbarStyle = 'icon_text_s
       setCarddavAvailable(!!carddav.available)
       if (chosen) return
       if (access.gmail && access.granted) {
-        setContactsBackend(accountId, 'google').catch(() => {}); setBackend('google')
+        setContactsBackend(accountId, 'google').catch((err) => console.warn('[ContactsSection] Backend preference update failed:', err)); setBackend('google')
       } else if (carddav.available) {
-        setContactsBackend(accountId, 'carddav').catch(() => {}); setBackend('carddav')
+        setContactsBackend(accountId, 'carddav').catch((err) => console.warn('[ContactsSection] Backend preference update failed:', err)); setBackend('carddav')
       }
     })()
     return () => { alive = false }
@@ -362,7 +362,7 @@ export default function ContactsSection({ accountId, toolbarStyle = 'icon_text_s
       await googleReconnect(accountId, (p) => {
         if (p === 'pending') pushToast(t('Complete sign-in in your browser, then return here…'), 'info')
       })
-      await setContactsBackend(accountId, 'google').catch(() => {})
+      await setContactsBackend(accountId, 'google').catch((err) => console.warn('[ContactsSection] Backend preference update failed:', err))
       setBackend('google'); setGoogleGranted(true); setGoogleGmail(true)
       setCloudOpen(false)
       pushToast(t('Connected to Google Contacts.'), 'info')
@@ -377,7 +377,7 @@ export default function ContactsSection({ accountId, toolbarStyle = 'icon_text_s
   const chooseCarddav = useCallback(() => { setCloudOpen(false); setCarddavOpen(true) }, [])
 
   const chooseLocal = useCallback(async () => {
-    await setContactsBackend(accountId, 'local').catch(() => {})
+    await setContactsBackend(accountId, 'local').catch((err) => console.warn('[ContactsSection] Backend preference update failed:', err))
     setBackend('local'); setCloudOpen(false)
     pushToast(t('Contacts will stay on this device only.'), 'info')
   }, [accountId, pushToast, t])
@@ -707,11 +707,11 @@ export default function ContactsSection({ accountId, toolbarStyle = 'icon_text_s
           onChanged={async (available) => {
             setCarddavAvailable(available)
             if (available) {
-              await setContactsBackend(accountId, 'carddav').catch(() => {})
+              await setContactsBackend(accountId, 'carddav').catch((err) => console.warn('[ContactsSection] Backend preference update failed:', err))
               setBackend('carddav')
               setTimeout(() => runSyncRef.current(), 100)
             } else if (backend === 'carddav') {
-              await setContactsBackend(accountId, '').catch(() => {})
+              await setContactsBackend(accountId, '').catch((err) => console.warn('[ContactsSection] Backend preference update failed:', err))
               setBackend('')
             }
           }}

@@ -109,8 +109,8 @@ export function OfflineSyncProvider({ children }) {
     try {
       await runSyncNow(accountId)
       await refreshStatus(accountId)
-    } catch {
-
+    } catch (err) {
+      console.warn('[OfflineSyncContext] Failed to flush offline queue:', err)
     }
   }, [refreshStatus, runSyncNow])
 

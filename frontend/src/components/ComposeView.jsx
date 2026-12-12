@@ -435,7 +435,7 @@ export default function ComposeView({ draft, onDraftChange, onSend, onDiscard, a
             const unique = new Map()
             ;[...contacts, ...(Array.isArray(recent) ? recent : [])].forEach((item) => { if (item?.email && !unique.has(item.email.toLowerCase())) unique.set(item.email.toLowerCase(), item) })
             setAddressSuggestions([...unique.values()])
-        }).catch(() => {})
+        }).catch((err) => console.warn('[ComposeView] Async operation failed:', err))
         return () => { live = false }
     }, [accountId])
     const forwardCount = Array.isArray(draft?.forwardTargets) ? draft.forwardTargets.length : 0
