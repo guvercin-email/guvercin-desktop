@@ -12,6 +12,7 @@ pub mod error;
 mod followup_routes;
 mod google_sync;
 pub mod i18n;
+mod identity_routes;
 mod imap_client;
 mod imap_session;
 mod imap_utf7;
@@ -566,6 +567,7 @@ pub async fn run(
             delete(saved_search_routes::remove),
         )
         .merge(rules_engine::routes())
+        .merge(identity_routes::routes())
         .with_state(mail_state.clone());
 
     let app = auth_router

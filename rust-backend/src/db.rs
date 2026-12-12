@@ -1427,6 +1427,53 @@ pub(crate) async fn init_user_db(pool: &SqlitePool) -> Result<(), sqlx::Error> {
     )
     .execute(pool)
     .await?;
+
+    sqlx::query(
+        r#"
+        CREATE TABLE IF NOT EXISTS identities (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            address TEXT NOT NULL,
+            display_name TEXT NOT NULL DEFAULT '',
+            reply_to TEXT,
+            signature_id INTEGER,
+            is_default INTEGER NOT NULL DEFAULT 0,
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+        )
+        "#,
+    )
+    .execute(pool)
+    .await?;
+
+    sqlx::query(
+        r#"
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_identities_single_default
+        ON identities(is_default) WHERE is_default = 1
+        "#,
+    )
+    .execute(pool)
+    .await?;
+
+    sqlx::query(
+        r#"
+        CREATE TABLE IF NOT EXISTS snippets (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            kind TEXT NOT NULL CHECK (kind IN ('template', 'signature')),
+            name TEXT NOT NULL,
+            subject TEXT NOT NULL DEFAULT '',
+            html TEXT NOT NULL DEFAULT '',
+            plain TEXT NOT NULL DEFAULT '',
+            shortcut TEXT UNIQUE,
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+            UNIQUE (kind, name)
+        )
+        "#,
+    )
+    .execute(pool)
+    .await?;
+<<<<<<< HEAD
+=======
+
+>>>>>>> feat/identities-snippets
     // Calendars (a.k.a. calendar collections). Each has a display name and a color;
     // events belong to exactly one calendar. A default calendar is created lazily
     // the first time the calendar is opened (see calendar_routes).
