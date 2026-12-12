@@ -348,7 +348,7 @@ pub async fn sync_caldav_tasks(
         ));
     };
     let pool = db::get_user_db_pool(&state, account_id).await?;
-    let http = dav::dav_client();
+    let http = dav::dav_client()?;
     Ok(Json(run_sync(&http, &cfg, &pool).await?))
 }
 
@@ -811,7 +811,7 @@ mod tests {
             username: "u".into(),
             password: "p".into(),
         };
-        let http = dav::dav_client();
+        let http = dav::dav_client().unwrap();
 
         // First pass: the VTODO collection becomes a local list holding the task.
         let stats = run_sync(&http, &cfg, &pool).await.unwrap();
@@ -915,7 +915,7 @@ mod tests {
             username: "u".into(),
             password: "p".into(),
         };
-        let http = dav::dav_client();
+        let http = dav::dav_client().unwrap();
         run_sync(&http, &cfg, &pool).await.unwrap();
         sqlx::query("UPDATE tasks SET deleted = 1 WHERE uid = 'doomed'")
             .execute(&pool)

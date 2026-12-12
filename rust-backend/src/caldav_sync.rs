@@ -211,7 +211,7 @@ pub async fn caldav_put_config(
         username: username.clone(),
         password: password.clone(),
     };
-    let http = dav::dav_client();
+    let http = dav::dav_client()?;
     let calendars = dav::discover(&http, &cfg, &dav::EVENT_CALENDARS).await?;
     // A tasks-only CalDAV account is legitimate, so accept the connection when
     // either kind of collection is there.
@@ -410,7 +410,7 @@ pub async fn sync_caldav(
         ));
     };
     let pool = db::get_user_db_pool(&state, account_id).await?;
-    let http = dav::dav_client();
+    let http = dav::dav_client()?;
 
     // Fetch window (±1 year), mirroring the Google integration.
     let now = chrono::Utc::now();
