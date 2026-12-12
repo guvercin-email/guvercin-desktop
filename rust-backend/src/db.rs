@@ -1353,6 +1353,23 @@ pub(crate) async fn init_user_db(pool: &SqlitePool) -> Result<(), sqlx::Error> {
     .execute(pool)
     .await?;
 
+    sqlx::query(
+        r#"
+        CREATE TABLE IF NOT EXISTS mail_rules (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            name TEXT NOT NULL,
+            enabled INTEGER NOT NULL DEFAULT 1,
+            position INTEGER NOT NULL DEFAULT 0,
+            expression TEXT NOT NULL,
+            actions_json TEXT NOT NULL,
+            stop_processing INTEGER NOT NULL DEFAULT 0,
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+        )
+        "#,
+    )
+    .execute(pool)
+    .await?;
+
     // Calendars (a.k.a. calendar collections). Each has a display name and a color;
     // events belong to exactly one calendar. A default calendar is created lazily
     // the first time the calendar is opened (see calendar_routes).

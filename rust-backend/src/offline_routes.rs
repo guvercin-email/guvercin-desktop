@@ -169,7 +169,7 @@ fn parse_labels_json_value(raw: &str) -> Vec<String> {
     normalize_label_values(parsed)
 }
 
-fn decode_header_value(raw: &str) -> String {
+pub(crate) fn decode_header_value(raw: &str) -> String {
     let cleaned = raw.replace(['\r', '\n'], " ");
     let header_line = format!("X: {cleaned}\n");
     match mailparse::parse_header(header_line.as_bytes()) {
@@ -541,7 +541,7 @@ pub async fn get_mailbox_counts_cached(
 // Keep the source copy available for retries. Only the server can assign the
 // destination UID, so a pending move never creates a destination cache row.
 // A pending deletion also retains the source until the server confirms it.
-const VISIBLE_CACHED_MAIL: &str = r#"
+pub(crate) const VISIBLE_CACHED_MAIL: &str = r#"
     NOT EXISTS (
         SELECT 1 FROM offline_sync_queue AS pending
         WHERE pending.target_folder = local_mail_cache.folder

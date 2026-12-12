@@ -144,6 +144,32 @@ fn parse(input: &str) -> Option<SearchExpression> {
     tokens.next().is_none().then_some(expression)
 }
 
+/// Like `keywords`, but returns `None` for input that search would quietly
+/// treat as literal text: empty or malformed queries and mistyped operators.
+pub(crate) fn strict(input: &str) -> Option<SearchExpression> {
+    let tokens = tokens(input)?;
+    let mistyped = tokens.iter().any(|token| {
+        matches!(token, Token::Term(Field::Text, word)
+        if word.split_once(':').is_some_and(|(name, _)| {
+            ["has", "is", "before", "after"]
+                .iter()
+                .any(|operator| name.eq_ignore_ascii_case(operator))
+        }))
+    });
+    if tokens.is_empty() || mistyped {
+        return None;
+    }
+    let plain_phrase = !input.contains('"')
+        && tokens
+            .iter()
+            .all(|token| matches!(token, Token::Term(Field::Text, _)));
+    if plain_phrase {
+        Some(SearchExpression::Term(Field::Text, input.trim().to_owned()))
+    } else {
+        parse(input)
+    }
+}
+
 pub(crate) fn keywords(input: &str) -> SearchExpression {
     parse(input).unwrap_or_else(|| SearchExpression::Term(Field::Text, input.to_owned()))
 }
