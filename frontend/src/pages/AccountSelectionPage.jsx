@@ -5,7 +5,7 @@ import { useTranslation } from 'react-i18next'
 import './AccountSelectionPage.css'
 import { hydrateAccountSession } from '../utils/accountStorage.js'
 import LanguageSelector from '../components/LanguageSelector.jsx'
-import { getSavedWindowPreferences } from '../utils/windowPreferences.js'
+import { restoreSavedWindowGeometry } from '../utils/windowPreferences.js'
 
 // Default main-window size (matches src-tauri/tauri.conf.json) restored once
 // the user leaves the account-selection screen.
@@ -50,19 +50,8 @@ async function restoreMainWindow() {
     const win = getCurrentWindow()
     await win.setResizable(true)
     
-    const saved = getSavedWindowPreferences()
-
-    // First-launch fullscreen is applied after login (when the dashboard
-    // mounts), not here — otherwise the login screen itself opens fullscreen.
-    if (saved) {
-      // Restore saved size and position
-      await win.setSize(new LogicalSize(saved.width, saved.height))
-      await win.setPosition({
-        x: saved.x,
-        y: saved.y,
-      })
-    } else {
-      // Fallback to default
+    // First-launch fullscreen is applied after login in the dashboard.
+    if (!(await restoreSavedWindowGeometry(win))) {
       await win.setSize(new LogicalSize(MAIN_WINDOW_WIDTH, MAIN_WINDOW_HEIGHT))
       await win.center()
     }

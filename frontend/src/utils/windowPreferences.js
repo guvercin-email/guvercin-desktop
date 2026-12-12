@@ -56,6 +56,7 @@ export function saveWindowPreferences(width, height, x, y) {
       height: Math.round(height),
       x: Math.round(x),
       y: Math.round(y),
+      sizeKind: 'inner',
       timestamp: Date.now(),
     }
     localStorage.setItem(getStorageKey(), JSON.stringify(prefs))
@@ -70,4 +71,26 @@ export function shouldUseFullscreen() {
 
 export function markAuthenticationComplete() {
   markFirstLaunchDone()
+}
+
+export async function restoreSavedWindowGeometry(win) {
+  const saved = getSavedWindowPreferences()
+  if (!saved) return false
+
+  const { PhysicalSize, PhysicalPosition } = await import('@tauri-apps/api/dpi')
+  try {
+    await win.setPosition(new PhysicalPosition(saved.x, saved.y))
+  } catch {
+    // Some window managers decline positioning but still allow resizing.
+  }
+
+  let { width, height } = saved
+  if (saved.sizeKind !== 'inner') {
+    // Older preferences stored frame-inclusive dimensions.
+    const [outer, inner] = await Promise.all([win.outerSize(), win.innerSize()])
+    width = Math.max(1, width - Math.max(0, outer.width - inner.width))
+    height = Math.max(1, height - Math.max(0, outer.height - inner.height))
+  }
+  await win.setSize(new PhysicalSize(width, height))
+  return true
 }

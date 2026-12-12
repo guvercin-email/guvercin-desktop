@@ -31,9 +31,16 @@ test('parseMailtoUri decodes subject, body, cc and bcc', () => {
   assert.equal(draft.bcc, 'd@x.com')
 })
 
-test('parseMailtoUri treats + as space in body', () => {
-  const draft = parseMailtoUri('mailto:a@x.com?body=hi+there')
-  assert.equal(draft.plainBody, 'hi there')
+test('parseMailtoUri preserves literal and percent-encoded plus signs', () => {
+  assert.deepEqual(parseMailtoUri(
+    'mailto:a+tag@x.com?to=b%2Btag@x.com&cc=c+tag@x.com&bcc=d%2Btag@x.com&subject=A+B&body=1%20+%202',
+  ), {
+    to: 'a+tag@x.com, b+tag@x.com',
+    cc: 'c+tag@x.com',
+    bcc: 'd+tag@x.com',
+    subject: 'A+B',
+    plainBody: '1 + 2',
+  })
 })
 
 test('parseMailtoUri handles case-insensitive scheme and keys', () => {

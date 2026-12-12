@@ -9,8 +9,7 @@
 function decode(value) {
   if (typeof value !== 'string') return ''
   try {
-    // mailto encodes spaces as %20; some clients use '+' too.
-    return decodeURIComponent(value.replace(/\+/g, ' '))
+    return decodeURIComponent(value)
   } catch {
     return value
   }

@@ -1,3 +1,5 @@
+import Clock from '../components/Clock.jsx'
+import { systemHour12Preference } from '../utils/timeFormat.js'
 import { confirmDialog, promptDialog } from '../utils/dialog.js'
 import CalendarInvitation from '../components/CalendarInvitation.jsx'
 import OfficeAttachmentPreview from '../components/OfficeAttachmentPreview.jsx'
@@ -80,7 +82,7 @@ import {
     hasShownDefaultPrompt,
     markDefaultPromptShown,
 } from '../utils/defaultMailClient.js'
-import { saveWindowPreferences, markAuthenticationComplete, shouldUseFullscreen } from '../utils/windowPreferences.js'
+import { saveWindowPreferences, markAuthenticationComplete, shouldUseFullscreen, restoreSavedWindowGeometry } from '../utils/windowPreferences.js'
 import {
     buildExportBaseName,
     buildFallbackEmlContent,
@@ -427,33 +429,6 @@ function attachmentUrl(accountId, uid, attachmentId, mailbox, online, uidValidit
         ? `/api/mail/${accountId}/content/${encodeURIComponent(uid)}/attachments/${attachmentId}`
         : `/api/offline/${accountId}/local-content/${encodeURIComponent(uid)}/attachments/${attachmentId}`
     return `${path}?${mailQuery(mailbox, uidValidity)}`
-}
-
-function systemHour12Preference() {
-    try {
-        const resolved = new Intl.DateTimeFormat(undefined, { hour: 'numeric' }).resolvedOptions()
-        if (typeof resolved.hour12 === 'boolean') return resolved.hour12
-        if (typeof resolved.hourCycle === 'string') return resolved.hourCycle === 'h11' || resolved.hourCycle === 'h12'
-        return undefined
-    } catch {
-        return undefined
-    }
-}
-
-function useClock() {
-    const [now, setNow] = useState(new Date())
-    useEffect(() => {
-        const timer = setInterval(() => setNow(new Date()), 1000)
-        return () => clearInterval(timer)
-    }, [])
-
-    const hour12 = systemHour12Preference()
-    const timeOptions = { hour: '2-digit', minute: '2-digit' }
-    if (typeof hour12 === 'boolean') timeOptions.hour12 = hour12
-
-    const timeStr = new Intl.DateTimeFormat(undefined, timeOptions).format(now)
-    const dateStr = new Intl.DateTimeFormat(undefined, { day: '2-digit', month: '2-digit', year: 'numeric' }).format(now)
-    return { time: timeStr, date: dateStr }
 }
 
 function CollapsedTab({ label, title, onClick }) {
@@ -957,7 +932,6 @@ const DashboardPage = () => {
     const location = useLocation()
     const { themeMode, themeName, setThemeMode, setThemeName } = useTheme()
     const [commandPaletteOpen, setCommandPaletteOpen] = useState(false)
-    const { time, date } = useClock()
     const {
         networkOnline,
         backendReachable,
@@ -1208,8 +1182,7 @@ const DashboardPage = () => {
         // launch we maximize once the dashboard mounts. Capture the flag before
         // marking auth complete, since markAuthenticationComplete() clears it.
         const firstLaunch = shouldUseFullscreen()
-        markAuthenticationComplete()
-
+        let disposed = false
         let timeoutId = null
         let cleanup = null
 
@@ -1219,19 +1192,24 @@ const DashboardPage = () => {
             (async () => {
                 try {
                     const { getCurrentWindow } = await import('@tauri-apps/api/window')
+                    if (disposed) return
                     const win = getCurrentWindow()
+                    markAuthenticationComplete()
 
                     if (firstLaunch) {
                         try { await win.maximize() } catch { /* ignore */ }
+                    } else {
+                        try { await restoreSavedWindowGeometry(win) } catch { /* keep current geometry */ }
                     }
+                    if (disposed) return
 
                     const saveWindowState = async () => {
                         if (timeoutId) clearTimeout(timeoutId)
                         timeoutId = setTimeout(async () => {
                             try {
-                                const size = await win.outerSize()
+                                const size = await win.innerSize()
                                 const pos = await win.outerPosition()
-                                if (size && pos) {
+                                if (!disposed && size && pos) {
                                     saveWindowPreferences(
                                         size.width,
                                         size.height,
@@ -1255,6 +1233,7 @@ const DashboardPage = () => {
         }
         
         return () => {
+            disposed = true
             if (timeoutId) clearTimeout(timeoutId)
             if (cleanup) cleanup()
         }
@@ -2906,26 +2885,6 @@ const DashboardPage = () => {
         }
     }, [mailContent])
 
-    const nowForClock = new Date()
-    const hour12Pref = systemHour12Preference()
-    const timeFormatter = new Intl.DateTimeFormat(undefined, {
-        hour: '2-digit',
-        minute: '2-digit',
-        hour12: typeof hour12Pref === 'boolean' ? hour12Pref : undefined
-    })
-    const timeStr = timeFormatter.format(nowForClock)
-    const dateDayMonth = new Intl.DateTimeFormat(undefined, { day: '2-digit', month: '2-digit' })
-        .format(nowForClock)
-        .replace(/[/-]/g, '.')
-    const dateYear = new Intl.DateTimeFormat(undefined, { year: 'numeric' }).format(nowForClock)
-    const [timeMain, timeSuffix] = timeStr.includes(' ')
-        ? timeStr.split(' ')
-        : [timeStr, '']
-    const [timeTop, timeBottomRaw] = timeMain.includes(':')
-        ? timeMain.split(':')
-        : [timeMain, '']
-    const timeBottom = timeSuffix ? `${timeBottomRaw} ${timeSuffix}`.trim() : timeBottomRaw
-
     // The navbar search follows the active workspace: mail search on the Mail
     // page, otherwise a live filter over the current page's own content.
     // The placeholder stays "Search..." everywhere so the bar looks the same.
@@ -3055,19 +3014,7 @@ const DashboardPage = () => {
                 )}
                 <div className="db-navbar-right">
                     <div className="db-navbar-right__top">
-                        <div className={`db-clock${isMainBarVertical ? ' db-clock--stack' : ''}`}>
-                            {isMainBarVertical ? (
-                                <>
-                                    <span className="db-clock-item db-clock-item--stack">{timeTop} {timeBottom}</span>
-                                    <span className="db-clock-item db-clock-item--stack">{dateDayMonth} {dateYear}</span>
-                                </>
-                            ) : (
-                                <>
-                                    <span className="db-clock-item">{time}</span>
-                                    <span className="db-clock-item">{date}</span>
-                                </>
-                            )}
-                        </div>
+                        <Clock stacked={isMainBarVertical} />
                         <div className={`db-sync-indicator ${syncState === 'syncing' ? 'is-syncing' : ''}`}>
                             <button type="button" className="db-icon-btn db-sync-indicator__btn" aria-label={t('Sync and network status: {{status}}', { status: syncSummary })}>
                                 {networkOnline && canUseRemoteMail ? <img src="/img/icons/online.svg" className="svg-icon-inline" /> : (networkOnline ? <img src="/img/icons/online-but-problem.svg" className="svg-icon-inline" /> : <img src="/img/icons/offline.svg" className="svg-icon-inline" />)}

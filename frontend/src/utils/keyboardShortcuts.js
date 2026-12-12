@@ -217,6 +217,7 @@ export function getActiveComboMap() {
   for (const s of getShortcuts()) {
     if (s.enabled && s.keys) map[s.keys] = s.id
   }
+  if (isMac && map.Delete === 'delete' && !map.Backspace) map.Backspace = 'delete'
   return map
 }
 

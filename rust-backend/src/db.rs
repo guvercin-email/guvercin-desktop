@@ -1140,6 +1140,13 @@ async fn init_user_db(pool: &SqlitePool) -> Result<(), sqlx::Error> {
         .execute(pool)
         .await;
 
+    sqlx::query(
+        "CREATE INDEX IF NOT EXISTS idx_local_mail_cache_folder_date
+         ON local_mail_cache (folder, date_ms DESC, uid DESC)",
+    )
+    .execute(pool)
+    .await?;
+
     let mut search_tx = pool.begin().await?;
     let rebuild_search: bool = sqlx::query_scalar(
         "SELECT NOT EXISTS (SELECT 1 FROM sqlite_master WHERE name = 'local_mail_fts')",

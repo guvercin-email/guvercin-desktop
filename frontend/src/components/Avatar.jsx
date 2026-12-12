@@ -3,8 +3,11 @@ import React, { useState } from 'react'
 import { useAvatar } from '../utils/avatar'
 
 const Avatar = React.memo(function Avatar({ email, name, accountId, size = 36, className = '' }) {
-    const { src, initials, color } = useAvatar(email, name, accountId)
-    const [imgError, setImgError] = useState(false)
+    const { src, initials, color, cacheKey } = useAvatar(email, name, accountId)
+    const [image, setImage] = useState({ src, cacheKey, failed: false })
+    const isCurrentImage = image.src === src && image.cacheKey === cacheKey
+    if (!isCurrentImage) setImage({ src, cacheKey, failed: false })
+    const imgError = isCurrentImage && image.failed
 
     const baseStyle = {
         width: size,
@@ -54,9 +57,10 @@ const Avatar = React.memo(function Avatar({ email, name, accountId, size = 36, c
             {}
             {src && (
                 <img
+                    key={src}
                     src={src}
                     alt={name || email || 'avatar'}
-                    onError={() => setImgError(true)}
+                    onError={() => setImage({ src, cacheKey, failed: true })}
                     style={{
                         width: '100%',
                         height: '100%',
