@@ -10,7 +10,7 @@ mod dav;
 mod db;
 pub mod error;
 mod google_sync;
-mod i18n;
+pub mod i18n;
 mod imap_client;
 mod imap_session;
 mod imap_utf7;

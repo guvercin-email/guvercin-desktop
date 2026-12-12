@@ -1542,8 +1542,8 @@ pub fn run() {
               Err(rust_backend::error::AppError::KeyringDenied(_)) => {
                 log::warn!("Keyring access denied; prompting user to retry or quit");
                 let confirmed = _app_handle.dialog()
-                  .message("Access to the secure storage was denied. guvercin needs this access to protect your account data.")
-                  .title("Keyring Access Required")
+                  .message(rust_backend::i18n::tr("Access to the secure storage was denied. guvercin needs this access to protect your account data."))
+                  .title(rust_backend::i18n::tr("Keyring Access Required"))
                   .kind(MessageDialogKind::Warning)
                   .buttons(MessageDialogButtons::OkCancelCustom("Retry".to_string(), "Quit".to_string()))
                   .blocking_show();
@@ -1560,8 +1560,8 @@ pub fn run() {
               Err(e) => {
                 log::error!("Backend error: {}", e);
                 _app_handle.dialog()
-                  .message(format!("The backend failed to start: {}", e))
-                  .title("Initialization Error")
+                  .message(format!("{} {}", rust_backend::i18n::tr("The backend failed to start:"), e))
+                  .title(rust_backend::i18n::tr("Initialization Error"))
                   .kind(MessageDialogKind::Error)
                   .blocking_show();
                 _app_handle.exit(1);

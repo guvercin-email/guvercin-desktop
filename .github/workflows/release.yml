@@ -1,7 +1,7 @@
 name: release
 
 # Pushing a version tag builds installers on all three platforms and publishes them
-# as a GitHub release. Repository variables opt into signing on tag builds.
+# as a GitHub release with SHA-256 checksums.
 on:
   push:
     tags: ["v*"]
@@ -60,69 +60,9 @@ jobs:
       - run: npm --prefix frontend ci
       # app:build already points tauri at frontend/src-tauri/tauri.conf.json and
       # runs the frontend build first, so this is the same command used locally.
-      - name: Import Windows code-signing certificate
-        if: github.event_name == 'push' && runner.os == 'Windows' && vars.WINDOWS_SIGNING == 'true'
-        shell: pwsh
-        env:
-          CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE }}
-          PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
-        run: |
-          $path = Join-Path $env:RUNNER_TEMP guvercin-signing.pfx
-          try {
-            [IO.File]::WriteAllBytes($path, [Convert]::FromBase64String($env:CERTIFICATE))
-            $password = ConvertTo-SecureString $env:PASSWORD -AsPlainText -Force
-            $certificates = @(Import-PfxCertificate -FilePath $path -Password $password -CertStoreLocation Cert:\CurrentUser\My |
-              Where-Object HasPrivateKey)
-            if ($certificates.Count -ne 1) { throw 'Expected exactly one certificate with a private key' }
-            "WINDOWS_CERTIFICATE_THUMBPRINT=$($certificates[0].Thumbprint)" >> $env:GITHUB_ENV
-          } finally {
-            Remove-Item $path -ErrorAction SilentlyContinue
-          }
       - name: Build installers
         shell: bash
-        env:
-          SIGN_MACOS: ${{ github.event_name == 'push' && runner.os == 'macOS' && vars.MACOS_SIGNING == 'true' }}
-          APPLE_CERTIFICATE: ${{ github.event_name == 'push' && runner.os == 'macOS' && vars.MACOS_SIGNING == 'true' && secrets.APPLE_CERTIFICATE || '' }}
-          APPLE_CERTIFICATE_PASSWORD: ${{ github.event_name == 'push' && runner.os == 'macOS' && vars.MACOS_SIGNING == 'true' && secrets.APPLE_CERTIFICATE_PASSWORD || '' }}
-          APPLE_SIGNING_IDENTITY: ${{ vars.APPLE_SIGNING_IDENTITY }}
-          APPLE_ID: ${{ github.event_name == 'push' && runner.os == 'macOS' && vars.MACOS_SIGNING == 'true' && secrets.APPLE_ID || '' }}
-          APPLE_PASSWORD: ${{ github.event_name == 'push' && runner.os == 'macOS' && vars.MACOS_SIGNING == 'true' && secrets.APPLE_PASSWORD || '' }}
-          APPLE_TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
-          SIGN_UPDATER: ${{ github.event_name == 'push' && vars.UPDATER_SIGNING == 'true' }}
-          UPDATER_PUBLIC_KEY: ${{ vars.UPDATER_PUBLIC_KEY }}
-          UPDATER_ENDPOINT: ${{ vars.UPDATER_ENDPOINT }}
-          TAURI_SIGNING_PRIVATE_KEY: ${{ github.event_name == 'push' && vars.UPDATER_SIGNING == 'true' && secrets.TAURI_SIGNING_PRIVATE_KEY || '' }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ github.event_name == 'push' && vars.UPDATER_SIGNING == 'true' && secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD || '' }}
-        run: |
-          if [[ "$SIGN_MACOS" == true ]]; then
-            : "${APPLE_CERTIFICATE:?}" "${APPLE_CERTIFICATE_PASSWORD:?}" "${APPLE_SIGNING_IDENTITY:?}" \
-              "${APPLE_ID:?}" "${APPLE_PASSWORD:?}" "${APPLE_TEAM_ID:?}"
-          else
-            unset APPLE_SIGNING_IDENTITY APPLE_TEAM_ID APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD APPLE_ID APPLE_PASSWORD
-          fi
-          if [[ "$SIGN_UPDATER" == true ]]; then
-            : "${UPDATER_PUBLIC_KEY:?}" "${UPDATER_ENDPOINT:?}" "${TAURI_SIGNING_PRIVATE_KEY:?}"
-          else
-            unset TAURI_SIGNING_PRIVATE_KEY TAURI_SIGNING_PRIVATE_KEY_PASSWORD
-          fi
-          config=$(node --input-type=module <<'JS'
-          const env = process.env
-          const bundle = {}
-          const plugins = {}
-          if (env.WINDOWS_CERTIFICATE_THUMBPRINT) {
-            bundle.windows = { certificateThumbprint: env.WINDOWS_CERTIFICATE_THUMBPRINT,
-              digestAlgorithm: 'sha256', timestampUrl: 'http://timestamp.digicert.com', tsp: true }
-          }
-          if (env.SIGN_UPDATER === 'true') {
-            if (new URL(env.UPDATER_ENDPOINT).protocol !== 'https:') throw new Error('HTTPS updater endpoint required')
-            bundle.createUpdaterArtifacts = true
-            if (env.RUNNER_OS === 'macOS') bundle.targets = ['app', 'dmg']
-            plugins.updater = { pubkey: env.UPDATER_PUBLIC_KEY, endpoints: [env.UPDATER_ENDPOINT] }
-          }
-          console.log(JSON.stringify({ bundle, plugins }))
-          JS
-          )
-          npm run app:build -- ${{ matrix.args }} --config "$config"
+        run: npm run app:build -- ${{ matrix.args }}
 
       # Only the installers are kept. The raw .app and the unpacked linux tree
       # are build intermediates and would double the size of every release.

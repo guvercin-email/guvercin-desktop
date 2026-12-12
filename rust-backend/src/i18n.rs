@@ -52,6 +52,10 @@ fn translate_tr(msgid: &str) -> Option<&'static str> {
         "Your mail provider may require an app-specific password or OAuth2. Check the provider's account/security settings." => Some("E-posta sağlayıcınız uygulamaya özel şifre veya OAuth2 gerektirebilir. Sağlayıcının hesap/güvenlik ayarlarını kontrol edin."),
         "Could not reach the IMAP server. Verify host, port, and SSL mode in advanced settings." => Some("IMAP sunucusuna ulaşılamadı. Gelişmiş ayarlarda sunucu, port ve SSL modunu doğrulayın."),
         "TLS verification failed for the IMAP server. You can try disabling SSL verification for testing (not recommended)." => Some("IMAP sunucusu için TLS doğrulaması başarısız oldu."),
+        "Access to the secure storage was denied. guvercin needs this access to protect your account data." => Some("Güvenli depolamaya erişim reddedildi. Güvercin hesap verilerinizi korumak için bu erişime ihtiyaç duyar."),
+        "Keyring Access Required" => Some("Anahtarlık Erişimi Gerekli"),
+        "Initialization Error" => Some("Başlatma Hatası"),
+        "The backend failed to start:" => Some("Arka uç başlatılamadı:"),
         _ => None,
     }
 }
