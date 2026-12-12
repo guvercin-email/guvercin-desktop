@@ -205,7 +205,7 @@ pub async fn carddav_put_config(
         username: username.clone(),
         password: password.clone(),
     };
-    let http = dav::dav_client();
+    let http = dav::dav_client()?;
     let books = dav::discover(&http, &cfg, &dav::ADDRESS_BOOKS).await?;
     if books.is_empty() {
         return Err(AppError::BadRequest(
@@ -463,7 +463,7 @@ pub async fn sync_carddav(
         ));
     };
     let pool = db::get_user_db_pool(&state, account_id).await?;
-    let http = dav::dav_client();
+    let http = dav::dav_client()?;
     Ok(Json(run_sync(&http, &cfg, &pool).await?))
 }
 
@@ -949,7 +949,9 @@ mod tests {
             username: "user".into(),
             password: "app-specific".into(),
         };
-        let stats = run_sync(&dav::dav_client(), &cfg, &pool).await.unwrap();
+        let stats = run_sync(&dav::dav_client().unwrap(), &cfg, &pool)
+            .await
+            .unwrap();
         assert_eq!(
             stats["pulled"], 1,
             "the server-only contact should be pulled: {stats}"
@@ -1062,7 +1064,9 @@ mod tests {
             username: "u".into(),
             password: "p".into(),
         };
-        let stats = run_sync(&dav::dav_client(), &cfg, &pool).await.unwrap();
+        let stats = run_sync(&dav::dav_client().unwrap(), &cfg, &pool)
+            .await
+            .unwrap();
         assert_eq!(stats["pulled"], 1);
         assert_eq!(stats["pushed"], 0);
         let (name, etag): (Option<String>, Option<String>) =
@@ -1073,7 +1077,9 @@ mod tests {
         assert_eq!(name.as_deref(), Some("New Server Name"));
         assert_eq!(etag.as_deref(), Some("\"v2\""));
         // Unchanged on a second pass: nothing is dirty, the ETag now matches.
-        let again = run_sync(&dav::dav_client(), &cfg, &pool).await.unwrap();
+        let again = run_sync(&dav::dav_client().unwrap(), &cfg, &pool)
+            .await
+            .unwrap();
         assert_eq!(again["pulled"], 0);
         assert_eq!(again["pushed"], 0);
         assert_eq!(again["deletedRemote"], 0);

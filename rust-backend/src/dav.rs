@@ -78,11 +78,28 @@ pub fn report() -> Method {
 
 /// A client for DAV traffic: redirects are disabled so [`dav_request`] can follow
 /// them itself without losing the method or the request body.
-pub fn dav_client() -> reqwest::Client {
+pub fn dav_client() -> Result<reqwest::Client, AppError> {
     reqwest::Client::builder()
         .redirect(reqwest::redirect::Policy::none())
         .build()
-        .unwrap_or_else(|_| reqwest::Client::new())
+        .map_err(|e| AppError::BadRequest(format!("Could not initialize the DAV client: {e}")))
+}
+
+fn validate_dav_target(configured: &Url, target: &Url) -> Result<(), AppError> {
+    if configured.scheme() == "https" && target.scheme() == "http" {
+        return Err(AppError::BadRequest(
+            "DAV cannot downgrade from HTTPS to HTTP.".into(),
+        ));
+    }
+    if configured.origin() != target.origin()
+        || !target.username().is_empty()
+        || target.password().is_some()
+    {
+        return Err(AppError::BadRequest(
+            "DAV URL must use the configured server origin without embedded credentials.".into(),
+        ));
+    }
+    Ok(())
 }
 
 pub struct DavResp {
@@ -113,7 +130,11 @@ pub async fn dav_request(
         AppError::BadRequest(format!("That {} URL is not valid.", cfg.kind.label()))
     })?;
 
+    let bases = base_candidates(&cfg.url, cfg.kind)?;
+    let configured = &bases[0];
+
     for _ in 0..=MAX_REDIRECTS {
+        validate_dav_target(configured, &target)?;
         let mut req = http
             .request(method.clone(), target.clone())
             .basic_auth(&cfg.username, Some(&cfg.password));
@@ -535,6 +556,7 @@ async fn list_collections(
             continue; // the home collection itself, the wrong component, …
         }
         let Ok(abs) = home.join(&href) else { continue };
+        validate_dav_target(home, &abs)?;
         let display_name = elem_text(r, "displayname")
             .filter(|s| !s.trim().is_empty())
             .unwrap_or_else(|| name_from_href(&abs, fallback_name(spec)));
@@ -999,10 +1021,62 @@ END:VEVENT</c:calendar-data>"#;
         }
     }
 
+    #[test]
+    fn dav_targets_must_keep_scheme_host_and_port() {
+        let configured = Url::parse("https://dav.example.test/calendar").unwrap();
+        let same_origin = Url::parse("https://dav.example.test:443/contacts").unwrap();
+        assert!(validate_dav_target(&configured, &same_origin).is_ok());
+        for url in [
+            "http://dav.example.test/calendar",
+            "https://other.example.test/calendar",
+            "https://dav.example.test:8443/calendar",
+            "https://user:password@dav.example.test/calendar",
+        ] {
+            let target = Url::parse(url).unwrap();
+            assert!(validate_dav_target(&configured, &target).is_err(), "{url}");
+        }
+    }
+
+    #[tokio::test]
+    async fn cross_origin_redirects_and_discovery_urls_are_rejected() {
+        let other = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let foreign = format!("http://{}/dav", other.local_addr().unwrap());
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let redirect = foreign.clone();
+        let app = Router::new()
+            .route("/redirect", any(move || async move {
+                (StatusCode::TEMPORARY_REDIRECT, [(header::LOCATION, redirect)])
+            }))
+            .route("/discover", any(move || async move {
+                xml_response(&format!(
+                    "<multistatus><response><propstat><prop><current-user-principal><href>{foreign}</href></current-user-principal></prop></propstat></response></multistatus>"
+                ))
+            }));
+        let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let http = dav_client().unwrap();
+
+        let url = format!("{base}/redirect");
+        let cfg = cfg_for(&url);
+        let result = dav_request(&http, &cfg, propfind(), &url, None, None, &[], None).await;
+        assert!(
+            matches!(result, Err(AppError::BadRequest(error)) if error.contains("configured server origin"))
+        );
+
+        let url = format!("{base}/discover");
+        let cfg = cfg_for(&url);
+        let result = discover_at(&http, &cfg, &EVENT_CALENDARS, &Url::parse(&url).unwrap()).await;
+        assert!(
+            matches!(result, Err(AppError::BadRequest(error)) if error.contains("configured server origin"))
+        );
+
+        server.abort();
+    }
+
     #[tokio::test]
     async fn discovery_follows_well_known_redirect_and_home_set() {
         let base = spawn_mock().await;
-        let http = dav_client();
+        let http = dav_client().unwrap();
         let events = discover(&http, &cfg_for(&base), &EVENT_CALENDARS)
             .await
             .unwrap();
@@ -1019,7 +1093,7 @@ END:VEVENT</c:calendar-data>"#;
     #[tokio::test]
     async fn task_discovery_picks_the_vtodo_collection() {
         let base = spawn_mock().await;
-        let http = dav_client();
+        let http = dav_client().unwrap();
         let tasks = discover(&http, &cfg_for(&base), &TASK_CALENDARS)
             .await
             .unwrap();
@@ -1032,7 +1106,7 @@ END:VEVENT</c:calendar-data>"#;
     #[tokio::test]
     async fn no_address_books_on_a_caldav_only_server() {
         let base = spawn_mock().await;
-        let http = dav_client();
+        let http = dav_client().unwrap();
         let mut cfg = cfg_for(&base);
         cfg.kind = DavKind::CardDav;
         assert!(discover(&http, &cfg, &ADDRESS_BOOKS)
@@ -1054,7 +1128,7 @@ END:VEVENT</c:calendar-data>"#;
         tokio::spawn(async move {
             let _ = axum::serve(listener, app).await;
         });
-        let http = dav_client();
+        let http = dav_client().unwrap();
         let err = discover(
             &http,
             &cfg_for(&format!("http://127.0.0.1:{port}/")),

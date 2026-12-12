@@ -323,7 +323,20 @@ async fn connect_sqlite(
         }
     }
 
-    connect_sqlcipher(path, &key_hex, max_connections).await
+    let pool = connect_sqlcipher(path, &key_hex, max_connections).await?;
+    let backup = path.with_extension("db.bak");
+    if is_plaintext_sqlite(&backup).await {
+        // The backup may also be left by an interrupted or older migration.
+        sqlx::query("SELECT count(*) FROM sqlite_master")
+            .fetch_one(&pool)
+            .await?;
+        if let Err(error) = tokio::fs::remove_file(&backup).await {
+            if error.kind() != std::io::ErrorKind::NotFound {
+                return Err(error.into());
+            }
+        }
+    }
+    Ok(pool)
 }
 
 fn key_pragma(key_hex: &str) -> String {
@@ -488,6 +501,9 @@ async fn migrate_plaintext_to_sqlcipher(path: &Path, key_hex: &str) -> sqlx::Res
             .await?;
         conn.close().await?;
     }
+
+    // Keep the original in place if the export cannot be opened.
+    open_with_key(&tmp_path, key_hex).await?.close().await?;
 
     // Copy, then replace in one step: the database path is never absent.
     tokio::fs::copy(path, &backup_path).await?;
@@ -873,7 +889,9 @@ pub(crate) async fn init_user_db(pool: &SqlitePool) -> Result<(), sqlx::Error> {
             phone_number  INTEGER,
             fax_number    INTEGER,
             website       TEXT,
-            last_contact_time DATETIME
+            last_contact_time DATETIME,
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+            updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
         )
         "#,
     )
@@ -897,11 +915,32 @@ pub(crate) async fn init_user_db(pool: &SqlitePool) -> Result<(), sqlx::Error> {
         "ALTER TABLE contacts ADD COLUMN is_favorite INTEGER NOT NULL DEFAULT 0",
         "ALTER TABLE contacts ADD COLUMN categories TEXT",
         "ALTER TABLE contacts ADD COLUMN card_json TEXT",
-        "ALTER TABLE contacts ADD COLUMN created_at DATETIME DEFAULT CURRENT_TIMESTAMP",
-        "ALTER TABLE contacts ADD COLUMN updated_at DATETIME DEFAULT CURRENT_TIMESTAMP",
     ] {
         let _ = sqlx::query(stmt).execute(pool).await;
     }
+
+    let mut contacts_migration = pool.begin_with("BEGIN IMMEDIATE").await?;
+    let columns: Vec<String> = sqlx::query_scalar("SELECT name FROM pragma_table_info('contacts')")
+        .fetch_all(&mut *contacts_migration)
+        .await?;
+    for column in ["created_at", "updated_at"] {
+        if !columns.iter().any(|name| name == column) {
+            sqlx::query(&format!(
+                "ALTER TABLE contacts ADD COLUMN {column} DATETIME"
+            ))
+            .execute(&mut *contacts_migration)
+            .await?;
+        }
+    }
+    sqlx::query(
+        "UPDATE contacts
+         SET created_at = COALESCE(created_at, updated_at, CURRENT_TIMESTAMP),
+             updated_at = COALESCE(updated_at, created_at, CURRENT_TIMESTAMP)
+         WHERE created_at IS NULL OR updated_at IS NULL",
+    )
+    .execute(&mut *contacts_migration)
+    .await?;
+    contacts_migration.commit().await?;
 
     // Contact lists (a.k.a. groups/tags). A list is a named bucket; membership is
     // a many-to-many join. List names double as vCard CATEGORIES on import/export.
@@ -1810,6 +1849,43 @@ mod tests {
     use super::*;
 
     #[tokio::test]
+    async fn populated_legacy_contacts_gain_timestamps() {
+        let pool = SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect("sqlite::memory:")
+            .await
+            .unwrap();
+        sqlx::raw_sql(
+            "CREATE TABLE contacts (contact_id INTEGER PRIMARY KEY, name TEXT, display_name TEXT, mail_address TEXT);
+             INSERT INTO contacts (contact_id, name) VALUES (1, 'Legacy contact');",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        init_user_db(&pool).await.unwrap();
+        let timestamps = || {
+            sqlx::query_as::<_, (String, String, String)>(
+                "SELECT name, created_at, updated_at FROM contacts WHERE contact_id = 1",
+            )
+            .fetch_one(&pool)
+        };
+        let (name, created, updated) = timestamps().await.unwrap();
+        assert_eq!(name, "Legacy contact");
+        assert!(!created.is_empty());
+        assert_eq!(created, updated);
+
+        sqlx::query("UPDATE contacts SET created_at = '2000-01-01 00:00:00', updated_at = NULL")
+            .execute(&pool)
+            .await
+            .unwrap();
+        init_user_db(&pool).await.unwrap();
+        let (_, created, updated) = timestamps().await.unwrap();
+        assert_eq!(created, "2000-01-01 00:00:00");
+        assert_eq!(created, updated);
+    }
+
+    #[tokio::test]
     async fn existing_email_rows_migrate_to_mailbox_and_generation_scoped_uids() {
         let pool = SqlitePoolOptions::new()
             .max_connections(1)
@@ -2181,8 +2257,11 @@ mod tests {
         let path = dir.0.join("1.db");
         write_marker(connect_sqlcipher(&path, &"ab".repeat(32), 1).await.unwrap()).await;
         let before = std::fs::read(&path).unwrap();
+        let backup = path.with_extension("db.bak");
+        write_marker(connect_plain(&backup, 1).await.unwrap()).await;
         assert!(connect_sqlite(&path, &synthetic_crypto(), 1).await.is_err());
         assert_eq!(std::fs::read(&path).unwrap(), before);
+        assert!(is_plaintext_sqlite(&backup).await);
     }
 
     #[tokio::test]
@@ -2211,15 +2290,18 @@ mod tests {
         let path = dir.0.join("general.db");
         write_marker(connect_plain(&path, 1).await.unwrap()).await;
         assert_marker(&path).await;
+        let backup = path.with_extension("db.bak");
+        assert!(!backup.exists());
 
         // Stopped between the two renames of the earlier encrypt migration.
+        write_marker(connect_plain(&backup, 1).await.unwrap()).await;
         std::fs::rename(&path, path.with_extension("db.enc")).unwrap();
         assert_eq!(database_files(&dir.0).await, std::slice::from_ref(&path));
         assert_marker(&path).await;
+        assert!(!backup.exists());
 
         // Stopped between the two renames of the earlier decrypt migration.
         std::fs::rename(&path, path.with_extension("db.enc.bak")).unwrap();
-        std::fs::remove_file(path.with_extension("db.bak")).unwrap();
         assert_marker(&path).await;
     }
 
