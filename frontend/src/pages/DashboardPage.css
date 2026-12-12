@@ -3088,6 +3088,22 @@ body.resizing * {
   flex-shrink: 0;
 }
 
+.db-mail-item-notices {
+  position: fixed;
+  inset-inline-start: 18px;
+  bottom: 18px;
+  z-index: 9000;
+}
+
+.db-mail-item-notices .db-action-notice__text {
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+
+.db-thread-mail-item-actions {
+  justify-content: flex-end;
+}
+
 .db-mail-action-btn {
   background: none;
   border: none;

@@ -1121,5 +1121,12 @@
   "All Mail": "All Mail",
   "Sent Items": "Sent Items",
   "Trash": "Trash",
-  "Snoozed": "Snoozed"
+  "Snoozed": "Snoozed",
+  "Create Task from Email": "Create Task from Email",
+  "Create Event from Email": "Create Event from Email",
+  "Task created from email.": "Task created from email.",
+  "Event created from email.": "Event created from email.",
+  "Could not create a task from this email.": "Could not create a task from this email.",
+  "Could not create an event from this email.": "Could not create an event from this email.",
+  "Message ID:": "Message ID:"
 }

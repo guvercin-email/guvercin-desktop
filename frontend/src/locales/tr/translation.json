@@ -777,5 +777,12 @@
   "Timed out waiting for the local backend.": "Yerel arka uç beklenirken zaman aşımı oluştu.",
   "To:": "Alıcı",
   "close": "Kapat",
-  "…and {{count}} more": "…ve {{count}} tane daha"
+  "…and {{count}} more": "…ve {{count}} tane daha",
+  "Create Task from Email": "E-postadan görev oluştur",
+  "Create Event from Email": "E-postadan etkinlik oluştur",
+  "Task created from email.": "E-postadan görev oluşturuldu.",
+  "Event created from email.": "E-postadan etkinlik oluşturuldu.",
+  "Could not create a task from this email.": "Bu e-postadan görev oluşturulamadı.",
+  "Could not create an event from this email.": "Bu e-postadan etkinlik oluşturulamadı.",
+  "Message ID:": "İleti kimliği:"
 }
