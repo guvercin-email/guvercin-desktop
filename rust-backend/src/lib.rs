@@ -9,6 +9,7 @@ mod crypto;
 mod dav;
 mod db;
 pub mod error;
+mod followup_routes;
 mod google_sync;
 pub mod i18n;
 mod imap_client;
@@ -390,6 +391,18 @@ pub async fn run(
             get(snooze_routes::list_snoozes)
                 .post(snooze_routes::save_snoozes)
                 .delete(snooze_routes::delete_snooze),
+        )
+        .route(
+            "/api/follow-ups/{account_id}",
+            get(followup_routes::list_follow_ups)
+                .post(followup_routes::save_follow_up)
+                .delete(followup_routes::delete_follow_up),
+        )
+        .route(
+            "/api/muted-threads/{account_id}",
+            get(followup_routes::list_muted_threads)
+                .post(followup_routes::mute_thread)
+                .delete(followup_routes::unmute_thread),
         )
         .route(
             "/api/security/settings",
