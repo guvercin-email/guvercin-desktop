@@ -173,6 +173,7 @@ pub async fn post_import_preview(
                 html_body,
                 plain_body,
                 attachments,
+                list_unsubscribe: None,
                 draft_send_options: None,
             }
         }
@@ -558,6 +559,23 @@ pub async fn create_mailbox(
     match result {
         Ok(()) => (StatusCode::OK, Json(json!({ "status": "created" }))).into_response(),
         Err(error) => (StatusCode::BAD_GATEWAY, Json(json!({ "error": error }))).into_response(),
+    }
+}
+
+#[derive(Deserialize)]
+pub struct ListUnsubscribeRequest {
+    url: String,
+}
+
+pub async fn post_list_unsubscribe(Json(body): Json<ListUnsubscribeRequest>) -> impl IntoResponse {
+    let Some(url) = crate::list_unsubscribe::parse_url(&body.url).filter(|url| url.scheme() == "https")
+    else {
+        return StatusCode::BAD_REQUEST;
+    };
+
+    match safe_fetch::post_list_unsubscribe(url).await {
+        Ok(()) => StatusCode::NO_CONTENT,
+        Err(_) => StatusCode::BAD_GATEWAY,
     }
 }
 

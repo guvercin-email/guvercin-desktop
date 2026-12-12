@@ -1829,6 +1829,7 @@ fn build_mail_content_with_options(
         html_body: html.unwrap_or_default(),
         plain_body: plain.unwrap_or_default(),
         attachments: collect_attachment_infos(parsed, include_attachment_data),
+        list_unsubscribe: crate::list_unsubscribe::parse(&parsed.headers),
         draft_send_options: None,
     }
 }
@@ -2039,6 +2040,9 @@ fn fallback_parse_rfc822(uid: String, raw: &[u8]) -> MailContent {
         html_body: String::new(),
         plain_body: body_part.chars().take(10000).collect(),
         attachments: vec![],
+        list_unsubscribe: parse_headers(header_part.as_bytes())
+            .ok()
+            .and_then(|(headers, _)| crate::list_unsubscribe::parse(&headers)),
         draft_send_options: None,
     }
 }

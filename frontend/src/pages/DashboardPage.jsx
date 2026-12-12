@@ -22,6 +22,7 @@ import Avatar from '../components/Avatar.jsx'
 import ComposeMailContent from '../components/ComposeMailContent.jsx'
 import ComposeFormatTools from '../components/ComposeFormatTools.jsx'
 import { ComposeEditorProvider } from '../context/ComposeEditorContext.jsx'
+import ListUnsubscribeBanner from '../components/ListUnsubscribeBanner.jsx'
 import MailHeadersPanel from '../components/MailHeadersPanel.jsx'
 // The non-mail sections and the settings overlay are each mounted only when the
 // user opens them, so they are split out of the dashboard bundle.
@@ -2352,7 +2353,10 @@ const DashboardPage = () => {
                 cache: 'no-store',
                 signal,
             })
-            const indexedResults = source === 'remote' && /(?:^|\s)text:/i.test(payload.keywords || '')
+            const needsCachedSearch = /(?:^|\s)text:/i.test(payload.keywords || '')
+                || [payload.from, payload.to, payload.cc, payload.subject, payload.keywords]
+                    .some((term) => /[iIİıŞşÇçĞğÖöÜü]/.test(term || ''))
+            const cachedResults = source === 'remote' && needsCachedSearch
                 ? search(`/api/offline/${accountId}/search-advanced`)
                     .then((response) => response.ok ? response.json() : null).catch(() => null)
                 : null
@@ -2369,7 +2373,7 @@ const DashboardPage = () => {
 
             const data = await res.json()
             if (signal.aborted) return
-            const cached = source === 'remote' && indexedResults ? await indexedResults : null
+            const cached = source === 'remote' && cachedResults ? await cachedResults : null
             if (signal.aborted) return
             const items = Array.isArray(data?.mails) ? data.mails : []
             if (Array.isArray(cached?.mails) && cached.mails.length) {
@@ -7691,6 +7695,7 @@ function MailSection({
                             {!!(activeTabContent?.cc || '').trim() && <div className="db-mail-meta"><strong>{t('CC:')}</strong> {activeTabContent.cc}</div>}
                             {!!(activeTabContent?.bcc || '').trim() && <div className="db-mail-meta"><strong>{t('BCC:')}</strong> {activeTabContent.bcc}</div>}
                             <div className="db-mail-meta"><strong>{t('Date:')}</strong> {formatMailDateLong(activeTabContent?.date || activeTabMail?.date)}</div>
+                            <ListUnsubscribeBanner key={activeTabId} unsubscribe={activeTabContent?.list_unsubscribe} />
                             <hr className="db-mail-divider" />
                             {!activeTabContent ? (
                                 <div className="db-mail-body">
@@ -8991,6 +8996,7 @@ function MailSection({
                                                                     <div className="db-mail-content-actions db-thread-mail-item-actions">
                                                                         {renderMailItemActions(m, content)}
                                                                     </div>
+                                                                    <ListUnsubscribeBanner unsubscribe={content?.list_unsubscribe} />
                                                                     {content && id !== selectedMessageKey && !shortcutsBlocked && (
                                                                         <MarkOpenThreadMessageRead
                                                                             mail={m}
@@ -9027,6 +9033,7 @@ function MailSection({
                                                 {!!(mailContent?.cc || '').trim() && <div className="db-mail-meta"><strong>{t('CC:')}</strong> {mailContent.cc}</div>}
                                                 {!!(mailContent?.bcc || '').trim() && <div className="db-mail-meta"><strong>{t('BCC:')}</strong> {mailContent.bcc}</div>}
                                                 <div className="db-mail-meta"><strong>{t('Date:')}</strong> {formatMailDateLong(mailContent?.date || selectedMail.date)}</div>
+                                                <ListUnsubscribeBanner key={selectedMessageKey} unsubscribe={mailContent?.list_unsubscribe} />
                                                 <hr className="db-mail-divider" />
                                                 {!mailContent ? (
                                                     <div className="db-mail-body">

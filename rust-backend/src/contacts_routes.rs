@@ -23,7 +23,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sqlx::{Row, SqlitePool};
 
-use crate::{db, db::AppState, error::AppError};
+use crate::{db, db::AppState, error::AppError, offline_search_helpers::fold_for_search};
 
 // ─────────────────────────── Data model ───────────────────────────
 
@@ -517,19 +517,6 @@ pub async fn list_contacts(
     }
     attach_categories(&pool, &mut records).await?;
     Ok(Json(records))
-}
-
-/// Case folding that also makes I, ı, İ and i equal, so that a name is found
-/// whether or not it was typed with a Turkish keyboard.
-fn fold_for_search(text: &str) -> String {
-    text.chars()
-        .flat_map(|c| match c {
-            'I' | 'İ' | 'ı' => 'i'.to_lowercase(),
-            other => other.to_lowercase(),
-        })
-        // Decomposed İ leaves a combining dot above behind.
-        .filter(|c| *c != '\u{307}')
-        .collect()
 }
 
 fn card_matches(card: &ContactCard, needle: &str) -> bool {

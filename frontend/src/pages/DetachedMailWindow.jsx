@@ -9,6 +9,7 @@ import { mailQuery } from '../utils/mailIdentity.js'
 import { getUIPreferences } from '../utils/uiPreferences.js'
 import { normalizeMailboxResponse } from '../utils/mailboxes'
 import ExternalLinkPrompt from '../components/ExternalLinkPrompt.jsx'
+import ListUnsubscribeBanner from '../components/ListUnsubscribeBanner.jsx'
 import MailHeadersPanel from '../components/MailHeadersPanel.jsx'
 import {
   copyTextToClipboard,
@@ -837,6 +838,7 @@ export default function DetachedMailWindow({ initialLabel = '' } = {}) {
                 />
               )}
               <div className="db-mail-meta"><strong>{t('From:')}</strong> {fromLine}</div>
+              <ListUnsubscribeBanner key={mailContent?.id} unsubscribe={mailContent?.list_unsubscribe} />
               <hr className="db-mail-divider" />
               {mailContent?.html_body ? (
                 <div className="db-mail-body-html">

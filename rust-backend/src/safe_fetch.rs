@@ -40,9 +40,9 @@ pub fn is_public_image_url(url: &reqwest::Url) -> bool {
     }
 }
 
-struct PublicImageDns;
+struct PublicDns;
 
-impl reqwest::dns::Resolve for PublicImageDns {
+impl reqwest::dns::Resolve for PublicDns {
     fn resolve(&self, name: reqwest::dns::Name) -> reqwest::dns::Resolving {
         Box::pin(async move {
             let host = name.as_str();
@@ -51,17 +51,23 @@ impl reqwest::dns::Resolve for PublicImageDns {
                 .filter(|address| is_public_image_ip(address.ip()))
                 .collect();
             if addresses.is_empty() {
-                return Err(std::io::Error::new(std::io::ErrorKind::PermissionDenied, "Image host has no public address").into());
+                return Err(std::io::Error::new(std::io::ErrorKind::PermissionDenied, "Host has no public address").into());
             }
             Ok(Box::new(addresses.into_iter()) as reqwest::dns::Addrs)
         })
     }
 }
 
-static CLIENT: Lazy<Result<reqwest::Client, String>> = Lazy::new(|| {
+fn public_client() -> reqwest::ClientBuilder {
     reqwest::Client::builder()
         .no_proxy()
-        .dns_resolver(Arc::new(PublicImageDns))
+        .dns_resolver(Arc::new(PublicDns))
+        .timeout(Duration::from_secs(12))
+        .user_agent("guvercin/1.0")
+}
+
+static CLIENT: Lazy<Result<reqwest::Client, String>> = Lazy::new(|| {
+    public_client()
         .redirect(reqwest::redirect::Policy::custom(|attempt| {
             if redirect_allowed(attempt.previous().len(), attempt.url()) {
                 attempt.follow()
@@ -69,11 +75,33 @@ static CLIENT: Lazy<Result<reqwest::Client, String>> = Lazy::new(|| {
                 attempt.error("Invalid image redirect")
             }
         }))
-        .timeout(Duration::from_secs(12))
-        .user_agent("guvercin/1.0")
         .build()
         .map_err(|e| e.to_string())
 });
+
+static UNSUBSCRIBE_CLIENT: Lazy<Result<reqwest::Client, String>> = Lazy::new(|| {
+    public_client()
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+        .map_err(|e| e.to_string())
+});
+
+pub(crate) async fn post_list_unsubscribe(url: reqwest::Url) -> Result<(), FetchError> {
+    if url.scheme() != "https" || !is_public_image_url(&url) {
+        return Err(FetchError::Blocked);
+    }
+    let response = UNSUBSCRIBE_CLIENT.as_ref().map_err(|e| FetchError::Request(e.clone()))?
+        .post(url)
+        .header(reqwest::header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+        .body(crate::list_unsubscribe::ONE_CLICK_FORM)
+        .send()
+        .await
+        .map_err(|e| FetchError::Request(e.without_url().to_string()))?;
+    if !response.status().is_success() {
+        return Err(FetchError::Status(response.status()));
+    }
+    Ok(())
+}
 
 fn redirect_allowed(previous: usize, url: &reqwest::Url) -> bool {
     previous <= 5 && is_public_image_url(url)

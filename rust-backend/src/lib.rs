@@ -25,6 +25,7 @@ mod offline_routes;
 mod offline_search_helpers;
 mod offline_send_helpers;
 mod routes;
+mod list_unsubscribe;
 mod rules_engine;
 pub mod safe_fetch;
 mod saved_search_routes;
@@ -432,6 +433,10 @@ pub async fn run(
         .route(
             "/api/mail/{account_id}/content/{uid}",
             get(mail_routes::get_mail_content),
+        )
+        .route(
+            "/api/mail/list-unsubscribe",
+            post(mail_routes::post_list_unsubscribe).layer(DefaultBodyLimit::max(16 * 1024)),
         )
         .route(
             "/api/mail/{account_id}/raw/{uid}",
