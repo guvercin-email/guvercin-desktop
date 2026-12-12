@@ -182,6 +182,8 @@ pub struct MailContent {
     pub plain_body: String,
     pub attachments: Vec<AttachmentInfo>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    pub list_unsubscribe: Option<crate::list_unsubscribe::ListUnsubscribe>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub draft_send_options: Option<DraftSendOptions>,
 }
 

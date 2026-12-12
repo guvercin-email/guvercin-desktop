@@ -1060,6 +1060,7 @@ pub async fn get_local_mail_content(
                 html_body,
                 plain_body,
                 attachments,
+                list_unsubscribe: None,
                 draft_send_options,
             })
             .into_response()
@@ -5196,6 +5197,67 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(matching, ["Report !_100%"]);
+    }
+
+    #[tokio::test]
+    async fn advanced_mail_search_folds_turkish_case_in_fields_and_keywords() {
+        let pool = SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect("sqlite::memory:")
+            .await
+            .unwrap();
+        sqlx::query(
+            "CREATE TABLE mail (sender_address TEXT, sender_name TEXT, recipient_to TEXT,
+             cc_value TEXT, subject TEXT, plain_body TEXT, html_body TEXT)",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO mail VALUES
+             (NULL, 'ÇAĞRI', 'IŞIK', 'ÜLKÜ', 'GÖRÜŞME İZİNLERİ', 'SOĞUK', NULL),
+             (NULL, 'CAGRI', 'ISIK', 'ULKU', 'GORUSME IZINLERI', 'SOGUK', NULL)",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        for (request, subject) in [
+            (
+                AdvancedSearchRequest {
+                    from: Some("çağrı".into()),
+                    to: Some("işik".into()),
+                    cc: Some("ülkü".into()),
+                    subject: Some("görüşme ızınlerı".into()),
+                    keywords: Some("soğuk".into()),
+                    ..Default::default()
+                },
+                vec!["GÖRÜŞME İZİNLERİ"],
+            ),
+            (
+                AdvancedSearchRequest {
+                    keywords: Some("from:çağrİ AND to:ışık AND cc:ülkü AND subject:İZİNLERİ".into()),
+                    ..Default::default()
+                },
+                vec!["GÖRÜŞME İZİNLERİ"],
+            ),
+            (
+                AdvancedSearchRequest {
+                    subject: Some("goruşme".into()),
+                    ..Default::default()
+                },
+                vec![],
+            ),
+        ] {
+            let mut query = QueryBuilder::<Sqlite>::new("SELECT subject FROM mail WHERE 1 = 1");
+            apply_advanced_search_filters(&mut query, &request, &[]);
+            let matching = query
+                .build_query_scalar::<String>()
+                .fetch_all(&pool)
+                .await
+                .unwrap();
+            assert_eq!(matching, subject);
+        }
     }
 
     fn preview(id: &str) -> MailPreview {

@@ -1142,32 +1142,63 @@ async fn init_user_db(pool: &SqlitePool) -> Result<(), sqlx::Error> {
 
     let mut search_tx = pool.begin().await?;
     let rebuild_search: bool = sqlx::query_scalar(
-        "SELECT NOT EXISTS (SELECT 1 FROM sqlite_master WHERE name = 'local_mail_fts')",
+        "SELECT NOT EXISTS (SELECT 1 FROM sqlite_master WHERE name = 'local_mail_fts')
+             OR NOT EXISTS (SELECT 1 FROM sqlite_master WHERE name = 'local_mail_search_content')",
     )
     .fetch_one(&mut *search_tx)
     .await?;
+    if rebuild_search {
+        // Replace the old index atomically and rebuild it from existing mail.
+        for statement in [
+            "DROP TRIGGER IF EXISTS local_mail_fts_insert",
+            "DROP TRIGGER IF EXISTS local_mail_fts_delete",
+            "DROP TRIGGER IF EXISTS local_mail_fts_update",
+            "DROP TABLE IF EXISTS local_mail_fts",
+        ] {
+            sqlx::query(statement).execute(&mut *search_tx).await?;
+        }
+    }
+
+    let columns = [
+        "subject", "sender_name", "sender_address", "recipient_to", "cc_value", "plain_body",
+        "html_body",
+    ];
+    let column_list = columns.join(", ");
+    let folded = |row| {
+        columns
+            .iter()
+            .map(|column| crate::offline_search_helpers::folded_mail_sql(&format!("{row}.{column}")))
+            .collect::<Vec<_>>()
+    };
+    let projection = folded("mail")
+        .iter()
+        .zip(columns)
+        .map(|(expr, column)| format!("{expr} AS {column}"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let insert = format!(
+        "INSERT INTO local_mail_fts(rowid, {column_list}) VALUES (NEW.id, {});",
+        folded("NEW").join(", "),
+    );
+    let delete = format!(
+        "INSERT INTO local_mail_fts(local_mail_fts, rowid, {column_list})
+         VALUES ('delete', OLD.id, {});",
+        folded("OLD").join(", "),
+    );
     for statement in [
-        r#"CREATE VIRTUAL TABLE IF NOT EXISTS local_mail_fts USING fts5(
-            subject, sender_name, sender_address, recipient_to, cc_value, plain_body, html_body,
-            content='local_mail_cache', content_rowid='id', tokenize='unicode61'
-            );"#,
-        r#"CREATE TRIGGER IF NOT EXISTS local_mail_fts_insert AFTER INSERT ON local_mail_cache BEGIN
-            INSERT INTO local_mail_fts(rowid, subject, sender_name, sender_address, recipient_to, cc_value, plain_body, html_body)
-            VALUES (NEW.id, NEW.subject, NEW.sender_name, NEW.sender_address, NEW.recipient_to, NEW.cc_value, NEW.plain_body, NEW.html_body);
-            END;"#,
-        r#"CREATE TRIGGER IF NOT EXISTS local_mail_fts_delete AFTER DELETE ON local_mail_cache BEGIN
-            INSERT INTO local_mail_fts(local_mail_fts, rowid, subject, sender_name, sender_address, recipient_to, cc_value, plain_body, html_body)
-            VALUES ('delete', OLD.id, OLD.subject, OLD.sender_name, OLD.sender_address, OLD.recipient_to, OLD.cc_value, OLD.plain_body, OLD.html_body);
-            END;"#,
-        r#"CREATE TRIGGER IF NOT EXISTS local_mail_fts_update
-            AFTER UPDATE OF subject, sender_name, sender_address, recipient_to, cc_value, plain_body, html_body ON local_mail_cache BEGIN
-            INSERT INTO local_mail_fts(local_mail_fts, rowid, subject, sender_name, sender_address, recipient_to, cc_value, plain_body, html_body)
-            VALUES ('delete', OLD.id, OLD.subject, OLD.sender_name, OLD.sender_address, OLD.recipient_to, OLD.cc_value, OLD.plain_body, OLD.html_body);
-            INSERT INTO local_mail_fts(rowid, subject, sender_name, sender_address, recipient_to, cc_value, plain_body, html_body)
-            VALUES (NEW.id, NEW.subject, NEW.sender_name, NEW.sender_address, NEW.recipient_to, NEW.cc_value, NEW.plain_body, NEW.html_body);
-            END;"#,
+        format!("CREATE VIEW IF NOT EXISTS local_mail_search_content AS
+                 SELECT id, {projection} FROM local_mail_cache AS mail"),
+        format!("CREATE VIRTUAL TABLE IF NOT EXISTS local_mail_fts USING fts5(
+                 {column_list}, content='local_mail_search_content', content_rowid='id',
+                 tokenize='unicode61')"),
+        format!("CREATE TRIGGER IF NOT EXISTS local_mail_fts_insert
+                 AFTER INSERT ON local_mail_cache BEGIN {insert} END"),
+        format!("CREATE TRIGGER IF NOT EXISTS local_mail_fts_delete
+                 AFTER DELETE ON local_mail_cache BEGIN {delete} END"),
+        format!("CREATE TRIGGER IF NOT EXISTS local_mail_fts_update
+                 AFTER UPDATE OF {column_list} ON local_mail_cache BEGIN {delete} {insert} END"),
     ] {
-        sqlx::query(statement).execute(&mut *search_tx).await?;
+        sqlx::query(&statement).execute(&mut *search_tx).await?;
     }
     if rebuild_search {
         sqlx::query("INSERT INTO local_mail_fts(local_mail_fts) VALUES ('rebuild')")
@@ -1564,6 +1595,57 @@ mod tests {
         assert_eq!(sqlx::query_scalar::<_, i64>(query).bind("revised").fetch_one(&pool).await.unwrap(), 1);
         sqlx::query("DELETE FROM local_mail_cache WHERE uid = '7'").execute(&pool).await.unwrap();
         assert_eq!(sqlx::query_scalar::<_, i64>(query).bind("revised").fetch_one(&pool).await.unwrap(), 0);
+    }
+
+    #[tokio::test]
+    async fn turkish_full_text_search_reindexes_legacy_mail_and_tracks_updates() {
+        use crate::offline_search_helpers::apply_advanced_search_filters;
+        use crate::mail_models::AdvancedSearchRequest;
+        use sqlx::QueryBuilder;
+
+        let pool = SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect("sqlite::memory:")
+            .await
+            .unwrap();
+        init_user_db(&pool).await.unwrap();
+        sqlx::raw_sql(
+            "DROP TRIGGER local_mail_fts_insert;
+             DROP TRIGGER local_mail_fts_delete;
+             DROP TRIGGER local_mail_fts_update;
+             DROP TABLE local_mail_fts;
+             DROP VIEW local_mail_search_content;
+             CREATE VIRTUAL TABLE local_mail_fts USING fts5(
+                 plain_body, content='local_mail_cache', content_rowid='id'
+             );
+             INSERT INTO local_mail_cache (uid, folder, plain_body)
+             VALUES ('7', 'INBOX', 'ÇAĞRI IŞIĞI GÖRÜŞTÜ İZİN');",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        init_user_db(&pool).await.unwrap();
+        let search = |keywords: &str| {
+            let mut qb = QueryBuilder::new("SELECT COUNT(*) FROM local_mail_cache WHERE 1 = 1");
+            apply_advanced_search_filters(
+                &mut qb,
+                &AdvancedSearchRequest { keywords: Some(keywords.into()), ..Default::default() },
+                &[],
+            );
+            qb
+        };
+        let phrase = "text:\"çağri işiği görüştü ızın\"";
+        assert_eq!(search(phrase).build_query_scalar::<i64>().fetch_one(&pool).await.unwrap(), 1);
+
+        sqlx::query("UPDATE local_mail_cache SET plain_body = 'ŞİİR' WHERE uid = '7'")
+            .execute(&pool).await.unwrap();
+        assert_eq!(search(phrase).build_query_scalar::<i64>().fetch_one(&pool).await.unwrap(), 0);
+        assert_eq!(search("text:şıır").build_query_scalar::<i64>().fetch_one(&pool).await.unwrap(), 1);
+
+        sqlx::query("DELETE FROM local_mail_cache WHERE uid = '7'")
+            .execute(&pool).await.unwrap();
+        assert_eq!(search("text:şiir").build_query_scalar::<i64>().fetch_one(&pool).await.unwrap(), 0);
     }
 
     #[tokio::test]

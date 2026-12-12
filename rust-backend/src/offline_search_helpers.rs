@@ -18,8 +18,45 @@ pub(crate) fn parse_ymd(value: &str) -> Option<NaiveDate> {
     NaiveDate::parse_from_str(value.trim(), "%Y-%m-%d").ok()
 }
 
+/// Match all four Turkish forms of I, including decomposed dotted I.
+pub(crate) fn fold_for_search(text: &str) -> String {
+    text.chars()
+        .flat_map(|c| match c {
+            'I' | 'İ' | 'ı' => 'i'.to_lowercase(),
+            other => other.to_lowercase(),
+        })
+        .filter(|c| *c != '\u{307}')
+        .collect()
+}
+
+const TURKISH_SEARCH_REPLACEMENTS: [(char, &str); 8] = [
+    ('İ', "i"),
+    ('ı', "i"),
+    ('\u{307}', ""),
+    ('Ş', "ş"),
+    ('Ç', "ç"),
+    ('Ğ', "ğ"),
+    ('Ö', "ö"),
+    ('Ü', "ü"),
+];
+
+/// SQLite LOWER only handles ASCII. Use the same Turkish mappings for cached
+/// text, preserving the accents on Turkish consonants and vowels in LIKE.
+pub(crate) fn folded_mail_sql(column: &str) -> String {
+    let mut expression = format!("LOWER({column})");
+    for (from, to) in TURKISH_SEARCH_REPLACEMENTS {
+        expression = format!("replace({expression}, '{from}', '{to}')");
+    }
+    expression
+}
+
 pub(crate) fn literal_search_pattern(value: &str) -> String {
-    let escaped = value
+    let folded = TURKISH_SEARCH_REPLACEMENTS
+        .iter()
+        .fold(value.to_ascii_lowercase(), |text, &(from, to)| {
+            text.replace(from, to)
+        });
+    let escaped = folded
         .replace('!', "!!")
         .replace('%', "!%")
         .replace('_', "!_");
@@ -33,7 +70,7 @@ pub(crate) fn push_keyword_expression(
     use crate::search_expression::{Field, SearchExpression::*};
     match expression {
         Term(Field::IndexedText, text) => {
-            let phrase = format!("\"{}\"", text.replace('"', "\"\""));
+            let phrase = format!("\"{}\"", fold_for_search(&text).replace('"', "\"\""));
             qb.push("local_mail_cache.id IN (SELECT rowid FROM local_mail_fts WHERE local_mail_fts MATCH ")
                 .push_bind(phrase)
                 .push(")");
@@ -56,11 +93,13 @@ pub(crate) fn push_keyword_expression(
             };
             qb.push("(");
             let mut terms = qb.separated(" OR ");
+            let pattern = literal_search_pattern(&text);
             for column in columns {
+                let value = folded_mail_sql(&format!("COALESCE({column}, '')"));
                 terms
-                    .push(format!("LOWER(COALESCE({column}, '')) LIKE LOWER("))
-                    .push_bind_unseparated(literal_search_pattern(&text))
-                    .push_unseparated(") ESCAPE '!'");
+                    .push(format!("{value} LIKE "))
+                    .push_bind_unseparated(pattern.clone())
+                    .push_unseparated(" ESCAPE '!'");
             }
             qb.push(")");
         }
@@ -101,39 +140,19 @@ pub(crate) fn apply_advanced_search_filters(
         qb.push(")");
     }
 
-    if let Some(value) = req.from.as_deref().map(str::trim).filter(|v| !v.is_empty()) {
-        let pattern = literal_search_pattern(value);
-        qb.push(" AND (LOWER(COALESCE(sender_address, '')) LIKE LOWER(")
-            .push_bind(pattern.clone())
-            .push(") ESCAPE '!' OR LOWER(COALESCE(sender_name, '')) LIKE LOWER(")
-            .push_bind(pattern)
-            .push(") ESCAPE '!')");
-    }
-
-    if let Some(value) = req.to.as_deref().map(str::trim).filter(|v| !v.is_empty()) {
-        let pattern = literal_search_pattern(value);
-        qb.push(" AND LOWER(COALESCE(recipient_to, '')) LIKE LOWER(")
-            .push_bind(pattern)
-            .push(") ESCAPE '!'");
-    }
-
-    if let Some(value) = req.cc.as_deref().map(str::trim).filter(|v| !v.is_empty()) {
-        let pattern = literal_search_pattern(value);
-        qb.push(" AND LOWER(COALESCE(cc_value, '')) LIKE LOWER(")
-            .push_bind(pattern)
-            .push(") ESCAPE '!'");
-    }
-
-    if let Some(value) = req
-        .subject
-        .as_deref()
-        .map(str::trim)
-        .filter(|v| !v.is_empty())
-    {
-        let pattern = literal_search_pattern(value);
-        qb.push(" AND LOWER(COALESCE(subject, '')) LIKE LOWER(")
-            .push_bind(pattern)
-            .push(") ESCAPE '!'");
+    for (value, field) in [
+        (&req.from, crate::search_expression::Field::From),
+        (&req.to, crate::search_expression::Field::To),
+        (&req.cc, crate::search_expression::Field::Cc),
+        (&req.subject, crate::search_expression::Field::Subject),
+    ] {
+        if let Some(value) = value.as_deref().map(str::trim).filter(|v| !v.is_empty()) {
+            qb.push(" AND ");
+            push_keyword_expression(
+                qb,
+                crate::search_expression::SearchExpression::Term(field, value.to_owned()),
+            );
+        }
     }
 
     if let Some(value) = req

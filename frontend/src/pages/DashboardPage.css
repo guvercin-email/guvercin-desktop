@@ -2884,6 +2884,26 @@ body.resizing * {
   flex-shrink: 0;
 }
 
+.db-list-unsubscribe {
+  display: flex;
+  flex-shrink: 0;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-block: 8px;
+  padding: 8px 12px;
+  border: 1px solid var(--c-border-1);
+  border-radius: 8px;
+  color: var(--c-text-2);
+  font-size: 13.5px;
+}
+
+.db-list-unsubscribe__destination {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 .db-mail-divider {
   border: 0;
   border-top: 1px solid var(--c-border-1);
