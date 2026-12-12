@@ -27,6 +27,11 @@ export const apiReady = (async () => {
   }
 })();
 
+export function apiUrl(path) {
+  if (typeof path === 'string' && path.startsWith('http')) return path;
+  return new URL(path, _resolvedBase).href;
+}
+
 export async function apiFetch(path, options = {}) {
   const startupError = await apiReady;
   if (startupError) throw startupError;

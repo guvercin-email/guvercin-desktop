@@ -56,6 +56,10 @@ export async function saveSnoozedMail(accountId, entry) {
     await post(accountId, [entry], false)
 }
 
+export function readSnoozedMail(accountId) {
+    return readLegacy(accountId)
+}
+
 export async function removeSnoozedMail(accountId, key) {
     await request(accountId, `?key=${encodeURIComponent(key)}`, { method: 'DELETE' })
 }
