@@ -13,6 +13,8 @@ import {
     defaultMailboxSidebarPriority,
 } from '../utils/mailboxes'
 import { useOfflineSync } from '../context/OfflineSyncContext.jsx'
+import { useTheme } from '../context/ThemeContext.jsx'
+import CommandPalette from '../components/CommandPalette.jsx'
 import Avatar from '../components/Avatar.jsx'
 import ComposeMailContent from '../components/ComposeMailContent.jsx'
 import ComposeFormatTools from '../components/ComposeFormatTools.jsx'
@@ -952,6 +954,8 @@ const DashboardPage = () => {
     const { t } = useTranslation()
     const navigate = useNavigate()
     const location = useLocation()
+    const { themeMode, themeName, setThemeMode, setThemeName } = useTheme()
+    const [commandPaletteOpen, setCommandPaletteOpen] = useState(false)
     const { time, date } = useClock()
     const {
         networkOnline,
@@ -1345,8 +1349,220 @@ const DashboardPage = () => {
     }, [activeSection])
 
     useEffect(() => {
+        const onCommandPaletteKeyDown = (event) => {
+            if ((event.metaKey || event.ctrlKey) && !event.altKey && event.key.toLowerCase() === 'k') {
+                event.preventDefault()
+                setCommandPaletteOpen((open) => !open)
+            }
+        }
+        window.addEventListener('keydown', onCommandPaletteKeyDown)
+        return () => window.removeEventListener('keydown', onCommandPaletteKeyDown)
+    }, [])
+
+    const resolveFolderTarget = useCallback((kind, fallbackName) => {
+        const roleForKind = kind === 'Inbox'
+            ? 'inbox'
+            : kind === 'Sent'
+                ? 'sent'
+                : kind === 'Drafts'
+                    ? 'drafts'
+                    : kind === 'Trash'
+                        ? 'trash'
+                        : kind === 'Spam'
+                            ? 'spam'
+                            : null
+        if (roleForKind) {
+            const byRole = folders.find((folder) => mailboxRoles[folder] === roleForKind)
+            if (byRole) return byRole
+        }
+        const byLabel = folders.find((folder) => folderInfo(folder).label === kind)
+        return byLabel || fallbackName
+    }, [folders, mailboxRoles])
+
+    const commandPaletteActions = useMemo(() => {
+        const goToFolder = (kind, fallbackName) => {
+            setSettingsPageOpen(false)
+            setActiveSection('mail')
+            setSelectedFolder(resolveFolderTarget(kind, fallbackName))
+        }
+
+        const isDark = themeMode === 'dark' || (
+            themeMode === 'system'
+            && typeof document !== 'undefined'
+            && document.documentElement?.dataset?.theme === 'dark'
+        )
+
+        return [
+            {
+                id: 'compose',
+                label: t('Compose new email'),
+                category: t('Mail'),
+                keywords: ['new', 'write', 'message', 'email', 'compose'],
+                icon: '✎',
+                onSelect: () => {
+                    setSettingsPageOpen(false)
+                    setActiveSection('mail')
+                    requestNewCompose()
+                },
+            },
+            {
+                id: 'search-mail',
+                label: t('Search mail'),
+                category: t('Mail'),
+                keywords: ['find', 'query', 'filter', 'search'],
+                icon: '⌕',
+                onSelect: () => {
+                    setSettingsPageOpen(false)
+                    setActiveSection('mail')
+                    requestAnimationFrame(() => {
+                        const input = document.querySelector('.db-search input')
+                        if (input) input.focus()
+                        else setIsAdvancedSearchOpen(true)
+                    })
+                },
+            },
+            {
+                id: 'folder-inbox',
+                label: t('Go to Inbox'),
+                category: t('Folders'),
+                keywords: ['inbox', 'folder', 'mailbox'],
+                icon: '📥',
+                onSelect: () => goToFolder('Inbox', 'INBOX'),
+            },
+            {
+                id: 'folder-sent',
+                label: t('Go to Sent'),
+                category: t('Folders'),
+                keywords: ['sent', 'outbox', 'folder', 'mailbox'],
+                icon: '📤',
+                onSelect: () => goToFolder('Sent', 'Sent'),
+            },
+            {
+                id: 'folder-drafts',
+                label: t('Go to Drafts'),
+                category: t('Folders'),
+                keywords: ['drafts', 'folder', 'mailbox'],
+                icon: '📝',
+                onSelect: () => goToFolder('Drafts', 'Drafts'),
+            },
+            {
+                id: 'folder-trash',
+                label: t('Go to Trash'),
+                category: t('Folders'),
+                keywords: ['trash', 'deleted', 'bin', 'folder', 'mailbox'],
+                icon: '🗑',
+                onSelect: () => goToFolder('Trash', 'Trash'),
+            },
+            {
+                id: 'folder-spam',
+                label: t('Go to Spam'),
+                category: t('Folders'),
+                keywords: ['spam', 'junk', 'folder', 'mailbox'],
+                icon: '⚠',
+                onSelect: () => goToFolder('Spam', 'Spam'),
+            },
+            {
+                id: 'section-mail',
+                label: t('Switch to Mail'),
+                category: t('Sections'),
+                keywords: ['mail', 'email', 'inbox', 'section'],
+                icon: '✉',
+                onSelect: () => {
+                    setSettingsPageOpen(false)
+                    setActiveSection('mail')
+                },
+            },
+            {
+                id: 'section-contacts',
+                label: t('Switch to Contacts'),
+                category: t('Sections'),
+                keywords: ['contacts', 'people', 'address book', 'section'],
+                icon: '👤',
+                onSelect: () => {
+                    setSettingsPageOpen(false)
+                    setActiveSection('contacts')
+                },
+            },
+            {
+                id: 'section-calendar',
+                label: t('Switch to Calendar'),
+                category: t('Sections'),
+                keywords: ['calendar', 'events', 'schedule', 'section'],
+                icon: '📅',
+                onSelect: () => {
+                    setSettingsPageOpen(false)
+                    setActiveSection('calendar')
+                },
+            },
+            {
+                id: 'section-tasks',
+                label: t('Switch to Tasks'),
+                category: t('Sections'),
+                keywords: ['tasks', 'todo', 'to-do', 'section'],
+                icon: '☑',
+                onSelect: () => {
+                    setSettingsPageOpen(false)
+                    setActiveSection('todo')
+                },
+            },
+            {
+                id: 'section-settings',
+                label: t('Open Settings'),
+                category: t('Sections'),
+                keywords: ['settings', 'preferences', 'options', 'config'],
+                icon: '⚙',
+                onSelect: () => setSettingsPageOpen(true),
+            },
+            {
+                id: 'toggle-theme',
+                label: isDark ? t('Switch to Light theme') : t('Switch to Dark theme'),
+                category: t('Appearance'),
+                keywords: ['theme', 'dark', 'light', 'mode', 'toggle'],
+                icon: isDark ? '☀' : '☾',
+                onSelect: () => {
+                    const nextMode = isDark ? 'light' : 'dark'
+                    void setThemeMode(nextMode).catch((err) => {
+                        console.warn('[DashboardPage] Failed to toggle theme mode:', err)
+                    })
+                    if (themeName === 'light' || themeName === 'dark') {
+                        void setThemeName(nextMode).catch((err) => {
+                            console.warn('[DashboardPage] Failed to toggle theme name:', err)
+                        })
+                    }
+                },
+            },
+            {
+                id: 'refresh-sync',
+                label: t('Refresh / Sync'),
+                category: t('Sync'),
+                keywords: ['refresh', 'sync', 'reload', 'fetch', 'check mail'],
+                icon: '↻',
+                onSelect: () => {
+                    if (!accountId) return
+                    void runSyncNow(accountId).catch((err) => {
+                        console.warn('[DashboardPage] Manual sync failed:', err)
+                    })
+                    void refreshStatus(accountId).catch((err) => {
+                        console.warn('[DashboardPage] Status refresh failed:', err)
+                    })
+                },
+            },
+        ]
+    }, [
+        accountId,
+        refreshStatus,
+        resolveFolderTarget,
+        runSyncNow,
+        setThemeMode,
+        setThemeName,
+        t,
+        themeMode,
+        themeName,
+    ])
+
+    useEffect(() => {
         const onKeyDown = (event) => {
-            if (event.defaultPrevented || settingsPageOpen || isAdvancedSearchOpen || externalLinkPromptUrl) return
+            if (event.defaultPrevented || commandPaletteOpen || settingsPageOpen || isAdvancedSearchOpen || externalLinkPromptUrl) return
             const actionId = matchShortcut(event, globalShortcutComboMap)
             if (!actionId) return
             const action = globalShortcutActionsRef.current[actionId]
@@ -1356,7 +1572,7 @@ const DashboardPage = () => {
         }
         window.addEventListener('keydown', onKeyDown)
         return () => window.removeEventListener('keydown', onKeyDown)
-    }, [globalShortcutComboMap, settingsPageOpen, isAdvancedSearchOpen, externalLinkPromptUrl])
+    }, [globalShortcutComboMap, commandPaletteOpen, settingsPageOpen, isAdvancedSearchOpen, externalLinkPromptUrl])
 
     useEffect(() => {
         const syncToolbarStyle = () => {
@@ -3103,7 +3319,7 @@ const DashboardPage = () => {
                                 injectedAppsBar={appsBarNode}
                                 appLayout={appLayout}
                                 onExternalLink={handleExternalLink}
-                                shortcutsBlocked={settingsPageOpen || isAdvancedSearchOpen || !!externalLinkPromptUrl}
+                                shortcutsBlocked={commandPaletteOpen || settingsPageOpen || isAdvancedSearchOpen || !!externalLinkPromptUrl}
                                 accountId={accountId}
                                 accountEmail={accountEmailLabel}
                                 activeSnoozes={activeSnoozes}
@@ -3518,6 +3734,11 @@ const DashboardPage = () => {
                     />
                 </Suspense>
             )}
+            <CommandPalette
+                isOpen={commandPaletteOpen}
+                onClose={() => setCommandPaletteOpen(false)}
+                actions={commandPaletteActions}
+            />
         </div>
     )
 }
