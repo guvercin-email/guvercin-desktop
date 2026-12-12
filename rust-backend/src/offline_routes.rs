@@ -2790,7 +2790,7 @@ async fn process_queue_once(
                 }
                 "send" => {
                     let account_row = sqlx::query(
-                        "SELECT email_address, auth_token, smtp_host, smtp_port, ssl_mode, provider_type FROM accounts WHERE account_id = ?"
+                        "SELECT email_address, auth_token, smtp_host, smtp_port, ssl_mode, smtp_ssl_mode, provider_type FROM accounts WHERE account_id = ?"
                     )
                     .bind(account_id)
                     .fetch_optional(&state._db.require_general_pool().await?)
@@ -2817,11 +2817,19 @@ async fn process_queue_once(
                             .ok()
                             .flatten()
                             .unwrap_or(465) as u16;
-                        let ssl_mode = row
+                        let legacy_ssl_mode = row
                             .try_get::<Option<String>, _>("ssl_mode")
                             .ok()
-                            .flatten()
-                            .unwrap_or_else(|| "STARTTLS".to_string());
+                            .flatten();
+                        let explicit_smtp_ssl_mode = row
+                            .try_get::<Option<String>, _>("smtp_ssl_mode")
+                            .ok()
+                            .flatten();
+                        let ssl_mode = crate::imap_client::resolve_smtp_ssl_mode(
+                            explicit_smtp_ssl_mode.as_deref(),
+                            legacy_ssl_mode.as_deref(),
+                            smtp_port,
+                        );
 
                         if smtp_host.is_empty() || password.is_empty() {
                             Err("Missing SMTP configuration for account".to_string())
@@ -3245,11 +3253,19 @@ async fn process_queue_once(
                             .ok()
                             .flatten()
                             .unwrap_or(465) as u16;
-                        let ssl_mode = row
+                        let legacy_ssl_mode = row
                             .try_get::<Option<String>, _>("ssl_mode")
                             .ok()
-                            .flatten()
-                            .unwrap_or_else(|| "STARTTLS".to_string());
+                            .flatten();
+                        let explicit_smtp_ssl_mode = row
+                            .try_get::<Option<String>, _>("smtp_ssl_mode")
+                            .ok()
+                            .flatten();
+                        let ssl_mode = crate::imap_client::resolve_smtp_ssl_mode(
+                            explicit_smtp_ssl_mode.as_deref(),
+                            legacy_ssl_mode.as_deref(),
+                            smtp_port,
+                        );
 
                         if smtp_host.is_empty() || password.is_empty() || email.is_empty() {
                             Err("Missing SMTP configuration for account".to_string())

@@ -761,22 +761,23 @@ pub fn connect_and_login(
 ) -> Result<(), String> {
     let tls = TlsConnector::new().map_err(|e| format!("{e}"))?;
 
-    let session = match ssl_mode.to_uppercase().as_str() {
-        "SSL" => {
+    let mode = crate::imap_client::parse_security_mode(ssl_mode)?;
+    let session = match mode {
+        crate::imap_client::SecurityMode::Ssl => {
             let client = connect_tls(imap_host, imap_port, &tls, false)?;
             let s = client
                 .login(email, password)
                 .map_err(|(e, _)| format!("{e}"))?;
             ImapSession::Tls(s)
         }
-        "STARTTLS" => {
+        crate::imap_client::SecurityMode::StartTls => {
             let client = connect_tls(imap_host, imap_port, &tls, true)?;
             let s = client
                 .login(email, password)
                 .map_err(|(e, _)| format!("{e}"))?;
             ImapSession::Tls(s)
         }
-        _ => {
+        crate::imap_client::SecurityMode::None => {
             let tcp = connect_tcp(imap_host, imap_port)?;
             let mut client = imap::Client::new(ImapTransport::new(tcp));
             client.read_greeting().map_err(|e| format!("{e}"))?;
@@ -810,20 +811,24 @@ pub fn connect_and_login_xoauth2(
         access_token: access_token.to_string(),
     };
 
-    let session = match ssl_mode.to_uppercase().as_str() {
-        "STARTTLS" => {
+    let mode = crate::imap_client::parse_security_mode(ssl_mode)?;
+    let session = match mode {
+        crate::imap_client::SecurityMode::StartTls => {
             let client = connect_tls(imap_host, imap_port, &tls, true)?;
             let s = client
                 .authenticate("XOAUTH2", &auth)
                 .map_err(|(e, _)| format!("{e}"))?;
             ImapSession::Tls(s)
         }
-        _ => {
+        crate::imap_client::SecurityMode::Ssl => {
             let client = connect_tls(imap_host, imap_port, &tls, false)?;
             let s = client
                 .authenticate("XOAUTH2", &auth)
                 .map_err(|(e, _)| format!("{e}"))?;
             ImapSession::Tls(s)
+        }
+        crate::imap_client::SecurityMode::None => {
+            return Err("XOAUTH2 requires SSL or STARTTLS; NONE is not allowed.".to_string());
         }
     };
 

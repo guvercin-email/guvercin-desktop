@@ -325,9 +325,11 @@ pub async fn send_mail_with_delivery_receipt(
         return Err("No recipients specified".into());
     }
 
-    let upper_ssl_mode = ssl_mode.to_uppercase();
-    if matches!(upper_ssl_mode.as_str(), "SSL" | "STARTTLS")
-        && smtp_host.parse::<IpAddr>().is_ok()
+    let mode = crate::imap_client::parse_security_mode(ssl_mode)?;
+    if matches!(
+        mode,
+        crate::imap_client::SecurityMode::Ssl | crate::imap_client::SecurityMode::StartTls
+    ) && smtp_host.parse::<IpAddr>().is_ok()
         && !is_loopback_smtp_host(smtp_host)
     {
         return Err(format!(
@@ -339,22 +341,23 @@ pub async fn send_mail_with_delivery_receipt(
 
     let email_message = build_message(msg)?;
 
-    let tls = if matches!(upper_ssl_mode.as_str(), "SSL" | "STARTTLS") {
-        Some(if is_loopback_smtp_host(smtp_host) {
-            build_local_tls_parameters()?
-        } else {
-            TlsParameters::new(smtp_host.to_owned()).map_err(|error| error.to_string())?
-        })
-    } else {
-        None
+    let tls = match mode {
+        crate::imap_client::SecurityMode::Ssl | crate::imap_client::SecurityMode::StartTls => {
+            Some(if is_loopback_smtp_host(smtp_host) {
+                build_local_tls_parameters()?
+            } else {
+                TlsParameters::new(smtp_host.to_owned()).map_err(|error| error.to_string())?
+            })
+        }
+        crate::imap_client::SecurityMode::None => None,
     };
 
     let timeout = std::time::Duration::from_secs(30);
     let hello = ClientId::default();
-    let (implicit_tls, upgrade_tls) = if upper_ssl_mode == "SSL" {
-        (tls, None)
-    } else {
-        (None, tls)
+    let (implicit_tls, upgrade_tls) = match mode {
+        crate::imap_client::SecurityMode::Ssl => (tls, None),
+        crate::imap_client::SecurityMode::StartTls => (None, tls),
+        crate::imap_client::SecurityMode::None => (None, None),
     };
     let mut connection = tokio::time::timeout(timeout, async {
         let mut connection = AsyncSmtpConnection::connect_tokio1(

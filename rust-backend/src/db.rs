@@ -544,6 +544,10 @@ async fn init_general_db(pool: &SqlitePool) -> Result<(), sqlx::Error> {
         .execute(pool)
         .await;
 
+    let _ = sqlx::query("ALTER TABLE accounts ADD COLUMN smtp_ssl_mode TEXT")
+        .execute(pool)
+        .await;
+
     let _ = sqlx::query("ALTER TABLE accounts ADD COLUMN theme TEXT DEFAULT 'SYSTEM'")
         .execute(pool)
         .await;

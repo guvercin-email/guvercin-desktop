@@ -131,9 +131,10 @@ export function OfflineSyncProvider({ children }) {
   useEffect(() => {
     const accountId = activeAccountId
     if (!accountId) return
-    const STATUS_POLL_INTERVAL_MS = 1_000
+    const STATUS_POLL_INTERVAL_MS = 3_000
 
     const pollOnce = async () => {
+      if (typeof document !== 'undefined' && document.hidden) return
       if (pollInFlightRef.current) return
       pollInFlightRef.current = true
       try {
@@ -143,9 +144,23 @@ export function OfflineSyncProvider({ children }) {
       }
     }
 
+    const handleVisibilityChange = () => {
+      if (typeof document !== 'undefined' && !document.hidden) {
+        pollOnce()
+      }
+    }
+
     pollOnce()
     const timer = setInterval(pollOnce, STATUS_POLL_INTERVAL_MS)
-    return () => clearInterval(timer)
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', handleVisibilityChange)
+    }
+    return () => {
+      clearInterval(timer)
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', handleVisibilityChange)
+      }
+    }
   }, [activeAccountId, refreshStatus])
 
   useEffect(() => {
@@ -154,6 +169,7 @@ export function OfflineSyncProvider({ children }) {
 
     const RECONNECT_INTERVAL_MS = 12_000
     const timer = setInterval(() => {
+      if (typeof document !== 'undefined' && document.hidden) return
       attemptImapReconnect(accountId)
     }, RECONNECT_INTERVAL_MS)
 

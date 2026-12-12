@@ -162,7 +162,7 @@ export default function TodoSection({ accountId, toolbarStyle = 'icon_text_small
   useEffect(() => { refreshAllRef.current = refreshAll }, [refreshAll])
   useEffect(() => {
     if (!accountId) return undefined
-    const id = setInterval(() => { refreshAllRef.current({ silent: true }) }, 5000)
+    const id = setInterval(() => { if (!document.hidden) refreshAllRef.current({ silent: true }) }, 5000)
     return () => clearInterval(id)
   }, [accountId])
 
@@ -197,7 +197,7 @@ export default function TodoSection({ accountId, toolbarStyle = 'icon_text_small
   useEffect(() => {
     if (!syncEnabled || !networkOnline) return undefined
     runSyncRef.current()
-    const id = setInterval(() => runSyncRef.current(), 30000)
+    const id = setInterval(() => { if (!document.hidden) runSyncRef.current() }, 30000)
     return () => clearInterval(id)
   }, [syncEnabled, networkOnline])
 

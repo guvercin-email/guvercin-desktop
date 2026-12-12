@@ -40,7 +40,7 @@ pub async fn get_accounts(
         r#"
         SELECT account_id, email_address, display_name, provider_type,
                imap_host, imap_port, smtp_host, smtp_port, sync_status,
-               last_sync_time, language, theme, font, layout, ssl_mode, mailbox_order, label_order,
+               last_sync_time, language, theme, font, layout, ssl_mode, smtp_ssl_mode, mailbox_order, label_order,
                mailbox_count_display, conversation_view, thread_order
         FROM accounts
         "#,
@@ -102,16 +102,16 @@ pub async fn setup_account(
         .map(|s| s.trim())
         .unwrap_or("STARTTLS");
 
-    let (success, message) = if skip_auth {
-        (true, tr("Authorization skipped by user."))
-    } else {
-        let imap_server = form.imap_server.trim().to_string();
-        let password = form.password.trim().to_string();
-        let (ok, msg) =
-            imap_client::authorize(&imap_server, &email, &password, imap_port, ssl_mode)
-                .await;
-        (ok, msg)
-    };
+    if skip_auth {
+        tracing::warn!(
+            "Ignoring skip_auth request for email={}; credentials must be verified before saving.",
+            &email
+        );
+    }
+    let imap_server = form.imap_server.trim().to_string();
+    let password = form.password.clone();
+    let (success, message) =
+        imap_client::authorize(&imap_server, &email, &password, imap_port, ssl_mode).await;
 
     if success {
         let body = SetupSuccessResponse {
@@ -184,7 +184,7 @@ pub async fn preview_mailboxes(Json(payload): Json<MailboxPreviewRequest>) -> im
     match imap_client::preview_mailboxes(
         payload.imap_server.trim(),
         payload.email.trim(),
-        payload.password.trim(),
+        &payload.password,
         imap_port,
         ssl_mode,
     )
@@ -278,12 +278,17 @@ pub async fn finalize_account(
     let imap_port = account.imap_port.unwrap_or(143);
     let smtp_server = account.smtp_server.as_deref().map(|s| s.trim().to_string());
     let smtp_port = account.smtp_port;
-    let password = account.password.as_deref().map(|s| s.trim().to_string());
+    let password = account.password.clone();
     let ssl_mode = account
         .ssl_mode
         .as_deref()
         .unwrap_or("STARTTLS")
         .to_string();
+    let smtp_ssl_mode = crate::imap_client::resolve_smtp_ssl_mode(
+        account.smtp_ssl_mode.as_deref(),
+        Some(&ssl_mode),
+        smtp_port.unwrap_or(465) as u16,
+    );
 
     let inner = state.ensure_ready(true).await?;
     let mut tx = inner.general_pool.begin().await?;
@@ -299,7 +304,7 @@ pub async fn finalize_account(
             r#"
             UPDATE accounts
             SET display_name = ?, provider_type = 'imap', imap_host = ?, imap_port = ?,
-                smtp_host = ?, smtp_port = ?, language = ?, theme = ?, font = ?, auth_token = ?, ssl_mode = ?
+                smtp_host = ?, smtp_port = ?, language = ?, theme = ?, font = ?, auth_token = ?, ssl_mode = ?, smtp_ssl_mode = ?
             WHERE email_address = ?
             "#,
         )
@@ -313,6 +318,7 @@ pub async fn finalize_account(
         .bind(&font)
         .bind(password.clone())
         .bind(&ssl_mode)
+        .bind(&smtp_ssl_mode)
         .bind(&email)
         .execute(&mut *tx)
         .await?;
@@ -322,8 +328,8 @@ pub async fn finalize_account(
             r#"
             INSERT INTO accounts
                 (email_address, display_name, provider_type,
-                 imap_host, imap_port, smtp_host, smtp_port, language, theme, font, auth_token, ssl_mode)
-            VALUES (?, ?, 'imap', ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                 imap_host, imap_port, smtp_host, smtp_port, language, theme, font, auth_token, ssl_mode, smtp_ssl_mode)
+            VALUES (?, ?, 'imap', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             "#,
         )
         .bind(&email)
@@ -337,6 +343,7 @@ pub async fn finalize_account(
         .bind(&font)
         .bind(password)
         .bind(&ssl_mode)
+        .bind(&smtp_ssl_mode)
         .execute(&mut *tx)
         .await?;
         res.last_insert_rowid()
@@ -542,7 +549,7 @@ pub async fn get_account_settings(
     let row = sqlx::query(
         r#"
         SELECT account_id, email_address, display_name, imap_host, imap_port,
-               smtp_host, smtp_port, ssl_mode, font, layout, mailbox_order, label_order,
+               smtp_host, smtp_port, ssl_mode, smtp_ssl_mode, font, layout, mailbox_order, label_order,
                mailbox_count_display, conversation_view, thread_order
         FROM accounts WHERE account_id = ?
         "#,
@@ -563,6 +570,7 @@ pub async fn get_account_settings(
         smtp_server: row.try_get("smtp_host").ok(),
         smtp_port: row.try_get("smtp_port").ok(),
         ssl_mode: row.try_get("ssl_mode").ok(),
+        smtp_ssl_mode: row.try_get("smtp_ssl_mode").ok(),
         font: row.try_get("font").ok(),
         layout: row.try_get("layout").ok(),
         mailbox_order: row.try_get("mailbox_order").ok(),
@@ -582,7 +590,7 @@ pub async fn update_account_settings(
 
     // Retrieve existing values
     let row = sqlx::query(
-        "SELECT imap_host, imap_port, smtp_host, smtp_port, ssl_mode, auth_token FROM accounts WHERE account_id = ?",
+        "SELECT imap_host, imap_port, smtp_host, smtp_port, ssl_mode, smtp_ssl_mode, auth_token FROM accounts WHERE account_id = ?",
     )
     .bind(account_id)
     .fetch_optional(pool)
@@ -619,10 +627,27 @@ pub async fn update_account_settings(
         .map(str::to_string)
         .or_else(|| row.try_get::<Option<String>, _>("ssl_mode").ok().flatten())
         .unwrap_or_else(|| "STARTTLS".to_string());
+    let smtp_ssl_mode = payload
+        .smtp_ssl_mode
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+        .or_else(|| {
+            row.try_get::<Option<String>, _>("smtp_ssl_mode")
+                .ok()
+                .flatten()
+        })
+        .unwrap_or_else(|| {
+            crate::imap_client::resolve_smtp_ssl_mode(
+                None,
+                Some(&ssl_mode),
+                smtp_port.unwrap_or(465) as u16,
+            )
+        });
     let password = payload
         .password
         .as_deref()
-        .map(str::trim)
         .filter(|s| !s.is_empty())
         .map(str::to_string)
         .or_else(|| {
@@ -635,7 +660,7 @@ pub async fn update_account_settings(
         r#"
         UPDATE accounts
         SET imap_host = ?, imap_port = ?, smtp_host = ?, smtp_port = ?,
-            ssl_mode = ?, auth_token = ?
+            ssl_mode = ?, smtp_ssl_mode = ?, auth_token = ?
         WHERE account_id = ?
         "#,
     )
@@ -644,6 +669,7 @@ pub async fn update_account_settings(
     .bind(&smtp_server)
     .bind(smtp_port)
     .bind(&ssl_mode)
+    .bind(&smtp_ssl_mode)
     .bind(password)
     .bind(account_id)
     .execute(pool)
