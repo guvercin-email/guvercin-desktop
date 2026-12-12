@@ -3,6 +3,7 @@
 //! This module decides which actions apply to a message; it does not carry
 //! them out.
 
+use crate::offline_search_helpers::fold_for_search;
 use std::sync::Arc;
 
 use axum::{
@@ -112,8 +113,8 @@ fn matches(expression: &SearchExpression, mail: &MailFacts) -> Option<bool> {
 }
 
 fn term_matches(field: Field, text: &str, mail: &MailFacts) -> Option<bool> {
-    let needle = text.to_lowercase();
-    let contains = |value: &str| value.to_lowercase().contains(&needle);
+    let needle = fold_for_search(text);
+    let contains = |value: &str| fold_for_search(value).contains(&needle);
     let sender = || contains(&mail.sender_address) || contains(&mail.sender_name);
     Some(match field {
         Field::From => sender(),
@@ -144,7 +145,8 @@ fn term_matches(field: Field, text: &str, mail: &MailFacts) -> Option<bool> {
             (mail.date_ms? < start) == (field == Field::Before)
         }
         Field::In => {
-            mailbox_identity(&mail.folder).to_lowercase() == mailbox_identity(text).to_lowercase()
+            fold_for_search(mailbox_identity(&mail.folder))
+                == fold_for_search(mailbox_identity(text))
         }
     })
 }
@@ -454,6 +456,15 @@ pub(crate) fn routes() -> Router<Arc<MailAppState>> {
 mod tests {
     use super::*;
     use RuleAction::*;
+
+    #[test]
+    fn terms_and_folders_fold_turkish_case() {
+        let mut facts = mail();
+        facts.subject = "IŞIK raporu".into();
+        facts.folder = "İşler".into();
+        assert_eq!(term_matches(Field::Subject, "ışık", &facts), Some(true));
+        assert_eq!(term_matches(Field::In, "işler", &facts), Some(true));
+    }
 
     fn mail() -> MailFacts {
         MailFacts {

@@ -109,16 +109,18 @@ pub async fn save_feedback(
         .iter()
         .map(|value| feature_hash(value))
         .collect();
+    let features =
+        serde_json::to_string(&hashes).map_err(|error| AppError::BadRequest(error.to_string()))?;
     let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
     sqlx::query(
         "INSERT OR REPLACE INTO spam_feedback (message_key, spam, features) VALUES (?, ?, ?)",
     )
     .bind(feature_hash(&feedback.key))
     .bind(feedback.spam)
-    .bind(serde_json::to_string(&hashes).expect("string set is serializable"))
+    .bind(features)
     .execute(&mut *tx)
     .await?;
-    sqlx::query("DELETE FROM spam_feedback WHERE id NOT IN (SELECT id FROM spam_feedback ORDER BY id DESC LIMIT 600)")
+    sqlx::query("DELETE FROM spam_feedback WHERE id <= (SELECT id FROM spam_feedback ORDER BY id DESC LIMIT 1 OFFSET 600)")
         .execute(&mut *tx).await?;
     tx.commit().await?;
     Ok(Json(json!({ "saved": true })))

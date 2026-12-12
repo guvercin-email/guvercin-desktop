@@ -6,6 +6,7 @@
 //! listing, sorting and the overdue/today/upcoming bucketing the frontend does
 //! stay cheap. `due_ms` is naive wall-clock epoch millis, matching the calendar.
 
+use crate::offline_search_helpers::fold_for_search;
 use std::sync::Arc;
 
 use axum::{
@@ -501,17 +502,6 @@ pub async fn list_tasks(
     if q.starred.unwrap_or(false) {
         clauses.push("starred = 1".to_string());
     }
-    let search = q
-        .search
-        .as_deref()
-        .map(str::trim)
-        .unwrap_or("")
-        .to_lowercase();
-    if !search.is_empty() {
-        clauses.push(
-            "(LOWER(COALESCE(title,'')) LIKE ? OR LOWER(COALESCE(notes,'')) LIKE ?)".to_string(),
-        );
-    }
     if !clauses.is_empty() {
         sql.push_str(" WHERE ");
         sql.push_str(&clauses.join(" AND "));
@@ -521,12 +511,19 @@ pub async fn list_tasks(
         " ORDER BY completed ASC, (due_ms IS NULL) ASC, due_ms ASC, priority DESC, position ASC, LOWER(COALESCE(title,'')) ASC",
     );
 
-    let mut query = sqlx::query(&sql);
-    if !search.is_empty() {
-        let pat = format!("%{search}%");
-        query = query.bind(pat.clone()).bind(pat);
+    let mut rows = sqlx::query(&sql).fetch_all(&pool).await?;
+    // Matched here because SQLite folds only ASCII case.
+    let needle = fold_for_search(q.search.as_deref().unwrap_or("").trim());
+    if !needle.is_empty() {
+        rows.retain(|row| {
+            ["title", "notes"].iter().any(|column| {
+                row.try_get::<Option<String>, _>(*column)
+                    .ok()
+                    .flatten()
+                    .is_some_and(|value| fold_for_search(&value).contains(&needle))
+            })
+        });
     }
-    let rows = query.fetch_all(&pool).await?;
     Ok(Json(rows.iter().map(row_to_record).collect()))
 }
 
@@ -784,4 +781,45 @@ pub async fn delete_list(
         .await;
     }
     Ok(Json(json!({ "status": "success" })))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn task_search_folds_turkish_case() {
+        let directory =
+            std::env::temp_dir().join(format!("guvercin-tasks-{}", rand::random::<u64>()));
+        std::fs::create_dir(&directory).unwrap();
+        std::fs::write(
+            directory.join("security_settings.json"),
+            r#"{"data_encrypted":false}"#,
+        )
+        .unwrap();
+        let state = Arc::new(AppState::initialize(Some(directory.clone())).await.unwrap());
+        let pool = db::get_user_db_pool(&state, 1).await.unwrap();
+        ensure_default_list(&pool).await.unwrap();
+        let card = TaskCard {
+            uid: "a".into(),
+            list_id: Some(resolve_list_id(&pool, None).await.unwrap()),
+            title: "IŞIK İşleri".into(),
+            ..Default::default()
+        };
+        upsert_task(&pool, None, &card).await.unwrap();
+        for (search, expected) in [("ışık", 1), ("işleri", 1), ("yok", 0)] {
+            let query = ListQuery {
+                list: None,
+                completed: None,
+                starred: None,
+                search: Some(search.into()),
+            };
+            let Json(found) = list_tasks(State(state.clone()), Path(1), Query(query))
+                .await
+                .unwrap();
+            assert_eq!(found.len(), expected, "{search}");
+        }
+        pool.close().await;
+        std::fs::remove_dir_all(directory).unwrap();
+    }
 }

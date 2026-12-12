@@ -262,8 +262,8 @@ async fn service_access(
     // Best-effort: any failure (no token, revoked scope, transient) ⇒ not granted.
     let granted = match oauth::access_token_for_account(&general, account_id).await {
         Ok(token) => {
-            let http = reqwest::Client::new();
-            google_get::<Value>(&http, probe_url, &token).await.is_ok()
+            let http = &*oauth::HTTP;
+            google_get::<Value>(http, probe_url, &token).await.is_ok()
         }
         Err(_) => false,
     };
@@ -665,7 +665,7 @@ pub async fn sync_calendar(
     let _guard = lock.lock().await;
     let token = gmail_token(&state, account_id).await?;
     let pool = db::get_user_db_pool(&state, account_id).await?;
-    let http = reqwest::Client::new();
+    let http = &*oauth::HTTP;
 
     // Fetch window (absolute for the API, naive for local in-scope checks).
     let now = chrono::Utc::now();
@@ -676,7 +676,7 @@ pub async fn sync_calendar(
     let win_to = naive_now + 365 * DAY_MS;
 
     // 1. Mirror remote calendars → local, recording remote ids.
-    let calendars = google_pages::<CalListItem>(&http, &token, CAL_LIST_URL, &[], 20).await?;
+    let calendars = google_pages::<CalListItem>(http, &token, CAL_LIST_URL, &[], 20).await?;
     let mut gcal_to_local: HashMap<String, i64> = HashMap::new();
     for item in &calendars {
         if item.access_role.as_deref() == Some("freeBusyReader") {
@@ -702,7 +702,7 @@ pub async fn sync_calendar(
     let mut exceptions: HashMap<(String, String), Vec<GEvent>> = HashMap::new();
     for gcal in gcal_to_local.keys() {
         let events = google_pages::<GEvent>(
-            &http,
+            http,
             &token,
             &events_url(gcal, None),
             &[
@@ -828,7 +828,7 @@ pub async fn sync_calendar(
                         {
                             let body = event_to_google(&lcard);
                             let resp: Value = google_send(
-                                &http,
+                                http,
                                 Method::PUT,
                                 &events_url(gcal, Some(&gev.id)),
                                 &token,
@@ -856,7 +856,7 @@ pub async fn sync_calendar(
                         }
                     }
                     MatchAction::DeleteRemote => {
-                        google_delete(&http, &events_url(gcal, Some(&gev.id)), &token).await?;
+                        google_delete(http, &events_url(gcal, Some(&gev.id)), &token).await?;
                         cal::sync_hard_delete(&pool, "events", "event_id", local.id).await?;
                         deleted_remote += 1;
                     }
@@ -886,7 +886,7 @@ pub async fn sync_calendar(
                     let gcal = target_gcal(&pool, local.aux).await;
                     let body = event_to_google(&lcard);
                     let resp: Value = google_send(
-                        &http,
+                        http,
                         Method::POST,
                         &events_url(&gcal, None),
                         &token,
@@ -919,7 +919,7 @@ pub async fn sync_calendar(
             .remove(&(calendar.clone(), event.clone()))
             .unwrap_or_default();
         pushed += sync_event_occurrences(
-            &http,
+            http,
             &token,
             &pool,
             local_id,
@@ -993,7 +993,7 @@ pub async fn list_calendar_access(
 ) -> Result<Json<Vec<GoogleAclRule>>, AppError> {
     let (token, calendar) = google_acl_target(&state, account_id, calendar_id).await?;
     let rules = google_pages(
-        &reqwest::Client::new(),
+        &oauth::HTTP,
         &token,
         acl_url(&calendar, None).as_str(),
         &[],
@@ -1017,9 +1017,9 @@ pub async fn grant_calendar_access(
         ));
     }
     let (token, calendar) = google_acl_target(&state, account_id, calendar_id).await?;
-    let http = reqwest::Client::new();
+    let http = &*oauth::HTTP;
     let mut list_url = acl_url(&calendar, None);
-    let rules: Vec<GoogleAclRule> = google_pages(&http, &token, list_url.as_str(), &[], 10).await?;
+    let rules: Vec<GoogleAclRule> = google_pages(http, &token, list_url.as_str(), &[], 10).await?;
     let existing = rules.iter().find(|rule| {
         rule.scope.scope_type == "user"
             && rule
@@ -1050,7 +1050,7 @@ pub async fn grant_calendar_access(
         )
     };
     Ok(Json(
-        google_send(&http, method, url.as_str(), &token, Some(&body)).await?,
+        google_send(http, method, url.as_str(), &token, Some(&body)).await?,
     ))
 }
 
@@ -1059,15 +1059,15 @@ pub async fn revoke_calendar_access(
     Path((account_id, calendar_id, rule_id)): Path<(i64, i64, String)>,
 ) -> Result<Json<Value>, AppError> {
     let (token, calendar) = google_acl_target(&state, account_id, calendar_id).await?;
-    let http = reqwest::Client::new();
+    let http = &*oauth::HTTP;
     let url = acl_url(&calendar, Some(&rule_id));
-    let rule: GoogleAclRule = google_get(&http, url.as_str(), &token).await?;
+    let rule: GoogleAclRule = google_get(http, url.as_str(), &token).await?;
     if rule.role == "owner" || rule.scope.scope_type != "user" {
         return Err(AppError::BadRequest(
             "This calendar rule cannot be removed here.".into(),
         ));
     }
-    google_delete(&http, url.as_str(), &token).await?;
+    google_delete(http, url.as_str(), &token).await?;
     Ok(Json(json!({ "ok": true })))
 }
 
@@ -1285,11 +1285,11 @@ pub async fn sync_contacts(
     let _guard = lock.lock().await;
     let token = gmail_token(&state, account_id).await?;
     let pool = db::get_user_db_pool(&state, account_id).await?;
-    let http = reqwest::Client::new();
+    let http = &*oauth::HTTP;
 
     // 1. Fetch all remote connections.
     let remote = google_pages::<Person>(
-        &http,
+        http,
         &token,
         PEOPLE_URL,
         &[("personFields", PERSON_FIELDS), ("pageSize", "1000")],
@@ -1368,7 +1368,7 @@ pub async fn sync_contacts(
                         "https://people.googleapis.com/v1/{}:deleteContact",
                         p.resource_name
                     );
-                    google_delete(&http, &url, &token).await?;
+                    google_delete(http, &url, &token).await?;
                     cal::sync_hard_delete(&pool, "contacts", "contact_id", local.id).await?;
                     deleted_remote += 1;
                 } else if local.state.dirty {
@@ -1377,7 +1377,7 @@ pub async fn sync_contacts(
                         let body = person_to_google(&lcard, p.etag.as_deref());
                         let url = format!("https://people.googleapis.com/v1/{}:updateContact?updatePersonFields={}&personFields={}", p.resource_name, PERSON_FIELDS, PERSON_FIELDS);
                         let resp: Value =
-                            google_send(&http, Method::PATCH, &url, &token, Some(&body)).await?;
+                            google_send(http, Method::PATCH, &url, &token, Some(&body)).await?;
                         cal::sync_mark_pushed(
                             &pool,
                             "contacts",
@@ -1422,7 +1422,7 @@ pub async fn sync_contacts(
                     let body = person_to_google(&lcard, None);
                     let url = format!("https://people.googleapis.com/v1/people:createContact?personFields={PERSON_FIELDS}");
                     let resp: Value =
-                        google_send(&http, Method::POST, &url, &token, Some(&body)).await?;
+                        google_send(http, Method::POST, &url, &token, Some(&body)).await?;
                     let rid = v_str(&resp, "resourceName");
                     if !rid.is_empty() {
                         cal::sync_mark_pushed(
@@ -1833,10 +1833,10 @@ pub async fn sync_tasks(
     let _guard = lock.lock().await;
     let token = gmail_token(&state, account_id).await?;
     let pool = db::get_user_db_pool(&state, account_id).await?;
-    let http = reqwest::Client::new();
+    let http = &*oauth::HTTP;
 
     // 1. Mirror remote task lists → local, recording remote ids.
-    let lists = google_pages::<GTaskList>(&http, &token, TASKLISTS_URL, &[], 20).await?;
+    let lists = google_pages::<GTaskList>(http, &token, TASKLISTS_URL, &[], 20).await?;
     let mut gl_to_local: HashMap<String, i64> = HashMap::new();
     for gl in &lists {
         let title = if gl.title.trim().is_empty() {
@@ -1853,7 +1853,7 @@ pub async fn sync_tasks(
     let mut remote: HashMap<String, Vec<GTask>> = HashMap::new();
     for gl in gl_to_local.keys() {
         let tasks = google_pages::<GTask>(
-            &http,
+            http,
             &token,
             &tasks_url(gl, None),
             &[
@@ -1918,7 +1918,7 @@ pub async fn sync_tasks(
     for (gl, tasks) in &remote {
         let local_list = *gl_to_local.get(gl).unwrap_or(&0);
         let child_sync = GoogleChildSync {
-            http: &http,
+            http,
             token: &token,
             list: gl,
             remote: tasks,
@@ -1964,7 +1964,7 @@ pub async fn sync_tasks(
             let needs_child_migration = !has_native_tasks(&card.subtasks);
             match reconcile_matched(local.state, remote_ms) {
                 MatchAction::DeleteRemote => {
-                    google_delete(&http, &tasks_url(gl, Some(&gt.id)), &token).await?;
+                    google_delete(http, &tasks_url(gl, Some(&gt.id)), &token).await?;
                     sqlx::query(
                         "DELETE FROM google_task_subtasks WHERE list_id = ? AND task_id = ?",
                     )
@@ -1992,11 +1992,11 @@ pub async fn sync_tasks(
                             .difference(&retained)
                             .filter(|id| extant.contains(*id))
                         {
-                            google_delete(&http, &tasks_url(gl, Some(id)), &token).await?;
+                            google_delete(http, &tasks_url(gl, Some(id)), &token).await?;
                         }
                         let body = task_to_google(&desired)?;
                         let response: GTask = google_send(
-                            &http,
+                            http,
                             Method::PATCH,
                             &tasks_url(gl, Some(&gt.id)),
                             &token,
@@ -2058,7 +2058,7 @@ pub async fn sync_tasks(
                     let tasklist = target_tasklist(&pool, local.aux).await;
                     let body = task_to_google(&lcard)?;
                     let resp: Value = google_send(
-                        &http,
+                        http,
                         Method::POST,
                         &tasks_url(&tasklist, None),
                         &token,

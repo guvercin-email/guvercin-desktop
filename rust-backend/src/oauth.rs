@@ -26,9 +26,10 @@ use std::collections::HashMap;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
+use once_cell::sync::Lazy;
+
 use base64::engine::general_purpose::URL_SAFE_NO_PAD as B64URL;
 use base64::Engine as _;
-use once_cell::sync::Lazy;
 use rand::RngCore;
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
@@ -36,6 +37,15 @@ use sqlx::{Row, SqlitePool};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 use tracing::{info, warn};
+
+/// Shared by every Google API call so connections are pooled and no request
+/// can hang forever.
+pub(crate) static HTTP: Lazy<reqwest::Client> = Lazy::new(|| {
+    reqwest::Client::builder()
+        .timeout(Duration::from_secs(30))
+        .build()
+        .expect("failed to initialise the TLS backend")
+});
 
 const AUTH_ENDPOINT: &str = "https://accounts.google.com/o/oauth2/v2/auth";
 const TOKEN_ENDPOINT: &str = "https://oauth2.googleapis.com/token";
@@ -384,8 +394,7 @@ async fn wait_for_redirect_and_exchange(
     let client_secret =
         client_secret().ok_or_else(|| "Google sign-in is not configured".to_string())?;
 
-    let http = reqwest::Client::new();
-    let token: TokenResponse = http
+    let token: TokenResponse = HTTP
         .post(TOKEN_ENDPOINT)
         .form(&[
             ("code", code.as_str()),
@@ -409,7 +418,7 @@ async fn wait_for_redirect_and_exchange(
         .clone()
         .ok_or_else(|| "Google did not return a refresh token".to_string())?;
 
-    let userinfo: UserInfo = http
+    let userinfo: UserInfo = HTTP
         .get(USERINFO_ENDPOINT)
         .bearer_auth(&token.access_token)
         .send()
@@ -597,7 +606,7 @@ async fn refresh_access_token(refresh_token: &str) -> Result<(String, Instant), 
     let client_secret =
         client_secret().ok_or_else(|| "Google sign-in is not configured".to_string())?;
 
-    let token: TokenResponse = reqwest::Client::new()
+    let token: TokenResponse = HTTP
         .post(TOKEN_ENDPOINT)
         .form(&[
             ("client_id", client_id.as_str()),

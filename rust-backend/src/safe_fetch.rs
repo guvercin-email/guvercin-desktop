@@ -51,6 +51,39 @@ pub fn is_public_image_url(url: &reqwest::Url) -> bool {
     }
 }
 
+/// Hosts that serve email open-tracking pixels. A subdomain matches too, so
+/// only list names that do not also host ordinary message images.
+const TRACKING_PIXEL_HOSTS: &[&str] = &[
+    "bl-1.com",
+    "ct.sendgrid.net",
+    "getnotify.com",
+    "google-analytics.com",
+    "list-manage.com",
+    "mailfoogae.appspot.com",
+    "mailstat.us",
+    "mailtrack.io",
+    "mandrillapp.com",
+    "mltrk.io",
+    "pstmrk.it",
+    "r.superhuman.com",
+    "t.sidekickopen01.com",
+    "t.yesware.com",
+    "track.customer.io",
+    "track.hubspot.com",
+    "tracking.cirrusinsight.com",
+];
+
+pub fn is_tracking_pixel_url(url: &reqwest::Url) -> bool {
+    let Some(host) = url.host_str() else {
+        return false;
+    };
+    let host = host.trim_end_matches('.');
+    TRACKING_PIXEL_HOSTS.iter().any(|tracker| {
+        host.strip_suffix(tracker)
+            .is_some_and(|rest| rest.is_empty() || rest.ends_with('.'))
+    })
+}
+
 struct PublicDns;
 
 impl reqwest::dns::Resolve for PublicDns {
@@ -124,7 +157,7 @@ pub(crate) async fn post_list_unsubscribe(url: reqwest::Url) -> Result<(), Fetch
 }
 
 fn redirect_allowed(previous: usize, url: &reqwest::Url) -> bool {
-    previous <= 5 && is_public_image_url(url)
+    previous <= 5 && is_public_image_url(url) && !is_tracking_pixel_url(url)
 }
 
 /// Shared so connections are pooled.
@@ -245,6 +278,27 @@ mod tests {
             );
         }
         assert_eq!(hits.load(std::sync::atomic::Ordering::SeqCst), 0);
+    }
+
+    #[test]
+    fn tracking_pixel_hosts_are_recognised() {
+        let tracked = |url: &str| is_tracking_pixel_url(&reqwest::Url::parse(url).unwrap());
+        for url in [
+            "https://mailtrack.io/trace/mail/abc.png",
+            "https://u1.ct.sendgrid.net/wf/open?upn=1",
+            "https://US2.List-Manage.com./track/open.php",
+        ] {
+            assert!(tracked(url), "{url}");
+            assert!(!redirect_allowed(1, &reqwest::Url::parse(url).unwrap()));
+        }
+        for url in [
+            "https://example.test/mailtrack.io.png",
+            "https://notmailtrack.io/a.png",
+            "https://mailtrack.io.example.test/a.png",
+            "https://mcusercontent.com/logo.png",
+        ] {
+            assert!(!tracked(url), "{url}");
+        }
     }
 
     #[test]
