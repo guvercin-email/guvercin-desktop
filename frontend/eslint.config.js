@@ -34,6 +34,19 @@ export default defineConfig([
       ],
       'no-empty': ['error', { allowEmptyCatch: true }],
       'no-control-regex': 'off',
+      'no-restricted-properties': [
+        'error',
+        {
+          object: 'window',
+          property: 'confirm',
+          message: 'Use the custom confirmDialog() utility instead of window.confirm.',
+        },
+        {
+          object: 'window',
+          property: 'prompt',
+          message: 'Use a custom dialog component instead of window.prompt.',
+        },
+      ],
       'react-refresh/only-export-components': 'off',
       'react-hooks/set-state-in-effect': 'off',
     },

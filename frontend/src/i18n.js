@@ -65,12 +65,17 @@ function getInitialLanguage() {
     if (saved) return saved;
 
     try {
-        const sysLang = navigator.language || navigator.languages?.[0];
-        if (sysLang) {
-            const normalized = sysLang.toLowerCase();
-            if (normalized === 'tr' || normalized.startsWith('tr-')) {
-                return 'tr';
-            }
+        const candidates = Array.isArray(navigator.languages) && navigator.languages.length > 0
+            ? navigator.languages
+            : (navigator.language ? [navigator.language] : []);
+        const available = Object.keys(LOCALE_BY_LANG);
+        const byLower = new Map(available.map((code) => [code.toLowerCase(), code]));
+        for (const candidate of candidates) {
+            if (!candidate) continue;
+            const normalized = String(candidate).trim().toLowerCase().replace(/_/g, '-');
+            if (byLower.has(normalized)) return byLower.get(normalized);
+            const base = normalized.split('-')[0];
+            if (byLower.has(base)) return byLower.get(base);
         }
     } catch (e) {
         console.error('Failed to detect system language', e);
