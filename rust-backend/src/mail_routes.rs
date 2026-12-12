@@ -37,7 +37,12 @@ pub struct MailAppState {
 
 impl MailAppState {
     pub(crate) async fn account_sync_lock(&self, account_id: i64) -> Arc<Mutex<()>> {
-        self.sync_locks.lock().await.entry(account_id).or_default().clone()
+        self.sync_locks
+            .lock()
+            .await
+            .entry(account_id)
+            .or_default()
+            .clone()
     }
 }
 
@@ -234,7 +239,13 @@ pub async fn get_proxy_image(
     }
     let url = match reqwest::Url::parse(url) {
         Ok(url) if safe_fetch::is_public_image_url(&url) => url,
-        _ => return (StatusCode::BAD_REQUEST, "Image URL must have a public HTTP or HTTPS destination").into_response(),
+        _ => {
+            return (
+                StatusCode::BAD_REQUEST,
+                "Image URL must have a public HTTP or HTTPS destination",
+            )
+                .into_response()
+        }
     };
 
     let response = match safe_fetch::get(url).await {
@@ -257,16 +268,30 @@ pub async fn get_proxy_image(
         .to_string();
 
     let mime = content_type.split(';').next().unwrap_or_default().trim();
-    if !matches!(mime.to_ascii_lowercase().as_str(),
-        "image/jpeg" | "image/png" | "image/gif" | "image/webp" | "image/avif"
-        | "image/bmp" | "image/x-icon" | "image/vnd.microsoft.icon") {
-        return (StatusCode::UNSUPPORTED_MEDIA_TYPE, "Unsupported image format").into_response();
+    if !matches!(
+        mime.to_ascii_lowercase().as_str(),
+        "image/jpeg"
+            | "image/png"
+            | "image/gif"
+            | "image/webp"
+            | "image/avif"
+            | "image/bmp"
+            | "image/x-icon"
+            | "image/vnd.microsoft.icon"
+    ) {
+        return (
+            StatusCode::UNSUPPORTED_MEDIA_TYPE,
+            "Unsupported image format",
+        )
+            .into_response();
     }
 
     const MAX_IMAGE_BYTES: usize = 10 * 1024 * 1024;
     let bytes = match safe_fetch::read_limited(response, MAX_IMAGE_BYTES).await {
         Ok(bytes) => bytes,
-        Err(FetchError::TooLarge) => return (StatusCode::PAYLOAD_TOO_LARGE, "Image is too large").into_response(),
+        Err(FetchError::TooLarge) => {
+            return (StatusCode::PAYLOAD_TOO_LARGE, "Image is too large").into_response()
+        }
         Err(_) => return (StatusCode::BAD_GATEWAY, "Could not read image").into_response(),
     };
 
@@ -493,17 +518,31 @@ pub async fn get_mail_list(
     let sync_lock = state.account_sync_lock(account_id).await;
     let _guard = sync_lock.lock().await;
     let mailbox = crate::mail_models::mailbox_identity(&q.mailbox).to_string();
-    let imap_session::MailboxPage { generation, total, mut previews } =
-        tokio::task::spawn_blocking({
-            let imap_state = state.imap.clone();
-            let mailbox = mailbox.clone();
-            move || imap_session::fetch_mail_list(&imap_state, account_id, &mailbox, q.page, q.per_page, None)
-        })
-        .await
-        .map_err(|error| AppError::BadRequest(error.to_string()))?
-        .map_err(AppError::BadRequest)?;
+    let imap_session::MailboxPage {
+        generation,
+        total,
+        mut previews,
+    } = tokio::task::spawn_blocking({
+        let imap_state = state.imap.clone();
+        let mailbox = mailbox.clone();
+        move || {
+            imap_session::fetch_mail_list(
+                &imap_state,
+                account_id,
+                &mailbox,
+                q.page,
+                q.per_page,
+                None,
+            )
+        }
+    })
+    .await
+    .map_err(|error| AppError::BadRequest(error.to_string()))?
+    .map_err(AppError::BadRequest)?;
 
-    previews.iter_mut().for_each(|mail| merge_mailbox_label_into_preview(mail, &mailbox));
+    previews
+        .iter_mut()
+        .for_each(|mail| merge_mailbox_label_into_preview(mail, &mailbox));
 
     if let Ok(pool) = crate::db::get_user_db_pool(&state._db, account_id).await {
         crate::offline_routes::record_mailbox_generation(&pool, &mailbox, generation).await?;
@@ -512,7 +551,10 @@ pub async fn get_mail_list(
         }
     }
 
-    Ok(Json(MailListResponse { total_count: total, mails: previews }))
+    Ok(Json(MailListResponse {
+        total_count: total,
+        mails: previews,
+    }))
 }
 
 pub async fn search_advanced(
@@ -580,7 +622,8 @@ pub struct ListUnsubscribeRequest {
 }
 
 pub async fn post_list_unsubscribe(Json(body): Json<ListUnsubscribeRequest>) -> impl IntoResponse {
-    let Some(url) = crate::list_unsubscribe::parse_url(&body.url).filter(|url| url.scheme() == "https")
+    let Some(url) =
+        crate::list_unsubscribe::parse_url(&body.url).filter(|url| url.scheme() == "https")
     else {
         return StatusCode::BAD_REQUEST;
     };
@@ -601,7 +644,15 @@ pub async fn get_mail_content(
         let imap_state = state.imap.clone();
         let uid = uid.clone();
         let mailbox = q.mailbox.clone();
-        move || imap_session::fetch_mail_raw_with_validity(&imap_state, account_id, &mailbox, &uid, q.uid_validity)
+        move || {
+            imap_session::fetch_mail_raw_with_validity(
+                &imap_state,
+                account_id,
+                &mailbox,
+                &uid,
+                q.uid_validity,
+            )
+        }
     })
     .await
     .ok()
@@ -624,8 +675,10 @@ pub async fn get_mail_content(
             content.html_body.clone()
         } else {
             crate::offline_routes::rewrite_inline_attachment_urls(
-                &content, &format!("/api/offline/{account_id}/local-content/{uid}"),
-                &q.mailbox, uid_validity,
+                &content,
+                &format!("/api/offline/{account_id}/local-content/{uid}"),
+                &q.mailbox,
+                uid_validity,
             )
         };
         let cached = if let Ok(pool) = crate::db::get_user_db_pool(&state._db, account_id).await {
@@ -659,8 +712,10 @@ pub async fn get_mail_content(
             content.html_body = local_html;
         } else if !is_drafts_mailbox {
             content.html_body = crate::offline_routes::rewrite_inline_attachment_urls(
-                &content, &format!("/api/mail/{account_id}/content/{uid}"),
-                &q.mailbox, uid_validity,
+                &content,
+                &format!("/api/mail/{account_id}/content/{uid}"),
+                &q.mailbox,
+                uid_validity,
             );
         }
         Json(content).into_response()
@@ -688,7 +743,15 @@ pub async fn get_mail_raw(
         let imap_state = state.imap.clone();
         let uid = uid.clone();
         let mailbox = q.mailbox.clone();
-        move || imap_session::fetch_mail_raw_in_mailbox(&imap_state, account_id, &mailbox, &uid, q.uid_validity)
+        move || {
+            imap_session::fetch_mail_raw_in_mailbox(
+                &imap_state,
+                account_id,
+                &mailbox,
+                &uid,
+                q.uid_validity,
+            )
+        }
     })
     .await
     .ok()
@@ -765,7 +828,15 @@ pub async fn get_reply_seed(
         let imap_state = state.imap.clone();
         let uid = uid.clone();
         let mailbox = q.mailbox.clone();
-        move || imap_session::fetch_mail_raw_in_mailbox(&imap_state, account_id, &mailbox, &uid, q.uid_validity)
+        move || {
+            imap_session::fetch_mail_raw_in_mailbox(
+                &imap_state,
+                account_id,
+                &mailbox,
+                &uid,
+                q.uid_validity,
+            )
+        }
     })
     .await
     .ok()
@@ -791,7 +862,15 @@ pub async fn download_attachment(
         let imap_state = state.imap.clone();
         let uid = uid.clone();
         let mailbox = q.mailbox.clone();
-        move || imap_session::fetch_mail_raw_in_mailbox(&imap_state, account_id, &mailbox, &uid, q.uid_validity)
+        move || {
+            imap_session::fetch_mail_raw_in_mailbox(
+                &imap_state,
+                account_id,
+                &mailbox,
+                &uid,
+                q.uid_validity,
+            )
+        }
     })
     .await
     .ok()
@@ -804,7 +883,10 @@ pub async fn download_attachment(
             let disposition = crate::http_headers::attachment_disposition(&info.filename);
             let response = Response::builder()
                 .status(StatusCode::OK)
-                .header(CONTENT_TYPE, crate::http_headers::safe_content_type(&info.content_type))
+                .header(
+                    CONTENT_TYPE,
+                    crate::http_headers::safe_content_type(&info.content_type),
+                )
                 .header(CONTENT_LENGTH, data.len().to_string())
                 .header(CONTENT_DISPOSITION, disposition)
                 .body(Body::from(data))

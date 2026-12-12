@@ -9,11 +9,11 @@ use serde::{Deserialize, Serialize};
 use sqlx::{QueryBuilder, Sqlite, SqlitePool};
 
 use crate::{
-    offline_search_helpers::fold_for_search,
     db::{self, AppState},
     error::AppError,
     mail_models::{is_label_mailbox, mailbox_identity, MailboxEntry},
     offline_routes::{decode_header_value, VISIBLE_CACHED_MAIL},
+    offline_search_helpers::fold_for_search,
 };
 
 const MAX_LIMIT: usize = 200;

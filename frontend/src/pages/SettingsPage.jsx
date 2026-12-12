@@ -70,8 +70,6 @@ import {
     buildBlockedSenderActionPayload,
     buildTreeNodes,
     cloneOfflineBaseline,
-    normalizeFolderPath,
-    normalizeLabelPath,
     offlineStateEquals,
     parseSavedOrderFromSettings,
 } from '../utils/settingsHelpers.js'
@@ -354,7 +352,7 @@ function FontSettings({
         } catch (e) {
             console.error(e)
             setPersistError(t('Could not save font. Try again.'))
-            throw new Error('save_failed')
+            throw new Error('save_failed', { cause: e })
         } finally {
             setSaving(false)
         }
@@ -489,7 +487,7 @@ function LayoutSettings({
         } catch (e) {
             console.error(e)
             setPersistError(t('Could not save layout. Try again.'))
-            throw new Error('save_failed')
+            throw new Error('save_failed', { cause: e })
         } finally {
             setSaving(false)
         }
@@ -763,7 +761,7 @@ function ToolbarSettings({
         } catch (e) {
             console.error(e)
             setPersistError(t('Could not save toolbar style. Try again.'))
-            throw new Error('save_failed')
+            throw new Error('save_failed', { cause: e })
         } finally {
             setSaving(false)
         }
@@ -919,7 +917,7 @@ function ThemeSettings({
             await persistTheme()
         } catch (e) {
             console.error(e)
-            throw new Error('save_failed')
+            throw new Error('save_failed', { cause: e })
         } finally {
             setSaving(false)
         }

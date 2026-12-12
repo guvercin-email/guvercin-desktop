@@ -29,6 +29,7 @@ import { ComposeEditorProvider } from '../../context/ComposeEditorContext.jsx'
 import { CollapsedTab, EMPTY_OBJECT, LABEL_NAMESPACE_ROOTS, LayoutFrame, MAIL_FILTER_OPTIONS, MAIL_IDS_DRAG_MIME, MAIL_SORT_OPTIONS, MailDynamicLayout, MarkOpenThreadMessageRead, ROLE_SIDEBAR_PRIORITY, ResizableHtmlIframe, SubmenuBar, applyMailboxNamespace, attachmentUrl, createComposeSessionId, fetchMessageContent, folderDisplayName, folderInfo, formatBytes, getMailCategory, getMailLabels, getMailType, getMailboxNamespacePrefix, getSortDirectionLabel, isCurrentLabelMailbox, isLabelMailbox, isMailboxSectionRoot, isMoveTargetMailbox, isValidImapLabelKeyword, normalizeMailText, normalizeToolbarStyle, parseDraggedMailIds, requestWindowClose, resizeIframeToContent, stripLabelMailboxNamespace, systemHour12Preference, toggleMailLabelState } from './dashboardShared.jsx'
 import { buildExportBaseName, buildFallbackEmlContent, buildMailHtmlDocument, buildMailPlainText, buildSimplePdfBytes, buildVisualPdfBytesFromHtml, htmlToPlainText, printMailHtml, saveBlobWithPicker } from '../../utils/mailExport.js'
 import { uiLocale } from '../../utils/uiLocale.js'
+import { confirmDialog, promptDialog } from '../../utils/dialog.js'
 
 export function MailSection({
     quickReplyRequested, setQuickReplyRequested,
@@ -679,14 +680,14 @@ export function MailSection({
         )))
     }, [setTabs])
 
-    const openComposeInTab = useCallback((sessionOrDraft, fallbackSource = 'new') => {
+    const openComposeInTab = useCallback(async (sessionOrDraft, fallbackSource = 'new') => {
         const source = sessionOrDraft?.source || fallbackSource
         let recoveredDraft = sessionOrDraft?.draft || sessionOrDraft
         try {
             const key = `compose_recovery_${accountId || 'default'}_tab`
             const recovered = JSON.parse(localStorage.getItem(key) || 'null')
             if (!isComposeDraftDirty(recoveredDraft) && recovered?.draft && Date.now() - Number(recovered.savedAt || 0) < 7 * 86400000) {
-                if (window.confirm(t('A recovered draft is available. Restore it?'))) recoveredDraft = recovered.draft
+                if (await confirmDialog(t('A recovered draft is available. Restore it?'))) recoveredDraft = recovered.draft
                 else localStorage.removeItem(key)
             }
         } catch { /* recovery is best effort */ }
@@ -784,10 +785,10 @@ export function MailSection({
         }
     }, [accountEmail, accountId, closeComposeTab, createEmptyComposeDraft, inlineComposeSession, setInlineComposeSession, setMailContent, setSelectedMail, tabs, updateComposeTabDraft])
 
-    const openInlineCompose = useCallback(({ source = 'new', draft = {} }, options = {}) => {
+    const openInlineCompose = useCallback(async ({ source = 'new', draft = {} }, options = {}) => {
         const preserveExisting = options?.preserveExisting !== false
         if (inlineComposeSession && preserveExisting) {
-            openComposeInTab(inlineComposeSession, inlineComposeSession.source)
+            await openComposeInTab(inlineComposeSession, inlineComposeSession.source)
         }
 
         let composeDraft = draft
@@ -796,7 +797,7 @@ export function MailSection({
             const recovery = JSON.parse(localStorage.getItem(recoveryKey) || 'null')
             const isBlank = !isComposeDraftDirty(draft)
             if (isBlank && recovery?.draft && Date.now() - Number(recovery.savedAt || 0) < 7 * 86400000) {
-                if (window.confirm(t('A recovered draft is available. Restore it?'))) composeDraft = recovery.draft
+                if (await confirmDialog(t('A recovered draft is available. Restore it?'))) composeDraft = recovery.draft
                 else localStorage.removeItem(recoveryKey)
             }
         } catch { /* recovery is best effort */ }
@@ -1445,8 +1446,8 @@ export function MailSection({
         })
     }, [labelOptions])
 
-    const promptForNewLabelKey = useCallback(() => {
-        const name = window.prompt(t('New label name'))
+    const promptForNewLabelKey = useCallback(async () => {
+        const name = await promptDialog(t('New label name'))
         if (!name) return null
 
         const labelKey = name.trim().replace(/^\/+|\/+$/g, '')
@@ -1491,7 +1492,7 @@ export function MailSection({
     }, [listMode, queueAction, selectedFolder, setMails, setSelectedMail, setTabs, t])
 
     const createAndApplyLabel = useCallback(async (mailIds) => {
-        const labelKey = promptForNewLabelKey()
+        const labelKey = await promptForNewLabelKey()
         if (!labelKey) return false
         const createdLabel = await createLabel(labelKey)
         if (!createdLabel) return false
@@ -2600,7 +2601,7 @@ export function MailSection({
                         type="button"
                         className="db-folder-add-btn"
                         onClick={async () => {
-                            const name = window.prompt(t('New folder name:'))
+                            const name = await promptDialog(t('New folder name:'))
                             if (!name) return
                             const mailboxName = applyMailboxNamespace(name, getMailboxNamespacePrefix(folders, ['Folders']))
                             await createMailbox(mailboxName)
@@ -2740,7 +2741,7 @@ export function MailSection({
 
     const handleCreateFolderAndMove = async () => {
         if (!hasAnyActionMail) return
-        const name = window.prompt(t('New folder name'))
+        const name = await promptDialog(t('New folder name'))
         if (!name) return
         const mailboxName = applyMailboxNamespace(name, getMailboxNamespacePrefix(folders, ['Folders']))
         const created = await createMailbox(mailboxName)
@@ -3078,7 +3079,7 @@ export function MailSection({
 
     const handleCreateFolderAndMoveFromTab = async () => {
         if (!activeTabMail) return
-        const name = window.prompt(t('New folder name'))
+        const name = await promptDialog(t('New folder name'))
         if (!name) return
         const mailboxName = applyMailboxNamespace(name, getMailboxNamespacePrefix(folders, ['Folders']))
         const created = await createMailbox(mailboxName)
@@ -4765,7 +4766,7 @@ export function MailSection({
                                                             className="db-submenu-popover__item"
                                                             onClick={async () => {
                                                                 if (!mailItemMenuMail) return
-                                                                const name = window.prompt(t('New folder name'))
+                                                                const name = await promptDialog(t('New folder name'))
                                                                 if (!name) return
                                                                 const mailboxName = applyMailboxNamespace(name, getMailboxNamespacePrefix(folders, ['Folders']))
                                                                 const created = await createMailbox(mailboxName)

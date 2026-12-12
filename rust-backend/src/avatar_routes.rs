@@ -47,7 +47,9 @@ pub async fn get_avatar(
                 Ok(k) => k,
                 Err(_) => return StatusCode::INTERNAL_SERVER_ERROR.into_response(),
             };
-            crate::crypto::decrypt_file_to_bytes(&key, cached.file_path.as_ref()).await.ok()
+            crate::crypto::decrypt_file_to_bytes(&key, cached.file_path.as_ref())
+                .await
+                .ok()
         } else {
             // Unencrypted mode: read raw file
             tokio::fs::read(cached.file_path.as_str()).await.ok()

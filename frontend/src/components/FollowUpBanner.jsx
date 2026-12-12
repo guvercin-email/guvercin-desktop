@@ -41,6 +41,7 @@ export default function FollowUpBanner({
     const [quickBusy, setQuickBusy] = useState(false)
     const [statusMessage, setStatusMessage] = useState('')
     const [error, setError] = useState('')
+    const [nowMs, setNowMs] = useState(() => Date.now())
 
     const load = useCallback(async () => {
         if (!accountId) {
@@ -53,6 +54,7 @@ export default function FollowUpBanner({
                 (entry) => entry && entry.status !== 'completed',
             )
             setItems(pending)
+            setNowMs(Date.now())
             setError('')
         } catch (err) {
             console.warn('[FollowUpBanner] Failed to load follow-ups:', err)
@@ -152,7 +154,7 @@ export default function FollowUpBanner({
             {items.length > 0 && (
                 <ul className="followup-banner__list">
                     {items.map((item) => {
-                        const isDue = Number(item.due_at_ms) > 0 && Number(item.due_at_ms) <= Date.now()
+                        const isDue = Number(item.due_at_ms) > 0 && Number(item.due_at_ms) <= nowMs
                         const isBusy = busyId === item.id
                         return (
                             <li

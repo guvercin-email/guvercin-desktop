@@ -29,6 +29,7 @@ import { LayoutFrame, buildAdvancedSearchPayload, createDefaultAdvancedSearchDra
 import { MailSection } from './dashboard/MailSection.jsx'
 import './DashboardPage.css'
 import { uiLocale } from '../utils/uiLocale.js'
+import { confirmDialog } from '../utils/dialog.js'
 
 // The non-mail sections and the settings overlay are each mounted only when the
 // user opens them, so they are split out of the dashboard bundle.
@@ -654,7 +655,7 @@ const DashboardPage = () => {
     }, [accountId, backendReachable, remoteMailAvailable, ensureImapConnected, networkOnline, fetchMailboxCounts])
 
     const cancelScheduledSend = async (entryId) => {
-        if (!window.confirm(t('Cancel this scheduled message?'))) return
+        if (!(await confirmDialog(t('Cancel this scheduled message?')))) return
         try {
             const response = await fetch(apiUrl(`/api/offline/${accountId}/outbox/${entryId}/cancel`), { method: 'POST' })
             if (!response.ok) throw new Error(t('Could not cancel the scheduled message.'))
@@ -1571,7 +1572,7 @@ const DashboardPage = () => {
                             .map((t) => `- ${(t?.from || '').trim() || '(unknown)'} :: ${(t?.subject || '').trim() || '(No Subject)'}`)
                             .join('\n')
                         const forwardSuffix = forwardCount > 8 ? `\n...and ${forwardCount - 8} more` : ''
-                        return window.confirm(`Send ${forwardCount} separate forwards?\n\n${forwardPreview}${forwardSuffix}`)
+                        return confirmDialog(`Send ${forwardCount} separate forwards?\n\n${forwardPreview}${forwardSuffix}`)
                     }
 
                     const count = Array.isArray(normalized?.bulkReplyTargets) ? normalized.bulkReplyTargets.length : 0
@@ -1581,7 +1582,7 @@ const DashboardPage = () => {
                         .map((t) => `- ${t.address || '(unknown)'} :: ${t.subject || '(No Subject)'}`)
                         .join('\n')
                     const suffix = count > 8 ? `\n...and ${count - 8} more` : ''
-                    return window.confirm(`Send ${count} separate replies?\n\n${preview}${suffix}`)
+                    return confirmDialog(`Send ${count} separate replies?\n\n${preview}${suffix}`)
                 },
             })
             if (ok) closeLinkedDraftEditors(accountId, composed.syncId)

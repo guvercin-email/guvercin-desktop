@@ -1,0 +1,7 @@
+[advisories]
+ignore = [
+    # libsqlite3-sys 0.30.1 bundles the SQLCipher build the app depends on. The
+    # fixed release (>=0.39) requires sqlx >=0.9, whose dynamic-SQL API
+    # (SqlSafeStr) needs a dedicated migration. Tracked as follow-up work.
+    "RUSTSEC-2026-0459",
+]

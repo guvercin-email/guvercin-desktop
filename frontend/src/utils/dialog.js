@@ -11,6 +11,8 @@ export async function confirmDialog(message, title) {
     }
   }
 
+  // Browser fallback when the Tauri dialog plugin is unavailable.
+  // eslint-disable-next-line no-restricted-properties
   return window.confirm(message) === true
 }
 

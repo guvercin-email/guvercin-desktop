@@ -262,7 +262,10 @@ async fn try_google_profile(email: &str) -> AvatarResult {
 
 async fn try_gravatar(email: &str) -> AvatarResult {
     let hash = format!("{:x}", md5::compute(email.to_lowercase().trim()));
-    fetch_image(&format!("https://www.gravatar.com/avatar/{hash}?d=404&s=128")).await
+    fetch_image(&format!(
+        "https://www.gravatar.com/avatar/{hash}?d=404&s=128"
+    ))
+    .await
 }
 
 async fn try_google_favicon(domain: &str) -> AvatarResult {
@@ -270,7 +273,9 @@ async fn try_google_favicon(domain: &str) -> AvatarResult {
         "https://www.google.com/s2/favicons?domain={}&sz=128",
         urlencoding_simple(domain)
     );
-    fetch_image(&url).await.filter(|(bytes, _)| bytes.len() >= 200)
+    fetch_image(&url)
+        .await
+        .filter(|(bytes, _)| bytes.len() >= 200)
 }
 
 async fn try_og_image(domain: &str) -> AvatarResult {
@@ -344,7 +349,11 @@ pub async fn run_waterfall(email: String, account_id: i64, state: Arc<AppState>)
     }
 
     let cache_dir = build_avatar_cache_dir(&state.databases_dir);
-    let store = AvatarStore { pool, cache_dir: &cache_dir, crypto: inner.crypto.as_deref() };
+    let store = AvatarStore {
+        pool,
+        cache_dir: &cache_dir,
+        crypto: inner.crypto.as_deref(),
+    };
 
     if let Ok(user_pool) = crate::db::get_user_db_pool(&state, account_id).await {
         if let Some((data, ct)) = try_contact(&user_pool, &email).await {
@@ -386,7 +395,10 @@ struct Claim(Arc<InFlight>, String);
 
 impl Drop for Claim {
     fn drop(&mut self) {
-        self.0.lock().unwrap_or_else(|e| e.into_inner()).remove(&self.1);
+        self.0
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(&self.1);
     }
 }
 
@@ -395,7 +407,11 @@ fn spawn_single_flight<F>(in_flight: &Arc<InFlight>, key: String, work: F) -> bo
 where
     F: std::future::Future<Output = ()> + Send + 'static,
 {
-    if !in_flight.lock().unwrap_or_else(|e| e.into_inner()).insert(key.clone()) {
+    if !in_flight
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .insert(key.clone())
+    {
         return false;
     }
     let claim = Claim(in_flight.clone(), key);
@@ -487,11 +503,21 @@ mod tests {
             ("text@example.test", "data:image/png;base64,PHN2Zz4="),
         ] {
             sqlx::query("INSERT INTO contacts VALUES (?, json_object('photo', ?), NULL, 0)")
-                .bind(mail).bind(photo).execute(&pool).await.unwrap();
+                .bind(mail)
+                .bind(photo)
+                .execute(&pool)
+                .await
+                .unwrap();
         }
-        assert_eq!(try_contact(&pool, "png@example.test").await.unwrap().1, "image/png");
+        assert_eq!(
+            try_contact(&pool, "png@example.test").await.unwrap().1,
+            "image/png"
+        );
         assert!(try_contact(&pool, "text@example.test").await.is_none());
-        assert_eq!(sniff_image_type(&[0xff, 0xd8, 0xff, 0xe0]), Some("image/jpeg"));
+        assert_eq!(
+            sniff_image_type(&[0xff, 0xd8, 0xff, 0xe0]),
+            Some("image/jpeg")
+        );
         assert_eq!(sniff_image_type(b"GIF89a.."), Some("image/gif"));
         assert_eq!(sniff_image_type(b"RIFF0000WEBP"), Some("image/webp"));
     }

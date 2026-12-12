@@ -130,8 +130,17 @@ impl AppState {
         self.mail_sync_minutes.store(minutes, Ordering::Relaxed);
     }
 
-    pub(crate) async fn workspace_sync_lock(&self, account: i64, workspace: &'static str) -> Arc<Mutex<()>> {
-        self.workspace_sync.lock().await.entry((account, workspace)).or_default().clone()
+    pub(crate) async fn workspace_sync_lock(
+        &self,
+        account: i64,
+        workspace: &'static str,
+    ) -> Arc<Mutex<()>> {
+        self.workspace_sync
+            .lock()
+            .await
+            .entry((account, workspace))
+            .or_default()
+            .clone()
     }
 
     pub async fn ready_or_none(&self) -> Option<Arc<AppStateInner>> {
@@ -163,7 +172,8 @@ impl AppState {
             Ok(raw) => raw,
             Err(KeyStoreError::NotFound) => {
                 let general_db_path = self.databases_dir.join("general.db");
-                let existing = tokio::fs::metadata(&general_db_path).await
+                let existing = tokio::fs::metadata(&general_db_path)
+                    .await
                     .is_ok_and(|metadata| metadata.len() > 0);
                 if existing && !is_plaintext_sqlite(&general_db_path).await {
                     return Err(AppError::KeyringUnavailable(
@@ -177,8 +187,7 @@ impl AppState {
                             .to_string(),
                     ));
                 }
-                let crypto = match CryptoManager::create_and_store().await
-                {
+                let crypto = match CryptoManager::create_and_store().await {
                     Ok(crypto) => crypto,
                     Err(KeyStoreError::Other(e)) => {
                         return Err(AppError::KeyringUnavailable(e));
@@ -305,7 +314,9 @@ async fn connect_sqlite(
         if is_plaintext_sqlite(path).await {
             migrate_plaintext_to_sqlcipher(path, &key_hex).await?;
         } else if !opens_with_key(path, &key_hex).await {
-            let legacy = crypto.legacy_sqlcipher_key_hex_for_db(path).map_err(protocol)?;
+            let legacy = crypto
+                .legacy_sqlcipher_key_hex_for_db(path)
+                .map_err(protocol)?;
             if opens_with_key(path, &legacy).await {
                 rekey_sqlcipher(path, &legacy, &key_hex).await?;
             }
@@ -342,7 +353,9 @@ async fn opens_with_key(path: &Path, key_hex: &str) -> bool {
 /// SQLite rekeys inside a transaction, so an interrupted run leaves the old key.
 async fn rekey_sqlcipher(path: &Path, old_hex: &str, new_hex: &str) -> sqlx::Result<()> {
     let mut conn = open_with_key(path, old_hex).await?;
-    sqlx::query("PRAGMA journal_mode = DELETE;").execute(&mut conn).await?;
+    sqlx::query("PRAGMA journal_mode = DELETE;")
+        .execute(&mut conn)
+        .await?;
     sqlx::query(&format!("PRAGMA rekey = {};", key_pragma(new_hex)))
         .execute(&mut conn)
         .await?;
@@ -458,7 +471,9 @@ async fn migrate_plaintext_to_sqlcipher(path: &Path, key_hex: &str) -> sqlx::Res
             .create_if_missing(false);
         let mut conn = SqliteConnection::connect_with(&opts).await?;
         // Folds any write-ahead log into the file, so none is left beside its replacement.
-        sqlx::query("PRAGMA journal_mode = DELETE;").execute(&mut conn).await?;
+        sqlx::query("PRAGMA journal_mode = DELETE;")
+            .execute(&mut conn)
+            .await?;
         let attach = format!(
             "ATTACH DATABASE '{}' AS encrypted KEY \"x'{}'\";",
             tmp_path.to_string_lossy().replace('\'', "''"),
@@ -476,7 +491,12 @@ async fn migrate_plaintext_to_sqlcipher(path: &Path, key_hex: &str) -> sqlx::Res
 
     // Copy, then replace in one step: the database path is never absent.
     tokio::fs::copy(path, &backup_path).await?;
-    tokio::fs::OpenOptions::new().write(true).open(&tmp_path).await?.sync_all().await?;
+    tokio::fs::OpenOptions::new()
+        .write(true)
+        .open(&tmp_path)
+        .await?
+        .sync_all()
+        .await?;
     tokio::fs::rename(&tmp_path, path).await?;
     Ok(())
 }
@@ -515,7 +535,8 @@ pub(crate) async fn cache_mailbox_entries(
     if entries.is_empty() {
         return Ok(());
     }
-    let json = serde_json::to_string(entries).map_err(|error| sqlx::Error::Encode(Box::new(error)))?;
+    let json =
+        serde_json::to_string(entries).map_err(|error| sqlx::Error::Encode(Box::new(error)))?;
     sqlx::query(
         "INSERT INTO mailbox_capabilities_cache (capability_key, capability_value)
          VALUES ('special_use', ?)
@@ -537,7 +558,9 @@ pub(crate) async fn cached_mailbox_entries(
     .fetch_optional(connection)
     .await?
     .flatten();
-    Ok(json.and_then(|json| serde_json::from_str(&json).ok()).unwrap_or_default())
+    Ok(json
+        .and_then(|json| serde_json::from_str(&json).ok())
+        .unwrap_or_default())
 }
 
 pub async fn get_user_db_pool(state: &AppState, account_id: i64) -> Result<SqlitePool, AppError> {
@@ -548,7 +571,9 @@ pub async fn get_user_db_pool(state: &AppState, account_id: i64) -> Result<Sqlit
         }
         pools.entry(account_id).or_default().clone()
     };
-    cell.get_or_try_init(|| open_user_db_pool(state, account_id)).await.cloned()
+    cell.get_or_try_init(|| open_user_db_pool(state, account_id))
+        .await
+        .cloned()
 }
 
 /// Close a deleted account's database and refuse to open it again, so that late
@@ -743,10 +768,14 @@ async fn init_general_db(pool: &SqlitePool) -> Result<(), sqlx::Error> {
 pub(crate) async fn init_user_db(pool: &SqlitePool) -> Result<(), sqlx::Error> {
     crate::spam_filter::init(pool).await?;
     crate::carddav_sync::init_books(pool).await?;
-    sqlx::query("CREATE TABLE IF NOT EXISTS google_task_subtasks (
+    sqlx::query(
+        "CREATE TABLE IF NOT EXISTS google_task_subtasks (
         list_id TEXT NOT NULL, task_id TEXT NOT NULL, children TEXT NOT NULL,
         PRIMARY KEY (list_id, task_id)
-    )").execute(pool).await?;
+    )",
+    )
+    .execute(pool)
+    .await?;
     let emails_schema = r#"
         CREATE TABLE IF NOT EXISTS emails (
             local_id      INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -779,14 +808,17 @@ pub(crate) async fn init_user_db(pool: &SqlitePool) -> Result<(), sqlx::Error> {
     ).fetch_one(&mut *migration).await?;
     if legacy_emails {
         sqlx::query("ALTER TABLE emails RENAME TO emails_legacy")
-            .execute(&mut *migration).await?;
+            .execute(&mut *migration)
+            .await?;
     }
     sqlx::query(emails_schema).execute(&mut *migration).await?;
     if legacy_emails {
         sqlx::query("INSERT INTO emails SELECT * FROM emails_legacy")
-            .execute(&mut *migration).await?;
+            .execute(&mut *migration)
+            .await?;
         sqlx::query("DROP TABLE emails_legacy")
-            .execute(&mut *migration).await?;
+            .execute(&mut *migration)
+            .await?;
     }
     migration.commit().await?;
 
@@ -974,8 +1006,11 @@ pub(crate) async fn init_user_db(pool: &SqlitePool) -> Result<(), sqlx::Error> {
     .execute(pool)
     .await?;
 
-    let _ = sqlx::query("ALTER TABLE offline_sync_queue ADD COLUMN manual_retry INTEGER NOT NULL DEFAULT 0")
-        .execute(pool).await;
+    let _ = sqlx::query(
+        "ALTER TABLE offline_sync_queue ADD COLUMN manual_retry INTEGER NOT NULL DEFAULT 0",
+    )
+    .execute(pool)
+    .await;
 
     let _ = sqlx::query("ALTER TABLE offline_sync_queue ADD COLUMN uid_validity INTEGER")
         .execute(pool)
@@ -1049,8 +1084,10 @@ pub(crate) async fn init_user_db(pool: &SqlitePool) -> Result<(), sqlx::Error> {
         .await;
 
     let _ = sqlx::query("ALTER TABLE outbox_mails ADD COLUMN queue_id INTEGER")
-        .execute(pool).await;
-    sqlx::raw_sql(r#"
+        .execute(pool)
+        .await;
+    sqlx::raw_sql(
+        r#"
         CREATE UNIQUE INDEX IF NOT EXISTS idx_outbox_queue ON outbox_mails(queue_id);
         WITH legacy_outbox AS (
             SELECT id, ROW_NUMBER() OVER (ORDER BY id) AS position
@@ -1076,7 +1113,10 @@ pub(crate) async fn init_user_db(pool: &SqlitePool) -> Result<(), sqlx::Error> {
                 next_retry_at = NEW.next_retry_at, updated_at = NEW.updated_at
             WHERE queue_id = NEW.id;
         END;
-    "#).execute(pool).await?;
+    "#,
+    )
+    .execute(pool)
+    .await?;
 
     sqlx::query(
         r#"
@@ -1240,14 +1280,21 @@ pub(crate) async fn init_user_db(pool: &SqlitePool) -> Result<(), sqlx::Error> {
     }
 
     let columns = [
-        "subject", "sender_name", "sender_address", "recipient_to", "cc_value", "plain_body",
+        "subject",
+        "sender_name",
+        "sender_address",
+        "recipient_to",
+        "cc_value",
+        "plain_body",
         "html_body",
     ];
     let column_list = columns.join(", ");
     let folded = |row| {
         columns
             .iter()
-            .map(|column| crate::offline_search_helpers::folded_mail_sql(&format!("{row}.{column}")))
+            .map(|column| {
+                crate::offline_search_helpers::folded_mail_sql(&format!("{row}.{column}"))
+            })
             .collect::<Vec<_>>()
     };
     let projection = folded("mail")
@@ -1266,17 +1313,27 @@ pub(crate) async fn init_user_db(pool: &SqlitePool) -> Result<(), sqlx::Error> {
         folded("OLD").join(", "),
     );
     for statement in [
-        format!("CREATE VIEW IF NOT EXISTS local_mail_search_content AS
-                 SELECT id, {projection} FROM local_mail_cache AS mail"),
-        format!("CREATE VIRTUAL TABLE IF NOT EXISTS local_mail_fts USING fts5(
+        format!(
+            "CREATE VIEW IF NOT EXISTS local_mail_search_content AS
+                 SELECT id, {projection} FROM local_mail_cache AS mail"
+        ),
+        format!(
+            "CREATE VIRTUAL TABLE IF NOT EXISTS local_mail_fts USING fts5(
                  {column_list}, content='local_mail_search_content', content_rowid='id',
-                 tokenize='unicode61')"),
-        format!("CREATE TRIGGER IF NOT EXISTS local_mail_fts_insert
-                 AFTER INSERT ON local_mail_cache BEGIN {insert} END"),
-        format!("CREATE TRIGGER IF NOT EXISTS local_mail_fts_delete
-                 AFTER DELETE ON local_mail_cache BEGIN {delete} END"),
-        format!("CREATE TRIGGER IF NOT EXISTS local_mail_fts_update
-                 AFTER UPDATE OF {column_list} ON local_mail_cache BEGIN {delete} {insert} END"),
+                 tokenize='unicode61')"
+        ),
+        format!(
+            "CREATE TRIGGER IF NOT EXISTS local_mail_fts_insert
+                 AFTER INSERT ON local_mail_cache BEGIN {insert} END"
+        ),
+        format!(
+            "CREATE TRIGGER IF NOT EXISTS local_mail_fts_delete
+                 AFTER DELETE ON local_mail_cache BEGIN {delete} END"
+        ),
+        format!(
+            "CREATE TRIGGER IF NOT EXISTS local_mail_fts_update
+                 AFTER UPDATE OF {column_list} ON local_mail_cache BEGIN {delete} {insert} END"
+        ),
     ] {
         sqlx::query(&statement).execute(&mut *search_tx).await?;
     }
@@ -1577,7 +1634,9 @@ pub(crate) async fn init_user_db(pool: &SqlitePool) -> Result<(), sqlx::Error> {
             revision INTEGER NOT NULL DEFAULT 1,
             PRIMARY KEY (event_id, occurrence_start)
         )",
-    ).execute(pool).await?;
+    )
+    .execute(pool)
+    .await?;
 
     for migration in [
         "ALTER TABLE calendar_occurrence_moves ADD COLUMN override_json TEXT",
@@ -1721,7 +1780,9 @@ pub async fn get_backend_pref(
     .fetch_optional(&general)
     .await?
     .flatten();
-    Ok(stored.map(|s| normalize_backend(&s, remote)).unwrap_or_default())
+    Ok(stored
+        .map(|s| normalize_backend(&s, remote))
+        .unwrap_or_default())
 }
 
 /// Persist a backend choice, returning the normalized value actually stored.
@@ -1750,50 +1811,116 @@ mod tests {
 
     #[tokio::test]
     async fn existing_email_rows_migrate_to_mailbox_and_generation_scoped_uids() {
-        let pool = SqlitePoolOptions::new().max_connections(1)
-            .connect("sqlite::memory:").await.unwrap();
+        let pool = SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect("sqlite::memory:")
+            .await
+            .unwrap();
         init_user_db(&pool).await.unwrap();
-        let new_schema: String = sqlx::query_scalar("SELECT sql FROM sqlite_master WHERE name = 'emails'")
-            .fetch_one(&pool).await.unwrap();
-        let old_schema = new_schema.replace("server_uid    INTEGER,", "server_uid    INTEGER UNIQUE,")
-            .replace(",\n            UNIQUE(folder_id, uid_validity, server_uid)", "");
-        sqlx::query("DROP TABLE emails").execute(&pool).await.unwrap();
+        let new_schema: String =
+            sqlx::query_scalar("SELECT sql FROM sqlite_master WHERE name = 'emails'")
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        let old_schema = new_schema
+            .replace("server_uid    INTEGER,", "server_uid    INTEGER UNIQUE,")
+            .replace(
+                ",\n            UNIQUE(folder_id, uid_validity, server_uid)",
+                "",
+            );
+        sqlx::query("DROP TABLE emails")
+            .execute(&pool)
+            .await
+            .unwrap();
         sqlx::query(&old_schema).execute(&pool).await.unwrap();
 
         let insert = "INSERT INTO emails (server_uid, uid_validity, sender_from, recipient_to, date_sent, folder_id)
                       VALUES (42, ?, 'from', 'to', '2026-01-01', ?)";
-        sqlx::query(insert).bind(7).bind(9).execute(&pool).await.unwrap();
+        sqlx::query(insert)
+            .bind(7)
+            .bind(9)
+            .execute(&pool)
+            .await
+            .unwrap();
         init_user_db(&pool).await.unwrap();
-        sqlx::query(insert).bind(7).bind(10).execute(&pool).await.unwrap();
-        sqlx::query(insert).bind(8).bind(9).execute(&pool).await.unwrap();
+        sqlx::query(insert)
+            .bind(7)
+            .bind(10)
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query(insert)
+            .bind(8)
+            .bind(9)
+            .execute(&pool)
+            .await
+            .unwrap();
         let rows: Vec<(i64, i64, i64)> = sqlx::query_as(
             "SELECT server_uid, uid_validity, folder_id FROM emails ORDER BY local_id",
-        ).fetch_all(&pool).await.unwrap();
+        )
+        .fetch_all(&pool)
+        .await
+        .unwrap();
         assert_eq!(rows, [(42, 7, 9), (42, 7, 10), (42, 8, 9)]);
     }
 
     #[tokio::test]
     async fn mail_full_text_index_follows_cached_message_changes() {
-        let pool = SqlitePoolOptions::new().max_connections(1)
-            .connect("sqlite::memory:").await.unwrap();
+        let pool = SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect("sqlite::memory:")
+            .await
+            .unwrap();
         init_user_db(&pool).await.unwrap();
         let query = "SELECT COUNT(*) FROM local_mail_fts WHERE local_mail_fts MATCH ?";
         sqlx::query("INSERT INTO local_mail_cache (uid, folder, plain_body) VALUES ('7', 'INBOX', 'Quarterly Budget')")
             .execute(&pool).await.unwrap();
-        assert_eq!(sqlx::query_scalar::<_, i64>(query)
-            .bind(r#""quarterly budget""#).fetch_one(&pool).await.unwrap(), 1);
+        assert_eq!(
+            sqlx::query_scalar::<_, i64>(query)
+                .bind(r#""quarterly budget""#)
+                .fetch_one(&pool)
+                .await
+                .unwrap(),
+            1
+        );
         sqlx::query("UPDATE local_mail_cache SET plain_body = 'Revised plan' WHERE uid = '7'")
-            .execute(&pool).await.unwrap();
-        assert_eq!(sqlx::query_scalar::<_, i64>(query).bind("quarterly").fetch_one(&pool).await.unwrap(), 0);
-        assert_eq!(sqlx::query_scalar::<_, i64>(query).bind("revised").fetch_one(&pool).await.unwrap(), 1);
-        sqlx::query("DELETE FROM local_mail_cache WHERE uid = '7'").execute(&pool).await.unwrap();
-        assert_eq!(sqlx::query_scalar::<_, i64>(query).bind("revised").fetch_one(&pool).await.unwrap(), 0);
+            .execute(&pool)
+            .await
+            .unwrap();
+        assert_eq!(
+            sqlx::query_scalar::<_, i64>(query)
+                .bind("quarterly")
+                .fetch_one(&pool)
+                .await
+                .unwrap(),
+            0
+        );
+        assert_eq!(
+            sqlx::query_scalar::<_, i64>(query)
+                .bind("revised")
+                .fetch_one(&pool)
+                .await
+                .unwrap(),
+            1
+        );
+        sqlx::query("DELETE FROM local_mail_cache WHERE uid = '7'")
+            .execute(&pool)
+            .await
+            .unwrap();
+        assert_eq!(
+            sqlx::query_scalar::<_, i64>(query)
+                .bind("revised")
+                .fetch_one(&pool)
+                .await
+                .unwrap(),
+            0
+        );
     }
 
     #[tokio::test]
     async fn turkish_full_text_search_reindexes_legacy_mail_and_tracks_updates() {
-        use crate::offline_search_helpers::apply_advanced_search_filters;
         use crate::mail_models::AdvancedSearchRequest;
+        use crate::offline_search_helpers::apply_advanced_search_filters;
         use sqlx::QueryBuilder;
 
         let pool = SqlitePoolOptions::new()
@@ -1823,28 +1950,66 @@ mod tests {
             let mut qb = QueryBuilder::new("SELECT COUNT(*) FROM local_mail_cache WHERE 1 = 1");
             apply_advanced_search_filters(
                 &mut qb,
-                &AdvancedSearchRequest { keywords: Some(keywords.into()), ..Default::default() },
+                &AdvancedSearchRequest {
+                    keywords: Some(keywords.into()),
+                    ..Default::default()
+                },
                 &[],
             );
             qb
         };
         let phrase = "text:\"çağri işiği görüştü ızın\"";
-        assert_eq!(search(phrase).build_query_scalar::<i64>().fetch_one(&pool).await.unwrap(), 1);
+        assert_eq!(
+            search(phrase)
+                .build_query_scalar::<i64>()
+                .fetch_one(&pool)
+                .await
+                .unwrap(),
+            1
+        );
 
         sqlx::query("UPDATE local_mail_cache SET plain_body = 'ŞİİR' WHERE uid = '7'")
-            .execute(&pool).await.unwrap();
-        assert_eq!(search(phrase).build_query_scalar::<i64>().fetch_one(&pool).await.unwrap(), 0);
-        assert_eq!(search("text:şıır").build_query_scalar::<i64>().fetch_one(&pool).await.unwrap(), 1);
+            .execute(&pool)
+            .await
+            .unwrap();
+        assert_eq!(
+            search(phrase)
+                .build_query_scalar::<i64>()
+                .fetch_one(&pool)
+                .await
+                .unwrap(),
+            0
+        );
+        assert_eq!(
+            search("text:şıır")
+                .build_query_scalar::<i64>()
+                .fetch_one(&pool)
+                .await
+                .unwrap(),
+            1
+        );
 
         sqlx::query("DELETE FROM local_mail_cache WHERE uid = '7'")
-            .execute(&pool).await.unwrap();
-        assert_eq!(search("text:şiir").build_query_scalar::<i64>().fetch_one(&pool).await.unwrap(), 0);
+            .execute(&pool)
+            .await
+            .unwrap();
+        assert_eq!(
+            search("text:şiir")
+                .build_query_scalar::<i64>()
+                .fetch_one(&pool)
+                .await
+                .unwrap(),
+            0
+        );
     }
 
     #[tokio::test]
     async fn cache_revisions_follow_visible_changes_and_existing_outbox_tracks_queue() {
-        let pool = SqlitePoolOptions::new().max_connections(1)
-            .connect("sqlite::memory:").await.unwrap();
+        let pool = SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect("sqlite::memory:")
+            .await
+            .unwrap();
         init_user_db(&pool).await.unwrap();
         for query in [
             "INSERT INTO local_mail_cache (uid, folder) VALUES ('42', 'INBOX')",
@@ -1853,29 +2018,56 @@ mod tests {
             sqlx::query(query).execute(&pool).await.unwrap();
         }
         let revision = "SELECT revision FROM mailbox_list_revision WHERE folder = 'INBOX'";
-        assert_eq!(sqlx::query_scalar::<_, i64>(revision).fetch_one(&pool).await.unwrap(), 1);
+        assert_eq!(
+            sqlx::query_scalar::<_, i64>(revision)
+                .fetch_one(&pool)
+                .await
+                .unwrap(),
+            1
+        );
         sqlx::query("UPDATE local_mail_cache SET seen = 1 WHERE uid = '42'")
-            .execute(&pool).await.unwrap();
-        assert_eq!(sqlx::query_scalar::<_, i64>(revision).fetch_one(&pool).await.unwrap(), 2);
+            .execute(&pool)
+            .await
+            .unwrap();
+        assert_eq!(
+            sqlx::query_scalar::<_, i64>(revision)
+                .fetch_one(&pool)
+                .await
+                .unwrap(),
+            2
+        );
 
         sqlx::query("INSERT INTO offline_sync_queue (action_type, status, last_error) VALUES ('send', 'failed', 'SMTP unavailable')")
             .execute(&pool).await.unwrap();
         sqlx::query("INSERT INTO outbox_mails (status) VALUES ('pending')")
-            .execute(&pool).await.unwrap();
+            .execute(&pool)
+            .await
+            .unwrap();
         init_user_db(&pool).await.unwrap();
-        let tracked: (i64, String, String) = sqlx::query_as("SELECT queue_id, status, last_error FROM outbox_mails")
-            .fetch_one(&pool).await.unwrap();
+        let tracked: (i64, String, String) =
+            sqlx::query_as("SELECT queue_id, status, last_error FROM outbox_mails")
+                .fetch_one(&pool)
+                .await
+                .unwrap();
         assert_eq!(tracked, (1, "failed".into(), "SMTP unavailable".into()));
-        sqlx::query("UPDATE offline_sync_queue SET status = 'done', last_error = NULL WHERE id = 1")
-            .execute(&pool).await.unwrap();
-        let tracked: (String, Option<String>) = sqlx::query_as("SELECT status, last_error FROM outbox_mails")
-            .fetch_one(&pool).await.unwrap();
+        sqlx::query(
+            "UPDATE offline_sync_queue SET status = 'done', last_error = NULL WHERE id = 1",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        let tracked: (String, Option<String>) =
+            sqlx::query_as("SELECT status, last_error FROM outbox_mails")
+                .fetch_one(&pool)
+                .await
+                .unwrap();
         assert_eq!(tracked, ("done".into(), None));
     }
 
     #[tokio::test]
     async fn legacy_sqlcipher_queue_keeps_unknown_uid_validity_after_reopening() {
-        let dir = std::env::temp_dir().join(format!("guvercin-legacy-db-{:016x}", rand::random::<u64>()));
+        let dir =
+            std::env::temp_dir().join(format!("guvercin-legacy-db-{:016x}", rand::random::<u64>()));
         std::fs::create_dir(&dir).unwrap();
         struct ScratchDirectory(PathBuf);
         impl Drop for ScratchDirectory {
@@ -1903,15 +2095,25 @@ mod tests {
         assert!(!is_plaintext_sqlite(&path).await);
         let pool = connect_sqlcipher(&path, &key, 1).await.unwrap();
         init_user_db(&pool).await.unwrap();
-        crate::offline_routes::record_mailbox_generation(&pool, "INBOX", 7).await.unwrap();
-        let queued: (Option<u32>, String) = sqlx::query_as("SELECT uid_validity, status FROM offline_sync_queue")
-            .fetch_one(&pool).await.unwrap();
+        crate::offline_routes::record_mailbox_generation(&pool, "INBOX", 7)
+            .await
+            .unwrap();
+        let queued: (Option<u32>, String) =
+            sqlx::query_as("SELECT uid_validity, status FROM offline_sync_queue")
+                .fetch_one(&pool)
+                .await
+                .unwrap();
         assert_eq!(queued, (None, "pending".into()));
-        let checkpoint: (u32, u32) = sqlx::query_as("SELECT last_synced_uid, last_uid_validity FROM sync_checkpoints")
-            .fetch_one(&pool).await.unwrap();
+        let checkpoint: (u32, u32) =
+            sqlx::query_as("SELECT last_synced_uid, last_uid_validity FROM sync_checkpoints")
+                .fetch_one(&pool)
+                .await
+                .unwrap();
         assert_eq!(checkpoint, (0, 7));
         let legacy_body: String = sqlx::query_scalar("SELECT plain_body FROM local_mail_cache")
-            .fetch_one(&pool).await.unwrap();
+            .fetch_one(&pool)
+            .await
+            .unwrap();
         assert_eq!(legacy_body, "Legacy body");
         pool.close().await;
     }
@@ -1919,7 +2121,8 @@ mod tests {
     struct Scratch(std::path::PathBuf);
     impl Scratch {
         fn new() -> Self {
-            let dir = std::env::temp_dir().join(format!("guvercin-db-{:016x}", rand::random::<u64>()));
+            let dir =
+                std::env::temp_dir().join(format!("guvercin-db-{:016x}", rand::random::<u64>()));
             std::fs::create_dir(&dir).unwrap();
             Self(dir)
         }
@@ -1935,14 +2138,23 @@ mod tests {
     }
 
     async fn write_marker(pool: SqlitePool) {
-        sqlx::query("CREATE TABLE marker (value TEXT)").execute(&pool).await.unwrap();
-        sqlx::query("INSERT INTO marker VALUES ('kept')").execute(&pool).await.unwrap();
+        sqlx::query("CREATE TABLE marker (value TEXT)")
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO marker VALUES ('kept')")
+            .execute(&pool)
+            .await
+            .unwrap();
         pool.close().await;
     }
 
     async fn assert_marker(path: &Path) {
         let pool = connect_sqlite(path, &synthetic_crypto(), 1).await.unwrap();
-        let value: String = sqlx::query_scalar("SELECT value FROM marker").fetch_one(&pool).await.unwrap();
+        let value: String = sqlx::query_scalar("SELECT value FROM marker")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
         pool.close().await;
         assert_eq!(value, "kept");
         assert!(!is_plaintext_sqlite(path).await);
@@ -1952,7 +2164,9 @@ mod tests {
     async fn legacy_path_keyed_database_opens_and_then_survives_moving() {
         let dir = Scratch::new();
         let path = dir.0.join("1.db");
-        let legacy = synthetic_crypto().legacy_sqlcipher_key_hex_for_db(&path).unwrap();
+        let legacy = synthetic_crypto()
+            .legacy_sqlcipher_key_hex_for_db(&path)
+            .unwrap();
         write_marker(connect_sqlcipher(&path, &legacy, 1).await.unwrap()).await;
 
         assert_marker(&path).await;
@@ -1978,7 +2192,11 @@ mod tests {
             let path = dir.0.join(name);
             write_marker(connect_sqlite(&path, &synthetic_crypto(), 1).await.unwrap()).await;
             let before = std::fs::read(&path).unwrap();
-            std::fs::write(dir.0.join("security_settings.json"), r#"{"data_encrypted":false}"#).unwrap();
+            std::fs::write(
+                dir.0.join("security_settings.json"),
+                r#"{"data_encrypted":false}"#,
+            )
+            .unwrap();
 
             let state = AppState::initialize(Some(dir.0.clone())).await.unwrap();
             assert!(state.encryption_enabled, "{name}");
@@ -1996,7 +2214,7 @@ mod tests {
 
         // Stopped between the two renames of the earlier encrypt migration.
         std::fs::rename(&path, path.with_extension("db.enc")).unwrap();
-        assert_eq!(database_files(&dir.0).await, [path.clone()]);
+        assert_eq!(database_files(&dir.0).await, std::slice::from_ref(&path));
         assert_marker(&path).await;
 
         // Stopped between the two renames of the earlier decrypt migration.

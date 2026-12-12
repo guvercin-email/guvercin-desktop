@@ -3,6 +3,7 @@
 
 export async function ask(message, options) {
   const title = typeof options === 'string' ? options : options?.title
+  // eslint-disable-next-line no-restricted-properties
   return window.confirm(title ? `${title}\n\n${message}` : message)
 }
 

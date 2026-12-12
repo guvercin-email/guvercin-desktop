@@ -110,7 +110,13 @@ async fn write_encrypted(key: &[u8; 32], data: &[u8], path: &Path) -> Result<()>
         let nonce = stream_nonce(&base_nonce, index as u64);
         let aad = chunk_aad(&header, index + 1 == chunks.len());
         let ciphertext = cipher
-            .encrypt(XNonce::from_slice(&nonce), Payload { msg: chunk, aad: &aad })
+            .encrypt(
+                XNonce::from_slice(&nonce),
+                Payload {
+                    msg: chunk,
+                    aad: &aad,
+                },
+            )
             .map_err(|e| anyhow!("failed to encrypt file chunk: {:?}", e))?;
         write_frame(&mut file, &ciphertext).await?;
     }
@@ -141,7 +147,13 @@ pub async fn decrypt_file_to_bytes(key: &[u8; 32], path: &Path) -> Result<Vec<u8
             chunk_aad(&header, next.is_none())
         };
         let plaintext = cipher
-            .decrypt(XNonce::from_slice(&nonce), Payload { msg: &ciphertext, aad: &aad })
+            .decrypt(
+                XNonce::from_slice(&nonce),
+                Payload {
+                    msg: &ciphertext,
+                    aad: &aad,
+                },
+            )
             .map_err(|e| anyhow!("failed to decrypt file chunk: {:?}", e))?;
         out.extend_from_slice(&plaintext);
         counter = counter.saturating_add(1);
@@ -250,7 +262,8 @@ mod tests {
     const KEY: [u8; 32] = [9; 32];
 
     fn scratch() -> std::path::PathBuf {
-        let dir = std::env::temp_dir().join(format!("guvercin-crypto-{:016x}", rand::random::<u64>()));
+        let dir =
+            std::env::temp_dir().join(format!("guvercin-crypto-{:016x}", rand::random::<u64>()));
         std::fs::create_dir(&dir).unwrap();
         dir
     }
@@ -262,7 +275,11 @@ mod tests {
         let data = vec![5; DEFAULT_CHUNK_SIZE * 2 + 7];
         encrypt_bytes_to_file(&KEY, &data, &path).await.unwrap();
         assert_eq!(decrypt_file_to_bytes(&KEY, &path).await.unwrap(), data);
-        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1, "no temporary file left");
+        assert_eq!(
+            std::fs::read_dir(&dir).unwrap().count(),
+            1,
+            "no temporary file left"
+        );
 
         let good = std::fs::read(&path).unwrap();
         let header = 26;
@@ -278,7 +295,11 @@ mod tests {
         }
         for bytes in bad {
             std::fs::write(&path, &bytes).unwrap();
-            assert!(decrypt_file_to_bytes(&KEY, &path).await.is_err(), "{} bytes", bytes.len());
+            assert!(
+                decrypt_file_to_bytes(&KEY, &path).await.is_err(),
+                "{} bytes",
+                bytes.len()
+            );
         }
 
         encrypt_bytes_to_file(&KEY, &[], &path).await.unwrap();
@@ -293,11 +314,17 @@ mod tests {
         let nonce = [1; FILE_NONCE_LEN];
         let mut bytes = header_bytes(FILE_VERSION_V1, DEFAULT_CHUNK_SIZE, &nonce);
         let ciphertext = XChaCha20Poly1305::new(Key::from_slice(&KEY))
-            .encrypt(XNonce::from_slice(&stream_nonce(&nonce, 0)), &b"old avatar"[..])
+            .encrypt(
+                XNonce::from_slice(&stream_nonce(&nonce, 0)),
+                &b"old avatar"[..],
+            )
             .unwrap();
         write_frame(&mut bytes, &ciphertext).await.unwrap();
         std::fs::write(&path, bytes).unwrap();
-        assert_eq!(decrypt_file_to_bytes(&KEY, &path).await.unwrap(), b"old avatar");
+        assert_eq!(
+            decrypt_file_to_bytes(&KEY, &path).await.unwrap(),
+            b"old avatar"
+        );
         std::fs::remove_dir_all(dir).unwrap();
     }
 }

@@ -1973,29 +1973,65 @@ mod tests {
 
     #[tokio::test]
     async fn search_folds_turkish_case_and_treats_wildcards_literally() {
-        let directory = std::env::temp_dir().join(format!("guvercin-search-{}", rand::random::<u64>()));
+        let directory =
+            std::env::temp_dir().join(format!("guvercin-search-{}", rand::random::<u64>()));
         std::fs::create_dir(&directory).unwrap();
-        std::fs::write(directory.join("security_settings.json"), r#"{"data_encrypted":false}"#).unwrap();
+        std::fs::write(
+            directory.join("security_settings.json"),
+            r#"{"data_encrypted":false}"#,
+        )
+        .unwrap();
         let state = Arc::new(AppState::initialize(Some(directory.clone())).await.unwrap());
         let pool = db::get_user_db_pool(&state, 1).await.unwrap();
         for (name, email, photo) in [
-            ("IŞIK İnce", "first@example.test", "data:image/png;base64,PHOTOONLY"),
+            (
+                "IŞIK İnce",
+                "first@example.test",
+                "data:image/png;base64,PHOTOONLY",
+            ),
             ("Çağrı Öztürk", "Second_User@example.test", ""),
             ("100% Gül", "third@example.test", ""),
         ] {
-            let mut card = ContactCard { display_name: name.into(), photo: photo.into(), ..Default::default() };
-            card.emails.push(LabeledValue { label: "work".into(), value: email.into() });
+            let mut card = ContactCard {
+                display_name: name.into(),
+                photo: photo.into(),
+                ..Default::default()
+            };
+            card.emails.push(LabeledValue {
+                label: "work".into(),
+                value: email.into(),
+            });
             upsert_card(&pool, None, &card).await.unwrap();
         }
 
         for (search, expected) in [
-            ("ışık", 1), ("isik", 0), ("işik", 1), ("ince", 1), ("İNCE", 1), ("ınce", 1),
-            ("ÇAĞRI", 1), ("öztürk", 1), ("GÜL", 1),
-            ("%", 1), ("_", 1), ("d_u", 1), ("1_0", 0),
-            ("SECOND_USER@", 1), ("example.test", 3), ("photoonly", 0), ("  ", 3),
+            ("ışık", 1),
+            ("isik", 0),
+            ("işik", 1),
+            ("ince", 1),
+            ("İNCE", 1),
+            ("ınce", 1),
+            ("ÇAĞRI", 1),
+            ("öztürk", 1),
+            ("GÜL", 1),
+            ("%", 1),
+            ("_", 1),
+            ("d_u", 1),
+            ("1_0", 0),
+            ("SECOND_USER@", 1),
+            ("example.test", 3),
+            ("photoonly", 0),
+            ("  ", 3),
         ] {
-            let query = ListQuery { search: Some(search.into()), favorites: None, list: None, address_book: None };
-            let Json(found) = list_contacts(State(state.clone()), Path(1), Query(query)).await.unwrap();
+            let query = ListQuery {
+                search: Some(search.into()),
+                favorites: None,
+                list: None,
+                address_book: None,
+            };
+            let Json(found) = list_contacts(State(state.clone()), Path(1), Query(query))
+                .await
+                .unwrap();
             assert_eq!(found.len(), expected, "{search}");
         }
         pool.close().await;

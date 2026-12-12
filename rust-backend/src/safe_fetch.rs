@@ -11,11 +11,19 @@ fn is_public_image_ip(ip: std::net::IpAddr) -> bool {
     match ip {
         IpAddr::V4(ip) => {
             let [a, b, c, _] = ip.octets();
-            !matches!((a, b, c),
+            !matches!(
+                (a, b, c),
                 (0 | 10 | 127 | 224..=255, _, _)
-                | (100, 64..=127, _) | (169, 254, _) | (172, 16..=31, _)
-                | (192, 0, 0 | 2) | (192, 88, 99) | (192, 168, _)
-                | (198, 18 | 19, _) | (198, 51, 100) | (203, 0, 113))
+                    | (100, 64..=127, _)
+                    | (169, 254, _)
+                    | (172, 16..=31, _)
+                    | (192, 0, 0 | 2)
+                    | (192, 88, 99)
+                    | (192, 168, _)
+                    | (198, 18 | 19, _)
+                    | (198, 51, 100)
+                    | (203, 0, 113)
+            )
         }
         IpAddr::V6(ip) => {
             let segments = ip.segments();
@@ -29,7 +37,10 @@ fn is_public_image_ip(ip: std::net::IpAddr) -> bool {
 }
 
 pub fn is_public_image_url(url: &reqwest::Url) -> bool {
-    if !matches!(url.scheme(), "http" | "https") || !url.username().is_empty() || url.password().is_some() {
+    if !matches!(url.scheme(), "http" | "https")
+        || !url.username().is_empty()
+        || url.password().is_some()
+    {
         return false;
     }
     match url.host() {
@@ -51,7 +62,11 @@ impl reqwest::dns::Resolve for PublicDns {
                 .filter(|address| is_public_image_ip(address.ip()))
                 .collect();
             if addresses.is_empty() {
-                return Err(std::io::Error::new(std::io::ErrorKind::PermissionDenied, "Host has no public address").into());
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::PermissionDenied,
+                    "Host has no public address",
+                )
+                .into());
             }
             Ok(Box::new(addresses.into_iter()) as reqwest::dns::Addrs)
         })
@@ -90,9 +105,14 @@ pub(crate) async fn post_list_unsubscribe(url: reqwest::Url) -> Result<(), Fetch
     if url.scheme() != "https" || !is_public_image_url(&url) {
         return Err(FetchError::Blocked);
     }
-    let response = UNSUBSCRIBE_CLIENT.as_ref().map_err(|e| FetchError::Request(e.clone()))?
+    let response = UNSUBSCRIBE_CLIENT
+        .as_ref()
+        .map_err(|e| FetchError::Request(e.clone()))?
         .post(url)
-        .header(reqwest::header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+        .header(
+            reqwest::header::CONTENT_TYPE,
+            "application/x-www-form-urlencoded",
+        )
         .body(crate::list_unsubscribe::ONE_CLICK_FORM)
         .send()
         .await
@@ -138,12 +158,22 @@ pub async fn get(url: reqwest::Url) -> Result<reqwest::Response, FetchError> {
     Ok(response)
 }
 
-pub async fn read_limited(mut response: reqwest::Response, max: usize) -> Result<Vec<u8>, FetchError> {
-    if response.content_length().is_some_and(|size| size > max as u64) {
+pub async fn read_limited(
+    mut response: reqwest::Response,
+    max: usize,
+) -> Result<Vec<u8>, FetchError> {
+    if response
+        .content_length()
+        .is_some_and(|size| size > max as u64)
+    {
         return Err(FetchError::TooLarge);
     }
     let mut bytes = Vec::new();
-    while let Some(chunk) = response.chunk().await.map_err(|e| FetchError::Request(e.to_string()))? {
+    while let Some(chunk) = response
+        .chunk()
+        .await
+        .map_err(|e| FetchError::Request(e.to_string()))?
+    {
         if chunk.len() > max - bytes.len() {
             return Err(FetchError::TooLarge);
         }
@@ -159,19 +189,32 @@ mod tests {
     #[test]
     fn only_public_image_destinations_are_allowed() {
         for address in [
-            "127.0.0.1", "169.254.3.1", "100.64.0.1",
-            "10.0.0.1", "192.168.1.1", "172.16.0.1", "::1", "::ffff:127.0.0.1", "fe80::1",
+            "127.0.0.1",
+            "169.254.3.1",
+            "100.64.0.1",
+            "10.0.0.1",
+            "192.168.1.1",
+            "172.16.0.1",
+            "::1",
+            "::ffff:127.0.0.1",
+            "fe80::1",
         ] {
             assert!(!is_public_image_ip(address.parse().unwrap()), "{address}");
         }
         for address in ["8.8.8.8", "2606:4700:4700::1111"] {
             assert!(is_public_image_ip(address.parse().unwrap()), "{address}");
         }
-        assert!(!is_public_image_url(&reqwest::Url::parse("http://127.0.0.1:5500/health").unwrap()));
-        assert!(!is_public_image_url(&reqwest::Url::parse("https://user:pass@example.test/image").unwrap()));
+        assert!(!is_public_image_url(
+            &reqwest::Url::parse("http://127.0.0.1:5500/health").unwrap()
+        ));
+        assert!(!is_public_image_url(
+            &reqwest::Url::parse("https://user:pass@example.test/image").unwrap()
+        ));
     }
 
-    async fn serve(response: &'static [u8]) -> (String, std::sync::Arc<std::sync::atomic::AtomicUsize>) {
+    async fn serve(
+        response: &'static [u8],
+    ) -> (String, std::sync::Arc<std::sync::atomic::AtomicUsize>) {
         use tokio::io::{AsyncReadExt, AsyncWriteExt};
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
@@ -191,8 +234,15 @@ mod tests {
     async fn loopback_is_never_contacted() {
         let (address, hits) = serve(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n").await;
         let port = address.rsplit(':').next().unwrap();
-        for url in [format!("http://{address}/"), format!("http://localhost:{port}/"), format!("http://[::1]:{port}/")] {
-            assert!(get(reqwest::Url::parse(&url).unwrap()).await.is_err(), "{url}");
+        for url in [
+            format!("http://{address}/"),
+            format!("http://localhost:{port}/"),
+            format!("http://[::1]:{port}/"),
+        ] {
+            assert!(
+                get(reqwest::Url::parse(&url).unwrap()).await.is_err(),
+                "{url}"
+            );
         }
         assert_eq!(hits.load(std::sync::atomic::Ordering::SeqCst), 0);
     }
@@ -216,7 +266,10 @@ mod tests {
             let (address, _) = serve(response).await;
             let url = format!("http://{address}/");
             let big = client.get(&url).send().await.unwrap();
-            assert!(matches!(read_limited(big, 8).await, Err(FetchError::TooLarge)));
+            assert!(matches!(
+                read_limited(big, 8).await,
+                Err(FetchError::TooLarge)
+            ));
             let fits = client.get(&url).send().await.unwrap();
             assert_eq!(read_limited(fits, 9).await.unwrap(), b"123456789");
         }

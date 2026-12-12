@@ -62,7 +62,7 @@ export default function DetachedComposeWindow({ initialLabel = '' } = {}) {
     const [sending, setSending] = useState(false)
     const [sent, setSent] = useState(false)
     const [pendingSend, setPendingSend] = useState(null)
-    const [noticeNow, setNoticeNow] = useState(Date.now())
+    const [noticeNow, setNoticeNow] = useState(() => Date.now())
     const [recoveryStorageNotice, setRecoveryStorageNotice] = useState('')
     const [exitPromptOpen, setExitPromptOpen] = useState(false)
     const [actionBusy, setActionBusy] = useState(false)

@@ -93,7 +93,9 @@ pub(crate) fn parse_payload_headers(payload: &serde_json::Value) -> Vec<(String,
         .unwrap_or_default()
 }
 
-pub(crate) fn parse_post_send_mark_answered(payload: &serde_json::Value) -> Option<(String, String)> {
+pub(crate) fn parse_post_send_mark_answered(
+    payload: &serde_json::Value,
+) -> Option<(String, String)> {
     let reply = payload.get("post_send")?.get("mark_answered")?;
     let uid = reply.get("uid")?.as_str()?.trim();
     let mailbox = reply.get("mailbox")?.as_str()?.trim();

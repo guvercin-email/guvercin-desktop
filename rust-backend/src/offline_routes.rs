@@ -505,10 +505,15 @@ pub async fn get_local_mailboxes(
     let mut response = MailboxListResponse::from_mailboxes(mailboxes);
     let mut connection = pool.acquire().await?;
     let cached = db::cached_mailbox_entries(&mut connection).await?;
-    response.roles = cached.iter().filter_map(|entry| {
-        entry.role.clone().map(|role| (entry.name.clone(), role))
-    }).collect();
-    response.noselect = cached.into_iter().filter(|entry| !entry.selectable).map(|entry| entry.name).collect();
+    response.roles = cached
+        .iter()
+        .filter_map(|entry| entry.role.clone().map(|role| (entry.name.clone(), role)))
+        .collect();
+    response.noselect = cached
+        .into_iter()
+        .filter(|entry| !entry.selectable)
+        .map(|entry| entry.name)
+        .collect();
     Ok(Json(response))
 }
 
@@ -1263,7 +1268,10 @@ pub async fn download_local_attachment(
         let disposition = crate::http_headers::attachment_disposition(&info.filename);
         return Response::builder()
             .status(StatusCode::OK)
-            .header(CONTENT_TYPE, crate::http_headers::safe_content_type(&info.content_type))
+            .header(
+                CONTENT_TYPE,
+                crate::http_headers::safe_content_type(&info.content_type),
+            )
             .header(CONTENT_LENGTH, data.len().to_string())
             .header(CONTENT_DISPOSITION, disposition)
             .body(Body::from(data))
@@ -2596,10 +2604,8 @@ async fn process_queue_once(
                             .ok()
                             .flatten()
                             .unwrap_or(465) as u16;
-                        let legacy_ssl_mode = row
-                            .try_get::<Option<String>, _>("ssl_mode")
-                            .ok()
-                            .flatten();
+                        let legacy_ssl_mode =
+                            row.try_get::<Option<String>, _>("ssl_mode").ok().flatten();
                         let explicit_smtp_ssl_mode = row
                             .try_get::<Option<String>, _>("smtp_ssl_mode")
                             .ok()
@@ -3608,11 +3614,14 @@ async fn run_account_worker(state: Arc<MailAppState>, account_id: i64) {
                     if !entries.is_empty() {
                         match db::get_user_db_pool(&state._db, account_id).await {
                             Ok(pool) => {
-                                if let Err(error) = db::cache_mailbox_entries(&pool, &entries).await {
+                                if let Err(error) = db::cache_mailbox_entries(&pool, &entries).await
+                                {
                                     tracing::warn!(account_id, %error, "Could not cache mailbox roles");
                                 }
                             }
-                            Err(error) => tracing::warn!(account_id, %error, "Could not open mailbox role cache"),
+                            Err(error) => {
+                                tracing::warn!(account_id, %error, "Could not open mailbox role cache")
+                            }
                         }
                     }
                     let mut next: Vec<_> = entries
@@ -5255,7 +5264,9 @@ mod tests {
             ),
             (
                 AdvancedSearchRequest {
-                    keywords: Some("from:çağrİ AND to:ışık AND cc:ülkü AND subject:İZİNLERİ".into()),
+                    keywords: Some(
+                        "from:çağrİ AND to:ışık AND cc:ülkü AND subject:İZİNLERİ".into(),
+                    ),
                     ..Default::default()
                 },
                 vec!["GÖRÜŞME İZİNLERİ"],
