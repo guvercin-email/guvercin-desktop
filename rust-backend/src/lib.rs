@@ -11,6 +11,7 @@ mod db;
 pub mod error;
 mod followup_routes;
 mod google_sync;
+mod http_headers;
 pub mod i18n;
 mod identity_routes;
 mod imap_client;
