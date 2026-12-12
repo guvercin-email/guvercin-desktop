@@ -1,4 +1,4 @@
-import { apiUrl } from '../utils/api'
+import { apiFetch } from '../utils/api'
 import { useState, useEffect, useCallback, useRef } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
@@ -6,6 +6,11 @@ import { hydrateAccountSession } from '../utils/accountStorage.js'
 import { openExternalUrl, copyTextToClipboard } from '../utils/externalLinks.js'
 import LanguageSelector from '../components/LanguageSelector.jsx'
 import './LoginPage.css'
+
+const isLocalServerHost = (host) => {
+    const h = String(host || '').trim().toLowerCase()
+    return h === 'localhost' || h === '127.0.0.1' || h === '::1' || h === '[::1]'
+}
 
 const DEFAULT_FORM_DATA = {
     email: '',
@@ -15,7 +20,8 @@ const DEFAULT_FORM_DATA = {
     smtpServer: '',
     smtpPort: '',
     password: '',
-    sslMode: 'STARTTLS',
+    sslMode: 'SSL',
+    smtpSslMode: 'STARTTLS',
 }
 
 const AUTOCONFIG_PROVIDERS = [
@@ -427,7 +433,7 @@ function LoginPage() {
 
     const loadRegisteredAccounts = useCallback(async () => {
         try {
-            const response = await fetch(apiUrl('/api/auth/accounts'))
+            const response = await apiFetch('/api/auth/accounts')
             const data = await response.json()
 
             if (data.accounts && data.accounts.length > 0) {
@@ -492,7 +498,7 @@ function LoginPage() {
         setGoogleBusy(true)
 
         try {
-            const beginResp = await fetch(apiUrl('/api/oauth/google/begin'), {
+            const beginResp = await apiFetch('/api/oauth/google/begin', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: '{}',
@@ -526,8 +532,8 @@ function LoginPage() {
                 // Cancelled from the dialog while this poll was in flight.
                 if (googleCancelledRef.current) return
 
-                const statusResp = await fetch(
-                    apiUrl(`/api/oauth/google/status/${encodeURIComponent(flowId)}`),
+                const statusResp = await apiFetch(
+                    `/api/oauth/google/status/${encodeURIComponent(flowId)}`,
                 )
                 const statusData = await statusResp.json().catch(() => ({}))
                 if (googleCancelledRef.current) return
@@ -711,9 +717,10 @@ function LoginPage() {
         urlParams.append('SMTP_PORT', formData.smtpPort)
         urlParams.append('PASSWORD', formData.password)
         urlParams.append('SSL_MODE', formData.sslMode)
+        urlParams.append('SMTP_SSL_MODE', formData.smtpSslMode || (String(formData.smtpPort) === '465' ? 'SSL' : 'STARTTLS'))
 
         try {
-            const response = await fetch(apiUrl('/api/auth/setup'), {
+            const response = await apiFetch('/api/auth/setup', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
                 body: urlParams.toString(),
@@ -948,10 +955,10 @@ function LoginPage() {
                                             </div>
 
                                             <div className="input-group">
-                                                <label>{t('Connection Encryption Mode:')}</label>
+                                                <label>{t('IMAP Encryption Mode:')}</label>
                                                 <div className="radio-group">
-                                                    {['STARTTLS', 'SSL', 'NONE'].map((mode) => (
-                                                        <label key={mode} className="radio-label">
+                                                    {['SSL', 'STARTTLS', 'NONE'].map((mode) => (
+                                                        <label key={`imap-${mode}`} className="radio-label">
                                                             <input
                                                                 type="radio"
                                                                 name="sslMode"
@@ -963,6 +970,34 @@ function LoginPage() {
                                                         </label>
                                                     ))}
                                                 </div>
+                                                {formData.sslMode === 'NONE' && formData.imapServer && !isLocalServerHost(formData.imapServer) && (
+                                                    <div className="security-warning" role="alert" style={{ color: '#b45309', fontSize: '0.85em', marginTop: '4px' }}>
+                                                        {t('Warning: NONE sends your password and emails unencrypted over the network. Only use NONE for local servers.')}
+                                                    </div>
+                                                )}
+                                            </div>
+
+                                            <div className="input-group">
+                                                <label>{t('SMTP Encryption Mode:')}</label>
+                                                <div className="radio-group">
+                                                    {['STARTTLS', 'SSL', 'NONE'].map((mode) => (
+                                                        <label key={`smtp-${mode}`} className="radio-label">
+                                                            <input
+                                                                type="radio"
+                                                                name="smtpSslMode"
+                                                                value={mode}
+                                                                checked={(formData.smtpSslMode || 'STARTTLS') === mode}
+                                                                onChange={handleInputChange}
+                                                            />
+                                                            {mode === 'SSL' ? 'SSL/TLS' : mode}
+                                                        </label>
+                                                    ))}
+                                                </div>
+                                                {(formData.smtpSslMode || 'STARTTLS') === 'NONE' && formData.smtpServer && !isLocalServerHost(formData.smtpServer) && (
+                                                    <div className="security-warning" role="alert" style={{ color: '#b45309', fontSize: '0.85em', marginTop: '4px' }}>
+                                                        {t('Warning: NONE sends your password and emails unencrypted over the network. Only use NONE for local servers.')}
+                                                    </div>
+                                                )}
                                             </div>
 
                                             {manualPasswordPromptVisible && (

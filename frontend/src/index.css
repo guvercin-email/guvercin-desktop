@@ -168,6 +168,10 @@ body {
   color: var(--c-text-2);
 }
 
+.startup-router__detail {
+  overflow-wrap: anywhere;
+}
+
 .startup-router__actions {
   display: flex;
   gap: 0.75rem;

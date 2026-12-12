@@ -30,8 +30,10 @@ use serde_json::{json, Value};
 use sqlx::{Row, SqlitePool};
 
 use crate::{
-    caldav_sync, calendar_routes as cal, db, db::AppState,
+    caldav_sync, calendar_routes as cal,
     dav::{self, DavConfig},
+    db,
+    db::AppState,
     error::AppError,
     sync_reconcile::{reconcile_orphan, LocalState, OrphanAction},
     todo_routes as todo,
@@ -106,14 +108,24 @@ pub fn card_to_vtodo(card: &todo::TaskCard) -> String {
     out.push_str("CALSCALE:GREGORIAN\r\n");
     out.push_str("BEGIN:VTODO\r\n");
 
-    let uid = if card.uid.trim().is_empty() { new_uid() } else { card.uid.trim().to_string() };
+    let uid = if card.uid.trim().is_empty() {
+        new_uid()
+    } else {
+        card.uid.trim().to_string()
+    };
     cal::fold_line(&mut out, &format!("UID:{uid}"));
     cal::fold_line(&mut out, &format!("DTSTAMP:{}", cal::ics_utc_now()));
     if !card.title.trim().is_empty() {
-        cal::fold_line(&mut out, &format!("SUMMARY:{}", cal::escape_text(&card.title)));
+        cal::fold_line(
+            &mut out,
+            &format!("SUMMARY:{}", cal::escape_text(&card.title)),
+        );
     }
     if !card.notes.trim().is_empty() {
-        cal::fold_line(&mut out, &format!("DESCRIPTION:{}", cal::escape_text(&card.notes)));
+        cal::fold_line(
+            &mut out,
+            &format!("DESCRIPTION:{}", cal::escape_text(&card.notes)),
+        );
     }
     if let Some(due) = due_property(card) {
         cal::fold_line(&mut out, &due);
@@ -133,7 +145,10 @@ pub fn card_to_vtodo(card: &todo::TaskCard) -> String {
     }
     if !card.subtasks.is_empty() {
         if let Ok(json) = serde_json::to_string(&card.subtasks) {
-            cal::fold_line(&mut out, &format!("{SUBTASKS_PROP}:{}", cal::escape_text(&json)));
+            cal::fold_line(
+                &mut out,
+                &format!("{SUBTASKS_PROP}:{}", cal::escape_text(&json)),
+            );
         }
     }
 
@@ -158,8 +173,12 @@ pub fn parse_vtodos(input: &str) -> Vec<todo::TaskCard> {
             }
             continue;
         }
-        let Some(card) = current.as_mut() else { continue };
-        let Some(prop) = cal::parse_prop(&line) else { continue };
+        let Some(card) = current.as_mut() else {
+            continue;
+        };
+        let Some(prop) = cal::parse_prop(&line) else {
+            continue;
+        };
         let value = prop.value.trim().to_string();
         match prop.name.as_str() {
             "UID" => card.uid = value,
@@ -198,7 +217,9 @@ pub fn parse_vtodos(input: &str) -> Vec<todo::TaskCard> {
                 card.starred = !(v.is_empty() || v == "0" || v == "FALSE");
             }
             _ if prop.name == SUBTASKS_PROP => {
-                if let Ok(subs) = serde_json::from_str::<Vec<todo::Subtask>>(&cal::unescape_text(&value)) {
+                if let Ok(subs) =
+                    serde_json::from_str::<Vec<todo::Subtask>>(&cal::unescape_text(&value))
+                {
                     card.subtasks = subs;
                 }
             }
@@ -215,7 +236,11 @@ fn new_uid() -> String {
         .duration_since(UNIX_EPOCH)
         .map(|d| d.subsec_nanos())
         .unwrap_or(0);
-    format!("guvercin-task-{}-{:08x}", chrono::Utc::now().timestamp_millis(), nanos)
+    format!(
+        "guvercin-task-{}-{:08x}",
+        chrono::Utc::now().timestamp_millis(),
+        nanos
+    )
 }
 
 // ─────────────────────────── remote fetch ───────────────────────────
@@ -234,19 +259,38 @@ async fn fetch_todos(
     collection: &Url,
 ) -> Result<Vec<RemoteTodo>, AppError> {
     const BODY: &str = r#"<?xml version="1.0" encoding="utf-8"?><c:calendar-query xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav"><d:prop><d:getetag/><c:calendar-data/></d:prop><c:filter><c:comp-filter name="VCALENDAR"><c:comp-filter name="VTODO"/></c:comp-filter></c:filter></c:calendar-query>"#;
-    let resp = dav::dav_request(http, cfg, dav::report(), collection.as_str(), Some("1"), Some(dav::XML_CT), &[], Some(BODY.to_string())).await?;
+    let resp = dav::dav_request(
+        http,
+        cfg,
+        dav::report(),
+        collection.as_str(),
+        Some("1"),
+        Some(dav::XML_CT),
+        &[],
+        Some(BODY.to_string()),
+    )
+    .await?;
     if !dav::is_dav_success(resp.status) {
         return Ok(Vec::new());
     }
     let mut out = Vec::new();
     for r in dav::responses(&resp.body) {
-        let Some(href) = dav::elem_text(r, "href").filter(|s| !s.trim().is_empty()) else { continue };
+        let Some(href) = dav::elem_text(r, "href").filter(|s| !s.trim().is_empty()) else {
+            continue;
+        };
         let ics = dav::elem_text(r, "calendar-data").unwrap_or_default();
         if !ics.to_uppercase().contains("BEGIN:VTODO") {
             continue;
         }
-        let abs = collection.join(&href).map(|u| u.to_string()).unwrap_or(href);
-        out.push(RemoteTodo { href: abs, etag: dav::elem_text(r, "getetag"), ics });
+        let abs = collection
+            .join(&href)
+            .map(|u| u.to_string())
+            .unwrap_or(href);
+        out.push(RemoteTodo {
+            href: abs,
+            etag: dav::elem_text(r, "getetag"),
+            ics,
+        });
     }
     Ok(out)
 }
@@ -269,8 +313,16 @@ fn parse_state(row: &sqlx::sqlite::SqliteRow) -> LocalState {
         dirty: row.try_get::<i64, _>("dirty").unwrap_or(0) != 0,
         deleted: row.try_get::<i64, _>("deleted").unwrap_or(0) != 0,
         has_remote_id: remote_id.as_deref().map(|s| !s.is_empty()).unwrap_or(false),
-        remote_updated_ms: row.try_get::<Option<i64>, _>("remote_updated_ms").ok().flatten().unwrap_or(0),
-        local_updated_ms: row.try_get::<Option<i64>, _>("local_updated_ms").ok().flatten().unwrap_or(0),
+        remote_updated_ms: row
+            .try_get::<Option<i64>, _>("remote_updated_ms")
+            .ok()
+            .flatten()
+            .unwrap_or(0),
+        local_updated_ms: row
+            .try_get::<Option<i64>, _>("local_updated_ms")
+            .ok()
+            .flatten()
+            .unwrap_or(0),
     }
 }
 
@@ -318,7 +370,8 @@ async fn run_sync(
     let mut col_by_local: HashMap<i64, Url> = HashMap::new();
     let mut remote: Vec<(i64, RemoteTodo)> = Vec::new();
     for col in &collections {
-        let local_list = todo::ensure_named_list(pool, &format!("{} (CalDAV)", col.display_name)).await?;
+        let local_list =
+            todo::ensure_named_list(pool, &format!("{} (CalDAV)", col.display_name)).await?;
         set_list_remote_id(pool, local_list, col.url.as_str()).await;
         caldav_list_ids.insert(local_list);
         col_by_local.insert(local_list, col.url.clone());
@@ -338,11 +391,23 @@ async fn run_sync(
         .map(|r| LocalRow {
             id: r.try_get("task_id").unwrap_or_default(),
             remote_id: r.try_get("remote_id").ok().flatten(),
-            uid: r.try_get::<Option<String>, _>("uid").ok().flatten().unwrap_or_default(),
+            uid: r
+                .try_get::<Option<String>, _>("uid")
+                .ok()
+                .flatten()
+                .unwrap_or_default(),
             etag: r.try_get("etag").ok().flatten(),
             state: parse_state(r),
-            card_json: r.try_get::<Option<String>, _>("task_json").ok().flatten().unwrap_or_default(),
-            list_id: r.try_get::<Option<i64>, _>("list_id").ok().flatten().unwrap_or(0),
+            card_json: r
+                .try_get::<Option<String>, _>("task_json")
+                .ok()
+                .flatten()
+                .unwrap_or_default(),
+            list_id: r
+                .try_get::<Option<i64>, _>("list_id")
+                .ok()
+                .flatten()
+                .unwrap_or(0),
         })
         .collect();
 
@@ -362,13 +427,21 @@ async fn run_sync(
 
     // 3. Reconcile each remote to-do against local (ETag drives change detection).
     for (local_list, td) in &remote {
-        let Some(mut card) = parse_vtodos(&td.ics).into_iter().next() else { continue };
+        let Some(mut card) = parse_vtodos(&td.ics).into_iter().next() else {
+            continue;
+        };
         card.list_id = Some(*local_list);
         let remote_etag = td.etag.as_deref();
 
         let idx = by_remote
             .get(&td.href)
-            .or_else(|| if card.uid.is_empty() { None } else { by_uid.get(&card.uid) })
+            .or_else(|| {
+                if card.uid.is_empty() {
+                    None
+                } else {
+                    by_uid.get(&card.uid)
+                }
+            })
             .copied();
         match idx {
             None => {
@@ -386,12 +459,30 @@ async fn run_sync(
                     // Local wins; overwrite using the freshly-fetched ETag so a
                     // genuine conflict can't 412 and wedge every later sync.
                     if let Ok(lcard) = serde_json::from_str::<todo::TaskCard>(&local.card_json) {
-                        let new_etag = dav::put_resource(http, cfg, &td.href, dav::ICAL_CT, &card_to_vtodo(&lcard), remote_etag).await?;
-                        cal::sync_mark_pushed(pool, "tasks", "task_id", local.id, &td.href, new_etag.as_deref(), 0).await?;
+                        let new_etag = dav::put_resource(
+                            http,
+                            cfg,
+                            &td.href,
+                            dav::ICAL_CT,
+                            &card_to_vtodo(&lcard),
+                            remote_etag,
+                        )
+                        .await?;
+                        cal::sync_mark_pushed(
+                            pool,
+                            "tasks",
+                            "task_id",
+                            local.id,
+                            &td.href,
+                            new_etag.as_deref(),
+                            0,
+                        )
+                        .await?;
                         pushed += 1;
                     }
                 } else if local.etag.as_deref() != remote_etag {
-                    todo::sync_write_task(pool, Some(local.id), &card, &td.href, remote_etag, 0).await?;
+                    todo::sync_write_task(pool, Some(local.id), &card, &td.href, remote_etag, 0)
+                        .await?;
                     pulled += 1;
                 }
             }
@@ -426,14 +517,35 @@ async fn run_sync(
                         .get(&local.list_id)
                         .cloned()
                         .or_else(|| collections.first().map(|c| c.url.clone()))
-                    else { continue };
+                    else {
+                        continue;
+                    };
                     if lcard.uid.trim().is_empty() {
                         lcard.uid = new_uid();
                     }
                     let name = dav::sanitize_name(&lcard.uid, "task");
-                    let Ok(href) = collection.join(&format!("{name}.ics")) else { continue };
-                    let new_etag = dav::put_resource(http, cfg, href.as_str(), dav::ICAL_CT, &card_to_vtodo(&lcard), None).await?;
-                    cal::sync_mark_pushed(pool, "tasks", "task_id", local.id, href.as_str(), new_etag.as_deref(), 0).await?;
+                    let Ok(href) = collection.join(&format!("{name}.ics")) else {
+                        continue;
+                    };
+                    let new_etag = dav::put_resource(
+                        http,
+                        cfg,
+                        href.as_str(),
+                        dav::ICAL_CT,
+                        &card_to_vtodo(&lcard),
+                        None,
+                    )
+                    .await?;
+                    cal::sync_mark_pushed(
+                        pool,
+                        "tasks",
+                        "task_id",
+                        local.id,
+                        href.as_str(),
+                        new_etag.as_deref(),
+                        0,
+                    )
+                    .await?;
                     pushed += 1;
                 }
             }
@@ -459,8 +571,16 @@ mod tests {
             completed: false,
             starred: true,
             subtasks: vec![
-                todo::Subtask { title: "semi; comma,".into(), done: true, ..Default::default() },
-                todo::Subtask { title: "second".into(), done: false, ..Default::default() },
+                todo::Subtask {
+                    title: "semi; comma,".into(),
+                    done: true,
+                    ..Default::default()
+                },
+                todo::Subtask {
+                    title: "second".into(),
+                    done: false,
+                    ..Default::default()
+                },
             ],
         }
     }
@@ -582,9 +702,13 @@ mod tests {
     ) -> Response {
         let path = req.uri().path().to_string();
         let method = req.method().as_str().to_string();
-        let body = axum::body::to_bytes(req.into_body(), 256 * 1024).await.unwrap();
+        let body = axum::body::to_bytes(req.into_body(), 256 * 1024)
+            .await
+            .unwrap();
         let body = String::from_utf8_lossy(&body).to_string();
-        let mut srv = state.lock().unwrap();
+        let mut srv = state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         match (method.as_str(), path.as_str()) {
             ("PROPFIND", "/") => xml(r#"<d:multistatus xmlns:d="DAV:"><d:response><d:href>/</d:href><d:propstat><d:prop>
                 <d:current-user-principal><d:href>/p/</d:href></d:current-user-principal>
@@ -640,7 +764,11 @@ mod tests {
     }
 
     async fn test_pool() -> SqlitePool {
-        let pool = SqlitePoolOptions::new().max_connections(1).connect("sqlite::memory:").await.unwrap();
+        let pool = SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect("sqlite::memory:")
+            .await
+            .unwrap();
         for stmt in [
             r#"CREATE TABLE task_lists (
                 list_id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL UNIQUE,
@@ -664,7 +792,9 @@ mod tests {
     async fn tasks_pull_into_a_mirrored_list_and_local_edits_push_back() {
         let srv: Shared = Arc::new(Mutex::new(Server::default()));
         {
-            let mut s = srv.lock().unwrap();
+            let mut s = srv
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             s.todos.insert(
                 "shopping.ics".into(),
                 (
@@ -675,45 +805,70 @@ mod tests {
         }
         let base = spawn(srv.clone()).await;
         let pool = test_pool().await;
-        let cfg = DavConfig { kind: dav::DavKind::CalDav, url: base.clone(), username: "u".into(), password: "p".into() };
+        let cfg = DavConfig {
+            kind: dav::DavKind::CalDav,
+            url: base.clone(),
+            username: "u".into(),
+            password: "p".into(),
+        };
         let http = dav::dav_client();
 
         // First pass: the VTODO collection becomes a local list holding the task.
         let stats = run_sync(&http, &cfg, &pool).await.unwrap();
         assert_eq!(stats["pulled"], 1, "{stats}");
         let (name, remote): (String, Option<String>) =
-            sqlx::query_as("SELECT name, remote_id FROM task_lists").fetch_one(&pool).await.unwrap();
+            sqlx::query_as("SELECT name, remote_id FROM task_lists")
+                .fetch_one(&pool)
+                .await
+                .unwrap();
         assert_eq!(name, "Errands (CalDAV)");
-        assert!(remote.unwrap().ends_with(LIST), "the list should remember its collection");
+        assert!(
+            remote.unwrap().ends_with(LIST),
+            "the list should remember its collection"
+        );
         let (title, priority, due): (String, i64, i64) =
             sqlx::query_as("SELECT title, priority, due_ms FROM tasks WHERE uid = 'shopping'")
-                .fetch_one(&pool).await.unwrap();
+                .fetch_one(&pool)
+                .await
+                .unwrap();
         assert_eq!(title, "Buy bread");
         assert_eq!(priority, 3, "PRIORITY:1 is our 'high' bucket");
         assert!(due > 0);
 
         // Nothing changed ⇒ a second pass is a no-op (ETags match).
         let idle = run_sync(&http, &cfg, &pool).await.unwrap();
-        assert_eq!((idle["pulled"].as_i64(), idle["pushed"].as_i64()), (Some(0), Some(0)), "{idle}");
+        assert_eq!(
+            (idle["pulled"].as_i64(), idle["pushed"].as_i64()),
+            (Some(0), Some(0)),
+            "{idle}"
+        );
 
         // Complete it locally, as the UI does, then sync: the server sees COMPLETED.
         sqlx::query(
             "UPDATE tasks SET completed = 1, task_json = ?, dirty = 1 WHERE uid = 'shopping'",
         )
-        .bind(serde_json::to_string(&todo::TaskCard {
-            uid: "shopping".into(),
-            title: "Buy bread".into(),
-            due: "2026-08-01".into(),
-            priority: "high".into(),
-            completed: true,
-            ..Default::default()
-        }).unwrap())
+        .bind(
+            serde_json::to_string(&todo::TaskCard {
+                uid: "shopping".into(),
+                title: "Buy bread".into(),
+                due: "2026-08-01".into(),
+                priority: "high".into(),
+                completed: true,
+                ..Default::default()
+            })
+            .unwrap(),
+        )
         .execute(&pool)
         .await
         .unwrap();
         let pushed = run_sync(&http, &cfg, &pool).await.unwrap();
         assert_eq!(pushed["pushed"], 1, "{pushed}");
-        let stored = srv.lock().unwrap().todos["shopping.ics"].0.clone();
+        let stored = srv
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .todos["shopping.ics"]
+            .0
+            .clone();
         assert!(stored.contains("STATUS:COMPLETED"), "{stored}");
         assert!(stored.contains("SUMMARY:Buy bread"), "{stored}");
 
@@ -729,8 +884,14 @@ mod tests {
             .unwrap();
         let created = run_sync(&http, &cfg, &pool).await.unwrap();
         assert_eq!(created["pushed"], 1, "{created}");
-        let s = srv.lock().unwrap();
-        assert!(s.todos.contains_key("fresh.ics"), "{:?}", s.todos.keys().collect::<Vec<_>>());
+        let s = srv
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        assert!(
+            s.todos.contains_key("fresh.ics"),
+            "{:?}",
+            s.todos.keys().collect::<Vec<_>>()
+        );
         assert!(s.todos["fresh.ics"].0.contains("SUMMARY:Call plumber"));
     }
 
@@ -738,7 +899,9 @@ mod tests {
     async fn a_local_tombstone_deletes_the_remote_todo() {
         let srv: Shared = Arc::new(Mutex::new(Server::default()));
         {
-            let mut s = srv.lock().unwrap();
+            let mut s = srv
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             s.todos.insert(
                 "doomed.ics".into(),
                 ("BEGIN:VCALENDAR\r\nBEGIN:VTODO\r\nUID:doomed\r\nSUMMARY:Old thing\r\nEND:VTODO\r\nEND:VCALENDAR\r\n".into(), "\"t1\"".into()),
@@ -746,15 +909,33 @@ mod tests {
         }
         let base = spawn(srv.clone()).await;
         let pool = test_pool().await;
-        let cfg = DavConfig { kind: dav::DavKind::CalDav, url: base.clone(), username: "u".into(), password: "p".into() };
+        let cfg = DavConfig {
+            kind: dav::DavKind::CalDav,
+            url: base.clone(),
+            username: "u".into(),
+            password: "p".into(),
+        };
         let http = dav::dav_client();
         run_sync(&http, &cfg, &pool).await.unwrap();
-        sqlx::query("UPDATE tasks SET deleted = 1 WHERE uid = 'doomed'").execute(&pool).await.unwrap();
+        sqlx::query("UPDATE tasks SET deleted = 1 WHERE uid = 'doomed'")
+            .execute(&pool)
+            .await
+            .unwrap();
 
         let stats = run_sync(&http, &cfg, &pool).await.unwrap();
         assert_eq!(stats["deletedRemote"], 1, "{stats}");
-        assert!(srv.lock().unwrap().todos.is_empty());
-        let left: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM tasks").fetch_one(&pool).await.unwrap();
-        assert_eq!(left, 0, "the tombstone row should be dropped once the remote is gone");
+        assert!(srv
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .todos
+            .is_empty());
+        let left: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM tasks")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(
+            left, 0,
+            "the tombstone row should be dropped once the remote is gone"
+        );
     }
 }

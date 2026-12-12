@@ -92,7 +92,7 @@ export function DavAccountModal({
         setUsername(c.username || c.suggestedUsername || '')
         setHasPassword(!!c.hasPassword)
       })
-      .catch(() => {})
+      .catch((err) => console.warn('[SyncSetup] Async operation failed:', err))
       .finally(() => { if (alive) setLoading(false) })
     return () => { alive = false }
   }, [getConfig])

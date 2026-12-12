@@ -1,6 +1,6 @@
 
 import { useState, useEffect } from 'react'
-import { apiUrl } from './api'
+import { apiFetch } from './api'
 
 const _cache = new Map()
 
@@ -50,12 +50,12 @@ export function getAvatarColor(nameOrDomain) {
 }
 
 async function fetchAvatar(email, accountId, delays = [1000, 2000, 4000]) {
-    const url = apiUrl(`/api/avatar/${accountId}?email=${encodeURIComponent(email)}`)
+    const url = `/api/avatar/${accountId}?email=${encodeURIComponent(email)}`
 
     for (let attempt = 0; attempt <= delays.length; attempt++) {
         let resp
         try {
-            resp = await fetch(url, { cache: 'no-store' })
+            resp = await apiFetch(url, { cache: 'no-store' })
         } catch {
             return null
         }
@@ -96,43 +96,36 @@ export function useAvatar(email, name, accountId) {
     const color = getAvatarColor(domain || name)
     const cacheKey = `${accountId}:${(email || '').toLowerCase()}`
 
-    const [src, setSrc] = useState(() => {
-        const cached = _cache.get(cacheKey)
-        return typeof cached === 'string' ? cached : null
-    })
+    const [loaded, setLoaded] = useState(null)
+    const cached = _cache.get(cacheKey)
+    const src = email && accountId
+        ? cached ?? (loaded?.key === cacheKey ? loaded.src : null)
+        : null
 
     useEffect(() => {
         if (!email || !accountId) return
 
-        if (_cache.has(cacheKey)) {
-            const cached = _cache.get(cacheKey)
-            setSrc(typeof cached === 'string' ? cached : null)
+        const cachedUrl = _cache.get(cacheKey)
+        if (cachedUrl) {
+            setLoaded({ key: cacheKey, src: cachedUrl })
             return
         }
 
-        if (_inflight.has(cacheKey)) {
-            _inflight.get(cacheKey).then((url) => {
-                setSrc(url)
-            })
-            return
+        let promise = _inflight.get(cacheKey)
+        if (!promise) {
+            promise = fetchAvatar(email, accountId).then((url) => {
+                if (url) _cache.set(cacheKey, url)
+                return url
+            }).finally(() => _inflight.delete(cacheKey))
+            _inflight.set(cacheKey, promise)
         }
-
-        const promise = fetchAvatar(email, accountId).then((url) => {
-            _cache.set(cacheKey, url) 
-            _inflight.delete(cacheKey)
-            return url
-        })
-        _inflight.set(cacheKey, promise)
 
         let cancelled = false
         promise.then((url) => {
-            if (!cancelled) setSrc(url)
+            if (!cancelled && url) setLoaded({ key: cacheKey, src: url })
         })
-
-        return () => {
-            cancelled = true
-        }
+        return () => { cancelled = true }
     }, [email, accountId, cacheKey])
 
-    return { src, initials, color }
+    return { src, initials, color, cacheKey }
 }

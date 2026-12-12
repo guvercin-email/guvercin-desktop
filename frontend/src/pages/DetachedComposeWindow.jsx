@@ -1,6 +1,7 @@
+import { confirmDialog } from '../utils/dialog.js'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { apiUrl } from '../utils/api'
+import { apiFetch } from '../utils/api'
 import ComposeMailContent from '../components/ComposeMailContent.jsx'
 import ComposeFormatTools from '../components/ComposeFormatTools.jsx'
 import { ComposeEditorProvider } from '../context/ComposeEditorContext.jsx'
@@ -12,6 +13,7 @@ import {
     closeLinkedDraftEditors,
 } from '../utils/compose.js'
 import { queueComposeSend } from '../utils/composeSend.js'
+import { persistDraftRecovery } from '../utils/draftRecovery.js'
 import { getComposeSettings } from '../utils/composeSettings.js'
 import './DashboardPage.css'
 import { invoke } from '@tauri-apps/api/core'
@@ -60,7 +62,8 @@ export default function DetachedComposeWindow({ initialLabel = '' } = {}) {
     const [sending, setSending] = useState(false)
     const [sent, setSent] = useState(false)
     const [pendingSend, setPendingSend] = useState(null)
-    const [noticeNow, setNoticeNow] = useState(() => Date.now())
+    const [noticeNow, setNoticeNow] = useState(Date.now())
+    const [recoveryStorageNotice, setRecoveryStorageNotice] = useState('')
     const [exitPromptOpen, setExitPromptOpen] = useState(false)
     const [actionBusy, setActionBusy] = useState(false)
     const sendTimeoutRef = useRef(null)
@@ -212,16 +215,18 @@ export default function DetachedComposeWindow({ initialLabel = '' } = {}) {
         setDraft(normalizeComposeDraft(draftSource))
     }, [data])
 
-    // Persist locally before the server draft queue runs; attachment payloads
-    // are included so a crash can restore the complete composition.
+    // Persist a sanitized local recovery copy (no attachment bytes or Bcc) before
+    // the server draft queue runs.
     useEffect(() => {
         if (!data || data.linkedEditor || !windowLabel || sent || !isComposeDraftDirty(draft)) return undefined
         const timer = window.setTimeout(() => {
-            try { localStorage.setItem(recoveryKey, JSON.stringify({ savedAt: Date.now(), draft })) }
-            catch (error) { console.warn('Could not persist compose recovery copy:', error) }
+            const result = persistDraftRecovery(recoveryKey, draft, () => {
+                setRecoveryStorageNotice(t('Local draft recovery could not be saved (storage full or unavailable).'))
+            })
+            if (result.ok) setRecoveryStorageNotice('')
         }, 1200)
         return () => window.clearTimeout(timer)
-    }, [data, draft, recoveryKey, sent, windowLabel])
+    }, [data, draft, recoveryKey, sent, t, windowLabel])
 
     useEffect(() => {
         if (!data || data.linkedEditor || !windowLabel) return
@@ -261,7 +266,7 @@ export default function DetachedComposeWindow({ initialLabel = '' } = {}) {
 
     const queueOfflineAction = useCallback(async (actionType, payload, targetUid = null, targetFolder = null, uidValidity) => {
         if (!accountId) return null
-        const response = await fetch(apiUrl(`/api/offline/${accountId}/actions`), {
+        const response = await apiFetch(`/api/offline/${accountId}/actions`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
@@ -275,11 +280,11 @@ export default function DetachedComposeWindow({ initialLabel = '' } = {}) {
 
         if (!response.ok) {
             const errorBody = await response.json().catch(() => null)
-            throw new Error(errorBody?.error || errorBody?.message || `Failed to queue ${actionType}`)
+            throw new Error(errorBody?.error || errorBody?.message || t('Could not queue {{count}} message actions.', { count: 1 }))
         }
 
         return response.json().catch(() => null)
-    }, [accountId])
+    }, [accountId, t])
 
     const handleSendNow = useCallback(async (composed) => {
         if (dataRef.current?.linkedEditor) return false
@@ -300,11 +305,11 @@ export default function DetachedComposeWindow({ initialLabel = '' } = {}) {
                     if (context?.type === 'forward_many') {
                         const forwardCount = Number(context?.count) || 0
                         if (forwardCount <= 1) return true
-                        return window.confirm(`Send ${forwardCount} separate forwards?`)
+                        return confirmDialog(t('Send {{count}} separate forwards?', { count: forwardCount }))
                     }
                     const count = Array.isArray(normalized?.bulkReplyTargets) ? normalized.bulkReplyTargets.length : 0
                     if (count <= 0) return true
-                    return window.confirm(`Send ${count} separate replies?`)
+                    return confirmDialog(t('Send {{count}} separate replies?', { count }))
                 },
             })
             if (!ok) return false
@@ -317,13 +322,13 @@ export default function DetachedComposeWindow({ initialLabel = '' } = {}) {
             return true
         } catch (error) {
             console.error('Failed to queue send action:', error)
-            window.alert(t('Failed to send email: {{error}}', { error: error?.message || t('Unknown error') }))
+            window.alert(t('Failed to send email: {{detail}}', { detail: error?.message || t('Unknown error') }))
             return false
         } finally {
             sendInFlightRef.current = false
             setSending(false)
         }
-    }, [accountEmail, accountId, closeWindow, queueOfflineAction, recoveryKey, t])
+    }, [accountId, accountEmail, closeWindow, queueOfflineAction, recoveryKey, t])
 
     const handleSaveDraft = useCallback(async (composed) => {
         const payload = buildDraftSavePayload(composed, accountEmail)
@@ -377,7 +382,7 @@ export default function DetachedComposeWindow({ initialLabel = '' } = {}) {
             window.alert(error?.message || t('Failed to schedule send.'))
             return false
         }
-    }, [clearPendingSend, data?.accountId, handleSendNow, t])
+    }, [t, clearPendingSend, data?.accountId, handleSendNow])
 
     const handleSend = useCallback((composed) => {
         startDelayedSend(composed)
@@ -428,7 +433,7 @@ export default function DetachedComposeWindow({ initialLabel = '' } = {}) {
         } finally {
             setActionBusy(false)
         }
-    }, [closeWindow, draft, handleSaveDraft, recoveryKey, startDelayedSend, t])
+    }, [t, closeWindow, draft, handleSaveDraft, recoveryKey, startDelayedSend])
 
     if (sent) {
         return (
@@ -494,6 +499,20 @@ export default function DetachedComposeWindow({ initialLabel = '' } = {}) {
                     />
                 )}
             </div>
+            {recoveryStorageNotice && (
+                <div className="db-action-notices" aria-live="polite" role="status">
+                    <div className="db-action-notice db-action-notice--warning">
+                        <div className="db-action-notice__body">
+                            <span className="db-action-notice__text">{recoveryStorageNotice}</span>
+                            <div className="db-action-notice__actions">
+                                <button type="button" className="db-action-notice__undo" onClick={() => setRecoveryStorageNotice('')}>
+                                    {t('Dismiss')}
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            )}
             {pendingSend && (
                 <div className="db-action-notices" aria-live="polite">
                     <div className="db-action-notice db-action-notice--warning">

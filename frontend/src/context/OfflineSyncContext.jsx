@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
-import { apiUrl } from '../utils/api'
+import { apiFetch } from '../utils/api'
 import { getActiveAccountSessionId } from '../utils/accountStorage.js'
 
 const OfflineSyncContext = createContext(null)
@@ -54,7 +54,7 @@ export function OfflineSyncProvider({ children }) {
     const requestId = ++statusRequestIdRef.current
     let blockedByKeyring = false
     try {
-      const response = await fetch(apiUrl(`/api/offline/${accountId}/status`), { cache: 'no-store' })
+      const response = await apiFetch(`/api/offline/${accountId}/status`, { cache: 'no-store' })
       if (!response.ok) {
         blockedByKeyring = response.status === 428 || response.status === 403
         throw new Error('Status endpoint failed')
@@ -97,7 +97,7 @@ export function OfflineSyncProvider({ children }) {
   const runSyncNow = useCallback(async (accountId) => {
     if (!accountId) return false
     try {
-      const res = await fetch(apiUrl(`/api/offline/${accountId}/sync-now`), { method: 'POST' })
+      const res = await apiFetch(`/api/offline/${accountId}/sync-now`, { method: 'POST' })
       return res.ok && (await res.json())?.status === 'ok'
     } catch {
       return false
@@ -109,15 +109,15 @@ export function OfflineSyncProvider({ children }) {
     try {
       await runSyncNow(accountId)
       await refreshStatus(accountId)
-    } catch {
-
+    } catch (err) {
+      console.warn('[OfflineSyncContext] Failed to flush offline queue:', err)
     }
   }, [refreshStatus, runSyncNow])
 
   const attemptImapReconnect = useCallback(async (accountId) => {
     if (!accountId || !backendReachable || !networkOnline) return false
     try {
-      const res = await fetch(apiUrl(`/api/mail/${accountId}/connect-stored`), { method: 'POST', cache: 'no-store' })
+      const res = await apiFetch(`/api/mail/${accountId}/connect-stored`, { method: 'POST', cache: 'no-store' })
       if (res.ok) {
         await refreshStatus(accountId)
         return true
@@ -131,9 +131,10 @@ export function OfflineSyncProvider({ children }) {
   useEffect(() => {
     const accountId = activeAccountId
     if (!accountId) return
-    const STATUS_POLL_INTERVAL_MS = 1_000
+    const STATUS_POLL_INTERVAL_MS = 3_000
 
     const pollOnce = async () => {
+      if (typeof document !== 'undefined' && document.hidden) return
       if (pollInFlightRef.current) return
       pollInFlightRef.current = true
       try {
@@ -143,9 +144,23 @@ export function OfflineSyncProvider({ children }) {
       }
     }
 
+    const handleVisibilityChange = () => {
+      if (typeof document !== 'undefined' && !document.hidden) {
+        pollOnce()
+      }
+    }
+
     pollOnce()
     const timer = setInterval(pollOnce, STATUS_POLL_INTERVAL_MS)
-    return () => clearInterval(timer)
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', handleVisibilityChange)
+    }
+    return () => {
+      clearInterval(timer)
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', handleVisibilityChange)
+      }
+    }
   }, [activeAccountId, refreshStatus])
 
   useEffect(() => {
@@ -154,6 +169,7 @@ export function OfflineSyncProvider({ children }) {
 
     const RECONNECT_INTERVAL_MS = 12_000
     const timer = setInterval(() => {
+      if (typeof document !== 'undefined' && document.hidden) return
       attemptImapReconnect(accountId)
     }, RECONNECT_INTERVAL_MS)
 

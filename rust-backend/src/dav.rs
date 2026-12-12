@@ -154,7 +154,11 @@ pub async fn dav_request(
             .and_then(|v| v.to_str().ok())
             .map(|s| s.to_string());
         let text = resp.text().await.unwrap_or_default();
-        return Ok(DavResp { status, etag, body: text });
+        return Ok(DavResp {
+            status,
+            etag,
+            body: text,
+        });
     }
 
     Err(AppError::BadRequest(format!(
@@ -179,7 +183,9 @@ pub fn is_auth_status(status: StatusCode) -> bool {
 
 pub fn local_name(tag: &str) -> &str {
     let tag = tag.trim();
-    let end = tag.find(|c: char| c.is_whitespace() || c == '/').unwrap_or(tag.len());
+    let end = tag
+        .find(|c: char| c.is_whitespace() || c == '/')
+        .unwrap_or(tag.len());
     let name = &tag[..end];
     match name.rfind(':') {
         Some(i) => &name[i + 1..],
@@ -235,7 +241,9 @@ pub fn has_elem(xml: &str, local: &str) -> bool {
     let mut i = 0;
     while let Some(rel) = xml[i..].find('<') {
         let lt = i + rel;
-        let Some(rel_gt) = xml[lt..].find('>') else { break };
+        let Some(rel_gt) = xml[lt..].find('>') else {
+            break;
+        };
         let gt = lt + rel_gt;
         let tag = &xml[lt + 1..gt];
         if !tag.starts_with('/')
@@ -279,11 +287,11 @@ pub fn xml_unescape(s: &str) -> String {
                 "quot" => Some('"'),
                 "apos" => Some('\''),
                 _ if ent.starts_with("#x") || ent.starts_with("#X") => {
-                    u32::from_str_radix(&ent[2..], 16).ok().and_then(char::from_u32)
+                    u32::from_str_radix(&ent[2..], 16)
+                        .ok()
+                        .and_then(char::from_u32)
                 }
-                _ if ent.starts_with('#') => {
-                    ent[1..].parse::<u32>().ok().and_then(char::from_u32)
-                }
+                _ if ent.starts_with('#') => ent[1..].parse::<u32>().ok().and_then(char::from_u32),
                 _ => None,
             };
             if let Some(c) = repl {
@@ -425,14 +433,26 @@ async fn propfind_href(
     body: &str,
     container: &str,
 ) -> Result<Option<String>, AppError> {
-    let resp = dav_request(http, cfg, propfind(), at.as_str(), Some("0"), Some(XML_CT), &[], Some(body.to_string())).await?;
+    let resp = dav_request(
+        http,
+        cfg,
+        propfind(),
+        at.as_str(),
+        Some("0"),
+        Some(XML_CT),
+        &[],
+        Some(body.to_string()),
+    )
+    .await?;
     if is_auth_status(resp.status) {
         return Err(cfg.kind.auth_error());
     }
     if !is_dav_success(resp.status) {
         return Ok(None);
     }
-    let Some(inner) = elem_inner(&resp.body, container) else { return Ok(None) };
+    let Some(inner) = elem_inner(&resp.body, container) else {
+        return Ok(None);
+    };
     Ok(elem_text(inner, "href").filter(|s| !s.trim().is_empty()))
 }
 
@@ -489,7 +509,17 @@ async fn list_collections(
     home: &Url,
     spec: &CollectionSpec,
 ) -> Result<Vec<Collection>, AppError> {
-    let resp = dav_request(http, cfg, propfind(), home.as_str(), Some("1"), Some(XML_CT), &[], Some(spec.list_body.to_string())).await?;
+    let resp = dav_request(
+        http,
+        cfg,
+        propfind(),
+        home.as_str(),
+        Some("1"),
+        Some(XML_CT),
+        &[],
+        Some(spec.list_body.to_string()),
+    )
+    .await?;
     if is_auth_status(resp.status) {
         return Err(cfg.kind.auth_error());
     }
@@ -498,7 +528,9 @@ async fn list_collections(
     }
     let mut out = Vec::new();
     for r in responses(&resp.body) {
-        let Some(href) = elem_text(r, "href").filter(|s| !s.trim().is_empty()) else { continue };
+        let Some(href) = elem_text(r, "href").filter(|s| !s.trim().is_empty()) else {
+            continue;
+        };
         if !matches_spec(r, spec) {
             continue; // the home collection itself, the wrong component, …
         }
@@ -523,13 +555,25 @@ async fn self_collection(
     at: &Url,
     spec: &CollectionSpec,
 ) -> Option<Collection> {
-    let resp = dav_request(http, cfg, propfind(), at.as_str(), Some("0"), Some(XML_CT), &[], Some(spec.self_body.to_string()))
-        .await
-        .ok()?;
+    let resp = dav_request(
+        http,
+        cfg,
+        propfind(),
+        at.as_str(),
+        Some("0"),
+        Some(XML_CT),
+        &[],
+        Some(spec.self_body.to_string()),
+    )
+    .await
+    .ok()?;
     if !is_dav_success(resp.status) {
         return None;
     }
-    let r = responses(&resp.body).into_iter().next().unwrap_or(&resp.body);
+    let r = responses(&resp.body)
+        .into_iter()
+        .next()
+        .unwrap_or(&resp.body);
     if !matches_spec(r, spec) {
         return None;
     }
@@ -556,10 +600,16 @@ async fn discover_at(
         .and_then(|h| base.join(&h).ok())
         .unwrap_or_else(|| base.clone());
 
-    let home_url = propfind_href(http, cfg, &principal_url, spec.home_body, spec.home_container)
-        .await?
-        .and_then(|h| principal_url.join(&h).ok())
-        .unwrap_or_else(|| principal_url.clone());
+    let home_url = propfind_href(
+        http,
+        cfg,
+        &principal_url,
+        spec.home_body,
+        spec.home_container,
+    )
+    .await?
+    .and_then(|h| principal_url.join(&h).ok())
+    .unwrap_or_else(|| principal_url.clone());
 
     let mut cols = list_collections(http, cfg, &home_url, spec).await?;
     if cols.is_empty() {
@@ -619,7 +669,17 @@ pub async fn put_resource(
         Some(etag) => [("If-Match", etag)],
         None => [("If-None-Match", "*")],
     };
-    let resp = dav_request(http, cfg, Method::PUT, href, None, Some(content_type), &extra, Some(payload.to_string())).await?;
+    let resp = dav_request(
+        http,
+        cfg,
+        Method::PUT,
+        href,
+        None,
+        Some(content_type),
+        &extra,
+        Some(payload.to_string()),
+    )
+    .await?;
     if is_auth_status(resp.status) {
         return Err(cfg.kind.auth_error());
     }
@@ -629,7 +689,17 @@ pub async fn put_resource(
     // The ETag moved on (someone else wrote first) — take the remote's word for
     // its current state and overwrite unconditionally, honouring the local edit.
     if resp.status == StatusCode::PRECONDITION_FAILED && if_match.is_some() {
-        let retry = dav_request(http, cfg, Method::PUT, href, None, Some(content_type), &[], Some(payload.to_string())).await?;
+        let retry = dav_request(
+            http,
+            cfg,
+            Method::PUT,
+            href,
+            None,
+            Some(content_type),
+            &[],
+            Some(payload.to_string()),
+        )
+        .await?;
         if is_dav_success(retry.status) {
             return Ok(retry.etag);
         }
@@ -686,7 +756,13 @@ pub async fn delete_resource(
 pub fn sanitize_name(uid: &str, fallback: &str) -> String {
     let cleaned: String = uid
         .chars()
-        .map(|c| if c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-') { c } else { '-' })
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-') {
+                c
+            } else {
+                '-'
+            }
+        })
         .collect();
     let trimmed = cleaned.trim_matches('-');
     if trimmed.is_empty() {
@@ -710,7 +786,8 @@ mod tests {
 
     #[test]
     fn elem_text_reads_first_leaf() {
-        let xml = r#"<d:response><d:href>/cal/1.ics</d:href><d:getetag>"abc"</d:getetag></d:response>"#;
+        let xml =
+            r#"<d:response><d:href>/cal/1.ics</d:href><d:getetag>"abc"</d:getetag></d:response>"#;
         assert_eq!(elem_text(xml, "href").as_deref(), Some("/cal/1.ics"));
         assert_eq!(elem_text(xml, "getetag").as_deref(), Some("\"abc\""));
     }
@@ -796,7 +873,8 @@ END:VEVENT</c:calendar-data>"#;
 
     #[test]
     fn explicit_path_url_wins_over_well_known() {
-        let got = base_candidates("https://cloud.example.com/remote.php/dav", DavKind::CalDav).unwrap();
+        let got =
+            base_candidates("https://cloud.example.com/remote.php/dav", DavKind::CalDav).unwrap();
         assert_eq!(got[0].as_str(), "https://cloud.example.com/remote.php/dav");
         assert!(got.iter().any(|u| u.path() == "/.well-known/caldav"));
     }
@@ -846,7 +924,9 @@ END:VEVENT</c:calendar-data>"#;
             req.headers().contains_key(header::AUTHORIZATION),
             "missing basic auth on {method} {path}"
         );
-        let body = axum::body::to_bytes(req.into_body(), 64 * 1024).await.unwrap();
+        let body = axum::body::to_bytes(req.into_body(), 64 * 1024)
+            .await
+            .unwrap();
         let body = String::from_utf8_lossy(&body).to_string();
 
         match path.as_str() {
@@ -858,7 +938,10 @@ END:VEVENT</c:calendar-data>"#;
                 .unwrap(),
             "/dav/" => {
                 assert_eq!(method.as_str(), "PROPFIND");
-                assert!(body.contains("current-user-principal"), "body was dropped across the redirect: {body}");
+                assert!(
+                    body.contains("current-user-principal"),
+                    "body was dropped across the redirect: {body}"
+                );
                 xml_response(
                     r#"<d:multistatus xmlns:d="DAV:"><d:response><d:href>/dav/</d:href><d:propstat><d:prop>
                        <d:current-user-principal><d:href>/dav/principals/me/</d:href></d:current-user-principal>
@@ -920,8 +1003,14 @@ END:VEVENT</c:calendar-data>"#;
     async fn discovery_follows_well_known_redirect_and_home_set() {
         let base = spawn_mock().await;
         let http = dav_client();
-        let events = discover(&http, &cfg_for(&base), &EVENT_CALENDARS).await.unwrap();
-        assert_eq!(events.len(), 1, "only the VEVENT calendar is an event collection");
+        let events = discover(&http, &cfg_for(&base), &EVENT_CALENDARS)
+            .await
+            .unwrap();
+        assert_eq!(
+            events.len(),
+            1,
+            "only the VEVENT calendar is an event collection"
+        );
         assert_eq!(events[0].display_name, "Work & life");
         assert_eq!(events[0].color, "#FF5733");
         assert!(events[0].url.as_str().ends_with("/dav/calendars/me/work/"));
@@ -931,7 +1020,9 @@ END:VEVENT</c:calendar-data>"#;
     async fn task_discovery_picks_the_vtodo_collection() {
         let base = spawn_mock().await;
         let http = dav_client();
-        let tasks = discover(&http, &cfg_for(&base), &TASK_CALENDARS).await.unwrap();
+        let tasks = discover(&http, &cfg_for(&base), &TASK_CALENDARS)
+            .await
+            .unwrap();
         assert_eq!(tasks.len(), 1);
         assert_eq!(tasks[0].display_name, "Chores");
         // No calendar-color on this one ⇒ the shared default.
@@ -944,7 +1035,10 @@ END:VEVENT</c:calendar-data>"#;
         let http = dav_client();
         let mut cfg = cfg_for(&base);
         cfg.kind = DavKind::CardDav;
-        assert!(discover(&http, &cfg, &ADDRESS_BOOKS).await.unwrap().is_empty());
+        assert!(discover(&http, &cfg, &ADDRESS_BOOKS)
+            .await
+            .unwrap()
+            .is_empty());
     }
 
     #[tokio::test]
@@ -961,9 +1055,13 @@ END:VEVENT</c:calendar-data>"#;
             let _ = axum::serve(listener, app).await;
         });
         let http = dav_client();
-        let err = discover(&http, &cfg_for(&format!("http://127.0.0.1:{port}/")), &EVENT_CALENDARS)
-            .await
-            .expect_err("401 must not look like an empty server");
+        let err = discover(
+            &http,
+            &cfg_for(&format!("http://127.0.0.1:{port}/")),
+            &EVENT_CALENDARS,
+        )
+        .await
+        .expect_err("401 must not look like an empty server");
         assert!(
             matches!(&err, AppError::BadRequest(m) if m.contains("rejected the credentials")),
             "unexpected error: {err}"

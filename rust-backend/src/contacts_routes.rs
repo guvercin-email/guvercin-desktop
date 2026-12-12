@@ -23,7 +23,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sqlx::{Row, SqlitePool};
 
-use crate::{db, db::AppState, error::AppError};
+use crate::{db, db::AppState, error::AppError, offline_search_helpers::fold_for_search};
 
 // ─────────────────────────── Data model ───────────────────────────
 
@@ -103,7 +103,11 @@ pub struct ContactPersonal {
 pub struct ContactCard {
     #[serde(default)]
     pub uid: String,
-    #[serde(default, rename = "addressBook", skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        rename = "addressBook",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub address_book: Option<String>,
     #[serde(default)]
     pub name: ContactName,
@@ -143,12 +147,16 @@ impl ContactCard {
         if !file_as.is_empty() {
             return file_as.to_string();
         }
-        let full = [self.name.first.trim(), self.name.middle.trim(), self.name.last.trim()]
-            .iter()
-            .filter(|s| !s.is_empty())
-            .cloned()
-            .collect::<Vec<_>>()
-            .join(" ");
+        let full = [
+            self.name.first.trim(),
+            self.name.middle.trim(),
+            self.name.last.trim(),
+        ]
+        .iter()
+        .filter(|s| !s.is_empty())
+        .cloned()
+        .collect::<Vec<_>>()
+        .join(" ");
         if !full.is_empty() {
             return full;
         }
@@ -237,11 +245,17 @@ fn legacy_card_from_row(row: &sqlx::sqlite::SqliteRow) -> ContactCard {
     card
 }
 
-const SELECT_COLS: &str = "contact_id, name, display_name, mail_address, website, card_json, created_at, updated_at";
+const SELECT_COLS: &str =
+    "contact_id, name, display_name, mail_address, website, card_json, created_at, updated_at";
 
-async fn upsert_card(pool: &SqlitePool, id: Option<i64>, card: &ContactCard) -> Result<i64, AppError> {
+async fn upsert_card(
+    pool: &SqlitePool,
+    id: Option<i64>,
+    card: &ContactCard,
+) -> Result<i64, AppError> {
     let card_json = serde_json::to_string(card).unwrap_or_else(|_| "{}".to_string());
-    let categories_json = serde_json::to_string(&card.categories).unwrap_or_else(|_| "[]".to_string());
+    let categories_json =
+        serde_json::to_string(&card.categories).unwrap_or_else(|_| "[]".to_string());
     let display_name = card.effective_display_name();
     let primary_email = card.primary_email();
     let primary_phone = card
@@ -342,11 +356,24 @@ pub async fn sync_write_contact(
     remote_ms: i64,
 ) -> Result<i64, AppError> {
     let card_json = serde_json::to_string(card).unwrap_or_else(|_| "{}".to_string());
-    let categories_json = serde_json::to_string(&card.categories).unwrap_or_else(|_| "[]".to_string());
+    let categories_json =
+        serde_json::to_string(&card.categories).unwrap_or_else(|_| "[]".to_string());
     let display_name = card.effective_display_name();
     let primary_email = card.primary_email();
-    let primary_phone = card.phones.iter().map(|p| p.value.trim()).find(|v| !v.is_empty()).unwrap_or("").to_string();
-    let website = card.websites.iter().map(|w| w.value.trim()).find(|v| !v.is_empty()).unwrap_or("").to_string();
+    let primary_phone = card
+        .phones
+        .iter()
+        .map(|p| p.value.trim())
+        .find(|v| !v.is_empty())
+        .unwrap_or("")
+        .to_string();
+    let website = card
+        .websites
+        .iter()
+        .map(|w| w.value.trim())
+        .find(|v| !v.is_empty())
+        .unwrap_or("")
+        .to_string();
     if let Some(id) = id {
         sqlx::query(
             r#"
@@ -359,11 +386,26 @@ pub async fn sync_write_contact(
             WHERE contact_id = ?
             "#,
         )
-        .bind(&display_name).bind(&display_name).bind(&primary_email).bind(&primary_phone).bind(&website)
-        .bind(&card.uid).bind(&card.name.first).bind(&card.name.last).bind(&card.organization.company)
-        .bind(&card.organization.job_title).bind(card.is_favorite as i64).bind(&categories_json).bind(&card_json)
-        .bind(remote_id).bind(etag).bind(remote_ms).bind(remote_ms).bind(id)
-        .execute(pool).await?;
+        .bind(&display_name)
+        .bind(&display_name)
+        .bind(&primary_email)
+        .bind(&primary_phone)
+        .bind(&website)
+        .bind(&card.uid)
+        .bind(&card.name.first)
+        .bind(&card.name.last)
+        .bind(&card.organization.company)
+        .bind(&card.organization.job_title)
+        .bind(card.is_favorite as i64)
+        .bind(&categories_json)
+        .bind(&card_json)
+        .bind(remote_id)
+        .bind(etag)
+        .bind(remote_ms)
+        .bind(remote_ms)
+        .bind(id)
+        .execute(pool)
+        .await?;
         Ok(id)
     } else {
         let res = sqlx::query(
@@ -409,9 +451,14 @@ pub async fn set_contacts_backend(
     Path(account_id): Path<i64>,
     Json(body): Json<BackendBody>,
 ) -> Result<Json<serde_json::Value>, AppError> {
-    let backend =
-        db::set_backend_pref(&state, account_id, "contacts_backend", "carddav", &body.backend)
-            .await?;
+    let backend = db::set_backend_pref(
+        &state,
+        account_id,
+        "contacts_backend",
+        "carddav",
+        &body.backend,
+    )
+    .await?;
     Ok(Json(json!({ "backend": backend })))
 }
 
@@ -450,14 +497,6 @@ pub async fn list_contacts(
     if q.address_book.is_some() {
         clauses.push("json_extract(card_json, '$.addressBook') = ?".to_string());
     }
-    let search = q.search.as_deref().map(str::trim).unwrap_or("").to_string();
-    if !search.is_empty() {
-        clauses.push(
-            "(LOWER(COALESCE(display_name,'')) LIKE ? OR LOWER(COALESCE(mail_address,'')) LIKE ? \
-             OR LOWER(COALESCE(company,'')) LIKE ? OR LOWER(COALESCE(card_json,'')) LIKE ?)"
-                .to_string(),
-        );
-    }
     if !clauses.is_empty() {
         sql.push_str(" WHERE ");
         sql.push_str(&clauses.join(" AND "));
@@ -468,18 +507,32 @@ pub async fn list_contacts(
     if let Some(book) = q.address_book {
         query = query.bind(book);
     }
-    if !search.is_empty() {
-        let pattern = format!("%{}%", search.to_lowercase());
-        query = query
-            .bind(pattern.clone())
-            .bind(pattern.clone())
-            .bind(pattern.clone())
-            .bind(pattern);
-    }
     let rows = query.fetch_all(&pool).await?;
     let mut records: Vec<ContactRecord> = rows.iter().map(row_to_record).collect();
+    // Matched here because SQLite folds only ASCII case, and LIKE would treat
+    // `%` and `_` as wildcards and scan the embedded photo.
+    let needle = fold_for_search(q.search.as_deref().unwrap_or("").trim());
+    if !needle.is_empty() {
+        records.retain(|record| card_matches(&record.card, &needle));
+    }
     attach_categories(&pool, &mut records).await?;
     Ok(Json(records))
+}
+
+fn card_matches(card: &ContactCard, needle: &str) -> bool {
+    fn contains(value: &serde_json::Value, needle: &str) -> bool {
+        match value {
+            serde_json::Value::String(text) => fold_for_search(text).contains(needle),
+            serde_json::Value::Array(items) => items.iter().any(|item| contains(item, needle)),
+            serde_json::Value::Object(fields) => fields
+                .iter()
+                .any(|(key, item)| key != "photo" && contains(item, needle)),
+            _ => false,
+        }
+    }
+
+    fold_for_search(&card.effective_display_name()).contains(needle)
+        || serde_json::to_value(card).is_ok_and(|value| contains(&value, needle))
 }
 
 pub async fn get_contact(
@@ -496,7 +549,10 @@ pub async fn get_contact(
 
 /// Overwrite each record's `categories` with the authoritative list names from the
 /// membership join, so renames/removals are always reflected on read.
-async fn attach_categories(pool: &SqlitePool, records: &mut [ContactRecord]) -> Result<(), AppError> {
+async fn attach_categories(
+    pool: &SqlitePool,
+    records: &mut [ContactRecord],
+) -> Result<(), AppError> {
     for rec in records.iter_mut() {
         let names: Vec<String> = sqlx::query_scalar(
             r#"
@@ -618,7 +674,8 @@ pub async fn delete_contact(
     Path((account_id, contact_id)): Path<(i64, i64)>,
 ) -> Result<Json<serde_json::Value>, AppError> {
     let pool = db::get_user_db_pool(&state, account_id).await?;
-    crate::calendar_routes::soft_or_hard_delete(&pool, "contacts", "contact_id", contact_id).await?;
+    crate::calendar_routes::soft_or_hard_delete(&pool, "contacts", "contact_id", contact_id)
+        .await?;
     Ok(Json(json!({ "status": "ok" })))
 }
 
@@ -679,7 +736,9 @@ pub async fn import_contacts(
 
         if let Some(id) = existing_id {
             if card.address_book.is_none() {
-                card.address_book = fetch_record(&pool, id).await?.and_then(|record| record.card.address_book);
+                card.address_book = fetch_record(&pool, id)
+                    .await?
+                    .and_then(|record| record.card.address_book);
             }
             upsert_card(&pool, Some(id), &card).await?;
             reconcile_membership(&pool, id, &card.categories).await?;
@@ -701,12 +760,15 @@ pub async fn import_contacts(
 /// Find an existing contact matching by UID first, then by primary email.
 async fn find_existing_id(pool: &SqlitePool, card: &ContactCard) -> Option<i64> {
     if !card.uid.trim().is_empty() {
-        if let Ok(Some(id)) =
-            sqlx::query_scalar::<_, i64>("SELECT contact_id FROM contacts WHERE uid = ? AND deleted = 0
-                    AND (? IS NULL OR json_extract(card_json, '$.addressBook') = ?) LIMIT 1")
-                .bind(card.uid.trim()).bind(&card.address_book).bind(&card.address_book)
-                .fetch_optional(pool)
-                .await
+        if let Ok(Some(id)) = sqlx::query_scalar::<_, i64>(
+            "SELECT contact_id FROM contacts WHERE uid = ? AND deleted = 0
+                    AND (? IS NULL OR json_extract(card_json, '$.addressBook') = ?) LIMIT 1",
+        )
+        .bind(card.uid.trim())
+        .bind(&card.address_book)
+        .bind(&card.address_book)
+        .fetch_optional(pool)
+        .await
         {
             return Some(id);
         }
@@ -717,7 +779,9 @@ async fn find_existing_id(pool: &SqlitePool, card: &ContactCard) -> Option<i64> 
             "SELECT contact_id FROM contacts WHERE LOWER(mail_address) = LOWER(?) AND deleted = 0
                 AND (? IS NULL OR json_extract(card_json, '$.addressBook') = ?) LIMIT 1",
         )
-        .bind(&email).bind(&card.address_book).bind(&card.address_book)
+        .bind(&email)
+        .bind(&card.address_book)
+        .bind(&card.address_book)
         .fetch_optional(pool)
         .await
         {
@@ -870,10 +934,11 @@ pub async fn get_lists(
         .fetch_one(&pool)
         .await
         .unwrap_or(0);
-    let favorites: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM contacts WHERE is_favorite = 1 AND deleted = 0")
-        .fetch_one(&pool)
-        .await
-        .unwrap_or(0);
+    let favorites: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM contacts WHERE is_favorite = 1 AND deleted = 0")
+            .fetch_one(&pool)
+            .await
+            .unwrap_or(0);
 
     let rows = sqlx::query(
         r#"
@@ -923,7 +988,9 @@ pub async fn create_list(
             .fetch_optional(&pool)
             .await?;
     if existing.is_some() {
-        return Err(AppError::BadRequest("A list with that name already exists.".into()));
+        return Err(AppError::BadRequest(
+            "A list with that name already exists.".into(),
+        ));
     }
     let id = get_or_create_list(&pool, name).await?;
     Ok(Json(ContactList {
@@ -951,7 +1018,9 @@ pub async fn rename_list(
     .fetch_optional(&pool)
     .await?;
     if clash.is_some() {
-        return Err(AppError::BadRequest("A list with that name already exists.".into()));
+        return Err(AppError::BadRequest(
+            "A list with that name already exists.".into(),
+        ));
     }
     let res = sqlx::query("UPDATE contact_lists SET name = ? WHERE list_id = ?")
         .bind(name)
@@ -1348,9 +1417,7 @@ fn apply_prop(card: &mut ContactCard, prop: &VProp) {
             }
         }
         "X-SPOUSE" | "X-MS-SPOUSE" => card.personal.spouse = unescape_text(&value),
-        "X-MANAGERSNAME" | "X-MS-MANAGER" => {
-            card.organization.manager_name = unescape_text(&value)
-        }
+        "X-MANAGERSNAME" | "X-MS-MANAGER" => card.organization.manager_name = unescape_text(&value),
         "X-ASSISTANTNAME" | "X-MS-ASSISTANT" => {
             card.organization.assistant_name = unescape_text(&value)
         }
@@ -1557,10 +1624,7 @@ pub fn card_to_vcard(card: &ContactCard) -> String {
         if im.value.trim().is_empty() {
             continue;
         }
-        push_line(
-            &mut out,
-            format!("IMPP:{}", escape_text(im.value.trim())),
-        );
+        push_line(&mut out, format!("IMPP:{}", escape_text(im.value.trim())));
         push_line(
             &mut out,
             format!("X-MS-IMADDRESS:{}", escape_text(im.value.trim())),
@@ -1598,7 +1662,10 @@ pub fn card_to_vcard(card: &ContactCard) -> String {
         );
     }
     if !card.personal.notes.trim().is_empty() {
-        push_line(&mut out, format!("NOTE:{}", escape_text(&card.personal.notes)));
+        push_line(
+            &mut out,
+            format!("NOTE:{}", escape_text(&card.personal.notes)),
+        );
     }
     if !card.categories.is_empty() {
         let cats = card
@@ -1614,7 +1681,11 @@ pub fn card_to_vcard(card: &ContactCard) -> String {
     if let Some((mime, b64)) = parse_data_url(&card.photo) {
         push_line(
             &mut out,
-            format!("PHOTO;ENCODING=b;TYPE={}:{}", mime.to_ascii_uppercase(), b64),
+            format!(
+                "PHOTO;ENCODING=b;TYPE={}:{}",
+                mime.to_ascii_uppercase(),
+                b64
+            ),
         );
     }
 
@@ -1716,7 +1787,10 @@ mod tests {
         let mut card = ContactCard::default();
         card.name.first = "Ada".into();
         card.name.last = "Lovelace".into();
-        card.emails.push(LabeledValue { label: "work".into(), value: "ada@math.test".into() });
+        card.emails.push(LabeledValue {
+            label: "work".into(),
+            value: "ada@math.test".into(),
+        });
         card.is_favorite = true;
 
         let id = upsert_card(&pool, None, &card).await.unwrap();
@@ -1777,7 +1851,9 @@ mod tests {
         card.name.first = "Bob".into();
         card.categories = vec!["Friends".into(), "VIP".into(), "friends".into()]; // dup, diff case
         let id = upsert_card(&pool, None, &card).await.unwrap();
-        reconcile_membership(&pool, id, &card.categories).await.unwrap();
+        reconcile_membership(&pool, id, &card.categories)
+            .await
+            .unwrap();
 
         // De-duplicated to two lists.
         let list_count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM contact_lists")
@@ -1785,41 +1861,48 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(list_count, 2);
-        let member_count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM contact_list_members WHERE contact_id = ?")
-            .bind(id)
-            .fetch_one(&pool)
-            .await
-            .unwrap();
+        let member_count: i64 =
+            sqlx::query_scalar("SELECT COUNT(*) FROM contact_list_members WHERE contact_id = ?")
+                .bind(id)
+                .fetch_one(&pool)
+                .await
+                .unwrap();
         assert_eq!(member_count, 2);
 
         // attach_categories reflects membership.
         let mut rec = fetch_record(&pool, id).await.unwrap().unwrap();
-        attach_categories(&pool, std::slice::from_mut(&mut rec)).await.unwrap();
+        attach_categories(&pool, std::slice::from_mut(&mut rec))
+            .await
+            .unwrap();
         assert_eq!(rec.card.categories.len(), 2);
         assert!(rec.card.categories.iter().any(|c| c == "VIP"));
 
         // Rename a list → read reflects the new name.
-        let vip_id: i64 = sqlx::query_scalar("SELECT list_id FROM contact_lists WHERE name = 'VIP'")
-            .fetch_one(&pool)
-            .await
-            .unwrap();
+        let vip_id: i64 =
+            sqlx::query_scalar("SELECT list_id FROM contact_lists WHERE name = 'VIP'")
+                .fetch_one(&pool)
+                .await
+                .unwrap();
         sqlx::query("UPDATE contact_lists SET name = 'Very Important' WHERE list_id = ?")
             .bind(vip_id)
             .execute(&pool)
             .await
             .unwrap();
         let mut rec = fetch_record(&pool, id).await.unwrap().unwrap();
-        attach_categories(&pool, std::slice::from_mut(&mut rec)).await.unwrap();
+        attach_categories(&pool, std::slice::from_mut(&mut rec))
+            .await
+            .unwrap();
         assert!(rec.card.categories.iter().any(|c| c == "Very Important"));
         assert!(!rec.card.categories.iter().any(|c| c == "VIP"));
 
         // Removing all categories clears membership.
         reconcile_membership(&pool, id, &[]).await.unwrap();
-        let member_count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM contact_list_members WHERE contact_id = ?")
-            .bind(id)
-            .fetch_one(&pool)
-            .await
-            .unwrap();
+        let member_count: i64 =
+            sqlx::query_scalar("SELECT COUNT(*) FROM contact_list_members WHERE contact_id = ?")
+                .bind(id)
+                .fetch_one(&pool)
+                .await
+                .unwrap();
         assert_eq!(member_count, 0);
     }
 
@@ -1886,5 +1969,36 @@ mod tests {
         assert_eq!(p.phones[0].label, "mobile");
         assert_eq!(p.addresses[0].city, "Town");
         assert_eq!(p.addresses[0].country, "USA");
+    }
+
+    #[tokio::test]
+    async fn search_folds_turkish_case_and_treats_wildcards_literally() {
+        let directory = std::env::temp_dir().join(format!("guvercin-search-{}", rand::random::<u64>()));
+        std::fs::create_dir(&directory).unwrap();
+        std::fs::write(directory.join("security_settings.json"), r#"{"data_encrypted":false}"#).unwrap();
+        let state = Arc::new(AppState::initialize(Some(directory.clone())).await.unwrap());
+        let pool = db::get_user_db_pool(&state, 1).await.unwrap();
+        for (name, email, photo) in [
+            ("IŞIK İnce", "first@example.test", "data:image/png;base64,PHOTOONLY"),
+            ("Çağrı Öztürk", "Second_User@example.test", ""),
+            ("100% Gül", "third@example.test", ""),
+        ] {
+            let mut card = ContactCard { display_name: name.into(), photo: photo.into(), ..Default::default() };
+            card.emails.push(LabeledValue { label: "work".into(), value: email.into() });
+            upsert_card(&pool, None, &card).await.unwrap();
+        }
+
+        for (search, expected) in [
+            ("ışık", 1), ("isik", 0), ("işik", 1), ("ince", 1), ("İNCE", 1), ("ınce", 1),
+            ("ÇAĞRI", 1), ("öztürk", 1), ("GÜL", 1),
+            ("%", 1), ("_", 1), ("d_u", 1), ("1_0", 0),
+            ("SECOND_USER@", 1), ("example.test", 3), ("photoonly", 0), ("  ", 3),
+        ] {
+            let query = ListQuery { search: Some(search.into()), favorites: None, list: None, address_book: None };
+            let Json(found) = list_contacts(State(state.clone()), Path(1), Query(query)).await.unwrap();
+            assert_eq!(found.len(), expected, "{search}");
+        }
+        pool.close().await;
+        std::fs::remove_dir_all(directory).unwrap();
     }
 }

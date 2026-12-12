@@ -58,7 +58,10 @@ pub fn decode(input: &str) -> String {
 
 fn decode_base64_run(chunk: &str) -> Option<String> {
     // Modified UTF-7 uses ',' where standard Base64 uses '/'.
-    let standard: String = chunk.chars().map(|c| if c == ',' { '/' } else { c }).collect();
+    let standard: String = chunk
+        .chars()
+        .map(|c| if c == ',' { '/' } else { c })
+        .collect();
     let bytes = BASE64.decode(standard.as_bytes()).ok()?;
     if bytes.len() % 2 != 0 {
         return None;

@@ -1,3 +1,4 @@
+import { confirmDialog } from '../utils/dialog.js'
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import CalendarSharing from './CalendarSharing.jsx'
@@ -207,9 +208,9 @@ export default function CalendarSection({ accountId, toolbarStyle = 'icon_text_s
       if (chosen) return // already decided — respect it
       // Unset: adopt whatever already works, else ask the user.
       if (access.granted) {
-        setCalendarBackend(accountId, 'google').catch(() => {}); setBackend('google')
+        setCalendarBackend(accountId, 'google').catch((err) => console.warn('[CalendarSection] Backend preference update failed:', err)); setBackend('google')
       } else if (caldav.available) {
-        setCalendarBackend(accountId, 'caldav').catch(() => {}); setBackend('caldav')
+        setCalendarBackend(accountId, 'caldav').catch((err) => console.warn('[CalendarSection] Backend preference update failed:', err)); setBackend('caldav')
       } else if (!onboardDecidedRef.current) {
         onboardDecidedRef.current = true
         setCloudOpen(true)
@@ -227,7 +228,7 @@ export default function CalendarSection({ accountId, toolbarStyle = 'icon_text_s
   useEffect(() => { refreshAllRef.current = refreshAll }, [refreshAll])
   useEffect(() => {
     if (!accountId) return undefined
-    const id = setInterval(() => { refreshAllRef.current({ silent: true }) }, 5000)
+    const id = setInterval(() => { if (!document.hidden) refreshAllRef.current({ silent: true }) }, 30000)
     return () => clearInterval(id)
   }, [accountId])
 
@@ -450,7 +451,7 @@ export default function CalendarSection({ accountId, toolbarStyle = 'icon_text_s
     const msg = occurrenceOnly ? t('Delete only this occurrence?') : target.isRecurring
       ? t('Delete the whole repeating series “{{title}}”?', { title: target.card.title || t('(untitled event)') })
       : t('Delete this event?')
-    if (!window.confirm(msg)) return
+    if (!await confirmDialog(msg)) return
     try {
       if (occurrenceOnly) {
         await changeEventOccurrence(accountId, target.id, Number(target.instanceKey.split('@').at(-1)))
@@ -554,7 +555,7 @@ export default function CalendarSection({ accountId, toolbarStyle = 'icon_text_s
       await googleReconnect(accountId, (p) => {
         if (p === 'pending') pushToast(t('Complete sign-in in your browser, then return here…'), 'info')
       })
-      await setCalendarBackend(accountId, 'google').catch(() => {})
+      await setCalendarBackend(accountId, 'google').catch((err) => console.warn('[CalendarSection] Backend preference update failed:', err))
       setBackend('google'); setGoogleGranted(true); setGoogleGmail(true)
       setCloudOpen(false)
       pushToast(t('Connected to Google Calendar.'), 'info')
@@ -569,7 +570,7 @@ export default function CalendarSection({ accountId, toolbarStyle = 'icon_text_s
   const chooseCaldav = useCallback(() => { setCloudOpen(false); setCaldavOpen(true) }, [])
 
   const chooseLocal = useCallback(async () => {
-    await setCalendarBackend(accountId, 'local').catch(() => {})
+    await setCalendarBackend(accountId, 'local').catch((err) => console.warn('[CalendarSection] Backend preference update failed:', err))
     setBackend('local'); setCloudOpen(false)
     pushToast(t('Calendar will stay on this device only.'), 'info')
   }, [accountId, pushToast, t])
@@ -587,7 +588,7 @@ export default function CalendarSection({ accountId, toolbarStyle = 'icon_text_s
   useEffect(() => {
     if (!syncEnabled || !networkOnline) return undefined
     runSyncRef.current()
-    const id = setInterval(() => runSyncRef.current(), 30000)
+    const id = setInterval(() => { if (!document.hidden) runSyncRef.current() }, 30000)
     return () => clearInterval(id)
   }, [syncEnabled, networkOnline])
 
@@ -641,7 +642,7 @@ export default function CalendarSection({ accountId, toolbarStyle = 'icon_text_s
   }, [accountId, refreshAll, pushToast])
 
   const handleDeleteCal = useCallback(async (cal) => {
-    if (!window.confirm(t('Delete the calendar “{{name}}” and all its events?', { name: cal.name }))) return
+    if (!await confirmDialog(t('Delete the calendar “{{name}}” and all its events?', { name: cal.name }))) return
     try {
       await deleteCalendar(accountId, cal.calendarId)
       await refreshAll()
@@ -830,11 +831,11 @@ export default function CalendarSection({ accountId, toolbarStyle = 'icon_text_s
           onChanged={async (available) => {
             setCaldavAvailable(available)
             if (available) {
-              await setCalendarBackend(accountId, 'caldav').catch(() => {})
+              await setCalendarBackend(accountId, 'caldav').catch((err) => console.warn('[CalendarSection] Backend preference update failed:', err))
               setBackend('caldav')
               setTimeout(() => runSyncRef.current(), 100)
             } else if (backend === 'caldav') {
-              await setCalendarBackend(accountId, '').catch(() => {})
+              await setCalendarBackend(accountId, '').catch((err) => console.warn('[CalendarSection] Backend preference update failed:', err))
               setBackend('')
             }
           }}
@@ -940,7 +941,7 @@ function CalDavSettings({ t, accountId, onClose, onChanged, pushToast }) {
         setUsername(c.username || '')
         setHasPassword(!!c.hasPassword)
       })
-      .catch(() => {})
+      .catch((err) => console.warn('[CalendarSection] Backend preference update failed:', err))
       .finally(() => { if (alive) setLoading(false) })
     return () => { alive = false }
   }, [accountId])

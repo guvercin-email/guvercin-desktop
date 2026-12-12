@@ -14,6 +14,18 @@ pub(crate) enum Field {
     To,
     Cc,
     Subject,
+    /// `has:attachment`
+    HasAttachment,
+    /// `is:unread`
+    Unread,
+    /// `is:read`
+    Read,
+    /// `before:YYYY-MM-DD`, excluding that day.
+    Before,
+    /// `after:YYYY-MM-DD`, including that day.
+    After,
+    /// `in:<folder>`
+    In,
 }
 
 #[derive(Debug, PartialEq)]
@@ -22,6 +34,10 @@ enum Token {
     And,
     Or,
     Not,
+}
+
+fn is_date(value: &str) -> bool {
+    value.len() == 10 && chrono::NaiveDate::parse_from_str(value, "%Y-%m-%d").is_ok()
 }
 
 fn tokens(input: &str) -> Option<Vec<Token>> {
@@ -49,12 +65,22 @@ fn tokens(input: &str) -> Option<Vec<Token>> {
             continue;
         }
         let field = word.split_once(':').and_then(|(name, value)| {
-            let field = match name.to_ascii_lowercase().as_str() {
+            let name = name.to_ascii_lowercase();
+            let field = match name.as_str() {
                 "text" => Field::IndexedText,
                 "from" => Field::From,
                 "to" => Field::To,
                 "cc" => Field::Cc,
                 "subject" => Field::Subject,
+                "in" => Field::In,
+                // An unrecognised value stays an ordinary text term.
+                "has" if value.eq_ignore_ascii_case("attachment") => Field::HasAttachment,
+                "is" if value.eq_ignore_ascii_case("unread") => Field::Unread,
+                "is" if value.eq_ignore_ascii_case("read") => Field::Read,
+                "before" if is_date(value) => Field::Before,
+                "after" if is_date(value) => Field::After,
+                // An empty value is still an incomplete operator.
+                "has" | "is" | "before" | "after" if value.is_empty() => Field::Text,
                 _ => return None,
             };
             Some((field, value.to_owned()))
@@ -118,6 +144,32 @@ fn parse(input: &str) -> Option<SearchExpression> {
     tokens.next().is_none().then_some(expression)
 }
 
+/// Like `keywords`, but returns `None` for input that search would quietly
+/// treat as literal text: empty or malformed queries and mistyped operators.
+pub(crate) fn strict(input: &str) -> Option<SearchExpression> {
+    let tokens = tokens(input)?;
+    let mistyped = tokens.iter().any(|token| {
+        matches!(token, Token::Term(Field::Text, word)
+        if word.split_once(':').is_some_and(|(name, _)| {
+            ["has", "is", "before", "after"]
+                .iter()
+                .any(|operator| name.eq_ignore_ascii_case(operator))
+        }))
+    });
+    if tokens.is_empty() || mistyped {
+        return None;
+    }
+    let plain_phrase = !input.contains('"')
+        && tokens
+            .iter()
+            .all(|token| matches!(token, Token::Term(Field::Text, _)));
+    if plain_phrase {
+        Some(SearchExpression::Term(Field::Text, input.trim().to_owned()))
+    } else {
+        parse(input)
+    }
+}
+
 pub(crate) fn keywords(input: &str) -> SearchExpression {
     parse(input).unwrap_or_else(|| SearchExpression::Term(Field::Text, input.to_owned()))
 }
@@ -142,5 +194,44 @@ mod tests {
             keywords("release plan"),
             Term(Field::Text, "release plan".into())
         );
+    }
+
+    #[test]
+    fn parses_flag_date_and_folder_operators() {
+        for (input, field, value) in [
+            ("has:attachment", Field::HasAttachment, "attachment"),
+            ("IS:Unread", Field::Unread, "Unread"),
+            ("is:read", Field::Read, "read"),
+            ("before:2026-03-01", Field::Before, "2026-03-01"),
+            ("after:2026-02-28", Field::After, "2026-02-28"),
+            ("in:Archive", Field::In, "Archive"),
+            ("in:\"Sent Items\"", Field::In, "Sent Items"),
+        ] {
+            assert_eq!(keywords(input), Term(field, value.into()), "{input}");
+        }
+    }
+
+    #[test]
+    fn combines_operators_with_text_and_negation() {
+        assert_eq!(
+            keywords("report NOT is:read"),
+            And(
+                Box::new(Term(Field::Text, "report".into())),
+                Box::new(Not(Box::new(Term(Field::Read, "read".into())))),
+            ),
+        );
+    }
+
+    #[test]
+    fn unrecognised_operator_values_remain_text() {
+        for input in [
+            "has:cheese",
+            "is:starred",
+            "before:tomorrow",
+            "after:2026-02-30",
+            "is:",
+        ] {
+            assert_eq!(keywords(input), Term(Field::Text, input.into()), "{input}");
+        }
     }
 }

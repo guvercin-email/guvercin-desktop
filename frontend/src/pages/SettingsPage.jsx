@@ -10,10 +10,12 @@ import React, {
 } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
+import RulesEditor from '../components/RulesEditor.jsx'
+import IdentitiesSnippetsEditor from '../components/IdentitiesSnippetsEditor.jsx'
 import MailReadingControls, { useMailReadingSettings } from '../components/MailReadingControls.jsx'
 import { useTheme } from '../context/ThemeContext.jsx'
-import { apiUrl } from '../utils/api'
-import { hydrateAccountSession, clearAccountSession } from '../utils/accountStorage.js'
+import { apiFetch } from '../utils/api'
+import { hydrateAccountSession, clearAccountData, clearAccountSession } from '../utils/accountStorage.js'
 import {
     normalizeMailboxResponse,
     dedupeStringsCaseInsensitive,
@@ -63,22 +65,18 @@ import {
     findConflict,
 } from '../utils/keyboardShortcuts.js'
 
-/** GET /api/account/:id/settings uses camelCase (AccountSettingsResponse). */
-function parseSavedOrderFromSettings(setData, camelKey, snakeKey) {
-    const raw = setData?.[camelKey] ?? setData?.[snakeKey]
-    if (raw == null || raw === '') return []
-    try {
-        const parsed = JSON.parse(raw)
-        return Array.isArray(parsed) ? parsed : []
-    } catch {
-        return []
-    }
-}
-
-import { checkForUpdate } from '../utils/updater.js'
+import {
+    blockedRuleToActionKey,
+    buildBlockedSenderActionPayload,
+    buildTreeNodes,
+    cloneOfflineBaseline,
+    normalizeFolderPath,
+    normalizeLabelPath,
+    offlineStateEquals,
+    parseSavedOrderFromSettings,
+} from '../utils/settingsHelpers.js'
 import './SettingsPage.css'
 import { invoke } from '@tauri-apps/api/core'
-import { foldSearchText } from '../utils/searchText.js'
 
 const SettingsDraftContext = createContext(null)
 
@@ -112,36 +110,6 @@ function useSettingsDraft(id, label, { isDirty, save, revert }) {
         })
         return () => ctx.unregister(id)
     }, [ctx, id, label, isDirty])
-}
-
-function setsEqual(a, b) {
-    if (a.size !== b.size) return false
-    for (const x of a) {
-        if (!b.has(x)) return false
-    }
-    return true
-}
-
-function cloneOfflineBaseline(src) {
-    return {
-        offlineEnabled: src.offlineEnabled,
-        selectedPrefixes: new Set(src.selectedPrefixes),
-        excludedExact: new Set(src.excludedExact),
-        policyMode: src.policyMode,
-        policyValue: src.policyValue,
-        cacheRawRfc822: src.cacheRawRfc822,
-    }
-}
-
-function offlineStateEquals(a, b) {
-    return (
-        a.offlineEnabled === b.offlineEnabled
-        && a.policyMode === b.policyMode
-        && String(a.policyValue) === String(b.policyValue)
-        && a.cacheRawRfc822 === b.cacheRawRfc822
-        && setsEqual(a.selectedPrefixes, b.selectedPrefixes)
-        && setsEqual(a.excludedExact, b.excludedExact)
-    )
 }
 
 /* ─── Static category tree ─────────────────────────────────────── */
@@ -182,6 +150,8 @@ const CATEGORIES = [
         label: 'Email',
         children: [
             { id: 'compose', label: 'Compose & Send', parentId: 'email' },
+            { id: 'identities_snippets', label: 'Identities & Snippets', parentId: 'email' },
+            { id: 'rules', label: 'Rules', parentId: 'email' },
             { id: 'notifications', label: 'Notifications', parentId: 'email' },
             { id: 'remote_images', label: 'Remote Images', parentId: 'email' },
             { id: 'read_behavior', label: 'Mark as Read', parentId: 'email' },
@@ -225,6 +195,8 @@ const PANEL_SEARCH_INDEX = {
     mail_reading: 'message reading zoom plain-text size font mesaj okuma yakınlaştırma yazı boyutu',
     thread_view: 'conversation thread view grouped messages discussion mail conversation grouped',
     compose: 'compose send signature html font size plain rich text format undo send delay autosave draft interval reply quote top bottom position cc myself self writing',
+    identities_snippets: 'sender identity identities snippets templates signatures reply-to default address',
+    rules: 'rules filters inbox condition action preview automation labels',
     notifications: 'notifications notify native desktop alert sound mute silent preview show hide privacy do not disturb dnd quiet hours vip senders badge count unread total dock tray',
     remote_images: 'remote images load block auto prompt privacy safety external tracking',
     read_behavior: 'mark read delay auto open email messages read unread',
@@ -281,15 +253,11 @@ function SearchResultsPage({ filteredCategories, searchQuery, onSelectPanel, onS
     )
 }
 
-/** True when the query matches a label in English or in the active language. */
-function textMatchesSearch(text, foldedQuery, t) {
-    if (!text) return false
-    return foldSearchText(text).includes(foldedQuery) || foldSearchText(t(text)).includes(foldedQuery)
-}
-
-function panelMatchesSearch(panelId, foldedQuery, t) {
-    if (!foldedQuery) return false
-    return textMatchesSearch(PANEL_SEARCH_INDEX[panelId], foldedQuery, t)
+function panelMatchesSearch(panelId, query) {
+    if (!query) return false
+    const index = PANEL_SEARCH_INDEX[panelId]
+    if (!index) return false
+    return index.toLowerCase().includes(query)
 }
 
 function escapeRegex(s) {
@@ -350,7 +318,7 @@ function FontSettings({
                         setFonts(Array.from(uniqueFamilies).sort())
                     }
                 })
-                .catch(() => {})
+                .catch((err) => console.warn('[SettingsPage] Settings action failed:', err))
         }
         return () => {
             active = false
@@ -368,7 +336,7 @@ function FontSettings({
             return
         }
         setPersistError(null)
-        const res = await fetch(apiUrl(`/api/account/${accountId}/font`), {
+        const res = await apiFetch(`/api/account/${accountId}/font`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ font: fontDraft }),
@@ -385,12 +353,12 @@ function FontSettings({
             await persistFont()
         } catch (e) {
             console.error(e)
-            setPersistError('Could not save font. Try again.')
-            throw new Error('save_failed', { cause: e })
+            setPersistError(t('Could not save font. Try again.'))
+            throw new Error('save_failed')
         } finally {
             setSaving(false)
         }
-    }, [persistFont])
+    }, [t, persistFont])
 
     const fontDirty = fontDraft !== fontBaselineRef.current
 
@@ -469,7 +437,7 @@ function FontSettings({
                 type="button"
                 className="sp-save-btn"
                 style={{ marginTop: 20 }}
-                onClick={() => saveFontDraft().catch(() => {})}
+                onClick={() => saveFontDraft().catch((err) => console.warn('[SettingsPage] Settings action failed:', err))}
                 disabled={saving || !fontDirty}
             >
                 {saving ? t('Saving…') : t('Save')}
@@ -502,7 +470,7 @@ function LayoutSettings({
             return
         }
         setPersistError(null)
-        const res = await fetch(apiUrl(`/api/account/${accountId}/layout`), {
+        const res = await apiFetch(`/api/account/${accountId}/layout`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ layout: layoutJson }),
@@ -520,12 +488,12 @@ function LayoutSettings({
             await persistLayout()
         } catch (e) {
             console.error(e)
-            setPersistError('Could not save layout. Try again.')
-            throw new Error('save_failed', { cause: e })
+            setPersistError(t('Could not save layout. Try again.'))
+            throw new Error('save_failed')
         } finally {
             setSaving(false)
         }
-    }, [persistLayout])
+    }, [t, persistLayout])
 
     const layoutDirty = JSON.stringify(layoutDraft) !== JSON.stringify(layoutBaselineRef.current)
 
@@ -677,7 +645,7 @@ function LayoutSettings({
                                     onDragOver={(e) => handleDragOver(e, zone)}
                                     onDragLeave={() => handleDragLeave(zone)}
                                 >
-                                    <div className="ls-zone-label">{ZONE_LABELS[zone]}</div>
+                                    <div className="ls-zone-label">{t(ZONE_LABELS[zone])}</div>
                                     <div className="ls-zone-items">
                                         {layoutDraft[zone].map(item => (
                                             <div
@@ -693,7 +661,7 @@ function LayoutSettings({
                                                 data-item={item}
                                             >
                                                 <span className="ls-item__badge">{BAR_BADGES[item]}</span>
-                                                <span className="ls-item__label">{BAR_LABELS[item]}</span>
+                                                <span className="ls-item__label">{t(BAR_LABELS[item])}</span>
                                             </div>
                                         ))}
                                     </div>
@@ -703,7 +671,7 @@ function LayoutSettings({
                     </div>
                 </div>
                 <div className="ls-info">
-                    {t('Rules: the Main Bar is the outer layer and the Apps Bar the second; the other bars sit inside them. When the Apps Bar is on the left or right, the top and bottom bars start after it. The Tools Bar goes only top or bottom; Mailboxes and Mail List only left or right. Order runs from the outside in.')}
+                    {t('The main bar sits outermost, followed by the apps bar and then the other bars. When the apps bar is on the left or right, the top and bottom bars start inside it. Place the tools bar at the top or bottom and the mailbox and mail lists on the left or right.')}
                 </div>
             </div>
 
@@ -717,7 +685,7 @@ function LayoutSettings({
                 type="button"
                 className="sp-save-btn"
                 style={{ marginTop: 20 }}
-                onClick={() => saveLayoutDraft().catch(() => {})}
+                onClick={() => saveLayoutDraft().catch((err) => console.warn('[SettingsPage] Settings action failed:', err))}
                 disabled={saving || !layoutDirty}
             >
                 {saving ? t('Saving…') : t('Save')}
@@ -746,7 +714,7 @@ function ToolbarPreviewButton({ styleValue, icon, label }) {
     const showIcon = styleValue !== 'text_small'
     const showLabel = styleValue !== 'icon_small' && styleValue !== 'icon_large'
     return (
-        <button type="button" className={`sp-toolbar-preview__btn sp-toolbar-preview__btn--${styleValue}`} tabIndex={-1} aria-hidden="true">
+        <button type="button" className={`sp-toolbar-preview__btn sp-toolbar-preview__btn--${styleValue}`} tabIndex={-1}>
             {showIcon && <span className="sp-toolbar-preview__icon">{icon}</span>}
             {showLabel && <span className="sp-toolbar-preview__label">{label}</span>}
         </button>
@@ -776,7 +744,7 @@ function ToolbarSettings({
 
         if (accountId) {
             try {
-                await fetch(apiUrl(`/api/account/${accountId}/toolbar-style`), {
+                await apiFetch(`/api/account/${accountId}/toolbar-style`, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ style: safeStyle }),
@@ -794,12 +762,12 @@ function ToolbarSettings({
             await persistToolbarStyle()
         } catch (e) {
             console.error(e)
-            setPersistError('Could not save toolbar style. Try again.')
-            throw new Error('save_failed', { cause: e })
+            setPersistError(t('Could not save toolbar style. Try again.'))
+            throw new Error('save_failed')
         } finally {
             setSaving(false)
         }
-    }, [persistToolbarStyle])
+    }, [t, persistToolbarStyle])
 
     useSettingsDraft('toolbar-appearance', 'Toolbar', {
         isDirty: toolbarStyleDirty,
@@ -842,9 +810,9 @@ function ToolbarSettings({
                         />
                         <div className="sp-toolbar-style-card__label">{t(option.label)}</div>
                         <div className="sp-toolbar-preview">
-                            <ToolbarPreviewButton styleValue={option.value} icon={<img alt="" src="/img/icons/mail.svg" className="svg-icon-inline" />} label={t('New')} />
-                            <ToolbarPreviewButton styleValue={option.value} icon={<img alt="" src="/img/icons/move-to-folder.svg" className="svg-icon-inline" />} label={t('Move')} />
-                            <ToolbarPreviewButton styleValue={option.value} icon={<img alt="" src="/img/icons/label.svg" className="svg-icon-inline" />} label={t('Label')} />
+                            <ToolbarPreviewButton styleValue={option.value} icon={<img src="/img/icons/mail.svg" className="svg-icon-inline" />} label={t('New')} />
+                            <ToolbarPreviewButton styleValue={option.value} icon={<img src="/img/icons/move-to-folder.svg" className="svg-icon-inline" />} label={t('Move')} />
+                            <ToolbarPreviewButton styleValue={option.value} icon={<img src="/img/icons/label.svg" className="svg-icon-inline" />} label={t('Label')} />
                         </div>
                     </label>
                 ))}
@@ -860,7 +828,7 @@ function ToolbarSettings({
                 type="button"
                 className="sp-save-btn"
                 style={{ marginTop: 20 }}
-                onClick={() => saveToolbarDraft().catch(() => {})}
+                onClick={() => saveToolbarDraft().catch((err) => console.warn('[SettingsPage] Settings action failed:', err))}
                 disabled={saving || !toolbarStyleDirty}
             >
                 {saving ? t('Saving…') : t('Save')}
@@ -885,7 +853,7 @@ function ThemeSettings({
 
     const persistThemeToBackend = useCallback(async (themeValue) => {
         if (!accountId) return
-        const res = await fetch(apiUrl(`/api/account/${accountId}/theme`), {
+        const res = await apiFetch(`/api/account/${accountId}/theme`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ theme: themeValue }),
@@ -951,7 +919,7 @@ function ThemeSettings({
             await persistTheme()
         } catch (e) {
             console.error(e)
-            throw new Error('save_failed', { cause: e })
+            throw new Error('save_failed')
         } finally {
             setSaving(false)
         }
@@ -1072,7 +1040,7 @@ function ThemeSettings({
             </div>
             {importThemeMessage && (
                 <div className={`sp-form-message sp-form-message--${importThemeMessage.type}`} style={{ marginTop: 14 }}>
-                    {t(importThemeMessage.text)}
+                    {importThemeMessage.text}
                 </div>
             )}
 
@@ -1080,7 +1048,7 @@ function ThemeSettings({
                 type="button"
                 className="sp-save-btn"
                 style={{ marginTop: 34 }}
-                onClick={() => saveThemeDraft().catch(() => {})}
+                onClick={() => saveThemeDraft().catch((err) => console.warn('[SettingsPage] Settings action failed:', err))}
                 disabled={saving || !themeDirty}
             >
                 {saving ? t('Saving…') : t('Save')}
@@ -1117,7 +1085,7 @@ function ServerSettings({ accountId, type, searchQuery = '' }) {
             return
         }
         let active = true
-        fetch(apiUrl(`/api/account/${accountId}/settings`), { cache: 'no-store' })
+        apiFetch(`/api/account/${accountId}/settings`, { cache: 'no-store' })
             .then((r) => (r.ok ? r.json() : Promise.reject(r)))
             .then((data) => {
                 if (!active) return
@@ -1164,26 +1132,26 @@ function ServerSettings({ accountId, type, searchQuery = '' }) {
                     ...(f.password ? { password: f.password } : {}),
                 }
 
-            const res = await fetch(apiUrl(`/api/account/${accountId}/settings`), {
+            const res = await apiFetch(`/api/account/${accountId}/settings`, {
                 method: 'PATCH',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify(body),
             })
             if (!res.ok) throw new Error('Save failed')
             baselineRef.current = { server: f.server, port: f.port, sslMode: f.sslMode }
-            setMessage({ type: 'success', text: 'Settings saved successfully.' })
+            setMessage({ type: 'success', text: t('Settings saved successfully.') })
             setForm((prev) => ({ ...prev, password: '' }))
         } catch {
-            setMessage({ type: 'error', text: 'Failed to save settings.' })
+            setMessage({ type: 'error', text: t('Failed to save settings.') })
             throw new Error('save_failed')
         } finally {
             setSaving(false)
         }
-    }, [accountId, isImap])
+    }, [t, accountId, isImap])
 
     const handleSave = (e) => {
         e.preventDefault()
-        void persistServerSettings().catch(() => {})
+        void persistServerSettings().catch((err) => console.warn('[SettingsPage] Settings action failed:', err))
     }
 
     const b = baselineRef.current
@@ -1219,14 +1187,14 @@ function ServerSettings({ accountId, type, searchQuery = '' }) {
         <div className="sp-section">
             <h2 className="sp-section__title"><HighlightMatch text={isImap ? 'IMAP' : 'SMTP'} query={searchQuery} /></h2>
             <p className="sp-section__desc">
-                <HighlightMatch text={isImap ? 'Incoming mail server settings.' : 'Outgoing mail server settings.'} query={searchQuery} />
+                <HighlightMatch text={isImap ? t('Incoming mail server settings.') : t('Outgoing mail server settings.')} query={searchQuery} />
             </p>
 
             <form className="sp-server-form" onSubmit={handleSave}>
                 <div className="sp-form-row sp-form-row--2col">
                     <div className="sp-form-field">
                         <label htmlFor={`${type}-server`}>
-                            <HighlightMatch text={isImap ? 'IMAP Server' : 'SMTP Server'} query={searchQuery} />
+                            <HighlightMatch text={isImap ? t('IMAP Server') : t('SMTP Server')} query={searchQuery} />
                         </label>
                         <input
                             id={`${type}-server`}
@@ -1240,7 +1208,7 @@ function ServerSettings({ accountId, type, searchQuery = '' }) {
                     </div>
                     <div className="sp-form-field">
                         <label htmlFor={`${type}-port`}>
-                            <HighlightMatch text={isImap ? 'IMAP Port' : 'SMTP Port'} query={searchQuery} />
+                            <HighlightMatch text={isImap ? t('IMAP Port') : t('SMTP Port')} query={searchQuery} />
                         </label>
                         <input
                             id={`${type}-port`}
@@ -1287,7 +1255,7 @@ function ServerSettings({ accountId, type, searchQuery = '' }) {
 
                 {message && (
                     <div className={`sp-form-message sp-form-message--${message.type}`}>
-                        {t(message.text)}
+                        {message.text}
                     </div>
                 )}
 
@@ -1304,47 +1272,6 @@ function ServerSettings({ accountId, type, searchQuery = '' }) {
 }
 
 /* ─── Offline settings panel ────────────────────────────────────── */
-function normalizeFolderPath(path) {
-    if (path.startsWith('Folders/')) return path.slice('Folders/'.length)
-    return path
-}
-function normalizeLabelPath(path) {
-    if (path.startsWith('Labels/')) return path.slice('Labels/'.length)
-    return path
-}
-function buildTreeNodes(paths, nodeType) {
-    const root = []
-    const insert = (parts) => {
-        let level = root
-        for (let i = 0; i < parts.length; i += 1) {
-            const part = parts[i]
-            const nodePath = parts.slice(0, i + 1).join('/')
-            const key = `${nodeType}:${nodePath}`
-            let node = level.find((n) => n.key === key)
-            if (!node) {
-                node = { key, name: part, nodeType, valuePath: nodePath, children: [], real: true }
-                level.push(node)
-            }
-            level = node.children
-        }
-    }
-    paths
-        .filter(Boolean)
-        .map((p) => p.trim())
-        .filter(Boolean)
-        .forEach((path) => {
-            const normalized = nodeType === 'folder' ? normalizeFolderPath(path) : normalizeLabelPath(path)
-            const parts = normalized.split('/').filter(Boolean)
-            if (parts.length) insert(parts)
-        })
-    const sortNodes = (nodes) => {
-        nodes.sort((a, b) => a.name.localeCompare(b.name))
-        nodes.forEach((n) => sortNodes(n.children))
-    }
-    sortNodes(root)
-    return root
-}
-
 function OfflineSettings({ accountId, searchQuery = '' }) {
     const { t } = useTranslation()
     const [offlineEnabled, setOfflineEnabled] = useState(false)
@@ -1370,7 +1297,7 @@ function OfflineSettings({ accountId, searchQuery = '' }) {
     useEffect(() => {
         if (!accountId) { setLoading(false); return }
         let active = true
-        fetch(apiUrl(`/api/offline/${accountId}/config`))
+        apiFetch(`/api/offline/${accountId}/config`)
             .then((r) => r.ok ? r.json() : Promise.reject(r))
             .then((data) => {
                 if (!active) return
@@ -1423,8 +1350,8 @@ function OfflineSettings({ accountId, searchQuery = '' }) {
         setMailboxLoading(true)
         setMailboxError('')
         try {
-            const res = await fetch(apiUrl(`/api/offline/${accountId}/local-mailboxes`))
-            if (!res.ok) throw new Error('Unable to load mailboxes')
+            const res = await apiFetch(`/api/offline/${accountId}/local-mailboxes`)
+            if (!res.ok) throw new Error(t('Unable to load mailboxes.'))
             const data = await res.json()
             setFolders(Array.isArray(data.folders) ? data.folders : [])
             setLabels(Array.isArray(data.labels) ? data.labels : [])
@@ -1433,7 +1360,7 @@ function OfflineSettings({ accountId, searchQuery = '' }) {
         } finally {
             setMailboxLoading(false)
         }
-    }, [accountId, t])
+    }, [t, accountId])
 
 
     useEffect(() => {
@@ -1539,7 +1466,7 @@ function OfflineSettings({ accountId, searchQuery = '' }) {
             const downloadRules = Array.from(dedupe.values())
             const normalizedValue = policyMode === 'all' ? null : Number(policyValue || 0)
 
-            const res = await fetch(apiUrl(`/api/offline/${accountId}/config`), {
+            const res = await apiFetch(`/api/offline/${accountId}/config`, {
                 method: 'PUT',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
@@ -1561,17 +1488,17 @@ function OfflineSettings({ accountId, searchQuery = '' }) {
                 policyValue,
                 cacheRawRfc822,
             })
-            setMessage({ type: 'success', text: 'Offline settings saved.' })
+            setMessage({ type: 'success', text: t('Offline settings saved.') })
         } catch {
-            setMessage({ type: 'error', text: 'Failed to save offline settings.' })
+            setMessage({ type: 'error', text: t('Failed to save offline settings.') })
             throw new Error('save_failed')
         } finally {
             setSaving(false)
         }
-    }, [accountId, offlineEnabled, selectedPrefixes, excludedExact, policyMode, policyValue, cacheRawRfc822])
+    }, [t, accountId, offlineEnabled, selectedPrefixes, excludedExact, policyMode, policyValue, cacheRawRfc822])
 
     const handleSave = () => {
-        void persistOfflineSettings().catch(() => {})
+        void persistOfflineSettings().catch((err) => console.warn('[SettingsPage] Settings action failed:', err))
     }
 
     useSettingsDraft('offline', 'Offline', {
@@ -1602,7 +1529,7 @@ function OfflineSettings({ accountId, searchQuery = '' }) {
                     )}
                     <label className="sp-off-node__label">
                         <input type="checkbox" checked={isIncluded(node)} onChange={() => toggleNode(node)} />
-                        <span><HighlightMatch text={node.name} query={searchQuery} /></span>
+                        <span><HighlightMatch text={node.real ? node.name : t(node.name)} query={searchQuery} /></span>
                     </label>
                 </div>
                 {hasChildren && open && (
@@ -1689,7 +1616,7 @@ function OfflineSettings({ accountId, searchQuery = '' }) {
                                         checked={policyMode === value}
                                         onChange={() => setPolicyMode(value)}
                                     />
-                                    <HighlightMatch text={label} query={searchQuery} />
+                                    <HighlightMatch text={t(label)} query={searchQuery} />
                                 </label>
                             ))}
                         </div>
@@ -1717,7 +1644,7 @@ function OfflineSettings({ accountId, searchQuery = '' }) {
 
             {message && (
                 <div className={`sp-form-message sp-form-message--${message.type}`} style={{ marginTop: '16px' }}>
-                    {t(message.text)}
+                    {message.text}
                 </div>
             )}
 
@@ -1802,12 +1729,12 @@ function LinksSettings({ searchQuery = '' }) {
             domainsBaselineRef.current = JSON.parse(JSON.stringify(domainBehaviors))
         } catch (e) {
             console.error(e)
-            setPersistError('Could not save link settings.')
+            setPersistError(t('Could not save link settings.'))
             throw e
         } finally {
             setSaving(false)
         }
-    }, [behavior, domainBehaviors])
+    }, [t, behavior, domainBehaviors])
 
     const isDirty = behavior !== behaviorBaselineRef.current || 
                     JSON.stringify(domainBehaviors) !== JSON.stringify(domainsBaselineRef.current)
@@ -2024,10 +1951,105 @@ function LinksSettings({ searchQuery = '' }) {
 }
 
 /* ─── Encryption settings panel ─────────────────────────────────── */
-// Encryption at rest cannot be switched off: the backend always stores
-// data_encrypted = true. This panel only explains what is protected.
 function EncryptionSettings({ searchQuery = '' }) {
     const { t } = useTranslation()
+    const [dataEncrypted, setDataEncrypted] = useState(true)
+    const [loading, setLoading] = useState(true)
+    const [saving, setSaving] = useState(false)
+    const [saveMsg, setSaveMsg] = useState(null)
+    const [confirmDisable, setConfirmDisable] = useState(false) // show confirmation dialog
+    const baselineEncRef = useRef(null)
+    const encStateRef = useRef({ dataEncrypted: true })
+    useLayoutEffect(() => {
+        encStateRef.current = { dataEncrypted }
+    }, [dataEncrypted])
+
+    // Load from backend on mount
+    useEffect(() => {
+        let active = true
+        apiFetch('/api/security/settings')
+            .then((r) => r.ok ? r.json() : Promise.reject(r))
+            .then((data) => {
+                if (!active) return
+                const enc = data.data_encrypted !== false
+                baselineEncRef.current = { dataEncrypted: enc }
+                setDataEncrypted(enc)
+                setLoading(false)
+            })
+            .catch(() => { if (active) setLoading(false) })
+        return () => { active = false }
+    }, [])
+
+    const handleToggleEncryption = () => {
+        if (dataEncrypted) {
+            // About to disable — show confirmation first
+            setConfirmDisable(true)
+        } else {
+            // Re-enabling is safe — no confirmation needed
+            setDataEncrypted(true)
+            setSaveMsg(null)
+        }
+    }
+
+    const confirmDisableEncryption = () => {
+        setDataEncrypted(false)
+        setConfirmDisable(false)
+        setSaveMsg(null)
+    }
+
+    const persistEncryptionSettings = useCallback(async () => {
+        setSaving(true)
+        setSaveMsg(null)
+        try {
+            const { dataEncrypted: enc } = encStateRef.current
+            const res = await apiFetch('/api/security/settings', {
+                method: 'PUT',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ data_encrypted: enc }),
+            })
+            if (!res.ok) throw new Error('Save failed')
+            baselineEncRef.current = { dataEncrypted: enc }
+            setSaveMsg({
+                type: 'success',
+                text: enc
+                    ? 'Settings saved.'
+                    : t('Settings saved. Restart the app — data will be decrypted on next launch.'),
+            })
+        } catch {
+            setSaveMsg({ type: 'error', text: t('Failed to save settings.') })
+            throw new Error('save_failed')
+        } finally {
+            setSaving(false)
+        }
+    }, [t])
+
+    const handleSave = () => {
+        void persistEncryptionSettings().catch((err) => console.warn('[SettingsPage] Settings action failed:', err))
+    }
+
+    const bEnc = baselineEncRef.current
+    const encDirty = !loading && bEnc != null && (
+        dataEncrypted !== bEnc.dataEncrypted
+    )
+    useSettingsDraft('encryption', 'Encryption', {
+        isDirty: encDirty,
+        save: persistEncryptionSettings,
+        revert: () => {
+            const base = baselineEncRef.current
+            if (!base) return
+            setDataEncrypted(base.dataEncrypted)
+        },
+    })
+
+    if (loading) {
+        return (
+            <div className="sp-section">
+                <h2 className="sp-section__title"><HighlightMatch text={t('Encryption')} query={searchQuery} /></h2>
+                <div className="sp-loading-row"><div className="sp-spinner" /><span>{t('Loading…')}</span></div>
+            </div>
+        )
+    }
+
     return (
         <div className="sp-section">
             <h2 className="sp-section__title"><HighlightMatch text={t('Encryption')} query={searchQuery} /></h2>
@@ -2035,59 +2057,85 @@ function EncryptionSettings({ searchQuery = '' }) {
                 <HighlightMatch text={t('Control how your data is protected at rest.')} query={searchQuery} />
             </p>
 
+            {/* Disable-encryption confirmation dialog */}
+            {confirmDisable && (
+                <div className="sp-confirm-box sp-confirm-box--warn">
+                    <div className="sp-confirm-box__icon" aria-hidden="true"></div>
+                    <div className="sp-confirm-box__body">
+                        <p className="sp-confirm-box__title">{t('Disable encryption?')}</p>
+                        <p className="sp-confirm-box__desc">
+                            {t('This will decrypt all locally stored emails and credentials on the next app restart. Your data will be stored as plain SQLite — anyone with file access can read it.')} <strong>{t('Not recommended.')}</strong>
+                        </p>
+                        <div className="sp-confirm-box__actions">
+                            <button
+                                type="button"
+                                className="sp-confirm-btn sp-confirm-btn--danger"
+                                onClick={confirmDisableEncryption}
+                            >
+                                {t('Disable encryption (not recommended)')}
+                            </button>
+                            <button
+                                type="button"
+                                className="sp-ghost-btn"
+                                onClick={() => setConfirmDisable(false)}
+                            >
+                                {t('Cancel')}
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            )}
+
+            {/* Data encryption toggle */}
             <div className="sp-toggle-row" style={{ marginBottom: '20px' }}>
                 <div className="sp-toggle-row__info">
                     <span className="sp-toggle-row__label">
                         <HighlightMatch text={t('Encrypt stored data')} query={searchQuery} />
-                        <span className="sp-badge sp-badge--recommended">{t('Always on')}</span>
+                        {dataEncrypted
+                            ? <span className="sp-badge sp-badge--recommended">{t('Recommended')}</span>
+                            : <span className="sp-badge sp-badge--warn">{t('Not recommended')}</span>}
                     </span>
                     <span className="sp-toggle-row__sub">
                         <HighlightMatch
-                            text={t('AES-256 (SQLCipher + XChaCha20) — all local data is encrypted')}
+                            text={dataEncrypted
+                                ? 'AES-256 (SQLCipher + XChaCha20) — all local data is encrypted'
+                                : 'Encryption disabled — data stored as plaintext SQLite'}
                             query={searchQuery}
                         />
                     </span>
                 </div>
+                <button
+                    type="button"
+                    role="switch"
+                    aria-checked={dataEncrypted}
+                    className={`sp-toggle ${dataEncrypted ? 'on' : ''}`}
+                    onClick={handleToggleEncryption}
+                >
+                    <span className="sp-toggle__knob" />
+                </button>
             </div>
 
-            <p className="sp-section__desc">
-                <HighlightMatch
-                    text={t('The encryption key is kept in your system keychain. If that key is deleted, the locally stored data can no longer be read.')}
-                    query={searchQuery}
-                />
-            </p>
+            {saveMsg && (
+                <div className={`sp-form-message sp-form-message--${saveMsg.type}`} style={{ marginTop: '16px' }}>
+                    {saveMsg.text}
+                </div>
+            )}
+
+            <button
+                type="button"
+                className="sp-save-btn"
+                style={{ marginTop: '20px' }}
+                onClick={handleSave}
+                disabled={saving || !encDirty}
+            >
+                {saving ? t('Saving…') : t('Save Settings')}
+            </button>
         </div>
     )
 }
 
 
 /* ─── Blocked Senders setting panel ─────────────────────────────────── */
-function blockedRuleToActionKey(rule) {
-    if (rule.action_type === 'delete') return 'Delete'
-    const f = (rule.target_folder || '').trim()
-    const tail = f.split('/').pop() || f
-    if (tail === 'Trash' || f === 'Trash') return 'Trash'
-    if (tail === 'Spam' || f === 'Spam') return 'Spam'
-    if (tail === 'Archive' || f === 'Archive') return 'Archive'
-    return 'Folder'
-}
-
-/** @returns {{ action_type: string, target_folder: string | null } | null} */
-function buildBlockedSenderActionPayload(actionKey, folderWhenFolderOption) {
-    let targetFolder = null
-    let actionEnum = 'move'
-    if (actionKey === 'Delete') actionEnum = 'delete'
-    else if (actionKey === 'Archive') targetFolder = 'Archive'
-    else if (actionKey === 'Spam') targetFolder = 'Spam'
-    else if (actionKey === 'Folder') {
-        if (!folderWhenFolderOption) return null
-        targetFolder = folderWhenFolderOption
-    } else {
-        targetFolder = 'Trash'
-    }
-    return { action_type: actionEnum, target_folder: targetFolder }
-}
-
 function BlockedSendersSettings({ accountId, searchQuery = '' }) {
     const { t } = useTranslation()
     const [rules, setRules] = useState([])
@@ -2106,26 +2154,26 @@ function BlockedSendersSettings({ accountId, searchQuery = '' }) {
         if (!accountId) return
         setLoading(true)
         try {
-            const res = await fetch(apiUrl(`/api/offline/${accountId}/blocked-senders`))
+            const res = await apiFetch(`/api/offline/${accountId}/blocked-senders`)
             if (res.ok) setRules(await res.json())
         } catch (e) {
-            setMessage({ type: 'error', text: 'Failed to load blocked senders' })
+            setMessage({ type: 'error', text: t('Failed to load blocked senders') })
         } finally {
             setLoading(false)
         }
-    }, [accountId])
+    }, [t, accountId])
 
     const fetchFolders = useCallback(async () => {
         if (!accountId) return
         try {
-            const res = await fetch(apiUrl(`/api/offline/${accountId}/local-mailboxes`))
+            const res = await apiFetch(`/api/offline/${accountId}/local-mailboxes`)
             if (res.ok) {
                 const data = await res.json()
                 const f = Array.isArray(data.folders) ? data.folders : []
                 setFolders(f)
                 if (f.length > 0) setNewTargetFolder((prev) => prev || f[0])
             }
-        } catch (e) {}
+        } catch (e) { console.debug('[SettingsPage] Failed to parse settings value:', e) }
     }, [accountId])
 
     useEffect(() => {
@@ -2138,12 +2186,12 @@ function BlockedSendersSettings({ accountId, searchQuery = '' }) {
         setActioning(true)
         setMessage(null)
         try {
-            const res = await fetch(apiUrl(`/api/offline/${accountId}/blocked-senders/${id}`), { method: 'DELETE' })
+            const res = await apiFetch(`/api/offline/${accountId}/blocked-senders/${id}`, { method: 'DELETE' })
             if (!res.ok) throw new Error()
             setRules((prev) => prev.filter((r) => r.id !== id))
-            setMessage({ type: 'success', text: 'Unblocked successfully.' })
+            setMessage({ type: 'success', text: t('Unblocked successfully.') })
         } catch {
-            setMessage({ type: 'error', text: 'Failed to unblock sender.' })
+            setMessage({ type: 'error', text: t('Failed to unblock sender.') })
         } finally {
             setActioning(false)
         }
@@ -2155,19 +2203,19 @@ function BlockedSendersSettings({ accountId, searchQuery = '' }) {
         if (actionKey === 'Folder') {
             folderForMove = folderForMove || rule.target_folder || folders[0] || ''
             if (!folderForMove) {
-                setMessage({ type: 'error', text: 'Please select a specific folder.' })
+                setMessage({ type: 'error', text: t('Please select a specific folder.') })
                 return
             }
         }
         const payload = buildBlockedSenderActionPayload(actionKey, actionKey === 'Folder' ? folderForMove : undefined)
         if (!payload) {
-            setMessage({ type: 'error', text: 'Please select a specific folder.' })
+            setMessage({ type: 'error', text: t('Please select a specific folder.') })
             return
         }
         setUpdatingRuleId(rule.id)
         setMessage(null)
         try {
-            const res = await fetch(apiUrl(`/api/offline/${accountId}/blocked-senders/${rule.id}`), {
+            const res = await apiFetch(`/api/offline/${accountId}/blocked-senders/${rule.id}`, {
                 method: 'PATCH',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
@@ -2178,9 +2226,9 @@ function BlockedSendersSettings({ accountId, searchQuery = '' }) {
             if (!res.ok) throw new Error()
             const updated = await res.json()
             setRules((prev) => prev.map((r) => (r.id === rule.id ? updated : r)))
-            setMessage({ type: 'success', text: 'Rule updated.' })
+            setMessage({ type: 'success', text: t('Rule updated.') })
         } catch {
-            setMessage({ type: 'error', text: 'Failed to update rule.' })
+            setMessage({ type: 'error', text: t('Failed to update rule.') })
             await fetchRules()
         } finally {
             setUpdatingRuleId(null)
@@ -2194,13 +2242,13 @@ function BlockedSendersSettings({ accountId, searchQuery = '' }) {
         setMessage(null)
         const payload = buildBlockedSenderActionPayload(newAction, newAction === 'Folder' ? newTargetFolder : undefined)
         if (!payload) {
-            setMessage({ type: 'error', text: 'Please select a specific folder.' })
+            setMessage({ type: 'error', text: t('Please select a specific folder.') })
             setActioning(false)
             return
         }
 
         try {
-            const res = await fetch(apiUrl(`/api/offline/${accountId}/blocked-senders`), {
+            const res = await apiFetch(`/api/offline/${accountId}/blocked-senders`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
@@ -2214,9 +2262,9 @@ function BlockedSendersSettings({ accountId, searchQuery = '' }) {
             const created = await res.json()
             setRules((prev) => [created, ...prev])
             setNewSender('')
-            setMessage({ type: 'success', text: 'Added to blocked list.' })
+            setMessage({ type: 'success', text: t('Added to blocked list.') })
         } catch {
-            setMessage({ type: 'error', text: 'Failed to add block rule.' })
+            setMessage({ type: 'error', text: t('Failed to add block rule.') })
         } finally {
             setActioning(false)
         }
@@ -2252,7 +2300,7 @@ function BlockedSendersSettings({ accountId, searchQuery = '' }) {
                 <input
                     type="text"
                     className="sp-search-input"
-                    placeholder={t('example@spam.com')}
+                    placeholder="example@spam.com"
                     value={newSender}
                     onChange={(e) => setNewSender(e.target.value)}
                     style={{ flex: '1 1 180px', border: '1px solid var(--border-color)', padding: '0 12px', borderRadius: '6px', backgroundColor: 'var(--bg-secondary)', color: 'var(--text-color)' }}
@@ -2387,7 +2435,7 @@ function BlockedSendersSettings({ accountId, searchQuery = '' }) {
 
             {message && (
                 <div className={`sp-form-message sp-form-message--${message.type}`} style={{ marginTop: '16px' }}>
-                    {t(message.text)}
+                    {message.text}
                 </div>
             )}
         </div>
@@ -2421,7 +2469,7 @@ function MailboxListCountDisplaySettings({ accountId, onRefreshAccount, searchQu
             return
         }
         let active = true
-        fetch(apiUrl(`/api/account/${accountId}/settings`), { cache: 'no-store' })
+        apiFetch(`/api/account/${accountId}/settings`, { cache: 'no-store' })
             .then((r) => (r.ok ? r.json() : Promise.reject(r)))
             .then((data) => {
                 if (!active) return
@@ -2450,25 +2498,25 @@ function MailboxListCountDisplaySettings({ accountId, onRefreshAccount, searchQu
         setMessage(null)
         try {
             const current = modeRef.current
-            const resp = await fetch(apiUrl(`/api/account/${accountId}/mailbox-count-display`), {
+            const resp = await apiFetch(`/api/account/${accountId}/mailbox-count-display`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ mode: current }),
             })
             if (!resp.ok) throw new Error('Save failed')
             baselineModeRef.current = current
-            setMessage({ type: 'success', text: 'Sidebar counts preference saved.' })
+            setMessage({ type: 'success', text: t('Sidebar counts preference saved.') })
             if (onRefreshAccount) onRefreshAccount()
         } catch {
-            setMessage({ type: 'error', text: 'Failed to save.' })
+            setMessage({ type: 'error', text: t('Failed to save.') })
             throw new Error('save_failed')
         } finally {
             setSaving(false)
         }
-    }, [accountId, onRefreshAccount])
+    }, [t, accountId, onRefreshAccount])
 
     const handleSave = () => {
-        void persistMailboxCountMode().catch(() => {})
+        void persistMailboxCountMode().catch((err) => console.warn('[SettingsPage] Settings action failed:', err))
     }
 
     const countDirty = !loading && baselineModeRef.current != null && mode !== baselineModeRef.current
@@ -2513,7 +2561,7 @@ function MailboxListCountDisplaySettings({ accountId, onRefreshAccount, searchQu
             </div>
             {message && (
                 <div className={`sp-form-message sp-form-message--${message.type}`} style={{ marginTop: 16 }}>
-                    {t(message.text)}
+                    {message.text}
                 </div>
             )}
             <button type="button" className="sp-save-btn" style={{ marginTop: 20 }} onClick={handleSave} disabled={saving || !countDirty}>
@@ -2541,8 +2589,8 @@ function MailboxOrderSettings({ accountId, onRefreshAccount, searchQuery = '' })
         setLoading(true)
         try {
             const [boxRes, setRes] = await Promise.all([
-                fetch(apiUrl(`/api/offline/${accountId}/local-mailboxes`), { cache: 'no-store' }),
-                fetch(apiUrl(`/api/account/${accountId}/settings`), { cache: 'no-store' }),
+                apiFetch(`/api/offline/${accountId}/local-mailboxes`, { cache: 'no-store' }),
+                apiFetch(`/api/account/${accountId}/settings`, { cache: 'no-store' }),
             ])
             const boxData = await boxRes.json()
             const setData = await setRes.json()
@@ -2582,25 +2630,25 @@ function MailboxOrderSettings({ accountId, onRefreshAccount, searchQuery = '' })
         setMessage(null)
         try {
             const order = mailboxesRef.current
-            const resp = await fetch(apiUrl(`/api/account/${accountId}/mailbox-order`), {
+            const resp = await apiFetch(`/api/account/${accountId}/mailbox-order`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ order }),
             })
             if (!resp.ok) throw new Error('Save failed')
             baselineMailboxJsonRef.current = JSON.stringify(order)
-            setMessage({ type: 'success', text: 'Mailbox order saved.' })
+            setMessage({ type: 'success', text: t('Mailbox order saved.') })
             if (onRefreshAccount) onRefreshAccount()
         } catch (err) {
-            setMessage({ type: 'error', text: `Error: ${err.message}` })
+            setMessage({ type: 'error', text: t('Error: {{detail}}', { detail: err.message }) })
             throw err
         } finally {
             setSaving(false)
         }
-    }, [accountId, onRefreshAccount])
+    }, [t, accountId, onRefreshAccount])
 
     const handleSave = () => {
-        void persistMailboxOrder().catch(() => {})
+        void persistMailboxOrder().catch((err) => console.warn('[SettingsPage] Settings action failed:', err))
     }
 
     const orderDirty = !loading
@@ -2636,7 +2684,7 @@ function MailboxOrderSettings({ accountId, onRefreshAccount, searchQuery = '' })
                     </div>
                 ))}
             </div>
-            {message && <div className={`sp-form-message sp-form-message--${message.type}`} style={{marginTop: 16}}>{t(message.text)}</div>}
+            {message && <div className={`sp-form-message sp-form-message--${message.type}`} style={{marginTop: 16}}>{message.text}</div>}
             <div style={{display: 'flex', gap: 12, marginTop: 20}}>
                 <button className="sp-save-btn" onClick={handleSave} disabled={saving || !orderDirty}>{t('Save Order')}</button>
                 <button className="sp-save-btn" style={{background: 'var(--c-surface-3)', color: 'var(--c-text-1)'}} onClick={handleReset} disabled={saving}>{t('Reset to Default')}</button>
@@ -2662,8 +2710,8 @@ function LabelOrderSettings({ accountId, onRefreshAccount, searchQuery = '' }) {
         setLoading(true)
         try {
             const [boxRes, setRes] = await Promise.all([
-                fetch(apiUrl(`/api/offline/${accountId}/local-mailboxes`), { cache: 'no-store' }),
-                fetch(apiUrl(`/api/account/${accountId}/settings`), { cache: 'no-store' }),
+                apiFetch(`/api/offline/${accountId}/local-mailboxes`, { cache: 'no-store' }),
+                apiFetch(`/api/account/${accountId}/settings`, { cache: 'no-store' }),
             ])
             const boxData = await boxRes.json()
             const setData = await setRes.json()
@@ -2701,25 +2749,25 @@ function LabelOrderSettings({ accountId, onRefreshAccount, searchQuery = '' }) {
         setMessage(null)
         try {
             const order = labelsRef.current
-            const resp = await fetch(apiUrl(`/api/account/${accountId}/label-order`), {
+            const resp = await apiFetch(`/api/account/${accountId}/label-order`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ order }),
             })
             if (!resp.ok) throw new Error('Save failed')
             baselineLabelsJsonRef.current = JSON.stringify(order)
-            setMessage({ type: 'success', text: 'Label order saved.' })
+            setMessage({ type: 'success', text: t('Label order saved.') })
             if (onRefreshAccount) onRefreshAccount()
         } catch (err) {
-            setMessage({ type: 'error', text: `Error: ${err.message}` })
+            setMessage({ type: 'error', text: t('Error: {{detail}}', { detail: err.message }) })
             throw err
         } finally {
             setSaving(false)
         }
-    }, [accountId, onRefreshAccount])
+    }, [t, accountId, onRefreshAccount])
 
     const handleSave = () => {
-        void persistLabelOrder().catch(() => {})
+        void persistLabelOrder().catch((err) => console.warn('[SettingsPage] Settings action failed:', err))
     }
 
     const labelOrderDirty = !loading
@@ -2756,7 +2804,7 @@ function LabelOrderSettings({ accountId, onRefreshAccount, searchQuery = '' }) {
                     </div>
                 ))}
             </div>
-            {message && <div className={`sp-form-message sp-form-message--${message.type}`} style={{marginTop: 16}}>{t(message.text)}</div>}
+            {message && <div className={`sp-form-message sp-form-message--${message.type}`} style={{marginTop: 16}}>{message.text}</div>}
             <div style={{display: 'flex', gap: 12, marginTop: 20}}>
                 <button className="sp-save-btn" onClick={handleSave} disabled={saving || !labelOrderDirty}>{t('Save Order')}</button>
                 <button className="sp-save-btn" style={{background: 'var(--c-surface-3)', color: 'var(--c-text-1)'}} onClick={handleReset} disabled={saving}>{t('Reset to Default')}</button>
@@ -2794,14 +2842,14 @@ function ComposeSettings({ accountId, searchQuery = '' }) {
             const saved = saveComposeSettings(accountId, settingsRef.current)
             baselineRef.current = saved
             setSettings(saved)
-            setMessage({ type: 'success', text: 'Compose preferences saved.' })
+            setMessage({ type: 'success', text: t('Compose preferences saved.') })
         } catch {
-            setMessage({ type: 'error', text: 'Failed to save.' })
+            setMessage({ type: 'error', text: t('Failed to save.') })
             throw new Error('save_failed')
         } finally {
             setSaving(false)
         }
-    }, [accountId])
+    }, [t, accountId])
 
     const dirty = baselineRef.current != null
         && JSON.stringify(settings) !== JSON.stringify(baselineRef.current)
@@ -2926,10 +2974,10 @@ function ComposeSettings({ accountId, searchQuery = '' }) {
 
             {message && (
                 <div className={`sp-form-message sp-form-message--${message.type}`} style={{ marginTop: 16 }}>
-                    {t(message.text)}
+                    {message.text}
                 </div>
             )}
-            <button type="button" className="sp-save-btn" style={{ marginTop: 20 }} onClick={() => void persist().catch(() => {})} disabled={saving || !dirty}>
+            <button type="button" className="sp-save-btn" style={{ marginTop: 20 }} onClick={() => void persist().catch((err) => console.warn('[SettingsPage] Settings action failed:', err))} disabled={saving || !dirty}>
                 {saving ? t('Saving…') : t('Save')}
             </button>
         </div>
@@ -2982,14 +3030,14 @@ function NotificationSettings({ accountId, searchQuery = '' }) {
             const saved = saveNotificationSettings(accountId, settingsRef.current)
             baselineRef.current = saved
             setSettings(saved)
-            setMessage({ type: 'success', text: 'Notification preferences saved.' })
+            setMessage({ type: 'success', text: t('Notification preferences saved.') })
         } catch {
-            setMessage({ type: 'error', text: 'Failed to save.' })
+            setMessage({ type: 'error', text: t('Failed to save.') })
             throw new Error('save_failed')
         } finally {
             setSaving(false)
         }
-    }, [accountId])
+    }, [t, accountId])
 
     const dirty = baselineRef.current != null
         && JSON.stringify(settings) !== JSON.stringify(baselineRef.current)
@@ -3069,7 +3117,7 @@ function NotificationSettings({ accountId, searchQuery = '' }) {
                             type="email"
                             className="sp-font-select"
                             style={{ flex: 1 }}
-                            placeholder={t('name@example.com')}
+                            placeholder="name@example.com"
                             value={vipInput}
                             onChange={(e) => setVipInput(e.target.value)}
                             onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); addVip() } }}
@@ -3110,10 +3158,10 @@ function NotificationSettings({ accountId, searchQuery = '' }) {
 
             {message && (
                 <div className={`sp-form-message sp-form-message--${message.type}`} style={{ marginTop: 16 }}>
-                    {t(message.text)}
+                    {message.text}
                 </div>
             )}
-            <button type="button" className="sp-save-btn" style={{ marginTop: 20 }} onClick={() => void persist().catch(() => {})} disabled={saving || !dirty}>
+            <button type="button" className="sp-save-btn" style={{ marginTop: 20 }} onClick={() => void persist().catch((err) => console.warn('[SettingsPage] Settings action failed:', err))} disabled={saving || !dirty}>
                 {saving ? t('Saving…') : t('Save')}
             </button>
         </div>
@@ -3149,25 +3197,12 @@ function GeneralBehaviorSettings({ searchQuery = '' }) {
 
     const update = (patch) => setSettings((prev) => ({ ...prev, ...patch }))
 
-    const [updateCheck, setUpdateCheck] = useState(null)
-    const handleCheckNow = async () => {
-        setUpdateCheck({ type: 'info', text: 'Checking for updates…' })
-        try {
-            const found = await checkForUpdate()
-            setUpdateCheck(found
-                ? { type: 'success', text: t('guvercin {{version}} is available. Restart guvercin to see the install prompt, or download it from the release page.', { version: found.version }) }
-                : { type: 'success', text: 'guvercin is up to date.' })
-        } catch {
-            setUpdateCheck({ type: 'error', text: 'Could not reach the update server.' })
-        }
-    }
-
     const handleLaunchToggle = async (enabled) => {
         setLaunchAtLogin(enabled)
         const success = await setLaunchAtLogin(enabled)
         if (!success) {
             setLaunchAtLogin(!enabled)
-            setMessage({ type: 'error', text: 'Could not change launch at login setting.' })
+            setMessage({ type: 'error', text: t('Could not change launch at login setting.') })
         }
     }
 
@@ -3178,14 +3213,14 @@ function GeneralBehaviorSettings({ searchQuery = '' }) {
             const saved = saveGeneralSettings(null, settingsRef.current)
             baselineRef.current = saved
             setSettings(saved)
-            setMessage({ type: 'success', text: 'General preferences saved.' })
+            setMessage({ type: 'success', text: t('General preferences saved.') })
         } catch {
-            setMessage({ type: 'error', text: 'Failed to save.' })
+            setMessage({ type: 'error', text: t('Failed to save.') })
             throw new Error('save_failed')
         } finally {
             setSaving(false)
         }
-    }, [])
+    }, [t])
 
     const dirty = baselineRef.current != null
         && JSON.stringify(settings) !== JSON.stringify(baselineRef.current)
@@ -3226,31 +3261,6 @@ function GeneralBehaviorSettings({ searchQuery = '' }) {
                 )}
             </div>
 
-            {/* Updates */}
-            <div className="sp-toggle-row">
-                <div className="sp-toggle-row__info">
-                    <span className="sp-toggle-row__label"><HighlightMatch text={t('Check for updates automatically')} query={searchQuery} /></span>
-                    <span className="sp-toggle-row__sub"><HighlightMatch text={t('Once a day, guvercin asks GitHub whether a newer release exists. Nothing else is sent.')} query={searchQuery} /></span>
-                </div>
-                <button
-                    type="button"
-                    role="switch"
-                    aria-checked={settings.autoCheckUpdates}
-                    className={`sp-toggle ${settings.autoCheckUpdates ? 'on' : ''}`}
-                    onClick={() => update({ autoCheckUpdates: !settings.autoCheckUpdates })}
-                >
-                    <span className="sp-toggle__knob" />
-                </button>
-            </div>
-            <button type="button" className="sp-save-btn" style={{ marginTop: 8 }} onClick={() => void handleCheckNow()}>
-                {t('Check now')}
-            </button>
-            {updateCheck && (
-                <div className={`sp-form-message sp-form-message--${updateCheck.type}`} style={{ marginTop: 8 }}>
-                    {t(updateCheck.text)}
-                </div>
-            )}
-
             <div className="sp-section-divider" style={{ margin: '20px 0' }} />
 
             {/* Close action */}
@@ -3276,10 +3286,10 @@ function GeneralBehaviorSettings({ searchQuery = '' }) {
 
             {message && (
                 <div className={`sp-form-message sp-form-message--${message.type}`} style={{ marginTop: 16 }}>
-                    {t(message.text)}
+                    {message.text}
                 </div>
             )}
-            <button type="button" className="sp-save-btn" style={{ marginTop: 20 }} onClick={() => void persist().catch(() => {})} disabled={saving || !dirty}>
+            <button type="button" className="sp-save-btn" style={{ marginTop: 20 }} onClick={() => void persist().catch((err) => console.warn('[SettingsPage] Settings action failed:', err))} disabled={saving || !dirty}>
                 {saving ? t('Saving…') : t('Save')}
             </button>
         </div>
@@ -3301,15 +3311,15 @@ function LanguageSettings({ searchQuery = '' }) {
             localStorage.setItem('temp_language', language)
             localStorage.setItem('language', language)
             baselineRef.current = language
-            setMessage({ type: 'success', text: 'Language preference saved. Reload to apply.' })
+            setMessage({ type: 'success', text: t('Language preference saved. Reload to apply.') })
             setTimeout(() => window.location.reload(), 2000)
         } catch {
-            setMessage({ type: 'error', text: 'Failed to save.' })
+            setMessage({ type: 'error', text: t('Failed to save.') })
             throw new Error('save_failed')
         } finally {
             setSaving(false)
         }
-    }, [language])
+    }, [t, language])
 
     const dirty = language !== baselineRef.current
 
@@ -3351,10 +3361,10 @@ function LanguageSettings({ searchQuery = '' }) {
 
             {message && (
                 <div className={`sp-form-message sp-form-message--${message.type}`} style={{ marginTop: 16 }}>
-                    {t(message.text)}
+                    {message.text}
                 </div>
             )}
-            <button type="button" className="sp-save-btn" style={{ marginTop: 20 }} onClick={() => void persist().catch(() => {})} disabled={saving || !dirty}>
+            <button type="button" className="sp-save-btn" style={{ marginTop: 20 }} onClick={() => void persist().catch((err) => console.warn('[SettingsPage] Settings action failed:', err))} disabled={saving || !dirty}>
                 {saving ? t('Saving…') : t('Save')}
             </button>
         </div>
@@ -3392,14 +3402,14 @@ function SyncSettings({ searchQuery = '' }) {
             const saved = saveGeneralSettings(null, pending)
             baselineRef.current = saved
             setSettings(saved)
-            setMessage({ type: 'success', text: 'Sync preferences saved.' })
+            setMessage({ type: 'success', text: t('Sync preferences saved.') })
         } catch {
-            setMessage({ type: 'error', text: 'Failed to save.' })
+            setMessage({ type: 'error', text: t('Failed to save.') })
             throw new Error('save_failed')
         } finally {
             setSaving(false)
         }
-    }, [])
+    }, [t])
 
     const dirty = baselineRef.current != null
         && JSON.stringify(settings) !== JSON.stringify(baselineRef.current)
@@ -3452,10 +3462,10 @@ function SyncSettings({ searchQuery = '' }) {
 
             {message && (
                 <div className={`sp-form-message sp-form-message--${message.type}`} style={{ marginTop: 16 }}>
-                    {t(message.text)}
+                    {message.text}
                 </div>
             )}
-            <button type="button" className="sp-save-btn" style={{ marginTop: 20 }} onClick={() => void persist().catch(() => {})} disabled={saving || !dirty}>
+            <button type="button" className="sp-save-btn" style={{ marginTop: 20 }} onClick={() => void persist().catch((err) => console.warn('[SettingsPage] Settings action failed:', err))} disabled={saving || !dirty}>
                 {saving ? t('Saving…') : t('Save')}
             </button>
         </div>
@@ -3469,7 +3479,7 @@ function ShortcutRow({ shortcut, searchQuery, recording, onRecordStart, onRecord
 
     return (
         <div className={`sp-shortcut-row ${shortcut.enabled ? '' : 'sp-shortcut-row--disabled'}`}>
-            <label className="sp-shortcut-row__toggle" title={shortcut.enabled ? 'Enabled' : 'Disabled'}>
+            <label className="sp-shortcut-row__toggle" title={shortcut.enabled ? t('Enabled') : t('Disabled')}>
                 <input
                     type="checkbox"
                     checked={shortcut.enabled}
@@ -3646,14 +3656,14 @@ function RemoteImagesSettings({ accountId, searchQuery = '' }) {
             const saved = saveUIPreferences(accountId, settingsRef.current)
             baselineRef.current = saved
             setSettings(saved)
-            setMessage({ type: 'success', text: 'Remote image preferences saved.' })
+            setMessage({ type: 'success', text: t('Remote image preferences saved.') })
         } catch {
-            setMessage({ type: 'error', text: 'Failed to save.' })
+            setMessage({ type: 'error', text: t('Failed to save.') })
             throw new Error('save_failed')
         } finally {
             setSaving(false)
         }
-    }, [accountId])
+    }, [t, accountId])
 
     const dirty = baselineRef.current != null
         && JSON.stringify(settings) !== JSON.stringify(baselineRef.current)
@@ -3699,10 +3709,10 @@ function RemoteImagesSettings({ accountId, searchQuery = '' }) {
 
             {message && (
                 <div className={`sp-form-message sp-form-message--${message.type}`} style={{ marginTop: 16 }}>
-                    {t(message.text)}
+                    {message.text}
                 </div>
             )}
-            <button type="button" className="sp-save-btn" style={{ marginTop: 20 }} onClick={() => void persist().catch(() => {})} disabled={saving || !dirty}>
+            <button type="button" className="sp-save-btn" style={{ marginTop: 20 }} onClick={() => void persist().catch((err) => console.warn('[SettingsPage] Settings action failed:', err))} disabled={saving || !dirty}>
                 {saving ? t('Saving…') : t('Save')}
             </button>
         </div>
@@ -3727,12 +3737,12 @@ function SpamFilterSettings({ accountId, searchQuery }) {
     const [enabled, setEnabled] = useState(false)
     const [saving, setSaving] = useState(false)
     const [error, setError] = useState('')
-    const endpoint = apiUrl(`/api/offline/${accountId}/spam-settings`)
+    const endpoint = `/api/offline/${accountId}/spam-settings`
 
     useEffect(() => {
         if (!accountId) return
         const controller = new AbortController()
-        fetch(endpoint, { signal: controller.signal })
+        apiFetch(endpoint, { signal: controller.signal })
             .then((response) => {
                 if (!response.ok) throw new Error()
                 return response.json()
@@ -3745,13 +3755,13 @@ function SpamFilterSettings({ accountId, searchQuery }) {
                 if (!controller.signal.aborted) setError(t('Could not load spam settings.'))
             })
         return () => controller.abort()
-    }, [accountId, endpoint, t])
+    }, [t, accountId, endpoint])
 
     const persist = async () => {
         setSaving(true)
         setError('')
         try {
-            const response = await fetch(endpoint, {
+            const response = await apiFetch(endpoint, {
                 method: 'PUT',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ enabled }),
@@ -3788,7 +3798,7 @@ function SpamFilterSettings({ accountId, searchQuery }) {
             {accountId && saved === null && !error && <p role="status">{t('Loading…')}</p>}
             {error && <p className="sp-form-message sp-form-message--error" role="alert">{t(error)}</p>}
             <button type="button" className="sp-save-btn" style={{ marginTop: 20 }} disabled={saving || !dirty}
-                onClick={() => void persist().catch(() => {})}>{saving ? t('Saving…') : t('Save')}</button>
+                onClick={() => void persist().catch((err) => console.warn('[SettingsPage] Settings action failed:', err))}>{saving ? t('Saving…') : t('Save')}</button>
         </div>
     )
 }
@@ -3822,14 +3832,14 @@ function ReadBehaviorSettings({ accountId, searchQuery = '' }) {
             const saved = saveUIPreferences(accountId, settingsRef.current)
             baselineRef.current = saved
             setSettings(saved)
-            setMessage({ type: 'success', text: 'Read behavior preferences saved.' })
+            setMessage({ type: 'success', text: t('Read behavior preferences saved.') })
         } catch {
-            setMessage({ type: 'error', text: 'Failed to save.' })
+            setMessage({ type: 'error', text: t('Failed to save.') })
             throw new Error('save_failed')
         } finally {
             setSaving(false)
         }
-    }, [accountId])
+    }, [t, accountId])
 
     const dirty = baselineRef.current != null
         && JSON.stringify(settings) !== JSON.stringify(baselineRef.current)
@@ -3872,10 +3882,10 @@ function ReadBehaviorSettings({ accountId, searchQuery = '' }) {
 
             {message && (
                 <div className={`sp-form-message sp-form-message--${message.type}`} style={{ marginTop: 16 }}>
-                    {t(message.text)}
+                    {message.text}
                 </div>
             )}
-            <button type="button" className="sp-save-btn" style={{ marginTop: 20 }} onClick={() => void persist().catch(() => {})} disabled={saving || !dirty}>
+            <button type="button" className="sp-save-btn" style={{ marginTop: 20 }} onClick={() => void persist().catch((err) => console.warn('[SettingsPage] Settings action failed:', err))} disabled={saving || !dirty}>
                 {saving ? t('Saving…') : t('Save')}
             </button>
         </div>
@@ -3911,14 +3921,14 @@ function ListDisplaySettings({ accountId, searchQuery = '' }) {
             const saved = saveUIPreferences(accountId, settingsRef.current)
             baselineRef.current = saved
             setSettings(saved)
-            setMessage({ type: 'success', text: 'List display preferences saved.' })
+            setMessage({ type: 'success', text: t('List display preferences saved.') })
         } catch {
-            setMessage({ type: 'error', text: 'Failed to save.' })
+            setMessage({ type: 'error', text: t('Failed to save.') })
             throw new Error('save_failed')
         } finally {
             setSaving(false)
         }
-    }, [accountId])
+    }, [t, accountId])
 
     const dirty = baselineRef.current != null
         && JSON.stringify(settings) !== JSON.stringify(baselineRef.current)
@@ -3980,10 +3990,10 @@ function ListDisplaySettings({ accountId, searchQuery = '' }) {
 
             {message && (
                 <div className={`sp-form-message sp-form-message--${message.type}`} style={{ marginTop: 16 }}>
-                    {t(message.text)}
+                    {message.text}
                 </div>
             )}
-            <button type="button" className="sp-save-btn" style={{ marginTop: 20 }} onClick={() => void persist().catch(() => {})} disabled={saving || !dirty}>
+            <button type="button" className="sp-save-btn" style={{ marginTop: 20 }} onClick={() => void persist().catch((err) => console.warn('[SettingsPage] Settings action failed:', err))} disabled={saving || !dirty}>
                 {saving ? t('Saving…') : t('Save')}
             </button>
         </div>
@@ -4019,14 +4029,14 @@ function ThreadViewSettings({ accountId, searchQuery = '' }) {
             const saved = saveUIPreferences(accountId, settingsRef.current)
             baselineRef.current = saved
             setSettings(saved)
-            setMessage({ type: 'success', text: 'Conversation view preference saved.' })
+            setMessage({ type: 'success', text: t('Conversation view preference saved.') })
         } catch {
-            setMessage({ type: 'error', text: 'Failed to save.' })
+            setMessage({ type: 'error', text: t('Failed to save.') })
             throw new Error('save_failed')
         } finally {
             setSaving(false)
         }
-    }, [accountId])
+    }, [t, accountId])
 
     const dirty = baselineRef.current != null
         && JSON.stringify(settings) !== JSON.stringify(baselineRef.current)
@@ -4056,10 +4066,10 @@ function ThreadViewSettings({ accountId, searchQuery = '' }) {
 
             {message && (
                 <div className={`sp-form-message sp-form-message--${message.type}`} style={{ marginTop: 16 }}>
-                    {t(message.text)}
+                    {message.text}
                 </div>
             )}
-            <button type="button" className="sp-save-btn" style={{ marginTop: 20 }} onClick={() => void persist().catch(() => {})} disabled={saving || !dirty}>
+            <button type="button" className="sp-save-btn" style={{ marginTop: 20 }} onClick={() => void persist().catch((err) => console.warn('[SettingsPage] Settings action failed:', err))} disabled={saving || !dirty}>
                 {saving ? t('Saving…') : t('Save')}
             </button>
         </div>
@@ -4081,7 +4091,7 @@ function AccountsSettings({ accountId, searchQuery = '' }) {
         setLoading(true)
         setError('')
         try {
-            const res = await fetch(apiUrl('/api/auth/accounts'))
+            const res = await apiFetch('/api/auth/accounts')
             if (!res.ok) throw new Error('Failed to fetch accounts')
             const data = await res.json()
             setAccounts(Array.isArray(data.accounts) ? data.accounts : [])
@@ -4126,14 +4136,15 @@ function AccountsSettings({ accountId, searchQuery = '' }) {
         setIsDeleting(true)
         setDeleteError('')
         try {
-            const res = await fetch(apiUrl(`/api/account/${deleteCandidate.account_id}`), {
+            const res = await apiFetch(`/api/account/${deleteCandidate.account_id}`, {
                 method: 'DELETE',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ password: deletePassword }),
             })
             const data = await res.json().catch(() => ({}))
-            if (!res.ok) throw new Error(data.message || data.error || 'Failed to delete account')
+            if (!res.ok) throw new Error(data.message || data.error || t('Failed to delete account'))
             const wasCurrent = isCurrent(deleteCandidate)
+            clearAccountData(deleteCandidate.account_id)
             closeDelete()
             if (wasCurrent) {
                 clearAccountSession()
@@ -4143,7 +4154,7 @@ function AccountsSettings({ accountId, searchQuery = '' }) {
             await load()
         } catch (err) {
             let msg = err?.message || t('An error occurred.')
-            if (msg.includes('Incorrect password')) msg = 'Incorrect password'
+            if (msg.includes('Incorrect password')) msg = t('Incorrect password')
             setDeleteError(msg)
         } finally {
             setIsDeleting(false)
@@ -4175,12 +4186,12 @@ function AccountsSettings({ accountId, searchQuery = '' }) {
                                 className="sp-account-main"
                                 onClick={() => handleSwitch(a)}
                                 disabled={isCurrent(a)}
-                                title={isCurrent(a) ? 'Current account' : 'Switch to this account'}
+                                title={isCurrent(a) ? t('Current account') : t('Switch to this account')}
                             >
                                 <span className="sp-account-name">{a.display_name || a.email_address}</span>
                                 <span className="sp-account-email">{a.email_address}</span>
                                 <span className="sp-account-meta">
-                                    <span className="sp-badge">{isGmail(a) ? t('Gmail') : t('IMAP')}</span>
+                                    <span className="sp-badge">{isGmail(a) ? 'Gmail' : 'IMAP'}</span>
                                     {isCurrent(a) && <span className="sp-badge sp-badge--recommended">{t('Current')}</span>}
                                 </span>
                             </button>
@@ -4211,7 +4222,7 @@ function AccountsSettings({ accountId, searchQuery = '' }) {
                         <div className="sp-confirm-box__body">
                             <h3 className="sp-confirm-box__title">{t('Delete account')}</h3>
                             <p className="sp-confirm-box__desc">
-                                {t('This permanently erases all local data for')} <strong>{deleteCandidate.email_address}</strong> {t('from this computer. This action cannot be undone.')}
+                                {t('This permanently erases all local data for {{email}} from this computer. This action cannot be undone.', { email: deleteCandidate.email_address })}
                             </p>
                             {!isGmail(deleteCandidate) && (
                                 <div className="sp-form-field" style={{ marginTop: 8 }}>
@@ -4421,6 +4432,20 @@ function renderContent(selection, accountId, onClose, onRefreshAccount, searchQu
     return renderSinglePanel(selection, accountId, onClose, onRefreshAccount, searchQuery, appearance)
 }
 
+function RulesSettings({ accountId }) {
+    const { t } = useTranslation()
+    return (
+        <section className="sp-section">
+            {accountId ? <RulesEditor accountId={accountId} /> : (
+                <>
+                    <h2 className="sp-section__title">{t('Rules')}</h2>
+                    <p>{t('Select an account to manage its rules.')}</p>
+                </>
+            )}
+        </section>
+    )
+}
+
 function renderSinglePanel(id, accountId, onClose, onRefreshAccount, searchQuery = '', appearance) {
     const q = searchQuery.trim().toLowerCase()
     const {
@@ -4495,6 +4520,8 @@ function renderSinglePanel(id, accountId, onClose, onRefreshAccount, searchQuery
         case 'imap': return <ServerSettings accountId={accountId} type="imap" key={`imap-${accountId}`} searchQuery={q} />
         case 'smtp': return <ServerSettings accountId={accountId} type="smtp" key={`smtp-${accountId}`} searchQuery={q} />
         case 'compose': return <ComposeSettings accountId={accountId} key={`compose-${accountId}`} searchQuery={q} />
+        case 'rules': return <RulesSettings accountId={accountId} />
+        case 'identities_snippets': return <IdentitiesSnippetsEditor accountId={accountId} />
         case 'notifications': return <NotificationSettings accountId={accountId} key={`notifications-${accountId}`} searchQuery={q} />
         case 'remote_images': return <RemoteImagesSettings accountId={accountId} key={`remote-images-${accountId}`} searchQuery={q} />
         case 'read_behavior': return <ReadBehaviorSettings accountId={accountId} key={`read-behavior-${accountId}`} searchQuery={q} />
@@ -4517,13 +4544,14 @@ function SettingsPage(props) {
     const searchQuery = search.trim().toLowerCase()
     const filteredCategories = useMemo(() => {
         if (!searchQuery) return CATEGORIES
-        const folded = foldSearchText(searchQuery)
         return CATEGORIES
             .map((cat) => {
-                const catMatches = textMatchesSearch(cat.label, folded, t)
-                const filteredChildren = cat.children.filter((ch) => (
-                    textMatchesSearch(ch.label, folded, t) || panelMatchesSearch(ch.id, folded, t)
-                ))
+                const catMatches = t(cat.label).toLowerCase().includes(searchQuery)
+                const filteredChildren = cat.children.filter((ch) => {
+                    const labelMatches = t(ch.label).toLowerCase().includes(searchQuery)
+                    const contentMatches = panelMatchesSearch(ch.id, searchQuery)
+                    return labelMatches || contentMatches
+                })
                 if (catMatches || filteredChildren.length > 0) {
                     return { ...cat, children: catMatches ? cat.children : filteredChildren }
                 }
@@ -4662,11 +4690,10 @@ function SettingsPage(props) {
         if (e) e.revert()
     }, [])
 
-    // Get current account id from localStorage
     const accountId = useMemo(() => {
-        const id = localStorage.getItem('current_account_id')
-        return id ? Number(id) : null
-    }, [])
+        const id = Number(props.accountId ?? localStorage.getItem('current_account_id'))
+        return Number.isSafeInteger(id) && id > 0 ? id : null
+    }, [props.accountId])
 
     useEffect(() => {
         if (!accountId) {
@@ -4678,7 +4705,7 @@ function SettingsPage(props) {
 
             const l = localStorage.getItem('layout')
             let nextL = { top: ['main', 'tabs'], bottom: ['tools'], left: ['apps', 'mailboxes', 'maillist'], right: [] }
-            if (l) { try { nextL = JSON.parse(l) } catch (e) {} }
+            if (l) { try { nextL = JSON.parse(l) } catch (e) { console.debug('[SettingsPage] Failed to parse settings value:', e) } }
             layoutBaselineRef.current = nextL
             setLayoutDraft(nextL)
             setLayoutReady(true)
@@ -4692,7 +4719,7 @@ function SettingsPage(props) {
         let active = true
         setFontReady(false)
         setToolbarStyleReady(false)
-        fetch(apiUrl(`/api/account/${accountId}/settings`), { cache: 'no-store' })
+        apiFetch(`/api/account/${accountId}/settings`, { cache: 'no-store' })
             .then((r) => (r.ok ? r.json() : Promise.reject(r)))
             .then((data) => {
                 if (!active) return
@@ -4705,7 +4732,7 @@ function SettingsPage(props) {
 
                 const rawLayout = data.layout
                 let nextLayout = { top: ['main', 'tabs'], bottom: ['tools'], left: ['apps', 'mailboxes', 'maillist'], right: [] }
-                if (rawLayout) { try { nextLayout = JSON.parse(rawLayout) } catch (e) {} }
+                if (rawLayout) { try { nextLayout = JSON.parse(rawLayout) } catch (e) { console.debug('[SettingsPage] Failed to parse settings value:', e) } }
                 layoutBaselineRef.current = nextLayout
                 setLayoutDraft(nextLayout)
                 setLayoutReady(true)
@@ -4726,7 +4753,7 @@ function SettingsPage(props) {
 
                 const l = localStorage.getItem('layout')
                 let nextL = { top: ['main', 'tabs'], bottom: ['tools'], left: ['apps', 'mailboxes', 'maillist'], right: [] }
-                if (l) { try { nextL = JSON.parse(l) } catch (e) {} }
+                if (l) { try { nextL = JSON.parse(l) } catch (e) { console.debug('[SettingsPage] Failed to parse settings value:', e) } }
                 layoutBaselineRef.current = nextL
                 setLayoutDraft(nextL)
                 setLayoutReady(true)
@@ -4890,7 +4917,7 @@ function SettingsPage(props) {
                                         type="button"
                                         className={`sp-tree__chevron ${expanded[cat.id] ? 'expanded' : ''}`}
                                         onClick={(e) => toggleExpand(cat.id, e)}
-                                        aria-label={expanded[cat.id] ? 'Collapse' : 'Expand'}
+                                        aria-label={expanded[cat.id] ? t('Collapse') : t('Expand')}
                                     >
                                         <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
                                             <polyline points="9 18 15 12 9 6" />
@@ -4951,12 +4978,12 @@ function SettingsPage(props) {
                             className="sp-dock__toggle"
                             onClick={() => setDockExpanded((v) => !v)}
                             aria-expanded={dockExpanded}
-                            aria-label={dockExpanded ? 'Collapse' : 'Expand'}
+                            aria-label={dockExpanded ? t('Collapse') : t('Expand')}
                         >
                             {dockExpanded ? '▼' : '▶'}
                         </button>
                         <span className="sp-dock__summary">
-                            {t('Settings changed (')}{dirtyCount})
+                            {t('Settings changed ({{total}})', { total: dirtyCount })}
                         </span>
                         <div className="sp-dock__actions">
                             <button
@@ -4981,7 +5008,7 @@ function SettingsPage(props) {
                         <ul className="sp-dock__list">
                             {dirtyDraftEntries.map((row) => (
                                 <li key={row.id} className="sp-dock__row">
-                                    <span className="sp-dock__row-label">{t(row.label)}</span>
+                                    <span className="sp-dock__row-label">{row.label}</span>
                                     <div className="sp-dock__row-actions">
                                         <button
                                             type="button"

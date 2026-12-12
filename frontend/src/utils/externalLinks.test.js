@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { JSDOM } from 'jsdom'
-import { sanitizeMailHtml } from './externalLinks.js'
+import { openExternalUrl, sanitizeMailHtml, stripTrackingParams } from './externalLinks.js'
 
 function withDom(cb) {
   const win = new JSDOM('<!doctype html><html><body></body></html>').window
@@ -130,8 +130,64 @@ test('cached inline attachments work with relative and legacy backend URLs while
     const path = '/api/offline/1/local-content/42/attachments/0?mailbox=INBOX'
     const html = `<img src="${path}"><img src="http://127.0.0.1:5000${path}">`
     const out = new DOMParser().parseFromString(sanitizeMailHtml(html), 'text/html')
-    assert.equal(out.images[0].getAttribute('src'), out.images[1].getAttribute('src'))
-    assert.equal(new URL(out.images[0].src).pathname, path.split('?')[0])
+    assert.equal(out.images[1].getAttribute('data-guv-image'), path)
+    assert.equal(out.images[0].getAttribute('data-guv-image'), path)
+    assert.equal(out.images[0].getAttribute('src'), null)
     assert.equal(out.querySelector('[data-blocked-src]'), null)
   })
+})
+
+test('stripTrackingParams removes every known tracking parameter', () => {
+  const names = ['utm_source', 'utm_medium', 'utm_campaign', 'utm_anything', 'fbclid', 'gclid',
+    'dclid', 'msclkid', 'mc_cid', 'mc_eid', 'igshid', '_hsenc', '_hsmi', 'vero_id',
+    'oly_enc_id', 'oly_anon_id']
+  for (const name of names) {
+    assert.equal(stripTrackingParams(`https://example.com/p?${name}=1`), 'https://example.com/p', name)
+  }
+})
+
+test('stripTrackingParams keeps other parameters and fragments as written', () => {
+  const cases = [
+    ['https://e.com/?id=7&utm_source=a&q=a+b%20c#top', 'https://e.com/?id=7&q=a+b%20c#top'],
+    ['https://e.com/?UTM_Source=a&FBCLID=b&ok', 'https://e.com/?ok'],
+    ['https://e.com/?utm%5Fsource=a&x=', 'https://e.com/?x='],
+    ['https://e.com/?tag=1&tag=2&gclid=3', 'https://e.com/?tag=1&tag=2'],
+    ['https://e.com/?next=https%3A%2F%2Ff.com%2F%3Futm_source%3Da', 'https://e.com/?next=https%3A%2F%2Ff.com%2F%3Futm_source%3Da'],
+    ['//e.com/a?fbclid=1#x?utm_source=2', '//e.com/a#x?utm_source=2'],
+    ['https://e.com/#/route?utm_source=a', 'https://e.com/#/route?utm_source=a'],
+  ]
+  for (const [input, expected] of cases) assert.equal(stripTrackingParams(input), expected, input)
+})
+
+test('stripTrackingParams leaves clean, similar-looking and non-web values alone', () => {
+  for (const value of [
+    'https://e.com', 'https://e.com/?', 'https://e.com/?utm=1&myfbclid=2&gclid_x=3',
+    'https://e.com/?%E0%A4%A=1', 'mailto:a@e.com?subject=utm_source', 'tel:+901234', '', null, undefined,
+  ]) assert.equal(stripTrackingParams(value), value)
+})
+
+test('sanitizeMailHtml strips tracking from anchors and button-style links', () => {
+  withDom(() => {
+    const out = sanitizeMailHtml(
+      '<a href="https://e.com/a?id=1&amp;utm_source=n#s">a</a>'
+      + '<div data-url="https://e.com/b?mc_eid=2">b</div>'
+      + '<button onclick="location.href=\'https://e.com/c?fbclid=3\'">c</button>')
+    const doc = new DOMParser().parseFromString(out, 'text/html')
+    assert.deepEqual(
+      Array.from(doc.querySelectorAll('[data-external-href]'), (el) => el.getAttribute('data-external-href')),
+      ['https://e.com/a?id=1#s', 'https://e.com/b', 'https://e.com/c'])
+  })
+})
+
+test('openExternalUrl opens the cleaned address', async () => {
+  const oldWindow = global.window
+  const opened = []
+  global.window = { open: (url) => opened.push(url) }
+  try {
+    await openExternalUrl('www.example.com/?v=1&utm_medium=mail')
+    assert.deepEqual(opened, ['https://www.example.com/?v=1'])
+  } finally {
+    if (oldWindow === undefined) delete global.window
+    else global.window = oldWindow
+  }
 })

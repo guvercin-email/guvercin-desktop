@@ -78,7 +78,11 @@ pub fn reconcile_orphan(local: LocalState, in_scope: bool) -> OrphanAction {
     if local.deleted {
         // An out-of-scope remote item may still exist. Keep its tombstone
         // until the sync can verify the deletion.
-        return if local.has_remote_id && !in_scope { OrphanAction::Noop } else { OrphanAction::DropLocal };
+        return if local.has_remote_id && !in_scope {
+            OrphanAction::Noop
+        } else {
+            OrphanAction::DropLocal
+        };
     }
     if !local.has_remote_id {
         // Locally created — push it regardless of window.
@@ -99,76 +103,136 @@ pub fn reconcile_orphan(local: LocalState, in_scope: bool) -> OrphanAction {
 mod tests {
     use super::*;
 
-    fn st(dirty: bool, deleted: bool, has_remote_id: bool, remote_ms: i64, local_ms: i64) -> LocalState {
-        LocalState { dirty, deleted, has_remote_id, remote_updated_ms: remote_ms, local_updated_ms: local_ms }
+    fn st(
+        dirty: bool,
+        deleted: bool,
+        has_remote_id: bool,
+        remote_ms: i64,
+        local_ms: i64,
+    ) -> LocalState {
+        LocalState {
+            dirty,
+            deleted,
+            has_remote_id,
+            remote_updated_ms: remote_ms,
+            local_updated_ms: local_ms,
+        }
     }
 
     #[test]
     fn matched_clean_unchanged_is_noop() {
-        assert_eq!(reconcile_matched(st(false, false, true, 100, 100), 100), MatchAction::Noop);
+        assert_eq!(
+            reconcile_matched(st(false, false, true, 100, 100), 100),
+            MatchAction::Noop
+        );
     }
 
     #[test]
     fn matched_remote_newer_pulls() {
-        assert_eq!(reconcile_matched(st(false, false, true, 100, 100), 200), MatchAction::PullOverwrite);
+        assert_eq!(
+            reconcile_matched(st(false, false, true, 100, 100), 200),
+            MatchAction::PullOverwrite
+        );
     }
 
     #[test]
     fn matched_local_dirty_pushes_when_local_newer() {
         // dirty, remote unchanged since last sync → push local.
-        assert_eq!(reconcile_matched(st(true, false, true, 100, 300), 100), MatchAction::UpdateRemote);
+        assert_eq!(
+            reconcile_matched(st(true, false, true, 100, 300), 100),
+            MatchAction::UpdateRemote
+        );
     }
 
     #[test]
     fn matched_conflict_remote_wins_when_remote_newer() {
         // Both changed; remote timestamp beats local edit time → remote wins.
-        assert_eq!(reconcile_matched(st(true, false, true, 100, 250), 300), MatchAction::PullOverwrite);
+        assert_eq!(
+            reconcile_matched(st(true, false, true, 100, 250), 300),
+            MatchAction::PullOverwrite
+        );
     }
 
     #[test]
     fn matched_conflict_local_wins_when_local_newer() {
-        assert_eq!(reconcile_matched(st(true, false, true, 100, 400), 300), MatchAction::UpdateRemote);
+        assert_eq!(
+            reconcile_matched(st(true, false, true, 100, 400), 300),
+            MatchAction::UpdateRemote
+        );
     }
 
     #[test]
     fn matched_tombstone_deletes_remote() {
-        assert_eq!(reconcile_matched(st(false, true, true, 100, 100), 999), MatchAction::DeleteRemote);
+        assert_eq!(
+            reconcile_matched(st(false, true, true, 100, 100), 999),
+            MatchAction::DeleteRemote
+        );
         // Deleted takes priority even if dirty.
-        assert_eq!(reconcile_matched(st(true, true, true, 100, 100), 999), MatchAction::DeleteRemote);
+        assert_eq!(
+            reconcile_matched(st(true, true, true, 100, 100), 999),
+            MatchAction::DeleteRemote
+        );
     }
 
     #[test]
     fn orphan_local_created_pushes() {
-        assert_eq!(reconcile_orphan(st(true, false, false, 0, 100), true), OrphanAction::CreateRemote);
+        assert_eq!(
+            reconcile_orphan(st(true, false, false, 0, 100), true),
+            OrphanAction::CreateRemote
+        );
         // Even out of scope, a never-pushed local item should be created.
-        assert_eq!(reconcile_orphan(st(true, false, false, 0, 100), false), OrphanAction::CreateRemote);
+        assert_eq!(
+            reconcile_orphan(st(true, false, false, 0, 100), false),
+            OrphanAction::CreateRemote
+        );
     }
 
     #[test]
     fn orphan_tombstone_drops() {
-        assert_eq!(reconcile_orphan(st(false, true, true, 100, 100), true), OrphanAction::DropLocal);
-        assert_eq!(reconcile_orphan(st(false, true, false, 0, 100), true), OrphanAction::DropLocal);
+        assert_eq!(
+            reconcile_orphan(st(false, true, true, 100, 100), true),
+            OrphanAction::DropLocal
+        );
+        assert_eq!(
+            reconcile_orphan(st(false, true, false, 0, 100), true),
+            OrphanAction::DropLocal
+        );
     }
 
     #[test]
     fn orphan_out_of_scope_preserves_a_remote_tombstone() {
-        assert_eq!(reconcile_orphan(st(true, true, true, 100, 200), false), OrphanAction::Noop);
-        assert_eq!(reconcile_orphan(st(true, true, false, 0, 200), false), OrphanAction::DropLocal);
+        assert_eq!(
+            reconcile_orphan(st(true, true, true, 100, 200), false),
+            OrphanAction::Noop
+        );
+        assert_eq!(
+            reconcile_orphan(st(true, true, false, 0, 200), false),
+            OrphanAction::DropLocal
+        );
     }
 
     #[test]
     fn orphan_remote_deleted_clean_drops_local() {
-        assert_eq!(reconcile_orphan(st(false, false, true, 100, 100), true), OrphanAction::DeleteLocal);
+        assert_eq!(
+            reconcile_orphan(st(false, false, true, 100, 100), true),
+            OrphanAction::DeleteLocal
+        );
     }
 
     #[test]
     fn orphan_remote_deleted_but_local_dirty_recreates() {
-        assert_eq!(reconcile_orphan(st(true, false, true, 100, 200), true), OrphanAction::RecreateRemote);
+        assert_eq!(
+            reconcile_orphan(st(true, false, true, 100, 200), true),
+            OrphanAction::RecreateRemote
+        );
     }
 
     #[test]
     fn orphan_out_of_scope_is_left_alone() {
         // A synced, clean row outside the fetch window must never be deleted.
-        assert_eq!(reconcile_orphan(st(false, false, true, 100, 100), false), OrphanAction::Noop);
+        assert_eq!(
+            reconcile_orphan(st(false, false, true, 100, 100), false),
+            OrphanAction::Noop
+        );
     }
 }

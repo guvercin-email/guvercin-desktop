@@ -1,6 +1,10 @@
 import { lazy, Suspense, useEffect, useState } from 'react'
 import { Routes, Route, Navigate, useLocation, useNavigate } from 'react-router-dom'
-import { apiUrl, apiReady } from './utils/api'
+import { apiFetch, apiReady } from './utils/api'
+import { invoke } from '@tauri-apps/api/core'
+import LoginPage from './pages/LoginPage.jsx'
+import OfflineSetupPage from './pages/OfflineSetupPage.jsx'
+import NotAuthPage from './pages/NotAuthPage.jsx'
 import DashboardPage from './pages/DashboardPage.jsx'
 import AccountSelectionPage from './pages/AccountSelectionPage.jsx'
 
@@ -19,10 +23,6 @@ import { initEmlInbox } from './utils/emlInbox.js'
 import { initAttachmentInbox } from './utils/attachmentInbox.js'
 import { initNotifications } from './utils/notifications.js'
 import { applyMailSyncInterval, getGeneralSettings } from './utils/generalSettings.js'
-// Sign-in and setup screens are only seen until an account exists.
-const LoginPage = lazy(() => import('./pages/LoginPage.jsx'))
-const OfflineSetupPage = lazy(() => import('./pages/OfflineSetupPage.jsx'))
-const NotAuthPage = lazy(() => import('./pages/NotAuthPage.jsx'))
 const ThemePage = lazy(() => import('./pages/ThemePage.jsx'))
 const SettingsPage = lazy(() => import('./pages/SettingsPage.jsx'))
 const AccountSettingsPage = lazy(() => import('./pages/AccountSettingsPage.jsx'))
@@ -76,8 +76,8 @@ function App() {
         const { getCurrentWebviewWindow } = await import('@tauri-apps/api/webviewWindow')
         const label = getCurrentWebviewWindow().label
         if (active) setWindowLabel(label)
-      } catch {
-        
+      } catch (err) {
+        console.debug('[App] Could not detect Tauri window label:', err)
       }
     }
     detectWindowLabel()
@@ -161,78 +161,120 @@ function App() {
 
 export default App
 
+const STARTUP_RETRY_DELAYS = [2000, 4000, 8000, 16000]
+
 function StartupRouter() {
   const { t } = useTranslation()
   const navigate = useNavigate()
-  const [error, setError] = useState(null)
+  const [failure, setFailure] = useState(null)
+  const [actionError, setActionError] = useState(null)
+  const [retryCycle, setRetryCycle] = useState(0)
+  const isDesktop = Boolean(window.__TAURI_INTERNALS__)
 
   useEffect(() => {
     let active = true
+    let request
     let retryTimer
+    let attempts = 0
 
     const fetchAccounts = async () => {
+      const startupError = await apiReady
       if (!active) return
-      try {
-        setError(null)
+      if (startupError) {
+        setFailure({ detail: startupError.message, canRestart: true })
+        return
+      }
 
-        await apiReady
-        await applyMailSyncInterval(getGeneralSettings().autoSyncInterval).catch(() => {})
-        const response = await fetch(apiUrl('/api/auth/accounts'))
+      const attempt = new AbortController()
+      request = attempt
+      const timeout = setTimeout(() => attempt.abort(), 10000)
+      try {
+        const response = await apiFetch('/api/auth/accounts', {
+          signal: attempt.signal,
+        })
         if (!response.ok) {
-          throw new Error('Failed to load accounts')
+          const detail = await response.json().catch(() => null)
+          throw new Error(detail?.message || detail?.error || `HTTP ${response.status} ${response.statusText}`.trim())
         }
         const data = await response.json()
         if (!active) return
 
+        applyMailSyncInterval(getGeneralSettings().autoSyncInterval).catch((error) => {
+          console.warn('[App] Failed to apply mail sync interval:', error)
+        })
         const accounts = Array.isArray(data.accounts) ? data.accounts : []
         if (accounts.length === 0) {
           navigate('/login', { replace: true })
         } else if (accounts.length === 1) {
-          // Only one registered account: there is nothing to choose, so sign in
-          // with it directly instead of showing the selection screen.
           hydrateAccountSession(accounts[0])
           navigate('/dashboard', { replace: true })
         } else {
-          // Always go to account selection first.
-          // This satisfies the user's request: "don't ask password on app start, ask when entering account".
           navigate('/account-select', { replace: true })
         }
-      } catch {
+      } catch (error) {
         if (!active) return
-
-        setError(t('Unable to load accounts. Retrying...'))
-        retryTimer = setTimeout(fetchAccounts, 2000)
+        const delay = STARTUP_RETRY_DELAYS[attempts++]
+        setFailure({ detail: error?.message || String(error), timedOut: attempt.signal.aborted, delay })
+        if (delay) retryTimer = setTimeout(fetchAccounts, delay)
+      } finally {
+        clearTimeout(timeout)
       }
     }
 
-    fetchAccounts()
+    void fetchAccounts()
     return () => {
       active = false
-      if (retryTimer) clearTimeout(retryTimer)
+      request?.abort()
+      clearTimeout(retryTimer)
     }
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
+  }, [navigate, retryCycle])
 
+  const retry = async () => {
+    setActionError(null)
+    if (failure.canRestart) {
+      try {
+        await invoke('restart_after_startup_failure')
+      } catch (error) {
+        setActionError(String(error))
+      }
+    } else {
+      setFailure(null)
+      setRetryCycle((cycle) => cycle + 1)
+    }
+  }
 
-  if (error) {
-    return (
-      <div className="startup-router">
-        <p>{error}</p>
-        <div className="startup-router__actions">
-          <button type="button" onClick={() => window.location.reload()}>
-            {t('Try again')}
-          </button>
-          <button type="button" onClick={() => navigate('/login', { replace: true })}>
-            {t('Back to Login')}
-          </button>
-        </div>
-      </div>
-    )
+  const openLogs = async () => {
+    setActionError(null)
+    try {
+      await invoke('open_startup_logs')
+    } catch (error) {
+      setActionError(String(error))
+    }
   }
 
   return (
     <div className="startup-router">
-      <p>{t('Checking registered accounts...')}</p>
+      {failure ? (
+        <>
+          <div role="status">
+            <p>{t('Could not load registered accounts.')}</p>
+            <p className="startup-router__detail">{t('Error: {{detail}}', { detail: failure.timedOut ? t('The local backend did not respond in time.') : t(failure.detail) })}</p>
+            {failure.delay && <p>{t('Retrying in {{seconds}} seconds.', { seconds: failure.delay / 1000 })}</p>}
+          </div>
+          {actionError && <p role="alert" className="startup-router__detail">{actionError}</p>}
+          <div className="startup-router__actions">
+            <button type="button" onClick={retry}>
+              {failure.canRestart ? t('Restart guvercin') : t('Try again')}
+            </button>
+            {isDesktop && <button type="button" onClick={openLogs}>{t('Open log folder')}</button>}
+            {!failure.canRestart && (
+              <button type="button" onClick={() => navigate('/login', { replace: true })}>
+                {t('Back to Login')}
+              </button>
+            )}
+          </div>
+        </>
+      ) : <p role="status">{t('Checking registered accounts...')}</p>}
     </div>
   )
 }

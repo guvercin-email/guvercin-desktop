@@ -9,10 +9,11 @@
     "build": "vite build",
     "build:demo": "vite build --mode demo --outDir dist-demo",
     "lint": "eslint .",
-    "test": "node --test src/utils/*.test.js",
+    "test": "node --test src/utils/*.test.js src/components/*.test.js",
     "preview": "vite preview",
     "app:dev": "tauri dev",
-    "app:build": "tauri build"
+    "app:build": "tauri build",
+    "check:translations": "node scripts/check-translations.mjs"
   },
   "engines": {
     "node": "^20.19.0 || ^22.12.0 || >=24"

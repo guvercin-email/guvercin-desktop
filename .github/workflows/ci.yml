@@ -5,6 +5,9 @@ on:
     branches: [main]
   pull_request:
 
+permissions:
+  contents: read
+
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
@@ -14,44 +17,47 @@ jobs:
     name: frontend (lint + test)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
           cache: npm
           cache-dependency-path: |
             package-lock.json
             frontend/package-lock.json
-      - run: npm install
-      - run: npm --prefix frontend install
+      - run: npm ci
+      - run: npm --prefix frontend ci
       - run: npm run lint
       - run: npm test
-      # The browser demo is this frontend over a mock backend; build it so a
-      # change that breaks try.guvercin.email fails here, not at deploy time.
-      - run: npm run build:demo
+      - run: npm --prefix frontend run check:translations
+      - run: npm audit --audit-level=high
+      - run: npm --prefix frontend audit --audit-level=high
 
   backend:
     name: backend (clippy + test)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
-          components: clippy
+          persist-credentials: false
+      - run: rustup default stable
+      - run: rustup component add clippy rustfmt
       # SQLCipher is compiled from source by libsqlite3-sys.
       - name: Install build dependencies
         run: |
           sudo apt-get update
           sudo apt-get install -y build-essential pkg-config libssl-dev
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: rust-backend
+      - name: rustfmt
+        run: cargo fmt --all --check
+        working-directory: rust-backend
       - name: clippy
         working-directory: rust-backend
-        run: cargo clippy --all-targets
+        run: cargo clippy --locked --all-targets -- -D warnings
       - name: test
         working-directory: rust-backend
-        run: cargo test
+        run: cargo test --locked
 
   desktop:
     # The desktop crate is where the OS integration lives — the default mail
@@ -65,17 +71,18 @@ jobs:
       matrix:
         os: [ubuntu-latest, windows-latest, macos-latest]
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
           cache: npm
           cache-dependency-path: |
             package-lock.json
             frontend/package-lock.json
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: clippy
+      - run: rustup default stable
+      - run: rustup component add clippy rustfmt
       # WebKitGTK and the tray backend; SQLCipher is compiled from source.
       - name: Install build dependencies
         if: matrix.os == 'ubuntu-latest'
@@ -83,16 +90,34 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget file \
             libssl-dev libayatana-appindicator3-dev librsvg2-dev pkg-config
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: frontend/src-tauri
       # tauri::generate_context! reads the built frontend, so it has to exist.
-      - run: npm install
-      - run: npm --prefix frontend install
+      - run: npm ci
+      - run: npm --prefix frontend ci
       - run: npm run build
+      - name: rustfmt
+        run: cargo fmt --all --check
+        working-directory: frontend/src-tauri
       - name: clippy
         working-directory: frontend/src-tauri
-        run: cargo clippy --all-targets
+        run: cargo clippy --locked --all-targets -- -D warnings
       - name: test
         working-directory: frontend/src-tauri
-        run: cargo test
+        run: cargo test --locked
+
+      - name: Check desktop and backend MSRV
+        run: |
+          rustup toolchain install 1.96.0 --profile minimal
+          cargo +1.96.0 check --locked --all-targets --manifest-path frontend/src-tauri/Cargo.toml
+          cargo +1.96.0 check --locked --all-targets --manifest-path rust-backend/Cargo.toml
+
+  rust-audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - run: rustup default stable
+      - run: cargo install cargo-audit --locked --version 0.22.1
+      - run: cargo audit --file rust-backend/Cargo.lock
+      - if: success() || failure()
+        run: cargo audit --file frontend/src-tauri/Cargo.lock

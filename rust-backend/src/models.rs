@@ -40,6 +40,8 @@ pub struct AccountSummary {
     pub font: Option<String>,
     pub layout: Option<String>,
     pub ssl_mode: Option<String>,
+    #[serde(default)]
+    pub smtp_ssl_mode: Option<String>,
     pub mailbox_order: Option<String>,
     pub label_order: Option<String>,
     pub mailbox_count_display: Option<String>,
@@ -72,6 +74,9 @@ pub struct SetupAccountForm {
     pub skip_auth: Option<String>,
     #[serde(rename = "SSL_MODE")]
     pub ssl_mode: Option<String>,
+    #[serde(rename = "SMTP_SSL_MODE", default)]
+    #[allow(dead_code)]
+    pub smtp_ssl_mode: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -154,6 +159,8 @@ pub struct FinalizeAccountData {
     pub smtp_port: Option<i64>,
     pub password: Option<String>,
     pub ssl_mode: Option<String>,
+    #[serde(default)]
+    pub smtp_ssl_mode: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -199,6 +206,8 @@ pub struct UpdateAccountSettingsBody {
     pub smtp_port: Option<i64>,
     pub password: Option<String>,
     pub ssl_mode: Option<String>,
+    #[serde(default)]
+    pub smtp_ssl_mode: Option<String>,
 }
 
 #[derive(Deserialize, Serialize, Clone)]
@@ -214,6 +223,8 @@ pub struct AccountSettingsResponse {
     #[serde(deserialize_with = "resilient_i64", default)]
     pub smtp_port: Option<i64>,
     pub ssl_mode: Option<String>,
+    #[serde(default)]
+    pub smtp_ssl_mode: Option<String>,
     pub font: Option<String>,
     pub layout: Option<String>,
     pub mailbox_order: Option<String>,

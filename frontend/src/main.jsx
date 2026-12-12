@@ -5,6 +5,7 @@ import React from 'react'
 import ReactDOM from 'react-dom/client'
 import { BrowserRouter } from 'react-router-dom'
 import App from './App.jsx'
+import PromptModal from './components/PromptModal.jsx'
 import './index.css'
 import { i18nReady } from './i18n'
 import { installTauriTerminalLogging } from './utils/tauriTerminalLogging.js'
@@ -195,6 +196,7 @@ i18nReady.finally(() => {
           <OfflineSyncProvider>
             <BrowserRouter>
               <App />
+              <PromptModal />
             </BrowserRouter>
           </OfflineSyncProvider>
         </ThemeProvider>

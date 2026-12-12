@@ -44,10 +44,14 @@ export const SHORTCUT_DEFINITIONS = [
   { id: 'archive', category: 'mail', label: 'Archive', defaultKeys: 'E', enabled: true },
   { id: 'mark_spam', category: 'mail', label: 'Mark as spam', defaultKeys: 'Shift+S', enabled: true },
   { id: 'toggle_read', category: 'mail', label: 'Toggle read / unread', defaultKeys: 'Ctrl+U', enabled: true },
+  { id: 'toggle_star', category: 'mail', label: 'Toggle star', defaultKeys: 'S', enabled: true },
+  { id: 'select_all', category: 'mail', label: 'Select all messages', defaultKeys: 'Ctrl+A', enabled: true },
   { id: 'add_label', category: 'mail', label: 'Add label…', defaultKeys: 'L', enabled: false },
   { id: 'print', category: 'mail', label: 'Print message', defaultKeys: 'Ctrl+P', enabled: true },
 
   /* ── Navigation & tabs ────────────────────────────────────────── */
+  { id: 'next_mail', category: 'navigation', label: 'Next message', defaultKeys: 'J', enabled: true },
+  { id: 'prev_mail', category: 'navigation', label: 'Previous message', defaultKeys: 'K', enabled: true },
   { id: 'search', category: 'navigation', label: 'Search mail', defaultKeys: 'Ctrl+F', enabled: true },
   { id: 'advanced_search', category: 'navigation', label: 'Advanced search', defaultKeys: 'Ctrl+Shift+K', enabled: false },
   { id: 'refresh', category: 'navigation', label: 'Refresh / sync', defaultKeys: 'F5', enabled: true },
@@ -217,6 +221,7 @@ export function getActiveComboMap() {
   for (const s of getShortcuts()) {
     if (s.enabled && s.keys) map[s.keys] = s.id
   }
+  if (isMac && map.Delete === 'delete' && !map.Backspace) map.Backspace = 'delete'
   return map
 }
 

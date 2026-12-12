@@ -1,3 +1,4 @@
+import { apiFetch } from '../utils/api.js'
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { canPreviewOffice, readOfficePreview } from '../utils/officePreview.js'
@@ -9,7 +10,7 @@ async function attachmentBytes(base64, href, signal) {
         if (base64.length > Math.ceil(MAX_BYTES / 3) * 4) throw new Error('Attachment is too large')
         return Uint8Array.from(atob(base64), (value) => value.charCodeAt(0))
     }
-    const response = await fetch(href, { signal })
+    const response = await apiFetch(href, { signal })
     if (!response.ok || Number(response.headers.get('content-length')) > MAX_BYTES) throw new Error('Attachment unavailable')
     const reader = response.body.getReader()
     const chunks = []
@@ -23,7 +24,7 @@ async function attachmentBytes(base64, href, signal) {
             chunks.push(value)
         }
     } finally {
-        await reader.cancel().catch(() => {})
+        await reader.cancel().catch((err) => console.debug('[OfficeAttachmentPreview] Reader cancel failed:', err))
     }
     const bytes = new Uint8Array(size)
     let offset = 0

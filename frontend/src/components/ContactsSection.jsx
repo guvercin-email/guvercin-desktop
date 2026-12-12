@@ -1,3 +1,4 @@
+import { confirmDialog } from '../utils/dialog.js'
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { requestNewCompose } from '../utils/mailtoInbox.js'
@@ -186,9 +187,9 @@ export default function ContactsSection({ accountId, toolbarStyle = 'icon_text_s
       setCarddavAvailable(!!carddav.available)
       if (chosen) return
       if (access.gmail && access.granted) {
-        setContactsBackend(accountId, 'google').catch(() => {}); setBackend('google')
+        setContactsBackend(accountId, 'google').catch((err) => console.warn('[ContactsSection] Backend preference update failed:', err)); setBackend('google')
       } else if (carddav.available) {
-        setContactsBackend(accountId, 'carddav').catch(() => {}); setBackend('carddav')
+        setContactsBackend(accountId, 'carddav').catch((err) => console.warn('[ContactsSection] Backend preference update failed:', err)); setBackend('carddav')
       }
     })()
     return () => { alive = false }
@@ -203,7 +204,7 @@ export default function ContactsSection({ accountId, toolbarStyle = 'icon_text_s
   useEffect(() => { refreshAllRef.current = refreshAll }, [refreshAll])
   useEffect(() => {
     if (!accountId) return undefined
-    const id = setInterval(() => { refreshAllRef.current({ silent: true }) }, 5000)
+    const id = setInterval(() => { if (!document.hidden) refreshAllRef.current({ silent: true }) }, 30000)
     return () => clearInterval(id)
   }, [accountId])
 
@@ -281,7 +282,7 @@ export default function ContactsSection({ accountId, toolbarStyle = 'icon_text_s
   const handleDelete = useCallback(async (rec) => {
     const target = rec || selected
     if (!target) return
-    if (!window.confirm(t('Delete this contact?'))) return
+    if (!await confirmDialog(t('Delete this contact?'))) return
     try {
       await deleteContact(accountId, target.id)
       if (selectedId === target.id) { setSelectedId(null); setMode('view') }
@@ -362,7 +363,7 @@ export default function ContactsSection({ accountId, toolbarStyle = 'icon_text_s
       await googleReconnect(accountId, (p) => {
         if (p === 'pending') pushToast(t('Complete sign-in in your browser, then return here…'), 'info')
       })
-      await setContactsBackend(accountId, 'google').catch(() => {})
+      await setContactsBackend(accountId, 'google').catch((err) => console.warn('[ContactsSection] Backend preference update failed:', err))
       setBackend('google'); setGoogleGranted(true); setGoogleGmail(true)
       setCloudOpen(false)
       pushToast(t('Connected to Google Contacts.'), 'info')
@@ -377,7 +378,7 @@ export default function ContactsSection({ accountId, toolbarStyle = 'icon_text_s
   const chooseCarddav = useCallback(() => { setCloudOpen(false); setCarddavOpen(true) }, [])
 
   const chooseLocal = useCallback(async () => {
-    await setContactsBackend(accountId, 'local').catch(() => {})
+    await setContactsBackend(accountId, 'local').catch((err) => console.warn('[ContactsSection] Backend preference update failed:', err))
     setBackend('local'); setCloudOpen(false)
     pushToast(t('Contacts will stay on this device only.'), 'info')
   }, [accountId, pushToast, t])
@@ -395,7 +396,7 @@ export default function ContactsSection({ accountId, toolbarStyle = 'icon_text_s
   useEffect(() => {
     if (!syncEnabled || !networkOnline) return undefined
     runSyncRef.current()
-    const id = setInterval(() => runSyncRef.current(), 30000)
+    const id = setInterval(() => { if (!document.hidden) runSyncRef.current() }, 30000)
     return () => clearInterval(id)
   }, [syncEnabled, networkOnline])
 
@@ -471,7 +472,7 @@ export default function ContactsSection({ accountId, toolbarStyle = 'icon_text_s
   }, [accountId, refreshAll, pushToast])
 
   const handleDeleteList = useCallback(async (list) => {
-    if (!window.confirm(t('Delete the list “{{name}}”? Contacts stay, only the list is removed.', { name: list.name }))) return
+    if (!await confirmDialog(t('Delete the list “{{name}}”? Contacts stay, only the list is removed.', { name: list.name }))) return
     try {
       await deleteList(accountId, list.list_id)
       if (activeList === list.list_id) setActiveList(null)
@@ -706,11 +707,11 @@ export default function ContactsSection({ accountId, toolbarStyle = 'icon_text_s
           onChanged={async (available) => {
             setCarddavAvailable(available)
             if (available) {
-              await setContactsBackend(accountId, 'carddav').catch(() => {})
+              await setContactsBackend(accountId, 'carddav').catch((err) => console.warn('[ContactsSection] Backend preference update failed:', err))
               setBackend('carddav')
               setTimeout(() => runSyncRef.current(), 100)
             } else if (backend === 'carddav') {
-              await setContactsBackend(accountId, '').catch(() => {})
+              await setContactsBackend(accountId, '').catch((err) => console.warn('[ContactsSection] Backend preference update failed:', err))
               setBackend('')
             }
           }}

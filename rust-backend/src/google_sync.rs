@@ -23,7 +23,10 @@ use serde_json::{json, Value};
 use sqlx::{Row, SqlitePool};
 
 use crate::{
-    calendar_routes as cal, contacts_routes as con, db, db::AppState, error::AppError, oauth,
+    calendar_routes as cal, contacts_routes as con, db,
+    db::AppState,
+    error::AppError,
+    oauth,
     sync_reconcile::{reconcile_matched, reconcile_orphan, LocalState, MatchAction, OrphanAction},
     todo_routes as todo,
 };
@@ -80,7 +83,8 @@ async fn google_pages<T: DeserializeOwned>(
 ) -> Result<Vec<T>, AppError> {
     let mut base = Url::parse(endpoint)
         .map_err(|error| AppError::BadRequest(format!("Invalid Google endpoint: {error}")))?;
-    base.query_pairs_mut().extend_pairs(parameters.iter().copied());
+    base.query_pairs_mut()
+        .extend_pairs(parameters.iter().copied());
     let mut page_token: Option<String> = None;
     let mut items = Vec::new();
     for _ in 0..page_limit {
@@ -192,15 +196,20 @@ fn minus_one_day(date: &str) -> String {
 }
 
 fn v_str(v: &Value, key: &str) -> String {
-    v.get(key).and_then(|x| x.as_str()).unwrap_or("").to_string()
+    v.get(key)
+        .and_then(|x| x.as_str())
+        .unwrap_or("")
+        .to_string()
 }
 
 async fn set_remote_id(pool: &SqlitePool, table: &str, id_col: &str, id: i64, remote_id: &str) {
-    let _ = sqlx::query(&format!("UPDATE {table} SET remote_id = ? WHERE {id_col} = ?"))
-        .bind(remote_id)
-        .bind(id)
-        .execute(pool)
-        .await;
+    let _ = sqlx::query(&format!(
+        "UPDATE {table} SET remote_id = ? WHERE {id_col} = ?"
+    ))
+    .bind(remote_id)
+    .bind(id)
+    .execute(pool)
+    .await;
 }
 
 // ─────────────────────────── status ───────────────────────────
@@ -246,7 +255,9 @@ async fn service_access(
     let is_gmail = provider.as_deref() == Some(oauth::PROVIDER_GMAIL);
     let configured = oauth::is_configured();
     if !is_gmail || !configured {
-        return Ok(Json(json!({ "gmail": is_gmail, "configured": configured, "granted": false })));
+        return Ok(Json(
+            json!({ "gmail": is_gmail, "configured": configured, "granted": false }),
+        ));
     }
     // Best-effort: any failure (no token, revoked scope, transient) ⇒ not granted.
     let granted = match oauth::access_token_for_account(&general, account_id).await {
@@ -256,14 +267,21 @@ async fn service_access(
         }
         Err(_) => false,
     };
-    Ok(Json(json!({ "gmail": true, "configured": true, "granted": granted })))
+    Ok(Json(
+        json!({ "gmail": true, "configured": true, "granted": granted }),
+    ))
 }
 
 pub async fn calendar_access(
     State(state): State<Arc<AppState>>,
     Path(account_id): Path<i64>,
 ) -> Result<Json<Value>, AppError> {
-    service_access(&state, account_id, &format!("{CAL_LIST_URL}?maxResults=1&fields=kind")).await
+    service_access(
+        &state,
+        account_id,
+        &format!("{CAL_LIST_URL}?maxResults=1&fields=kind"),
+    )
+    .await
 }
 
 pub async fn contacts_access(
@@ -385,9 +403,17 @@ fn map_event(g: &GEvent, calendar_id: i64) -> Option<cal::EventCard> {
         };
     } else {
         card.end = end_iso.unwrap_or_else(|| card.start.clone());
-        card.time_zone = start.time_zone.clone().filter(|zone| !zone.is_empty()).unwrap_or_else(|| "UTC".into());
+        card.time_zone = start
+            .time_zone
+            .clone()
+            .filter(|zone| !zone.is_empty())
+            .unwrap_or_else(|| "UTC".into());
         if let Some(end) = &g.end {
-            card.end_time_zone = end.time_zone.clone().filter(|zone| !zone.is_empty()).unwrap_or_else(|| "UTC".into());
+            card.end_time_zone = end
+                .time_zone
+                .clone()
+                .filter(|zone| !zone.is_empty())
+                .unwrap_or_else(|| "UTC".into());
         }
     }
     card.status = match g.status.as_deref() {
@@ -427,7 +453,11 @@ fn event_to_google(card: &cal::EventCard) -> Value {
     });
     if card.all_day {
         let start = card.start.get(0..10).unwrap_or(&card.start).to_string();
-        let end_inclusive = if card.end.trim().is_empty() { start.clone() } else { card.end.get(0..10).unwrap_or(&card.end).to_string() };
+        let end_inclusive = if card.end.trim().is_empty() {
+            start.clone()
+        } else {
+            card.end.get(0..10).unwrap_or(&card.end).to_string()
+        };
         obj["start"] = json!({ "date": start });
         obj["end"] = json!({ "date": plus_one_day_date(&end_inclusive) });
     } else {
@@ -435,12 +465,24 @@ fn event_to_google(card: &cal::EventCard) -> Value {
             if zone.is_empty() {
                 json!({ "dateTime": local_rfc3339(wall) })
             } else {
-                let wall = if wall.len() == 16 { format!("{wall}:00") } else { wall.to_owned() };
+                let wall = if wall.len() == 16 {
+                    format!("{wall}:00")
+                } else {
+                    wall.to_owned()
+                };
                 json!({ "dateTime": wall, "timeZone": zone })
             }
         };
-        let end = if card.end.trim().is_empty() { &card.start } else { &card.end };
-        let end_zone = if card.end_time_zone.is_empty() { &card.time_zone } else { &card.end_time_zone };
+        let end = if card.end.trim().is_empty() {
+            &card.start
+        } else {
+            &card.end
+        };
+        let end_zone = if card.end_time_zone.is_empty() {
+            &card.time_zone
+        } else {
+            &card.end_time_zone
+        };
         obj["start"] = as_google_time(&card.start, &card.time_zone);
         obj["end"] = as_google_time(end, end_zone);
     }
@@ -466,7 +508,7 @@ struct LocalRow {
     etag: Option<String>,
     state: LocalState,
     card_json: String,
-    aux: i64, // events: calendar_id ; tasks: list_id ; contacts: unused
+    aux: i64,      // events: calendar_id ; tasks: list_id ; contacts: unused
     scope_ms: i64, // events: start_ms ; others: 0
     recurs: bool,
 }
@@ -477,8 +519,16 @@ fn parse_state(row: &sqlx::sqlite::SqliteRow) -> LocalState {
         dirty: row.try_get::<i64, _>("dirty").unwrap_or(0) != 0,
         deleted: row.try_get::<i64, _>("deleted").unwrap_or(0) != 0,
         has_remote_id: remote_id.as_deref().map(|s| !s.is_empty()).unwrap_or(false),
-        remote_updated_ms: row.try_get::<Option<i64>, _>("remote_updated_ms").ok().flatten().unwrap_or(0),
-        local_updated_ms: row.try_get::<Option<i64>, _>("local_updated_ms").ok().flatten().unwrap_or(0),
+        remote_updated_ms: row
+            .try_get::<Option<i64>, _>("remote_updated_ms")
+            .ok()
+            .flatten()
+            .unwrap_or(0),
+        local_updated_ms: row
+            .try_get::<Option<i64>, _>("local_updated_ms")
+            .ok()
+            .flatten()
+            .unwrap_or(0),
     }
 }
 
@@ -528,44 +578,64 @@ async fn sync_event_occurrences(
     token: &str,
     pool: &SqlitePool,
     local_id: i64,
-    gcal: &str,
-    event_id: &str,
+    remote_series: (&str, &str),
     master: &cal::EventCard,
     remote: &[GEvent],
 ) -> Result<usize, AppError> {
     if !master.recurrence.is_active() {
         return Ok(0);
     }
-    let changes: Vec<_> = remote.iter().filter_map(|instance| {
-        let original = original_occurrence_key(instance.original_start_time.as_ref()?, master)?;
-        let override_card = if instance.status.as_deref() == Some("cancelled") {
-            None
-        } else {
-            Some(map_event(instance, master.calendar_id.unwrap_or_default())?)
-        };
-        cal::OccurrenceChange::from_remote(master, original, override_card)
-    }).collect();
+    let (gcal, event_id) = remote_series;
+    let changes: Vec<_> = remote
+        .iter()
+        .filter_map(|instance| {
+            let original = original_occurrence_key(instance.original_start_time.as_ref()?, master)?;
+            let override_card = if instance.status.as_deref() == Some("cancelled") {
+                None
+            } else {
+                Some(map_event(instance, master.calendar_id.unwrap_or_default())?)
+            };
+            cal::OccurrenceChange::from_remote(master, original, override_card)
+        })
+        .collect();
     cal::receive_occurrences(pool, local_id, &changes, false).await?;
     let edits = cal::occurrence_changes(pool, local_id, master).await?;
     let mut count = 0;
     for change in edits.iter().filter(|change| change.revision != 0) {
-        let mut target = remote.iter().find(|event| event.original_start_time.as_ref()
-            .and_then(|original| original_occurrence_key(original, master)) == Some(change.occurrence_start));
+        let mut target = remote.iter().find(|event| {
+            event
+                .original_start_time
+                .as_ref()
+                .and_then(|original| original_occurrence_key(original, master))
+                == Some(change.occurrence_start)
+        });
         let mut instances = Vec::new();
         if target.is_none() {
-            let mut url = Url::parse(&events_url(gcal, Some(event_id))).expect("Google events URL is valid");
-            url.path_segments_mut().expect("Google events URL is hierarchical").push("instances");
+            let mut url =
+                Url::parse(&events_url(gcal, Some(event_id))).expect("Google events URL is valid");
+            url.path_segments_mut()
+                .expect("Google events URL is hierarchical")
+                .push("instances");
             let original = chrono::DateTime::from_timestamp_millis(change.occurrence_start)
                 .ok_or_else(|| AppError::BadRequest("Invalid occurrence date".into()))?;
             let from = (original - Duration::days(2)).to_rfc3339();
             let to = (original + Duration::days(2)).to_rfc3339();
-            let mut query = vec![("timeMin", from.as_str()), ("timeMax", to.as_str()), ("showDeleted", "true")];
+            let mut query = vec![
+                ("timeMin", from.as_str()),
+                ("timeMax", to.as_str()),
+                ("showDeleted", "true"),
+            ];
             if !master.time_zone.is_empty() {
                 query.push(("timeZone", master.time_zone.as_str()));
             }
             instances.extend(google_pages::<GEvent>(http, token, url.as_str(), &query, 10).await?);
-            target = instances.iter().find(|event| event.original_start_time.as_ref()
-                .and_then(|original| original_occurrence_key(original, master)) == Some(change.occurrence_start));
+            target = instances.iter().find(|event| {
+                event
+                    .original_start_time
+                    .as_ref()
+                    .and_then(|original| original_occurrence_key(original, master))
+                    == Some(change.occurrence_start)
+            });
         }
         let Some(instance) = target.filter(|event| !event.id.is_empty()) else {
             // The provider may have changed the series since the edit was made.
@@ -612,9 +682,17 @@ pub async fn sync_calendar(
         if item.access_role.as_deref() == Some("freeBusyReader") {
             continue;
         }
-        let summary = if item.summary.trim().is_empty() { item.id.clone() } else { item.summary.clone() };
-        let color = item.background_color.clone().unwrap_or_else(|| "#246bce".into());
-        let local_cal = cal::ensure_named_calendar(&pool, &format!("{summary} (Google)"), &color).await?;
+        let summary = if item.summary.trim().is_empty() {
+            item.id.clone()
+        } else {
+            item.summary.clone()
+        };
+        let color = item
+            .background_color
+            .clone()
+            .unwrap_or_else(|| "#246bce".into());
+        let local_cal =
+            cal::ensure_named_calendar(&pool, &format!("{summary} (Google)"), &color).await?;
         set_remote_id(&pool, "calendars", "calendar_id", local_cal, &item.id).await;
         gcal_to_local.insert(item.id.clone(), local_cal);
     }
@@ -624,16 +702,25 @@ pub async fn sync_calendar(
     let mut exceptions: HashMap<(String, String), Vec<GEvent>> = HashMap::new();
     for gcal in gcal_to_local.keys() {
         let events = google_pages::<GEvent>(
-            &http, &token, &events_url(gcal, None),
+            &http,
+            &token,
+            &events_url(gcal, None),
             &[
-                ("timeMin", &time_min), ("timeMax", &time_max),
-                ("singleEvents", "false"), ("maxResults", "2500"), ("showDeleted", "true"),
+                ("timeMin", &time_min),
+                ("timeMax", &time_max),
+                ("singleEvents", "false"),
+                ("maxResults", "2500"),
+                ("showDeleted", "true"),
             ],
             20,
-        ).await?;
+        )
+        .await?;
         for event in events {
             if let Some(master) = &event.recurring_event_id {
-                exceptions.entry((gcal.clone(), master.clone())).or_default().push(event);
+                exceptions
+                    .entry((gcal.clone(), master.clone()))
+                    .or_default()
+                    .push(event);
             } else if event.status.as_deref() != Some("cancelled") {
                 remote.push((gcal.clone(), event));
             }
@@ -651,11 +738,23 @@ pub async fn sync_calendar(
         .map(|r| LocalRow {
             id: r.try_get("event_id").unwrap_or_default(),
             remote_id: r.try_get("remote_id").ok().flatten(),
-            uid: r.try_get::<Option<String>, _>("uid").ok().flatten().unwrap_or_default(),
+            uid: r
+                .try_get::<Option<String>, _>("uid")
+                .ok()
+                .flatten()
+                .unwrap_or_default(),
             etag: r.try_get("etag").ok().flatten(),
             state: parse_state(r),
-            card_json: r.try_get::<Option<String>, _>("event_json").ok().flatten().unwrap_or_default(),
-            aux: r.try_get::<Option<i64>, _>("calendar_id").ok().flatten().unwrap_or(0),
+            card_json: r
+                .try_get::<Option<String>, _>("event_json")
+                .ok()
+                .flatten()
+                .unwrap_or_default(),
+            aux: r
+                .try_get::<Option<i64>, _>("calendar_id")
+                .ok()
+                .flatten()
+                .unwrap_or(0),
             scope_ms: r.try_get::<i64, _>("start_ms").unwrap_or(0),
             recurs: r.try_get::<i64, _>("recurs").unwrap_or(0) != 0,
         })
@@ -682,12 +781,25 @@ pub async fn sync_calendar(
     // 4. Reconcile each remote event against local.
     for (gcal, gev) in &remote {
         let local_cal = *gcal_to_local.get(gcal).unwrap_or(&0);
-        let Some(card) = map_event(gev, local_cal) else { continue };
+        let Some(card) = map_event(gev, local_cal) else {
+            continue;
+        };
         let remote_ms = gev.updated.as_deref().map(rfc3339_to_ms).unwrap_or(0);
-        let idx = by_remote.get(&gev.id).or_else(|| by_uid.get(&format!("google-{}", gev.id))).copied();
+        let idx = by_remote
+            .get(&gev.id)
+            .or_else(|| by_uid.get(&format!("google-{}", gev.id)))
+            .copied();
         match idx {
             None => {
-                let local_id = cal::sync_write_event(&pool, None, &card, &gev.id, gev.etag.as_deref(), remote_ms).await?;
+                let local_id = cal::sync_write_event(
+                    &pool,
+                    None,
+                    &card,
+                    &gev.id,
+                    gev.etag.as_deref(),
+                    remote_ms,
+                )
+                .await?;
                 occurrence_parents.push((local_id, gcal.clone(), gev.id.clone(), card));
                 pulled += 1;
             }
@@ -699,17 +811,47 @@ pub async fn sync_calendar(
                         occurrence_parents.push((local.id, gcal.clone(), gev.id.clone(), card));
                     }
                     MatchAction::PullOverwrite => {
-                        cal::sync_write_event(&pool, Some(local.id), &card, &gev.id, gev.etag.as_deref(), remote_ms).await?;
+                        cal::sync_write_event(
+                            &pool,
+                            Some(local.id),
+                            &card,
+                            &gev.id,
+                            gev.etag.as_deref(),
+                            remote_ms,
+                        )
+                        .await?;
                         occurrence_parents.push((local.id, gcal.clone(), gev.id.clone(), card));
                         pulled += 1;
                     }
                     MatchAction::UpdateRemote => {
-                        if let Ok(lcard) = serde_json::from_str::<cal::EventCard>(&local.card_json) {
+                        if let Ok(lcard) = serde_json::from_str::<cal::EventCard>(&local.card_json)
+                        {
                             let body = event_to_google(&lcard);
-                            let resp: Value = google_send(&http, Method::PUT, &events_url(gcal, Some(&gev.id)), &token, Some(&body)).await?;
+                            let resp: Value = google_send(
+                                &http,
+                                Method::PUT,
+                                &events_url(gcal, Some(&gev.id)),
+                                &token,
+                                Some(&body),
+                            )
+                            .await?;
                             let ms = rfc3339_to_ms(&v_str(&resp, "updated"));
-                            cal::sync_mark_pushed(&pool, "events", "event_id", local.id, &gev.id, resp.get("etag").and_then(|x| x.as_str()), ms).await?;
-                            occurrence_parents.push((local.id, gcal.clone(), gev.id.clone(), lcard));
+                            cal::sync_mark_pushed(
+                                &pool,
+                                "events",
+                                "event_id",
+                                local.id,
+                                &gev.id,
+                                resp.get("etag").and_then(|x| x.as_str()),
+                                ms,
+                            )
+                            .await?;
+                            occurrence_parents.push((
+                                local.id,
+                                gcal.clone(),
+                                gev.id.clone(),
+                                lcard,
+                            ));
                             pushed += 1;
                         }
                     }
@@ -731,7 +873,9 @@ pub async fn sync_calendar(
             continue;
         }
         let in_scope = synced_calendars.contains(&local.aux)
-            && !local.recurs && local.scope_ms >= win_from && local.scope_ms < win_to;
+            && !local.recurs
+            && local.scope_ms >= win_from
+            && local.scope_ms < win_to;
         match reconcile_orphan(local.state, in_scope) {
             OrphanAction::Noop => {}
             OrphanAction::DropLocal | OrphanAction::DeleteLocal => {
@@ -741,11 +885,27 @@ pub async fn sync_calendar(
                 if let Ok(lcard) = serde_json::from_str::<cal::EventCard>(&local.card_json) {
                     let gcal = target_gcal(&pool, local.aux).await;
                     let body = event_to_google(&lcard);
-                    let resp: Value = google_send(&http, Method::POST, &events_url(&gcal, None), &token, Some(&body)).await?;
+                    let resp: Value = google_send(
+                        &http,
+                        Method::POST,
+                        &events_url(&gcal, None),
+                        &token,
+                        Some(&body),
+                    )
+                    .await?;
                     let id = v_str(&resp, "id");
                     let ms = rfc3339_to_ms(&v_str(&resp, "updated"));
                     if !id.is_empty() {
-                        cal::sync_mark_pushed(&pool, "events", "event_id", local.id, &id, resp.get("etag").and_then(|x| x.as_str()), ms).await?;
+                        cal::sync_mark_pushed(
+                            &pool,
+                            "events",
+                            "event_id",
+                            local.id,
+                            &id,
+                            resp.get("etag").and_then(|x| x.as_str()),
+                            ms,
+                        )
+                        .await?;
                         occurrence_parents.push((local.id, gcal, id, lcard));
                         pushed += 1;
                     }
@@ -755,10 +915,23 @@ pub async fn sync_calendar(
     }
 
     for (local_id, calendar, event, card) in occurrence_parents {
-        let instances = exceptions.remove(&(calendar.clone(), event.clone())).unwrap_or_default();
-        pushed += sync_event_occurrences(&http, &token, &pool, local_id, &calendar, &event, &card, &instances).await? as i64;
+        let instances = exceptions
+            .remove(&(calendar.clone(), event.clone()))
+            .unwrap_or_default();
+        pushed += sync_event_occurrences(
+            &http,
+            &token,
+            &pool,
+            local_id,
+            (&calendar, &event),
+            &card,
+            &instances,
+        )
+        .await? as i64;
     }
-    Ok(Json(json!({ "pulled": pulled, "pushed": pushed, "deletedRemote": deleted_remote })))
+    Ok(Json(
+        json!({ "pulled": pulled, "pushed": pushed, "deletedRemote": deleted_remote }),
+    ))
 }
 
 #[derive(Deserialize, Serialize)]
@@ -782,21 +955,34 @@ pub struct CalendarGrant {
     role: String,
 }
 
-async fn google_acl_target(state: &Arc<AppState>, account_id: i64, calendar_id: i64) -> Result<(String, String), AppError> {
+async fn google_acl_target(
+    state: &Arc<AppState>,
+    account_id: i64,
+    calendar_id: i64,
+) -> Result<(String, String), AppError> {
     let token = gmail_token(state, account_id).await?;
     let pool = db::get_user_db_pool(state, account_id).await?;
-    let remote: Option<String> = sqlx::query_scalar("SELECT remote_id FROM calendars WHERE calendar_id = ?")
-        .bind(calendar_id).fetch_optional(&pool).await?.flatten();
-    let remote = remote.filter(|id| !id.is_empty() && !id.contains("://"))
+    let remote: Option<String> =
+        sqlx::query_scalar("SELECT remote_id FROM calendars WHERE calendar_id = ?")
+            .bind(calendar_id)
+            .fetch_optional(&pool)
+            .await?
+            .flatten();
+    let remote = remote
+        .filter(|id| !id.is_empty() && !id.contains("://"))
         .ok_or_else(|| AppError::BadRequest("This is not a Google calendar.".into()))?;
     Ok((token, remote))
 }
 
 fn acl_url(calendar: &str, rule: Option<&str>) -> Url {
     let mut url = Url::parse("https://www.googleapis.com").expect("Google API URL is valid");
-    let mut path = url.path_segments_mut().expect("Google API URL is hierarchical");
+    let mut path = url
+        .path_segments_mut()
+        .expect("Google API URL is hierarchical");
     path.extend(["calendar", "v3", "calendars", calendar, "acl"]);
-    if let Some(rule) = rule { path.push(rule); }
+    if let Some(rule) = rule {
+        path.push(rule);
+    }
     drop(path);
     url
 }
@@ -806,7 +992,14 @@ pub async fn list_calendar_access(
     Path((account_id, calendar_id)): Path<(i64, i64)>,
 ) -> Result<Json<Vec<GoogleAclRule>>, AppError> {
     let (token, calendar) = google_acl_target(&state, account_id, calendar_id).await?;
-    let rules = google_pages(&reqwest::Client::new(), &token, acl_url(&calendar, None).as_str(), &[], 10).await?;
+    let rules = google_pages(
+        &reqwest::Client::new(),
+        &token,
+        acl_url(&calendar, None).as_str(),
+        &[],
+        10,
+    )
+    .await?;
     Ok(Json(rules))
 }
 
@@ -816,25 +1009,49 @@ pub async fn grant_calendar_access(
     Json(grant): Json<CalendarGrant>,
 ) -> Result<Json<GoogleAclRule>, AppError> {
     let email = grant.email.trim();
-    if email.parse::<lettre::Address>().is_err() || !matches!(grant.role.as_str(), "freeBusyReader" | "reader" | "writer") {
-        return Err(AppError::BadRequest("Invalid calendar recipient or access level.".into()));
+    if email.parse::<lettre::Address>().is_err()
+        || !matches!(grant.role.as_str(), "freeBusyReader" | "reader" | "writer")
+    {
+        return Err(AppError::BadRequest(
+            "Invalid calendar recipient or access level.".into(),
+        ));
     }
     let (token, calendar) = google_acl_target(&state, account_id, calendar_id).await?;
     let http = reqwest::Client::new();
     let mut list_url = acl_url(&calendar, None);
     let rules: Vec<GoogleAclRule> = google_pages(&http, &token, list_url.as_str(), &[], 10).await?;
-    let existing = rules.iter().find(|rule| rule.scope.scope_type == "user"
-        && rule.scope.value.as_deref().is_some_and(|value| value.eq_ignore_ascii_case(email)));
+    let existing = rules.iter().find(|rule| {
+        rule.scope.scope_type == "user"
+            && rule
+                .scope
+                .value
+                .as_deref()
+                .is_some_and(|value| value.eq_ignore_ascii_case(email))
+    });
     let (method, url, body) = if let Some(rule) = existing {
         if rule.role == "owner" {
-            return Err(AppError::BadRequest("Owner access cannot be changed here.".into()));
+            return Err(AppError::BadRequest(
+                "Owner access cannot be changed here.".into(),
+            ));
         }
-        (Method::PATCH, acl_url(&calendar, Some(&rule.id)), json!({ "role": grant.role }))
+        (
+            Method::PATCH,
+            acl_url(&calendar, Some(&rule.id)),
+            json!({ "role": grant.role }),
+        )
     } else {
-        list_url.query_pairs_mut().append_pair("sendNotifications", "true");
-        (Method::POST, list_url, json!({ "role": grant.role, "scope": { "type": "user", "value": email } }))
+        list_url
+            .query_pairs_mut()
+            .append_pair("sendNotifications", "true");
+        (
+            Method::POST,
+            list_url,
+            json!({ "role": grant.role, "scope": { "type": "user", "value": email } }),
+        )
     };
-    Ok(Json(google_send(&http, method, url.as_str(), &token, Some(&body)).await?))
+    Ok(Json(
+        google_send(&http, method, url.as_str(), &token, Some(&body)).await?,
+    ))
 }
 
 pub async fn revoke_calendar_access(
@@ -846,7 +1063,9 @@ pub async fn revoke_calendar_access(
     let url = acl_url(&calendar, Some(&rule_id));
     let rule: GoogleAclRule = google_get(&http, url.as_str(), &token).await?;
     if rule.role == "owner" || rule.scope.scope_type != "user" {
-        return Err(AppError::BadRequest("This calendar rule cannot be removed here.".into()));
+        return Err(AppError::BadRequest(
+            "This calendar rule cannot be removed here.".into(),
+        ));
     }
     google_delete(&http, url.as_str(), &token).await?;
     Ok(Json(json!({ "ok": true })))
@@ -946,18 +1165,49 @@ fn map_person(p: &Person) -> con::ContactCard {
     if let Some(nick) = p.nicknames.first() {
         card.name.nickname = nick.value.clone().unwrap_or_default();
     }
-    card.emails = p.emails.iter().filter_map(|e| e.value.clone().map(|value| con::LabeledValue { label: label_of(&e.kind), value })).collect();
-    card.phones = p.phones.iter().filter_map(|e| e.value.clone().map(|value| con::LabeledValue { label: label_of(&e.kind), value })).collect();
-    card.websites = p.urls.iter().filter_map(|e| e.value.clone().map(|value| con::LabeledValue { label: label_of(&e.kind), value })).collect();
-    card.addresses = p.addresses.iter().map(|a| con::ContactAddress {
-        label: label_of(&a.kind),
-        po_box: a.po_box.clone().unwrap_or_default(),
-        street: a.street_address.clone().unwrap_or_default(),
-        city: a.city.clone().unwrap_or_default(),
-        state: a.region.clone().unwrap_or_default(),
-        postal_code: a.postal_code.clone().unwrap_or_default(),
-        country: a.country.clone().unwrap_or_default(),
-    }).collect();
+    card.emails = p
+        .emails
+        .iter()
+        .filter_map(|e| {
+            e.value.clone().map(|value| con::LabeledValue {
+                label: label_of(&e.kind),
+                value,
+            })
+        })
+        .collect();
+    card.phones = p
+        .phones
+        .iter()
+        .filter_map(|e| {
+            e.value.clone().map(|value| con::LabeledValue {
+                label: label_of(&e.kind),
+                value,
+            })
+        })
+        .collect();
+    card.websites = p
+        .urls
+        .iter()
+        .filter_map(|e| {
+            e.value.clone().map(|value| con::LabeledValue {
+                label: label_of(&e.kind),
+                value,
+            })
+        })
+        .collect();
+    card.addresses = p
+        .addresses
+        .iter()
+        .map(|a| con::ContactAddress {
+            label: label_of(&a.kind),
+            po_box: a.po_box.clone().unwrap_or_default(),
+            street: a.street_address.clone().unwrap_or_default(),
+            city: a.city.clone().unwrap_or_default(),
+            state: a.region.clone().unwrap_or_default(),
+            postal_code: a.postal_code.clone().unwrap_or_default(),
+            country: a.country.clone().unwrap_or_default(),
+        })
+        .collect();
     if let Some(o) = p.organizations.first() {
         card.organization.company = o.name.clone().unwrap_or_default();
         card.organization.job_title = o.title.clone().unwrap_or_default();
@@ -969,7 +1219,8 @@ fn map_person(p: &Person) -> con::ContactCard {
     card
 }
 
-const PERSON_FIELDS: &str = "names,emailAddresses,phoneNumbers,addresses,organizations,biographies,urls,nicknames";
+const PERSON_FIELDS: &str =
+    "names,emailAddresses,phoneNumbers,addresses,organizations,biographies,urls,nicknames";
 
 fn person_to_google(card: &con::ContactCard, etag: Option<&str>) -> Value {
     let mut obj = json!({
@@ -982,22 +1233,43 @@ fn person_to_google(card: &con::ContactCard, etag: Option<&str>) -> Value {
         obj["nicknames"] = json!([{ "value": card.name.nickname }]);
     }
     let map = |list: &Vec<con::LabeledValue>| -> Vec<Value> {
-        list.iter().filter(|x| !x.value.trim().is_empty()).map(|x| json!({ "value": x.value, "type": x.label })).collect()
+        list.iter()
+            .filter(|x| !x.value.trim().is_empty())
+            .map(|x| json!({ "value": x.value, "type": x.label }))
+            .collect()
     };
     let emails = map(&card.emails);
-    if !emails.is_empty() { obj["emailAddresses"] = json!(emails); }
+    if !emails.is_empty() {
+        obj["emailAddresses"] = json!(emails);
+    }
     let phones = map(&card.phones);
-    if !phones.is_empty() { obj["phoneNumbers"] = json!(phones); }
+    if !phones.is_empty() {
+        obj["phoneNumbers"] = json!(phones);
+    }
     let urls = map(&card.websites);
-    if !urls.is_empty() { obj["urls"] = json!(urls); }
-    let addrs: Vec<Value> = card.addresses.iter().map(|a| json!({
-        "streetAddress": a.street, "city": a.city, "region": a.state,
-        "postalCode": a.postal_code, "country": a.country, "type": a.label,
-    })).collect();
-    if !addrs.is_empty() { obj["addresses"] = json!(addrs); }
+    if !urls.is_empty() {
+        obj["urls"] = json!(urls);
+    }
+    let addrs: Vec<Value> = card
+        .addresses
+        .iter()
+        .map(|a| {
+            json!({
+                "streetAddress": a.street, "city": a.city, "region": a.state,
+                "postalCode": a.postal_code, "country": a.country, "type": a.label,
+            })
+        })
+        .collect();
+    if !addrs.is_empty() {
+        obj["addresses"] = json!(addrs);
+    }
     let org = &card.organization;
-    if !(org.company.trim().is_empty() && org.job_title.trim().is_empty() && org.department.trim().is_empty()) {
-        obj["organizations"] = json!([{ "name": org.company, "title": org.job_title, "department": org.department }]);
+    if !(org.company.trim().is_empty()
+        && org.job_title.trim().is_empty()
+        && org.department.trim().is_empty())
+    {
+        obj["organizations"] =
+            json!([{ "name": org.company, "title": org.job_title, "department": org.department }]);
     }
     if !card.personal.notes.trim().is_empty() {
         obj["biographies"] = json!([{ "value": card.personal.notes, "contentType": "TEXT_PLAIN" }]);
@@ -1017,8 +1289,13 @@ pub async fn sync_contacts(
 
     // 1. Fetch all remote connections.
     let remote = google_pages::<Person>(
-        &http, &token, PEOPLE_URL, &[("personFields", PERSON_FIELDS), ("pageSize", "1000")], 25,
-    ).await?;
+        &http,
+        &token,
+        PEOPLE_URL,
+        &[("personFields", PERSON_FIELDS), ("pageSize", "1000")],
+        25,
+    )
+    .await?;
 
     // 2. Load local contacts.
     let rows = sqlx::query(
@@ -1031,10 +1308,18 @@ pub async fn sync_contacts(
         .map(|r| LocalRow {
             id: r.try_get("contact_id").unwrap_or_default(),
             remote_id: r.try_get("remote_id").ok().flatten(),
-            uid: r.try_get::<Option<String>, _>("uid").ok().flatten().unwrap_or_default(),
+            uid: r
+                .try_get::<Option<String>, _>("uid")
+                .ok()
+                .flatten()
+                .unwrap_or_default(),
             etag: r.try_get("etag").ok().flatten(),
             state: parse_state(r),
-            card_json: r.try_get::<Option<String>, _>("card_json").ok().flatten().unwrap_or_default(),
+            card_json: r
+                .try_get::<Option<String>, _>("card_json")
+                .ok()
+                .flatten()
+                .unwrap_or_default(),
             aux: 0,
             scope_ms: 0,
             recurs: false,
@@ -1057,18 +1342,32 @@ pub async fn sync_contacts(
     // 3. Reconcile remote → local (contacts use etag-change as the remote signal).
     for p in &remote {
         let card = map_person(p);
-        let idx = by_remote.get(&p.resource_name).or_else(|| by_uid.get(&p.resource_name)).copied();
+        let idx = by_remote
+            .get(&p.resource_name)
+            .or_else(|| by_uid.get(&p.resource_name))
+            .copied();
         let remote_ms = rfc3339_to_ms(""); // People has no simple updated ts; etag drives change.
         match idx {
             None => {
-                con::sync_write_contact(&pool, None, &card, &p.resource_name, p.etag.as_deref(), remote_ms).await?;
+                con::sync_write_contact(
+                    &pool,
+                    None,
+                    &card,
+                    &p.resource_name,
+                    p.etag.as_deref(),
+                    remote_ms,
+                )
+                .await?;
                 pulled += 1;
             }
             Some(i) => {
                 seen.insert(i);
                 let local = &locals[i];
                 if local.state.deleted {
-                    let url = format!("https://people.googleapis.com/v1/{}:deleteContact", p.resource_name);
+                    let url = format!(
+                        "https://people.googleapis.com/v1/{}:deleteContact",
+                        p.resource_name
+                    );
                     google_delete(&http, &url, &token).await?;
                     cal::sync_hard_delete(&pool, "contacts", "contact_id", local.id).await?;
                     deleted_remote += 1;
@@ -1077,13 +1376,31 @@ pub async fn sync_contacts(
                     if let Ok(lcard) = serde_json::from_str::<con::ContactCard>(&local.card_json) {
                         let body = person_to_google(&lcard, p.etag.as_deref());
                         let url = format!("https://people.googleapis.com/v1/{}:updateContact?updatePersonFields={}&personFields={}", p.resource_name, PERSON_FIELDS, PERSON_FIELDS);
-                        let resp: Value = google_send(&http, Method::PATCH, &url, &token, Some(&body)).await?;
-                        cal::sync_mark_pushed(&pool, "contacts", "contact_id", local.id, &p.resource_name, resp.get("etag").and_then(|x| x.as_str()), remote_ms).await?;
+                        let resp: Value =
+                            google_send(&http, Method::PATCH, &url, &token, Some(&body)).await?;
+                        cal::sync_mark_pushed(
+                            &pool,
+                            "contacts",
+                            "contact_id",
+                            local.id,
+                            &p.resource_name,
+                            resp.get("etag").and_then(|x| x.as_str()),
+                            remote_ms,
+                        )
+                        .await?;
                         pushed += 1;
                     }
                 } else if local.etag.as_deref() != p.etag.as_deref() {
                     // Remote changed and we have no local edits → pull.
-                    con::sync_write_contact(&pool, Some(local.id), &card, &p.resource_name, p.etag.as_deref(), remote_ms).await?;
+                    con::sync_write_contact(
+                        &pool,
+                        Some(local.id),
+                        &card,
+                        &p.resource_name,
+                        p.etag.as_deref(),
+                        remote_ms,
+                    )
+                    .await?;
                     pulled += 1;
                 }
             }
@@ -1104,10 +1421,20 @@ pub async fn sync_contacts(
                 if let Ok(lcard) = serde_json::from_str::<con::ContactCard>(&local.card_json) {
                     let body = person_to_google(&lcard, None);
                     let url = format!("https://people.googleapis.com/v1/people:createContact?personFields={PERSON_FIELDS}");
-                    let resp: Value = google_send(&http, Method::POST, &url, &token, Some(&body)).await?;
+                    let resp: Value =
+                        google_send(&http, Method::POST, &url, &token, Some(&body)).await?;
                     let rid = v_str(&resp, "resourceName");
                     if !rid.is_empty() {
-                        cal::sync_mark_pushed(&pool, "contacts", "contact_id", local.id, &rid, resp.get("etag").and_then(|x| x.as_str()), 0).await?;
+                        cal::sync_mark_pushed(
+                            &pool,
+                            "contacts",
+                            "contact_id",
+                            local.id,
+                            &rid,
+                            resp.get("etag").and_then(|x| x.as_str()),
+                            0,
+                        )
+                        .await?;
                         pushed += 1;
                     }
                 }
@@ -1115,7 +1442,9 @@ pub async fn sync_contacts(
         }
     }
 
-    Ok(Json(json!({ "pulled": pulled, "pushed": pushed, "deletedRemote": deleted_remote })))
+    Ok(Json(
+        json!({ "pulled": pulled, "pushed": pushed, "deletedRemote": deleted_remote }),
+    ))
 }
 
 // ─────────────────────────── Tasks ───────────────────────────
@@ -1183,7 +1512,10 @@ fn map_task(g: &GTask, list_id: i64) -> Option<todo::TaskCard> {
             card.priority = metadata.priority;
             card.starred = metadata.starred;
             card.subtasks = metadata.subtasks;
-            if let Some(time) = metadata.due_time.filter(|time| chrono::NaiveTime::parse_from_str(time, "%H:%M").is_ok()) {
+            if let Some(time) = metadata
+                .due_time
+                .filter(|time| chrono::NaiveTime::parse_from_str(time, "%H:%M").is_ok())
+            {
                 if !card.due.is_empty() {
                     card.due.push('T');
                     card.due.push_str(&time);
@@ -1196,10 +1528,22 @@ fn map_task(g: &GTask, list_id: i64) -> Option<todo::TaskCard> {
 }
 
 fn task_to_google(card: &todo::TaskCard) -> Result<Value, AppError> {
-    let pending_subtasks = if has_native_tasks(&card.subtasks) { Vec::new() } else { card.subtasks.clone() };
-    let due_time = if card.has_due_time { card.due.get(11..16).map(str::to_owned) } else { None };
+    let pending_subtasks = if has_native_tasks(&card.subtasks) {
+        Vec::new()
+    } else {
+        card.subtasks.clone()
+    };
+    let due_time = if card.has_due_time {
+        card.due.get(11..16).map(str::to_owned)
+    } else {
+        None
+    };
     let mut notes = card.notes.clone();
-    if !matches!(card.priority.as_str(), "" | "none") || card.starred || !pending_subtasks.is_empty() || due_time.is_some() {
+    if !matches!(card.priority.as_str(), "" | "none")
+        || card.starred
+        || !pending_subtasks.is_empty()
+        || due_time.is_some()
+    {
         let metadata = TaskNoteMetadata {
             priority: card.priority.clone(),
             starred: card.starred,
@@ -1207,11 +1551,15 @@ fn task_to_google(card: &todo::TaskCard) -> Result<Value, AppError> {
             due_time,
         };
         notes.push_str(TASK_NOTE_METADATA);
-        notes.push_str(&serde_json::to_string(&metadata)
-            .map_err(|error| AppError::BadRequest(error.to_string()))?);
+        notes.push_str(
+            &serde_json::to_string(&metadata)
+                .map_err(|error| AppError::BadRequest(error.to_string()))?,
+        );
     }
     if notes.encode_utf16().count() > 8192 {
-        return Err(AppError::BadRequest("Task notes and Guvercin metadata exceed the Google Tasks limit.".into()));
+        return Err(AppError::BadRequest(
+            "Task notes and Guvercin metadata exceed the Google Tasks limit.".into(),
+        ));
     }
     let mut obj = json!({
         "title": card.title,
@@ -1253,19 +1601,27 @@ fn native_children(parent: &str, tasks: &[GTask], depth: usize) -> (Vec<todo::Su
     if depth >= 20 {
         return (Vec::new(), 0);
     }
-    let mut children: Vec<&GTask> = tasks.iter().filter(|task| task.parent.as_deref() == Some(parent)).collect();
+    let mut children: Vec<&GTask> = tasks
+        .iter()
+        .filter(|task| task.parent.as_deref() == Some(parent))
+        .collect();
     children.sort_by(|a, b| a.position.cmp(&b.position));
     let mut updated = 0;
-    let cards = children.into_iter().map(|child| {
-        let (children, latest) = native_children(&child.id, tasks, depth + 1);
-        updated = updated.max(latest).max(child.updated.as_deref().map(rfc3339_to_ms).unwrap_or(0));
-        todo::Subtask {
-            title: child.title.clone().unwrap_or_default(),
-            done: child.status.as_deref() == Some("completed"),
-            children,
-            google_id: Some(child.id.clone()),
-        }
-    }).collect();
+    let cards = children
+        .into_iter()
+        .map(|child| {
+            let (children, latest) = native_children(&child.id, tasks, depth + 1);
+            updated = updated
+                .max(latest)
+                .max(child.updated.as_deref().map(rfc3339_to_ms).unwrap_or(0));
+            todo::Subtask {
+                title: child.title.clone().unwrap_or_default(),
+                done: child.status.as_deref() == Some("completed"),
+                children,
+                google_id: Some(child.id.clone()),
+            }
+        })
+        .collect();
     (cards, updated)
 }
 
@@ -1273,8 +1629,14 @@ fn merge_legacy_children(native: &mut Vec<todo::Subtask>, legacy: Vec<todo::Subt
     let mut used = HashSet::new();
     for entry in legacy {
         let matching = native.iter().enumerate().position(|(index, subtask)| {
-            !used.contains(&index) && (entry.google_id.as_ref().is_some_and(|id| subtask.google_id.as_ref() == Some(id))
-                || (entry.google_id.is_none() && subtask.title == entry.title && subtask.done == entry.done))
+            !used.contains(&index)
+                && (entry
+                    .google_id
+                    .as_ref()
+                    .is_some_and(|id| subtask.google_id.as_ref() == Some(id))
+                    || (entry.google_id.is_none()
+                        && subtask.title == entry.title
+                        && subtask.done == entry.done))
         });
         if let Some(index) = matching {
             used.insert(index);
@@ -1304,14 +1666,23 @@ struct GoogleChildSync<'a> {
 
 impl GoogleChildSync<'_> {
     fn push<'a>(
-        &'a self, parent: &'a str, children: &'a mut [todo::Subtask], depth: usize,
-    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<(), AppError>> + Send + 'a>> {
+        &'a self,
+        parent: &'a str,
+        children: &'a mut [todo::Subtask],
+        depth: usize,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<(), AppError>> + Send + 'a>>
+    {
         Box::pin(async move {
             if depth >= 20 {
-                return Err(AppError::BadRequest("Google task nesting is too deep".into()));
+                return Err(AppError::BadRequest(
+                    "Google task nesting is too deep".into(),
+                ));
             }
-            let mut siblings: Vec<&GTask> = self.remote.iter()
-                .filter(|task| task.parent.as_deref() == Some(parent)).collect();
+            let mut siblings: Vec<&GTask> = self
+                .remote
+                .iter()
+                .filter(|task| task.parent.as_deref() == Some(parent))
+                .collect();
             siblings.sort_by(|a, b| a.position.cmp(&b.position));
             let mut order: Vec<_> = siblings.iter().map(|task| task.id.clone()).collect();
             let mut previous: Option<String> = None;
@@ -1321,11 +1692,17 @@ impl GoogleChildSync<'_> {
                     continue;
                 }
                 use sha2::{Digest, Sha256};
-                let marker = format!("[Guvercin subtask {}]", hex::encode(Sha256::digest(
-                    format!("{parent}:{position}:{}", child.title).as_bytes()
-                )));
-                let candidate = siblings.iter().copied().find(|remote| !handled.contains(&remote.id)
-                    && (child.google_id.as_deref() == Some(remote.id.as_str()) || remote.notes.as_deref() == Some(&marker)));
+                let marker = format!(
+                    "[Guvercin subtask {}]",
+                    hex::encode(Sha256::digest(
+                        format!("{parent}:{position}:{}", child.title).as_bytes()
+                    ))
+                );
+                let candidate = siblings.iter().copied().find(|remote| {
+                    !handled.contains(&remote.id)
+                        && (child.google_id.as_deref() == Some(remote.id.as_str())
+                            || remote.notes.as_deref() == Some(&marker))
+                });
                 let mut payload = json!({
                     "title": child.title,
                     "status": if child.done { "completed" } else { "needsAction" },
@@ -1335,36 +1712,64 @@ impl GoogleChildSync<'_> {
                     if existing.title.as_deref() != Some(child.title.as_str())
                         || (existing.status.as_deref() == Some("completed")) != child.done
                     {
-                        let _: Value = google_send(self.http, Method::PATCH, &url, self.token, Some(&payload)).await?;
+                        let _: Value =
+                            google_send(self.http, Method::PATCH, &url, self.token, Some(&payload))
+                                .await?;
                     }
-                    let existing_position = order.iter().position(|id| id == &existing.id).unwrap_or_default();
-                    let predecessor = existing_position.checked_sub(1).map(|index| order[index].as_str());
+                    let existing_position = order
+                        .iter()
+                        .position(|id| id == &existing.id)
+                        .unwrap_or_default();
+                    let predecessor = existing_position
+                        .checked_sub(1)
+                        .map(|index| order[index].as_str());
                     if predecessor != previous.as_deref() {
                         let mut url = Url::parse(&url).expect("Google task URL is valid");
-                        url.path_segments_mut().expect("Google task URL is hierarchical").push("move");
+                        url.path_segments_mut()
+                            .expect("Google task URL is hierarchical")
+                            .push("move");
                         url.query_pairs_mut().append_pair("parent", parent);
                         if let Some(previous) = &previous {
                             url.query_pairs_mut().append_pair("previous", previous);
                         }
-                        let _: Value = google_send(self.http, Method::POST, url.as_str(), self.token, None).await?;
+                        let _: Value =
+                            google_send(self.http, Method::POST, url.as_str(), self.token, None)
+                                .await?;
                     }
                     existing.id.clone()
                 } else {
-                    let mut url = Url::parse(&tasks_url(self.list, None)).expect("Google task URL is valid");
+                    let mut url =
+                        Url::parse(&tasks_url(self.list, None)).expect("Google task URL is valid");
                     url.query_pairs_mut().append_pair("parent", parent);
                     if let Some(previous) = &previous {
                         url.query_pairs_mut().append_pair("previous", previous);
                     }
                     payload["notes"] = json!(marker);
-                    let response: GTask = google_send(self.http, Method::POST, url.as_str(), self.token, Some(&payload)).await?;
+                    let response: GTask = google_send(
+                        self.http,
+                        Method::POST,
+                        url.as_str(),
+                        self.token,
+                        Some(&payload),
+                    )
+                    .await?;
                     if response.id.is_empty() {
-                        return Err(AppError::BadRequest("Google did not return a subtask identifier".into()));
+                        return Err(AppError::BadRequest(
+                            "Google did not return a subtask identifier".into(),
+                        ));
                     }
                     response.id
                 };
                 order.retain(|entry| entry != &id);
-                let next = previous.as_deref().and_then(|previous|
-                    order.iter().position(|entry| entry == previous).map(|index| index + 1)).unwrap_or(0);
+                let next = previous
+                    .as_deref()
+                    .and_then(|previous| {
+                        order
+                            .iter()
+                            .position(|entry| entry == previous)
+                            .map(|index| index + 1)
+                    })
+                    .unwrap_or(0);
                 order.insert(next, id.clone());
                 child.google_id = Some(id.clone());
                 handled.insert(id.clone());
@@ -1378,24 +1783,46 @@ impl GoogleChildSync<'_> {
     }
 }
 
-async fn task_child_ids(pool: &SqlitePool, list: &str, root: &str) -> Result<HashSet<String>, AppError> {
+async fn task_child_ids(
+    pool: &SqlitePool,
+    list: &str,
+    root: &str,
+) -> Result<HashSet<String>, AppError> {
     let saved: Option<String> = sqlx::query_scalar(
         "SELECT children FROM google_task_subtasks WHERE list_id = ? AND task_id = ?",
-    ).bind(list).bind(root).fetch_optional(pool).await?;
-    Ok(saved.and_then(|raw| serde_json::from_str(&raw).ok()).unwrap_or_default())
+    )
+    .bind(list)
+    .bind(root)
+    .fetch_optional(pool)
+    .await?;
+    Ok(saved
+        .and_then(|raw| serde_json::from_str(&raw).ok())
+        .unwrap_or_default())
 }
 
-async fn remember_task_children(pool: &SqlitePool, list: &str, root: &str, children: &[todo::Subtask]) -> Result<(), AppError> {
+async fn remember_task_children(
+    pool: &SqlitePool,
+    list: &str,
+    root: &str,
+    children: &[todo::Subtask],
+) -> Result<(), AppError> {
     let mut ids = HashSet::new();
     collect_child_ids(children, &mut ids);
-    sqlx::query("INSERT OR REPLACE INTO google_task_subtasks (list_id, task_id, children) VALUES (?, ?, ?)")
-        .bind(list).bind(root).bind(serde_json::to_string(&ids).expect("string set is serializable"))
-        .execute(pool).await?;
+    sqlx::query(
+        "INSERT OR REPLACE INTO google_task_subtasks (list_id, task_id, children) VALUES (?, ?, ?)",
+    )
+    .bind(list)
+    .bind(root)
+    .bind(serde_json::to_string(&ids).expect("string set is serializable"))
+    .execute(pool)
+    .await?;
     Ok(())
 }
 
 fn has_native_tasks(children: &[todo::Subtask]) -> bool {
-    children.iter().all(|child| child.google_id.is_some() && has_native_tasks(&child.children))
+    children
+        .iter()
+        .all(|child| child.google_id.is_some() && has_native_tasks(&child.children))
 }
 
 pub async fn sync_tasks(
@@ -1412,7 +1839,11 @@ pub async fn sync_tasks(
     let lists = google_pages::<GTaskList>(&http, &token, TASKLISTS_URL, &[], 20).await?;
     let mut gl_to_local: HashMap<String, i64> = HashMap::new();
     for gl in &lists {
-        let title = if gl.title.trim().is_empty() { "Tasks".to_string() } else { gl.title.clone() };
+        let title = if gl.title.trim().is_empty() {
+            "Tasks".to_string()
+        } else {
+            gl.title.clone()
+        };
         let local_list = todo::ensure_named_list(&pool, &format!("{title} (Google)")).await?;
         set_remote_id(&pool, "task_lists", "list_id", local_list, &gl.id).await;
         gl_to_local.insert(gl.id.clone(), local_list);
@@ -1422,11 +1853,18 @@ pub async fn sync_tasks(
     let mut remote: HashMap<String, Vec<GTask>> = HashMap::new();
     for gl in gl_to_local.keys() {
         let tasks = google_pages::<GTask>(
-            &http, &token, &tasks_url(gl, None),
-            &[("showCompleted", "true"), ("showHidden", "true"), ("maxResults", "100")], 20,
-        ).await?;
+            &http,
+            &token,
+            &tasks_url(gl, None),
+            &[
+                ("showCompleted", "true"),
+                ("showHidden", "true"),
+                ("maxResults", "100"),
+            ],
+            20,
+        )
+        .await?;
         remote.insert(gl.clone(), tasks);
-
     }
 
     // 3. Load local tasks.
@@ -1440,11 +1878,23 @@ pub async fn sync_tasks(
         .map(|r| LocalRow {
             id: r.try_get("task_id").unwrap_or_default(),
             remote_id: r.try_get("remote_id").ok().flatten(),
-            uid: r.try_get::<Option<String>, _>("uid").ok().flatten().unwrap_or_default(),
+            uid: r
+                .try_get::<Option<String>, _>("uid")
+                .ok()
+                .flatten()
+                .unwrap_or_default(),
             etag: r.try_get("etag").ok().flatten(),
             state: parse_state(r),
-            card_json: r.try_get::<Option<String>, _>("task_json").ok().flatten().unwrap_or_default(),
-            aux: r.try_get::<Option<i64>, _>("list_id").ok().flatten().unwrap_or(0),
+            card_json: r
+                .try_get::<Option<String>, _>("task_json")
+                .ok()
+                .flatten()
+                .unwrap_or_default(),
+            aux: r
+                .try_get::<Option<i64>, _>("list_id")
+                .ok()
+                .flatten()
+                .unwrap_or(0),
             scope_ms: 0,
             recurs: false,
         })
@@ -1467,9 +1917,17 @@ pub async fn sync_tasks(
     // parent relation and are projected into the local task tree.
     for (gl, tasks) in &remote {
         let local_list = *gl_to_local.get(gl).unwrap_or(&0);
-        let child_sync = GoogleChildSync { http: &http, token: &token, list: gl, remote: tasks };
+        let child_sync = GoogleChildSync {
+            http: &http,
+            token: &token,
+            list: gl,
+            remote: tasks,
+        };
         for gt in tasks {
-            let idx = by_remote.get(&gt.id).or_else(|| by_uid.get(&format!("gtasks-{}", gt.id))).copied();
+            let idx = by_remote
+                .get(&gt.id)
+                .or_else(|| by_uid.get(&format!("gtasks-{}", gt.id)))
+                .copied();
             if let Some(index) = idx {
                 seen.insert(index);
             }
@@ -1482,14 +1940,22 @@ pub async fn sync_tasks(
                 }
                 continue;
             }
-            let Some(mut card) = map_task(gt, local_list) else { continue };
+            let Some(mut card) = map_task(gt, local_list) else {
+                continue;
+            };
             let (mut children, child_updated) = native_children(&gt.id, tasks, 0);
             merge_legacy_children(&mut children, std::mem::take(&mut card.subtasks));
             card.subtasks = children;
-            let remote_ms = gt.updated.as_deref().map(rfc3339_to_ms).unwrap_or(0).max(child_updated);
+            let remote_ms = gt
+                .updated
+                .as_deref()
+                .map(rfc3339_to_ms)
+                .unwrap_or(0)
+                .max(child_updated);
 
             let Some(local) = idx.map(|i| &locals[i]) else {
-                todo::sync_write_task(&pool, None, &card, &gt.id, gt.etag.as_deref(), remote_ms).await?;
+                todo::sync_write_task(&pool, None, &card, &gt.id, gt.etag.as_deref(), remote_ms)
+                    .await?;
                 remember_task_children(&pool, gl, &gt.id, &card.subtasks).await?;
                 pulled += 1;
                 continue;
@@ -1499,8 +1965,13 @@ pub async fn sync_tasks(
             match reconcile_matched(local.state, remote_ms) {
                 MatchAction::DeleteRemote => {
                     google_delete(&http, &tasks_url(gl, Some(&gt.id)), &token).await?;
-                    sqlx::query("DELETE FROM google_task_subtasks WHERE list_id = ? AND task_id = ?")
-                        .bind(gl).bind(&gt.id).execute(&pool).await?;
+                    sqlx::query(
+                        "DELETE FROM google_task_subtasks WHERE list_id = ? AND task_id = ?",
+                    )
+                    .bind(gl)
+                    .bind(&gt.id)
+                    .execute(&pool)
+                    .await?;
                     cal::sync_hard_delete(&pool, "tasks", "task_id", local.id).await?;
                     deleted_remote += 1;
                 }
@@ -1517,19 +1988,51 @@ pub async fn sync_tasks(
                         child_sync.push(&gt.id, &mut desired.subtasks, 0).await?;
                         let mut retained = HashSet::new();
                         collect_child_ids(&desired.subtasks, &mut retained);
-                        for id in known.difference(&retained).filter(|id| extant.contains(*id)) {
+                        for id in known
+                            .difference(&retained)
+                            .filter(|id| extant.contains(*id))
+                        {
                             google_delete(&http, &tasks_url(gl, Some(id)), &token).await?;
                         }
                         let body = task_to_google(&desired)?;
-                        let response: GTask = google_send(&http, Method::PATCH, &tasks_url(gl, Some(&gt.id)), &token, Some(&body)).await?;
-                        let updated = response.updated.as_deref().map(rfc3339_to_ms).unwrap_or(remote_ms);
-                        todo::sync_write_task(&pool, Some(local.id), &desired, &gt.id, response.etag.as_deref(), updated).await?;
+                        let response: GTask = google_send(
+                            &http,
+                            Method::PATCH,
+                            &tasks_url(gl, Some(&gt.id)),
+                            &token,
+                            Some(&body),
+                        )
+                        .await?;
+                        let updated = response
+                            .updated
+                            .as_deref()
+                            .map(rfc3339_to_ms)
+                            .unwrap_or(remote_ms);
+                        todo::sync_write_task(
+                            &pool,
+                            Some(local.id),
+                            &desired,
+                            &gt.id,
+                            response.etag.as_deref(),
+                            updated,
+                        )
+                        .await?;
                         remember_task_children(&pool, gl, &gt.id, &desired.subtasks).await?;
                         pushed += 1;
                     } else if action == MatchAction::PullOverwrite
-                        || local_card.as_ref().is_some_and(|local| local.subtasks != card.subtasks)
+                        || local_card
+                            .as_ref()
+                            .is_some_and(|local| local.subtasks != card.subtasks)
                     {
-                        todo::sync_write_task(&pool, Some(local.id), &card, &gt.id, gt.etag.as_deref(), remote_ms).await?;
+                        todo::sync_write_task(
+                            &pool,
+                            Some(local.id),
+                            &card,
+                            &gt.id,
+                            gt.etag.as_deref(),
+                            remote_ms,
+                        )
+                        .await?;
                         remember_task_children(&pool, gl, &gt.id, &card.subtasks).await?;
                         pulled += 1;
                     }
@@ -1554,11 +2057,27 @@ pub async fn sync_tasks(
                 if let Ok(lcard) = serde_json::from_str::<todo::TaskCard>(&local.card_json) {
                     let tasklist = target_tasklist(&pool, local.aux).await;
                     let body = task_to_google(&lcard)?;
-                    let resp: Value = google_send(&http, Method::POST, &tasks_url(&tasklist, None), &token, Some(&body)).await?;
+                    let resp: Value = google_send(
+                        &http,
+                        Method::POST,
+                        &tasks_url(&tasklist, None),
+                        &token,
+                        Some(&body),
+                    )
+                    .await?;
                     let id = v_str(&resp, "id");
                     let ms = rfc3339_to_ms(&v_str(&resp, "updated"));
                     if !id.is_empty() {
-                        cal::sync_mark_pushed(&pool, "tasks", "task_id", local.id, &id, resp.get("etag").and_then(|x| x.as_str()), ms).await?;
+                        cal::sync_mark_pushed(
+                            &pool,
+                            "tasks",
+                            "task_id",
+                            local.id,
+                            &id,
+                            resp.get("etag").and_then(|x| x.as_str()),
+                            ms,
+                        )
+                        .await?;
                         pushed += 1;
                     }
                 }
@@ -1566,7 +2085,9 @@ pub async fn sync_tasks(
         }
     }
 
-    Ok(Json(json!({ "pulled": pulled, "pushed": pushed, "deletedRemote": deleted_remote })))
+    Ok(Json(
+        json!({ "pulled": pulled, "pushed": pushed, "deletedRemote": deleted_remote }),
+    ))
 }
 
 #[cfg(test)]
@@ -1583,12 +2104,29 @@ mod tests {
             {"id": "other", "parent": "unrelated", "title": "Other"},
         ])).unwrap();
         let (mut children, _) = native_children("root", &tasks, 0);
-        assert_eq!(children.iter().map(|child| child.title.as_str()).collect::<Vec<_>>(), ["First", "Third"]);
+        assert_eq!(
+            children
+                .iter()
+                .map(|child| child.title.as_str())
+                .collect::<Vec<_>>(),
+            ["First", "Third"]
+        );
         assert!(children[0].done);
         assert_eq!(children[0].children[0].google_id.as_deref(), Some("nested"));
-        merge_legacy_children(&mut children, vec![todo::Subtask { title: "First".into(), done: true, ..Default::default() }]);
+        merge_legacy_children(
+            &mut children,
+            vec![todo::Subtask {
+                title: "First".into(),
+                done: true,
+                ..Default::default()
+            }],
+        );
         assert_eq!(children.len(), 2);
-        let card = todo::TaskCard { title: "Root".into(), subtasks: children, ..Default::default() };
+        let card = todo::TaskCard {
+            title: "Root".into(),
+            subtasks: children,
+            ..Default::default()
+        };
         assert_eq!(task_to_google(&card).unwrap()["notes"], "");
     }
 
@@ -1601,7 +2139,10 @@ mod tests {
             has_due_time: true,
             priority: "high".into(),
             starred: true,
-            subtasks: vec![todo::Subtask { title: "Read".into(), ..Default::default() }],
+            subtasks: vec![todo::Subtask {
+                title: "Read".into(),
+                ..Default::default()
+            }],
             ..Default::default()
         };
         let body = task_to_google(&local).unwrap();
@@ -1633,7 +2174,8 @@ mod tests {
         let client = reqwest::Client::new();
         let parameters = [("pageSize", "2")];
 
-        let incomplete = google_pages::<String>(&client, "fixture", &endpoint, &parameters, 1).await;
+        let incomplete =
+            google_pages::<String>(&client, "fixture", &endpoint, &parameters, 1).await;
         assert!(incomplete.is_err());
         let complete = google_pages::<String>(&client, "fixture", &endpoint, &parameters, 2)
             .await

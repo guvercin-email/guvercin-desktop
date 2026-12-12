@@ -1,15 +1,18 @@
 use std::collections::HashMap;
 use std::fs;
-use std::path::PathBuf;
+use std::io::{Read, Write};
+use std::path::{Component, Path, PathBuf};
 use std::sync::Mutex;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tauri::{
-  menu::{Menu, MenuItem, PredefinedMenuItem},
-  tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
-  Emitter, Manager, State, WebviewUrl, WebviewWindowBuilder, WindowEvent,
+    menu::{Menu, MenuItem, PredefinedMenuItem},
+    tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
+    Emitter, Manager, State, WebviewUrl, WebviewWindowBuilder, WindowEvent,
 };
+use tauri_plugin_deep_link::DeepLinkExt;
+use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 use tauri_plugin_log::{Target, TargetKind};
 
 mod platform;
@@ -23,10 +26,17 @@ const EVENT_OPEN_FILE: &str = "os://open-file";
 const MAIN_WINDOW_LABEL: &str = "main";
 const TRAY_ID: &str = "guvercin-tray";
 
-/// Shared state holding the port the Rust backend is listening on.
-/// Set once during app setup; read by the `get_backend_connection` command.
+/// Startup status and the connection details once the local server is listening.
 #[derive(Default)]
-struct BackendPort(Mutex<Option<(u16, String)>>);
+struct BackendPort(Mutex<BackendConnection>);
+
+#[derive(Default)]
+enum BackendConnection {
+    #[default]
+    Starting,
+    Ready(u16, String),
+    Failed(String),
+}
 
 /// WebKitGTK builds its context menu before the page sees the event, so a
 /// `preventDefault()` in the webview does not always suppress it — the guard in
@@ -34,28 +44,28 @@ struct BackendPort(Mutex<Option<(u16, String)>>);
 /// and WebView2 do respect it) needs this native backstop here. Editable fields
 /// keep their menu on every platform, so copy/paste still works.
 #[cfg(any(
-  target_os = "linux",
-  target_os = "dragonfly",
-  target_os = "freebsd",
-  target_os = "netbsd",
-  target_os = "openbsd"
+    target_os = "linux",
+    target_os = "dragonfly",
+    target_os = "freebsd",
+    target_os = "netbsd",
+    target_os = "openbsd"
 ))]
 fn disable_native_webview_context_menus(window: &tauri::WebviewWindow) {
-  use webkit2gtk::{ContextMenuExt, HitTestResultExt, WebViewExt};
+    use webkit2gtk::{ContextMenuExt, HitTestResultExt, WebViewExt};
 
-  let _ = window.with_webview(|webview| {
-    let wv = webview.inner();
-    wv.connect_context_menu(|_, menu, _, hit_test| {
-      // Allow native menu for editable fields (copy/paste), disable everywhere else.
-      if hit_test.context_is_editable() {
-        return false;
-      }
+    let _ = window.with_webview(|webview| {
+        let wv = webview.inner();
+        wv.connect_context_menu(|_, menu, _, hit_test| {
+            // Allow native menu for editable fields (copy/paste), disable everywhere else.
+            if hit_test.context_is_editable() {
+                return false;
+            }
 
-      // Extra safety: clear any items that might have been appended by default handlers.
-      menu.remove_all();
-      true
+            // Extra safety: clear any items that might have been appended by default handlers.
+            menu.remove_all();
+            true
+        });
     });
-  });
 }
 
 /// Shared state that maps window labels → mail data JSON.
@@ -70,134 +80,143 @@ struct ComposeWindowStore(Mutex<HashMap<String, String>>);
 #[derive(Debug, Clone, Copy, Default, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 enum LinkClickBehavior {
-  #[default]
-  Ask,
-  Open,
-  Copy,
+    #[default]
+    Ask,
+    Open,
+    Copy,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct Preferences {
-  #[serde(default)]
-  link_click_behavior: LinkClickBehavior,
-  #[serde(default)]
-  domain_behaviors: HashMap<String, LinkClickBehavior>,
+    #[serde(default)]
+    link_click_behavior: LinkClickBehavior,
+    #[serde(default)]
+    domain_behaviors: HashMap<String, LinkClickBehavior>,
 }
 
 impl Default for Preferences {
-  fn default() -> Self {
-    Self {
-      link_click_behavior: LinkClickBehavior::Ask,
-      domain_behaviors: HashMap::new(),
+    fn default() -> Self {
+        Self {
+            link_click_behavior: LinkClickBehavior::Ask,
+            domain_behaviors: HashMap::new(),
+        }
     }
-  }
 }
 
 struct ContextMenuStore {
-  registered_path: PathBuf,
+    registered_path: PathBuf,
 }
 
 impl ContextMenuStore {
-  fn new(path: PathBuf) -> Self {
-    Self {
-      registered_path: path,
+    fn new(path: PathBuf) -> Self {
+        Self {
+            registered_path: path,
+        }
     }
-  }
 
-  fn is_registered(&self) -> bool {
-    self.registered_path.exists()
-  }
-
-  fn mark_registered(&self) -> Result<(), String> {
-    if let Some(parent) = self.registered_path.parent() {
-      fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    fn is_registered(&self) -> bool {
+        self.registered_path.exists()
     }
-    fs::write(&self.registered_path, "1").map_err(|e| e.to_string())?;
-    Ok(())
-  }
+
+    fn mark_registered(&self) -> Result<(), String> {
+        if let Some(parent) = self.registered_path.parent() {
+            fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+        }
+        fs::write(&self.registered_path, "1").map_err(|e| e.to_string())?;
+        Ok(())
+    }
 }
 
 struct PreferencesStore {
-  path: PathBuf,
-  prefs: Mutex<Preferences>,
+    path: PathBuf,
+    prefs: Mutex<Preferences>,
 }
 
 impl PreferencesStore {
-  fn load(path: PathBuf) -> Self {
-    let prefs = match fs::read_to_string(&path) {
-      Ok(raw) => serde_json::from_str::<Preferences>(&raw).unwrap_or_default(),
-      Err(_) => Preferences::default(),
-    };
-    Self {
-      path,
-      prefs: Mutex::new(prefs),
+    fn load(path: PathBuf) -> Self {
+        let prefs = match fs::read_to_string(&path) {
+            Ok(raw) => serde_json::from_str::<Preferences>(&raw).unwrap_or_default(),
+            Err(_) => Preferences::default(),
+        };
+        Self {
+            path,
+            prefs: Mutex::new(prefs),
+        }
     }
-  }
 
-  fn set_behavior(&self, behavior: LinkClickBehavior) -> Result<(), String> {
-    {
-      let mut guard = self.prefs.lock().unwrap();
-      guard.link_click_behavior = behavior;
+    fn set_behavior(&self, behavior: LinkClickBehavior) -> Result<(), String> {
+        {
+            let mut guard = self.prefs.lock().unwrap();
+            guard.link_click_behavior = behavior;
+        }
+        self.persist()
     }
-    self.persist()
-  }
 
-  fn get_behavior(&self) -> LinkClickBehavior {
-    self.prefs.lock().unwrap().link_click_behavior
-  }
-
-  fn set_domain_behavior(&self, domain: String, behavior: LinkClickBehavior) -> Result<(), String> {
-    {
-      let mut guard = self.prefs.lock().unwrap();
-      guard.domain_behaviors.insert(domain, behavior);
+    fn get_behavior(&self) -> LinkClickBehavior {
+        self.prefs.lock().unwrap().link_click_behavior
     }
-    self.persist()
-  }
 
-  fn get_domain_behavior(&self, domain: &str) -> Option<LinkClickBehavior> {
-    self.prefs.lock().unwrap().domain_behaviors.get(domain).copied()
-  }
-
-  fn remove_domain_behavior(&self, domain: &str) -> Result<(), String> {
-    {
-      let mut guard = self.prefs.lock().unwrap();
-      guard.domain_behaviors.remove(domain);
+    fn set_domain_behavior(
+        &self,
+        domain: String,
+        behavior: LinkClickBehavior,
+    ) -> Result<(), String> {
+        {
+            let mut guard = self.prefs.lock().unwrap();
+            guard.domain_behaviors.insert(domain, behavior);
+        }
+        self.persist()
     }
-    self.persist()
-  }
 
-  fn get_all_domain_behaviors(&self) -> HashMap<String, LinkClickBehavior> {
-    self.prefs.lock().unwrap().domain_behaviors.clone()
-  }
-
-  fn persist(&self) -> Result<(), String> {
-    if let Some(parent) = self.path.parent() {
-      fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+    fn get_domain_behavior(&self, domain: &str) -> Option<LinkClickBehavior> {
+        self.prefs
+            .lock()
+            .unwrap()
+            .domain_behaviors
+            .get(domain)
+            .copied()
     }
-    let raw = {
-      let guard = self.prefs.lock().unwrap();
-      serde_json::to_string_pretty(&*guard).map_err(|e| e.to_string())?
-    };
-    fs::write(&self.path, raw).map_err(|e| e.to_string())?;
-    Ok(())
-  }
+
+    fn remove_domain_behavior(&self, domain: &str) -> Result<(), String> {
+        {
+            let mut guard = self.prefs.lock().unwrap();
+            guard.domain_behaviors.remove(domain);
+        }
+        self.persist()
+    }
+
+    fn get_all_domain_behaviors(&self) -> HashMap<String, LinkClickBehavior> {
+        self.prefs.lock().unwrap().domain_behaviors.clone()
+    }
+
+    fn persist(&self) -> Result<(), String> {
+        if let Some(parent) = self.path.parent() {
+            fs::create_dir_all(parent).map_err(|e| e.to_string())?;
+        }
+        let raw = {
+            let guard = self.prefs.lock().unwrap();
+            serde_json::to_string_pretty(&*guard).map_err(|e| e.to_string())?
+        };
+        fs::write(&self.path, raw).map_err(|e| e.to_string())?;
+        Ok(())
+    }
 }
 
 fn parse_behavior(input: &str) -> Option<LinkClickBehavior> {
-  match input.trim().to_lowercase().as_str() {
-    "ask" => Some(LinkClickBehavior::Ask),
-    "open" => Some(LinkClickBehavior::Open),
-    "copy" => Some(LinkClickBehavior::Copy),
-    _ => None,
-  }
+    match input.trim().to_lowercase().as_str() {
+        "ask" => Some(LinkClickBehavior::Ask),
+        "open" => Some(LinkClickBehavior::Open),
+        "copy" => Some(LinkClickBehavior::Copy),
+        _ => None,
+    }
 }
 
 fn is_allowed_external_url(url: &str) -> bool {
-  let u = url.trim();
-  u.starts_with("http://")
-    || u.starts_with("https://")
-    || u.starts_with("mailto:")
-    || u.starts_with("tel:")
+    let u = url.trim();
+    u.starts_with("http://")
+        || u.starts_with("https://")
+        || u.starts_with("mailto:")
+        || u.starts_with("tel:")
 }
 
 /// Files the OS handed us on the command line, kept until the frontend is up.
@@ -205,28 +224,28 @@ fn is_allowed_external_url(url: &str) -> bool {
 /// A cold start races the UI: the OS launches us *because* the user opened a
 /// message file or picked "Send with guvercin", so the paths arrive before any
 /// webview exists to receive an event. They are parked here and drained by the
-/// frontend through `take_launch_files` / `take_launch_attachments`; while the
+/// frontend through `take_launch_files` / `attach_files_to_compose`; while the
 /// app is already running the same paths arrive as events instead.
 #[derive(Default)]
 struct LaunchQueue {
-  files: Mutex<Vec<String>>,
-  attachments: Mutex<Vec<String>>,
+    files: Mutex<Vec<String>>,
+    attachments: Mutex<Vec<String>>,
 }
 
 impl LaunchQueue {
-  fn push(&self, files: Vec<String>, attachments: Vec<String>) {
-    if !files.is_empty() {
-      self.files.lock().unwrap().extend(files);
+    fn push(&self, files: Vec<String>, attachments: Vec<String>) {
+        if !files.is_empty() {
+            self.files.lock().unwrap().extend(files);
+        }
+        if !attachments.is_empty() {
+            self.attachments.lock().unwrap().extend(attachments);
+        }
     }
-    if !attachments.is_empty() {
-      self.attachments.lock().unwrap().extend(attachments);
-    }
-  }
 }
 
 fn is_message_file(path: &str) -> bool {
-  let lower = path.trim().to_lowercase();
-  lower.ends_with(".eml") || lower.ends_with(".msg")
+    let lower = path.trim().to_lowercase();
+    lower.ends_with(".eml") || lower.ends_with(".msg")
 }
 
 /// Turns a `file://` argument into the plain path it names, percent-decoding it.
@@ -239,39 +258,39 @@ fn is_message_file(path: &str) -> bool {
 /// without this a double-clicked message would fail to open on Linux alone.
 /// Anything that is not a `file://` URL is returned unchanged.
 fn decode_file_url(arg: &str) -> String {
-  let Some(rest) = arg.strip_prefix("file://") else {
-    return arg.to_string();
-  };
-  // file:///path — the authority is empty for local files; a non-empty one
-  // (a remote host) names nothing this process can read, so it is left alone.
-  let Some(encoded) = rest.strip_prefix('/') else {
-    return arg.to_string();
-  };
+    let Some(rest) = arg.strip_prefix("file://") else {
+        return arg.to_string();
+    };
+    // file:///path — the authority is empty for local files; a non-empty one
+    // (a remote host) names nothing this process can read, so it is left alone.
+    let Some(encoded) = rest.strip_prefix('/') else {
+        return arg.to_string();
+    };
 
-  let bytes = encoded.as_bytes();
-  let mut out: Vec<u8> = Vec::with_capacity(bytes.len() + 1);
-  out.push(b'/');
-  let mut i = 0;
-  while i < bytes.len() {
-    // A percent escape is three bytes; anything else is taken literally, which
-    // keeps a malformed trailing '%' from being swallowed.
-    if bytes[i] == b'%' && i + 2 < bytes.len() {
-      let hex = std::str::from_utf8(&bytes[i + 1..i + 3])
-        .ok()
-        .and_then(|h| u8::from_str_radix(h, 16).ok());
-      if let Some(byte) = hex {
-        out.push(byte);
-        i += 3;
-        continue;
-      }
+    let bytes = encoded.as_bytes();
+    let mut out: Vec<u8> = Vec::with_capacity(bytes.len() + 1);
+    out.push(b'/');
+    let mut i = 0;
+    while i < bytes.len() {
+        // A percent escape is three bytes; anything else is taken literally, which
+        // keeps a malformed trailing '%' from being swallowed.
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            let hex = std::str::from_utf8(&bytes[i + 1..i + 3])
+                .ok()
+                .and_then(|h| u8::from_str_radix(h, 16).ok());
+            if let Some(byte) = hex {
+                out.push(byte);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(bytes[i]);
+        i += 1;
     }
-    out.push(bytes[i]);
-    i += 1;
-  }
 
-  // A path is not required to be UTF-8, but the rest of the app carries paths as
-  // strings; an undecodable name is left as the original URL rather than lost.
-  String::from_utf8(out).unwrap_or_else(|_| arg.to_string())
+    // A path is not required to be UTF-8, but the rest of the app carries paths as
+    // strings; an undecodable name is left as the original URL rather than lost.
+    String::from_utf8(out).unwrap_or_else(|_| arg.to_string())
 }
 
 /// Splits a process argument list into `(message files, attachment paths)`.
@@ -287,448 +306,579 @@ fn decode_file_url(arg: &str) -> String {
 /// else on the command line can follow that flag.
 fn parse_launch_args<I>(args: I) -> (Vec<String>, Vec<String>)
 where
-  I: IntoIterator<Item = String>,
+    I: IntoIterator<Item = String>,
 {
-  let mut files = vec![];
-  let mut attachments = vec![];
-  let mut collecting_attachments = false;
+    let mut files = vec![];
+    let mut attachments = vec![];
+    let mut collecting_attachments = false;
 
-  for arg in args.into_iter().skip(1) {
-    if arg == "--file-attachment" {
-      collecting_attachments = true;
-      continue;
+    for arg in args.into_iter().skip(1) {
+        if arg == "--file-attachment" {
+            collecting_attachments = true;
+            continue;
+        }
+        if let Some(path) = arg.strip_prefix("--file-attachment=") {
+            collecting_attachments = true;
+            if !path.trim().is_empty() {
+                attachments.push(decode_file_url(path));
+            }
+            continue;
+        }
+        if arg.starts_with('-') {
+            collecting_attachments = false;
+            continue;
+        }
+        // A file manager launching us through the desktop entry's `%U` sends paths
+        // as `file://` URLs; everything downstream works on plain paths.
+        let arg = decode_file_url(&arg);
+        if collecting_attachments {
+            if !arg.trim().is_empty() {
+                attachments.push(arg);
+            }
+            continue;
+        }
+        if is_message_file(&arg) {
+            files.push(arg);
+        }
     }
-    if let Some(path) = arg.strip_prefix("--file-attachment=") {
-      collecting_attachments = true;
-      if !path.trim().is_empty() {
-        attachments.push(decode_file_url(path));
-      }
-      continue;
-    }
-    if arg.starts_with('-') {
-      collecting_attachments = false;
-      continue;
-    }
-    // A file manager launching us through the desktop entry's `%U` sends paths
-    // as `file://` URLs; everything downstream works on plain paths.
-    let arg = decode_file_url(&arg);
-    if collecting_attachments {
-      if !arg.trim().is_empty() {
-        attachments.push(arg);
-      }
-      continue;
-    }
-    if is_message_file(&arg) {
-      files.push(arg);
-    }
-  }
 
-  (files, attachments)
+    (files, attachments)
 }
 
 /// Handles a launch (or a second launch forwarded by the single-instance
 /// plugin) that carries file arguments. `running` decides whether the paths go
 /// out as events or wait in the queue for the frontend to ask for them.
 fn handle_launch_args(handle: &tauri::AppHandle, args: Vec<String>, running: bool) {
-  let (files, attachments) = parse_launch_args(args);
-  if files.is_empty() && attachments.is_empty() {
-    return;
-  }
-  log::info!(
-    "launch: {} message file(s), {} attachment(s) from the command line",
-    files.len(),
-    attachments.len()
-  );
+    let (files, attachments) = parse_launch_args(args);
+    if files.is_empty() && attachments.is_empty() {
+        return;
+    }
+    log::info!(
+        "launch: {} message file(s), {} attachment(s) from the command line",
+        files.len(),
+        attachments.len()
+    );
 
-  if !running {
-    handle.state::<LaunchQueue>().push(files, attachments);
-    return;
-  }
+    if !running {
+        handle.state::<LaunchQueue>().push(files, attachments);
+        return;
+    }
 
-  if !files.is_empty() {
-    let _ = handle.emit(EVENT_OPEN_FILE, files);
-  }
-  if !attachments.is_empty() {
-    let handle = handle.clone();
-    tauri::async_runtime::spawn(async move {
-      if let Err(e) = attach_files_to_compose(handle, attachments).await {
-        log::warn!("compose: could not attach the files from the file manager: {e}");
-      }
-    });
-  }
+    if !files.is_empty() {
+        let _ = handle.emit(EVENT_OPEN_FILE, files);
+    }
+    if !attachments.is_empty() {
+        let handle = handle.clone();
+        tauri::async_runtime::spawn(async move {
+            if let Err(e) = open_attachment_compose(handle, attachments, false).await {
+                log::warn!("compose: could not attach the files from the file manager: {e}");
+            }
+        });
+    }
 }
 
 /// Drains the message files the app was launched with.
 #[tauri::command]
 fn take_launch_files(queue: State<'_, LaunchQueue>) -> Vec<String> {
-  let mut files = queue.files.lock().unwrap();
-  std::mem::take(&mut *files)
+    let mut files = queue.files.lock().unwrap();
+    std::mem::take(&mut *files)
 }
 
 /// Drains the attachment paths the app was launched with.
-#[tauri::command]
-fn take_launch_attachments(queue: State<'_, LaunchQueue>) -> Vec<String> {
-  let mut attachments = queue.attachments.lock().unwrap();
-  std::mem::take(&mut *attachments)
-}
 
 #[tauri::command]
 async fn open_mail_window(
-  handle: tauri::AppHandle,
-  label: String,
-  mail_data_json: String,
+    handle: tauri::AppHandle,
+    label: String,
+    mail_data_json: String,
 ) -> Result<(), String> {
-  let label = if label.trim().is_empty() {
-    "mail".to_string()
-  } else {
-    label
-  };
+    let label = if label.trim().is_empty() {
+        "mail".to_string()
+    } else {
+        label
+    };
 
-  if let Some(window) = handle.get_webview_window(&label) {
-    log::info!("win[{label}]: mail window already open, showing and focusing it");
-    window.show().map_err(|e| e.to_string())?;
-    let _ = window.set_focus();
-    return Ok(());
-  }
+    if let Some(window) = handle.get_webview_window(&label) {
+        log::info!("win[{label}]: mail window already open, showing and focusing it");
+        window.show().map_err(|e| e.to_string())?;
+        let _ = window.set_focus();
+        return Ok(());
+    }
 
-  log::info!("win[{label}]: opening detached mail window");
+    log::info!("win[{label}]: opening detached mail window");
 
-  // Store the payload in shared app state so the new window can retrieve it
-  // via `get_mail_window_data`. We cannot use localStorage (isolated per webview)
-  // or URL query parameters (PathBuf strips them on App protocol).
-  {
-    let store = handle.state::<MailWindowStore>();
-    let mut map = store.0.lock().unwrap();
-    map.insert(label.clone(), mail_data_json);
-  }
+    // Store the payload in shared app state so the new window can retrieve it
+    // via `get_mail_window_data`. We cannot use localStorage (isolated per webview)
+    // or URL query parameters (PathBuf strips them on App protocol).
+    {
+        let store = handle.state::<MailWindowStore>();
+        let mut map = store.0.lock().unwrap();
+        map.insert(label.clone(), mail_data_json);
+    }
 
-  let init_script = format!(
-    "window.__GUV_DETACHED__ = {{ kind: 'mail', label: {} }};",
-    serde_json::to_string(&label).unwrap_or_else(|_| "\"\"".to_string())
-  );
+    let init_script = format!(
+        "window.__GUV_DETACHED__ = {{ kind: 'mail', label: {} }};",
+        serde_json::to_string(&label).unwrap_or_else(|_| "\"\"".to_string())
+    );
 
-  WebviewWindowBuilder::new(
-    &handle,
-    &label,
-    WebviewUrl::App(PathBuf::from("index.html")),
-  )
-  .title("guvercin - Mail")
-  .initialization_script(init_script)
-  .visible(true)
-  // Use a sensible default size for detached mail windows and a comfortable
-  // minimum so users don't resize to an unusably small viewport.
-  .inner_size(1200.0, 800.0)
-  .min_inner_size(900.0, 640.0)
-  .build()
-  .map_err(|e| e.to_string())
-  .map(|window| {
-    #[cfg(any(
-      target_os = "linux",
-      target_os = "dragonfly",
-      target_os = "freebsd",
-      target_os = "netbsd",
-      target_os = "openbsd"
-    ))]
-    disable_native_webview_context_menus(&window);
-    #[cfg(not(any(
-      target_os = "linux",
-      target_os = "dragonfly",
-      target_os = "freebsd",
-      target_os = "netbsd",
-      target_os = "openbsd"
-    )))]
-    let _ = window;
-  })?;
+    WebviewWindowBuilder::new(
+        &handle,
+        &label,
+        WebviewUrl::App(PathBuf::from("index.html")),
+    )
+    .title("guvercin - Mail")
+    .devtools(false)
+    .initialization_script(init_script)
+    .visible(true)
+    // Use a sensible default size for detached mail windows and a comfortable
+    // minimum so users don't resize to an unusably small viewport.
+    .inner_size(1200.0, 800.0)
+    .min_inner_size(900.0, 640.0)
+    .build()
+    .map_err(|e| e.to_string())
+    .map(|window| {
+        #[cfg(any(
+            target_os = "linux",
+            target_os = "dragonfly",
+            target_os = "freebsd",
+            target_os = "netbsd",
+            target_os = "openbsd"
+        ))]
+        disable_native_webview_context_menus(&window);
+        #[cfg(not(any(
+            target_os = "linux",
+            target_os = "dragonfly",
+            target_os = "freebsd",
+            target_os = "netbsd",
+            target_os = "openbsd"
+        )))]
+        let _ = window;
+    })?;
 
-  Ok(())
+    Ok(())
 }
 
 /// Called by the new window on startup to fetch its mail data.
 #[tauri::command]
-fn get_mail_window_data(
-  label: String,
-  store: State<'_, MailWindowStore>,
-) -> Option<String> {
-  let map = store.0.lock().unwrap();
-  map.get(&label).cloned()
+fn get_mail_window_data(label: String, store: State<'_, MailWindowStore>) -> Option<String> {
+    let map = store.0.lock().unwrap();
+    map.get(&label).cloned()
 }
 
 #[tauri::command]
 fn close_mail_window(handle: tauri::AppHandle, label: String) -> Result<(), String> {
-  let label = if label.trim().is_empty() {
-    "mail".to_string()
-  } else {
-    label
-  };
-
-  {
-    let store = handle.state::<MailWindowStore>();
-    let mut map = store.0.lock().unwrap();
-    map.remove(&label);
-  }
-
-  match handle.get_webview_window(&label) {
-    Some(window) => {
-      log::info!("win[{label}]: closing detached mail window");
-      let _ = window.close();
-    }
-    None => log::info!("win[{label}]: close requested but no such mail window"),
-  }
-  Ok(())
-}
-
-#[tauri::command]
-async fn attach_file_to_compose(
-  handle: tauri::AppHandle,
-  file_path: String,
-) -> Result<(), String> {
-  attach_files_to_compose(handle, vec![file_path]).await
-}
-
-/// Opens one compose window carrying every given file as an attachment.
-///
-/// A file manager expands a multi-file selection into one path per argument, so
-/// this takes the whole selection at once — one message with all of them
-/// attached, rather than one window per file (which the shared window label
-/// would collapse into a single attachment anyway).
-#[tauri::command]
-async fn attach_files_to_compose(
-  handle: tauri::AppHandle,
-  file_paths: Vec<String>,
-) -> Result<(), String> {
-  use base64::Engine as _;
-
-  let mut attachments: Vec<Value> = vec![];
-  let mut errors: Vec<String> = vec![];
-
-  for file_path in file_paths {
-    let path = PathBuf::from(file_path.trim());
-    if !path.exists() {
-      errors.push(format!("{}: file not found", path.display()));
-      continue;
-    }
-
-    let file_name = path
-      .file_name()
-      .and_then(|n| n.to_str())
-      .unwrap_or("attachment")
-      .to_string();
-
-    let bytes = match fs::read(&path) {
-      Ok(bytes) => bytes,
-      Err(e) => {
-        errors.push(format!("{}: {e}", path.display()));
-        continue;
-      }
-    };
-    log::info!(
-      "compose: attaching file from the file manager: {} ({} bytes)",
-      file_name,
-      bytes.len()
-    );
-
-    attachments.push(serde_json::json!({
-      "name": file_name,
-      "data_base64": base64::engine::general_purpose::STANDARD.encode(&bytes),
-      "mimeType": ""
-    }));
-  }
-
-  if attachments.is_empty() {
-    return Err(if errors.is_empty() {
-      "No file to attach".to_string()
+    let label = if label.trim().is_empty() {
+        "mail".to_string()
     } else {
-      errors.join("; ")
-    });
-  }
-  if !errors.is_empty() {
-    log::warn!("compose: some files could not be attached: {}", errors.join("; "));
-  }
+        label
+    };
 
-  let compose_data = serde_json::json!({ "attachments": attachments });
+    {
+        let store = handle.state::<MailWindowStore>();
+        let mut map = store.0.lock().unwrap();
+        map.remove(&label);
+    }
 
-  let compose_result = open_compose_window(
-    handle.clone(),
-    "compose-with-attachment".to_string(),
-    compose_data.to_string(),
-  )
-  .await;
+    match handle.get_webview_window(&label) {
+        Some(window) => {
+            log::info!("win[{label}]: closing detached mail window");
+            let _ = window.close();
+        }
+        None => log::info!("win[{label}]: close requested but no such mail window"),
+    }
+    Ok(())
+}
 
-  // The "Send with guvercin" flow is initiated from the file manager, not the
-  // app, so the user wants just the compose window — hide the main window (only
-  // the window, not the whole app, so the compose window keeps focus on macOS).
-  if let Some(main) = handle.get_webview_window(MAIN_WINDOW_LABEL) {
-    log::info!("win[{MAIN_WINDOW_LABEL}]: hiding main window behind the attachment compose window");
-    let _ = main.hide();
-  }
+fn validate_user_file_path(path: &Path) -> Result<(), String> {
+    if !path.is_absolute()
+        || path.components().any(|component| match component {
+            Component::ParentDir | Component::CurDir => true,
+            Component::Normal(name) => {
+                let name = name.to_string_lossy();
+                let name = name.trim_end_matches([' ', '.']).to_ascii_lowercase();
+                name.starts_with('.')
+                    || name.contains(':')
+                    || name.is_empty()
+                    || matches!(
+                        name.as_str(),
+                        "launchagents"
+                            | "launchdaemons"
+                            | "keychains"
+                            | "appdata"
+                            | "system32"
+                            | "etc"
+                            | "proc"
+                            | "sys"
+                            | "dev"
+                    )
+            }
+            _ => false,
+        })
+    {
+        return Err("This file location is restricted".into());
+    }
+    Ok(())
+}
 
-  compose_result
+#[tauri::command]
+async fn attach_files_to_compose(handle: tauri::AppHandle) -> Result<(), String> {
+    let paths = std::mem::take(
+        &mut *handle
+            .state::<LaunchQueue>()
+            .attachments
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner),
+    );
+    if paths.is_empty() {
+        return Ok(());
+    }
+    open_attachment_compose(handle, paths, false).await
+}
+
+fn handle_attachment_urls(handle: &tauri::AppHandle, urls: Vec<tauri::Url>) {
+    let paths: Vec<String> = urls
+        .iter()
+        .filter(|url| url.scheme() == "guvercin" && url.host_str() == Some("attach-file"))
+        .flat_map(|url| url.query_pairs())
+        .filter(|(key, _)| key == "path")
+        .map(|(_, path)| path.into_owned())
+        .collect();
+    if !paths.is_empty() {
+        let handle = handle.clone();
+        tauri::async_runtime::spawn(async move {
+            if let Err(error) = open_attachment_compose(handle, paths, true).await {
+                log::warn!("Could not attach files from the link: {error}");
+            }
+        });
+    }
+}
+
+async fn open_attachment_compose(
+    handle: tauri::AppHandle,
+    file_paths: Vec<String>,
+    confirm: bool,
+) -> Result<(), String> {
+    use base64::Engine as _;
+
+    let mut attachments: Vec<Value> = vec![];
+    let mut errors: Vec<String> = vec![];
+
+    let paths: Vec<_> = file_paths
+        .into_iter()
+        .filter_map(|raw| {
+            let path = PathBuf::from(raw);
+            let result = validate_user_file_path(&path)
+                .and_then(|()| fs::canonicalize(&path).map_err(|error| error.to_string()))
+                .and_then(|resolved| {
+                    validate_user_file_path(&resolved)?;
+                    if !resolved.is_file() {
+                        return Err("Only regular files can be attached".into());
+                    }
+                    Ok(resolved)
+                });
+            match result {
+                Ok(path) => Some(path),
+                Err(error) => {
+                    errors.push(error);
+                    None
+                }
+            }
+        })
+        .collect();
+
+    // A protocol URL can originate in a browser or be emitted via IPC.
+    if confirm && !paths.is_empty() {
+        let selection = paths
+            .iter()
+            .map(|path| format!("{path:?}"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let dialog = handle
+            .dialog()
+            .message(format!(
+                "Attach these files to a new message?\n\n{selection}"
+            ))
+            .title("Attach files")
+            .kind(MessageDialogKind::Warning)
+            .buttons(MessageDialogButtons::OkCancel);
+        if !tauri::async_runtime::spawn_blocking(move || dialog.blocking_show())
+            .await
+            .map_err(|error| error.to_string())?
+        {
+            return Ok(());
+        }
+    }
+
+    for path in paths {
+        let file_name = path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("attachment")
+            .to_string();
+
+        let bytes = match fs::read(&path) {
+            Ok(bytes) => bytes,
+            Err(e) => {
+                errors.push(format!("{}: {e}", path.display()));
+                continue;
+            }
+        };
+        log::info!(
+            "compose: attaching file from the file manager: {} ({} bytes)",
+            file_name,
+            bytes.len()
+        );
+
+        attachments.push(serde_json::json!({
+          "name": file_name,
+          "data_base64": base64::engine::general_purpose::STANDARD.encode(&bytes),
+          "mimeType": ""
+        }));
+    }
+
+    if attachments.is_empty() {
+        return Err(if errors.is_empty() {
+            "No file to attach".to_string()
+        } else {
+            errors.join("; ")
+        });
+    }
+    if !errors.is_empty() {
+        log::warn!(
+            "compose: some files could not be attached: {}",
+            errors.join("; ")
+        );
+    }
+
+    let compose_data = serde_json::json!({ "attachments": attachments });
+
+    let compose_result = open_compose_window(
+        handle.clone(),
+        "compose-with-attachment".to_string(),
+        compose_data.to_string(),
+    )
+    .await;
+
+    // The "Send with guvercin" flow is initiated from the file manager, not the
+    // app, so the user wants just the compose window — hide the main window (only
+    // the window, not the whole app, so the compose window keeps focus on macOS).
+    if let Some(main) = handle.get_webview_window(MAIN_WINDOW_LABEL) {
+        log::info!(
+            "win[{MAIN_WINDOW_LABEL}]: hiding main window behind the attachment compose window"
+        );
+        let _ = main.hide();
+    }
+
+    compose_result
 }
 
 #[tauri::command]
 async fn open_compose_window(
-  handle: tauri::AppHandle,
-  label: String,
-  compose_data_json: String,
+    handle: tauri::AppHandle,
+    label: String,
+    compose_data_json: String,
 ) -> Result<(), String> {
-  let label = if label.trim().is_empty() {
-    "compose".to_string()
-  } else {
-    label
-  };
+    let label = if label.trim().is_empty() {
+        "compose".to_string()
+    } else {
+        label
+    };
 
-  if let Some(window) = handle.get_webview_window(&label) {
-    log::info!("win[{label}]: compose window already open, showing and focusing it");
-    window.show().map_err(|e| e.to_string())?;
-    let _ = window.set_focus();
-    return Ok(());
-  }
+    if let Some(window) = handle.get_webview_window(&label) {
+        log::info!("win[{label}]: compose window already open, showing and focusing it");
+        window.show().map_err(|e| e.to_string())?;
+        let _ = window.set_focus();
+        return Ok(());
+    }
 
-  log::info!("win[{label}]: opening compose window");
+    log::info!("win[{label}]: opening compose window");
 
-  {
-    let store = handle.state::<ComposeWindowStore>();
-    let mut map = store.0.lock().unwrap();
-    map.insert(label.clone(), compose_data_json);
-  }
+    {
+        let store = handle.state::<ComposeWindowStore>();
+        let mut map = store.0.lock().unwrap();
+        map.insert(label.clone(), compose_data_json);
+    }
 
-  let init_script = format!(
-    "window.__GUV_DETACHED__ = {{ kind: 'compose', label: {} }};",
-    serde_json::to_string(&label).unwrap_or_else(|_| "\"\"".to_string())
-  );
+    let init_script = format!(
+        "window.__GUV_DETACHED__ = {{ kind: 'compose', label: {} }};",
+        serde_json::to_string(&label).unwrap_or_else(|_| "\"\"".to_string())
+    );
 
-  WebviewWindowBuilder::new(
-    &handle,
-    &label,
-    WebviewUrl::App(PathBuf::from("index.html")),
-  )
-  .title("guvercin - Compose")
-  .disable_drag_drop_handler()
-  .initialization_script(init_script)
-  .visible(true)
-  .inner_size(800.0, 650.0)
-  .build()
-  .map_err(|e| e.to_string())
-  .map(|window| {
-    #[cfg(any(
-      target_os = "linux",
-      target_os = "dragonfly",
-      target_os = "freebsd",
-      target_os = "netbsd",
-      target_os = "openbsd"
-    ))]
-    disable_native_webview_context_menus(&window);
-    #[cfg(not(any(
-      target_os = "linux",
-      target_os = "dragonfly",
-      target_os = "freebsd",
-      target_os = "netbsd",
-      target_os = "openbsd"
-    )))]
-    let _ = window;
-  })?;
+    WebviewWindowBuilder::new(
+        &handle,
+        &label,
+        WebviewUrl::App(PathBuf::from("index.html")),
+    )
+    .title("guvercin - Compose")
+    .devtools(false)
+    .disable_drag_drop_handler()
+    .initialization_script(init_script)
+    .visible(true)
+    .inner_size(800.0, 650.0)
+    .build()
+    .map_err(|e| e.to_string())
+    .map(|window| {
+        #[cfg(any(
+            target_os = "linux",
+            target_os = "dragonfly",
+            target_os = "freebsd",
+            target_os = "netbsd",
+            target_os = "openbsd"
+        ))]
+        disable_native_webview_context_menus(&window);
+        #[cfg(not(any(
+            target_os = "linux",
+            target_os = "dragonfly",
+            target_os = "freebsd",
+            target_os = "netbsd",
+            target_os = "openbsd"
+        )))]
+        let _ = window;
+    })?;
 
-  Ok(())
+    Ok(())
 }
 
 #[tauri::command]
-fn get_compose_window_data(
-  label: String,
-  store: State<'_, ComposeWindowStore>,
-) -> Option<String> {
-  let map = store.0.lock().unwrap();
-  map.get(&label).cloned()
+fn get_compose_window_data(label: String, store: State<'_, ComposeWindowStore>) -> Option<String> {
+    let map = store.0.lock().unwrap();
+    map.get(&label).cloned()
 }
 
 #[tauri::command]
 fn close_compose_window(handle: tauri::AppHandle, label: String) -> Result<(), String> {
-  let label = if label.trim().is_empty() {
-    "compose".to_string()
-  } else {
-    label
-  };
-  match handle.get_webview_window(&label) {
-    Some(window) => {
-      log::info!("win[{label}]: closing compose window");
-      let _ = window.close();
+    let label = if label.trim().is_empty() {
+        "compose".to_string()
+    } else {
+        label
+    };
+    match handle.get_webview_window(&label) {
+        Some(window) => {
+            log::info!("win[{label}]: closing compose window");
+            let _ = window.close();
+        }
+        None => log::info!("win[{label}]: close requested but no such compose window"),
     }
-    None => log::info!("win[{label}]: close requested but no such compose window"),
-  }
-  Ok(())
+    Ok(())
 }
 
 #[tauri::command]
-fn save_export_file_to_path(path: String, bytes: Vec<u8>) -> Result<(), String> {
-  let path = PathBuf::from(path);
-  if let Some(parent) = path.parent() {
-    fs::create_dir_all(parent).map_err(|e| e.to_string())?;
-  }
+async fn save_export_file_to_path(
+    window: tauri::WebviewWindow,
+    suggested_name: String,
+    bytes: Vec<u8>,
+) -> Result<bool, String> {
+    let mut name = Path::new(&suggested_name).components();
+    if !matches!(name.next(), Some(Component::Normal(_)))
+        || name.next().is_some()
+        || suggested_name.contains(['/', '\\', ':'])
+        || suggested_name.starts_with('.')
+    {
+        return Err("Invalid export filename".into());
+    }
 
-  fs::write(&path, bytes).map_err(|e| e.to_string())?;
-  Ok(())
+    tauri::async_runtime::spawn_blocking(move || {
+        let Some(selected) = window
+            .dialog()
+            .file()
+            .set_parent(&window)
+            .set_title("Save File")
+            .set_file_name(suggested_name)
+            .blocking_save_file()
+        else {
+            return Ok(false);
+        };
+        let path = selected.into_path().map_err(|error| error.to_string())?;
+        validate_user_file_path(&path)?;
+        let parent = path
+            .parent()
+            .ok_or("Invalid export path")?
+            .canonicalize()
+            .map_err(|error| error.to_string())?;
+        validate_user_file_path(&parent)?;
+        let target = parent.join(path.file_name().ok_or("Missing export filename")?);
+        match fs::symlink_metadata(&target) {
+            Ok(metadata) if !metadata.is_file() => {
+                return Err("Only regular files can be replaced".into())
+            }
+            Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
+                return Err(error.to_string())
+            }
+            _ => {}
+        }
+        // Replace the selected directory entry without following a target symlink
+        // or writing through an existing hard link.
+        let mut export =
+            tempfile::NamedTempFile::new_in(&parent).map_err(|error| error.to_string())?;
+        export
+            .write_all(&bytes)
+            .map_err(|error| error.to_string())?;
+        export.persist(&target).map_err(|error| error.to_string())?;
+        Ok(true)
+    })
+    .await
+    .map_err(|error| error.to_string())?
 }
 
 #[tauri::command]
 fn get_link_click_behavior(store: State<'_, PreferencesStore>) -> String {
-  match store.get_behavior() {
-    LinkClickBehavior::Ask => "ask".to_string(),
-    LinkClickBehavior::Open => "open".to_string(),
-    LinkClickBehavior::Copy => "copy".to_string(),
-  }
+    match store.get_behavior() {
+        LinkClickBehavior::Ask => "ask".to_string(),
+        LinkClickBehavior::Open => "open".to_string(),
+        LinkClickBehavior::Copy => "copy".to_string(),
+    }
 }
 
 #[tauri::command]
 fn set_link_click_behavior(
-  behavior: String,
-  store: State<'_, PreferencesStore>,
+    behavior: String,
+    store: State<'_, PreferencesStore>,
 ) -> Result<(), String> {
-  let parsed = parse_behavior(&behavior).ok_or_else(|| "Invalid behavior".to_string())?;
-  store.set_behavior(parsed)
+    let parsed = parse_behavior(&behavior).ok_or_else(|| "Invalid behavior".to_string())?;
+    store.set_behavior(parsed)
 }
 
 #[tauri::command]
 fn get_domain_link_behavior(domain: String, store: State<'_, PreferencesStore>) -> Option<String> {
-  store.get_domain_behavior(&domain).map(|b| match b {
-    LinkClickBehavior::Ask => "ask".to_string(),
-    LinkClickBehavior::Open => "open".to_string(),
-    LinkClickBehavior::Copy => "copy".to_string(),
-  })
+    store.get_domain_behavior(&domain).map(|b| match b {
+        LinkClickBehavior::Ask => "ask".to_string(),
+        LinkClickBehavior::Open => "open".to_string(),
+        LinkClickBehavior::Copy => "copy".to_string(),
+    })
 }
 
 #[tauri::command]
 fn set_domain_link_behavior(
-  domain: String,
-  behavior: String,
-  store: State<'_, PreferencesStore>,
+    domain: String,
+    behavior: String,
+    store: State<'_, PreferencesStore>,
 ) -> Result<(), String> {
-  let parsed = parse_behavior(&behavior).ok_or_else(|| "Invalid behavior".to_string())?;
-  store.set_domain_behavior(domain, parsed)
+    let parsed = parse_behavior(&behavior).ok_or_else(|| "Invalid behavior".to_string())?;
+    store.set_domain_behavior(domain, parsed)
 }
 
 #[tauri::command]
 fn remove_domain_link_behavior(
-  domain: String,
-  store: State<'_, PreferencesStore>,
+    domain: String,
+    store: State<'_, PreferencesStore>,
 ) -> Result<(), String> {
-  store.remove_domain_behavior(&domain)
+    store.remove_domain_behavior(&domain)
 }
 
 #[tauri::command]
-fn get_all_domain_link_behaviors(
-  store: State<'_, PreferencesStore>,
-) -> HashMap<String, String> {
-  store
-    .get_all_domain_behaviors()
-    .into_iter()
-    .map(|(k, v)| {
-      let v_str = match v {
-        LinkClickBehavior::Ask => "ask".to_string(),
-        LinkClickBehavior::Open => "open".to_string(),
-        LinkClickBehavior::Copy => "copy".to_string(),
-      };
-      (k, v_str)
-    })
-    .collect()
+fn get_all_domain_link_behaviors(store: State<'_, PreferencesStore>) -> HashMap<String, String> {
+    store
+        .get_all_domain_behaviors()
+        .into_iter()
+        .map(|(k, v)| {
+            let v_str = match v {
+                LinkClickBehavior::Ask => "ask".to_string(),
+                LinkClickBehavior::Open => "open".to_string(),
+                LinkClickBehavior::Copy => "copy".to_string(),
+            };
+            (k, v_str)
+        })
+        .collect()
 }
 
 /// Reads a `.eml`/`.msg` file the OS opened us with (via file association) and
@@ -737,71 +887,126 @@ fn get_all_domain_link_behaviors(
 /// Only message file extensions are allowed so this can't be used to read
 /// arbitrary files off disk.
 #[tauri::command]
-fn read_eml_file(path: String) -> Result<String, String> {
-  use base64::Engine as _;
+async fn read_eml_file(path: String) -> Result<String, String> {
+    tokio::task::spawn_blocking(move || read_message_file(&path))
+        .await
+        .map_err(|e| format!("Could not read the message file: {e}"))?
+}
 
-  let raw = path.trim();
-  // Normalize a `file://` URL into a filesystem path.
-  let path_str = if let Some(rest) = raw.strip_prefix("file://") {
-    // Drop an optional host component (file://host/path -> /path).
-    let rest = match rest.find('/') {
-      Some(idx) => &rest[idx..],
-      None => rest,
+const MAX_MESSAGE_FILE_BYTES: u64 = 50_000_000;
+const MESSAGE_FILE_TOO_LARGE: &str = "Message files must be 50 MB or smaller.";
+
+fn read_message_file(path: &str) -> Result<String, String> {
+    use base64::Engine as _;
+
+    let raw = path.trim();
+    // Normalize a `file://` URL into a filesystem path.
+    let path_str = if let Some(rest) = raw.strip_prefix("file://") {
+        // Drop an optional host component (file://host/path -> /path).
+        let rest = match rest.find('/') {
+            Some(idx) => &rest[idx..],
+            None => rest,
+        };
+        percent_decode(rest)
+    } else {
+        raw.to_string()
     };
-    percent_decode(rest)
-  } else {
-    raw.to_string()
-  };
 
-  let path = PathBuf::from(&path_str);
-  let ext = path
-    .extension()
-    .and_then(|e| e.to_str())
-    .map(|e| e.to_ascii_lowercase())
-    .unwrap_or_default();
-  if ext != "eml" && ext != "msg" {
-    return Err("Only .eml or .msg files can be opened".to_string());
-  }
+    let path = PathBuf::from(&path_str);
+    let ext = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|e| e.to_ascii_lowercase())
+        .unwrap_or_default();
+    if ext != "eml" && ext != "msg" {
+        return Err("Only .eml or .msg files can be opened".to_string());
+    }
 
-  let bytes = fs::read(&path).map_err(|e| e.to_string())?;
-  Ok(base64::engine::general_purpose::STANDARD.encode(bytes))
+    if !fs::metadata(&path).map_err(|e| e.to_string())?.is_file() {
+        return Err("Only regular message files can be opened.".to_string());
+    }
+    let file = fs::File::open(&path).map_err(|e| e.to_string())?;
+    let metadata = file.metadata().map_err(|e| e.to_string())?;
+    if !metadata.is_file() {
+        return Err("Only regular message files can be opened.".to_string());
+    }
+    if metadata.len() > MAX_MESSAGE_FILE_BYTES {
+        return Err(MESSAGE_FILE_TOO_LARGE.to_string());
+    }
+    let mut bytes = Vec::new();
+    file.take(MAX_MESSAGE_FILE_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|e| e.to_string())?;
+    if bytes.len() as u64 > MAX_MESSAGE_FILE_BYTES {
+        return Err(MESSAGE_FILE_TOO_LARGE.to_string());
+    }
+    Ok(base64::engine::general_purpose::STANDARD.encode(bytes))
 }
 
 /// Minimal percent-decoder for `file://` URL paths (handles %20 etc.).
 fn percent_decode(input: &str) -> String {
-  let bytes = input.as_bytes();
-  let mut out: Vec<u8> = Vec::with_capacity(bytes.len());
-  let mut i = 0;
-  while i < bytes.len() {
-    if bytes[i] == b'%' && i + 2 < bytes.len() {
-      let hi = (bytes[i + 1] as char).to_digit(16);
-      let lo = (bytes[i + 2] as char).to_digit(16);
-      if let (Some(hi), Some(lo)) = (hi, lo) {
-        out.push((hi * 16 + lo) as u8);
-        i += 3;
-        continue;
-      }
+    let bytes = input.as_bytes();
+    let mut out: Vec<u8> = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            let hi = (bytes[i + 1] as char).to_digit(16);
+            let lo = (bytes[i + 2] as char).to_digit(16);
+            if let (Some(hi), Some(lo)) = (hi, lo) {
+                out.push((hi * 16 + lo) as u8);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(bytes[i]);
+        i += 1;
     }
-    out.push(bytes[i]);
-    i += 1;
-  }
-  String::from_utf8_lossy(&out).into_owned()
+    String::from_utf8_lossy(&out).into_owned()
 }
 
 #[tauri::command]
-fn get_backend_connection(state: State<'_, BackendPort>) -> Option<(u16, String)> {
-  state.0.lock().unwrap().clone()
+fn get_backend_connection(state: State<'_, BackendPort>) -> Result<Option<(u16, String)>, String> {
+    match &*state.0.lock().unwrap() {
+        BackendConnection::Starting => Ok(None),
+        BackendConnection::Ready(port, token) => Ok(Some((*port, token.clone()))),
+        BackendConnection::Failed(error) => Err(error.clone()),
+    }
+}
+
+#[tauri::command]
+fn open_startup_logs(window: tauri::WebviewWindow) -> Result<(), String> {
+    if window.label() != MAIN_WINDOW_LABEL {
+        return Err("This action is only available in the main window.".to_string());
+    }
+    let path = window.path().app_log_dir().map_err(|e| e.to_string())?;
+    fs::create_dir_all(&path).map_err(|e| e.to_string())?;
+    open::that_detached(path).map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+#[tauri::command]
+fn restart_after_startup_failure(window: tauri::WebviewWindow) -> Result<(), String> {
+    if window.label() != MAIN_WINDOW_LABEL
+        || matches!(
+            &*window.state::<BackendPort>().0.lock().unwrap(),
+            BackendConnection::Ready(..)
+        )
+    {
+        return Err("The backend is already running or this is not the main window.".to_string());
+    }
+    window.app_handle().request_restart();
+    Ok(())
 }
 
 #[tauri::command]
 fn open_external_url(url: String) -> Result<(), String> {
-  if !is_allowed_external_url(&url) {
-    return Err("URL scheme not allowed".to_string());
-  }
-  // Detached: `xdg-open` on Linux keeps running for as long as the browser it
-  // started, so waiting on the child would block this command.
-  open::that_detached(url).map_err(|e| e.to_string())?;
-  Ok(())
+    if !is_allowed_external_url(&url) {
+        return Err("URL scheme not allowed".to_string());
+    }
+    // Detached: `xdg-open` on Linux keeps running for as long as the browser it
+    // started, so waiting on the child would block this command.
+    open::that_detached(url).map_err(|e| e.to_string())?;
+    Ok(())
 }
 
 /// Makes guvercin the OS default handler for `mailto:` links and `.eml` files.
@@ -809,102 +1014,102 @@ fn open_external_url(url: String) -> Result<(), String> {
 /// one grants it, and what Windows makes the user confirm themselves.
 #[tauri::command]
 fn set_as_default_mail_client(
-  app: tauri::AppHandle,
+    app: tauri::AppHandle,
 ) -> Result<platform::DefaultMailOutcome, String> {
-  platform::set_as_default_mail_client(&app)
+    platform::set_as_default_mail_client(&app)
 }
 
 #[tauri::command]
 fn is_default_mail_client(app: tauri::AppHandle) -> bool {
-  platform::is_default_mail_client(&app)
+    platform::is_default_mail_client(&app)
 }
 
 /// Installs the file manager's "Send with guvercin" entry (Finder Quick Action,
 /// Explorer context menu, Nautilus/Dolphin/Nemo).
 #[tauri::command]
 fn register_file_context_menu(app: tauri::AppHandle) -> Result<(), String> {
-  platform::register_context_menu(&app)
+    platform::register_context_menu(&app)
 }
 
 #[tauri::command]
 fn unregister_file_context_menu(app: tauri::AppHandle) -> Result<(), String> {
-  platform::unregister_context_menu(&app)
+    platform::unregister_context_menu(&app)
 }
 
 #[tauri::command]
 fn is_file_context_menu_registered(app: tauri::AppHandle) -> bool {
-  platform::is_context_menu_registered(&app)
+    platform::is_context_menu_registered(&app)
 }
 
 #[tauri::command]
 fn copy_to_clipboard(text: String) -> Result<(), String> {
-  // X11 and Wayland have no clipboard server: the *application* owns the
-  // selection and serves it to whoever pastes. arboard's `wait()` keeps that
-  // ownership alive on a background thread until another app takes over —
-  // without it the copied text vanishes the moment the Clipboard is dropped,
-  // so copying silently did nothing on Linux while working on macOS/Windows.
-  #[cfg(all(unix, not(target_os = "macos")))]
-  {
-    use arboard::SetExtLinux;
+    // X11 and Wayland have no clipboard server: the *application* owns the
+    // selection and serves it to whoever pastes. arboard's `wait()` keeps that
+    // ownership alive on a background thread until another app takes over —
+    // without it the copied text vanishes the moment the Clipboard is dropped,
+    // so copying silently did nothing on Linux while working on macOS/Windows.
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        use arboard::SetExtLinux;
 
-    // `wait()` blocks for as long as we own the selection, so it runs on its
-    // own thread; the channel only carries whether the clipboard could be
-    // opened at all, which is the one failure the user needs to hear about.
-    let (tx, rx) = std::sync::mpsc::channel::<Result<(), String>>();
-    std::thread::spawn(move || {
-      let mut clipboard = match arboard::Clipboard::new() {
-        Ok(clipboard) => {
-          let _ = tx.send(Ok(()));
-          clipboard
-        }
-        Err(e) => {
-          let _ = tx.send(Err(e.to_string()));
-          return;
-        }
-      };
-      if let Err(e) = clipboard.set().wait().text(text) {
-        log::warn!("clipboard: stopped serving the copied text: {e}");
-      }
-    });
+        // `wait()` blocks for as long as we own the selection, so it runs on its
+        // own thread; the channel only carries whether the clipboard could be
+        // opened at all, which is the one failure the user needs to hear about.
+        let (tx, rx) = std::sync::mpsc::channel::<Result<(), String>>();
+        std::thread::spawn(move || {
+            let mut clipboard = match arboard::Clipboard::new() {
+                Ok(clipboard) => {
+                    let _ = tx.send(Ok(()));
+                    clipboard
+                }
+                Err(e) => {
+                    let _ = tx.send(Err(e.to_string()));
+                    return;
+                }
+            };
+            if let Err(e) = clipboard.set().wait().text(text) {
+                log::warn!("clipboard: stopped serving the copied text: {e}");
+            }
+        });
 
-    match rx.recv_timeout(std::time::Duration::from_secs(2)) {
-      Ok(result) => result,
-      // A clipboard that is merely slow to open is not a failure to report.
-      Err(_) => Ok(()),
+        match rx.recv_timeout(std::time::Duration::from_secs(2)) {
+            Ok(result) => result,
+            // A clipboard that is merely slow to open is not a failure to report.
+            Err(_) => Ok(()),
+        }
     }
-  }
-  #[cfg(not(all(unix, not(target_os = "macos"))))]
-  {
-    let mut clipboard = arboard::Clipboard::new().map_err(|e| e.to_string())?;
-    clipboard.set_text(text).map_err(|e| e.to_string())?;
-    Ok(())
-  }
+    #[cfg(not(all(unix, not(target_os = "macos"))))]
+    {
+        let mut clipboard = arboard::Clipboard::new().map_err(|e| e.to_string())?;
+        clipboard.set_text(text).map_err(|e| e.to_string())?;
+        Ok(())
+    }
 }
 
 /// Brings the main window back from the tray: unhides the app (macOS), then
 /// unminimizes, shows and focuses the window.
 fn show_main_window(app: &tauri::AppHandle) {
-  log::info!("win[{MAIN_WINDOW_LABEL}]: restoring main window");
-  // On macOS the window is hidden by hiding the whole application (see the
-  // close-to-tray handler), so it must be unhidden before the window can show.
-  #[cfg(target_os = "macos")]
-  if let Err(e) = app.show() {
-    log::warn!("app: unhide failed: {e}");
-  }
-  match app.get_webview_window(MAIN_WINDOW_LABEL) {
-    Some(window) => {
-      let _ = window.unminimize();
-      if let Err(e) = window.show() {
-        log::warn!("win[{MAIN_WINDOW_LABEL}]: show failed: {e}");
-      }
-      let _ = window.set_focus();
-      log::info!(
-        "win[{MAIN_WINDOW_LABEL}]: restored (visible={:?})",
-        window.is_visible()
-      );
+    log::info!("win[{MAIN_WINDOW_LABEL}]: restoring main window");
+    // On macOS the window is hidden by hiding the whole application (see the
+    // close-to-tray handler), so it must be unhidden before the window can show.
+    #[cfg(target_os = "macos")]
+    if let Err(e) = app.show() {
+        log::warn!("app: unhide failed: {e}");
     }
-    None => log::warn!("win[{MAIN_WINDOW_LABEL}]: cannot restore — main window is gone"),
-  }
+    match app.get_webview_window(MAIN_WINDOW_LABEL) {
+        Some(window) => {
+            let _ = window.unminimize();
+            if let Err(e) = window.show() {
+                log::warn!("win[{MAIN_WINDOW_LABEL}]: show failed: {e}");
+            }
+            let _ = window.set_focus();
+            log::info!(
+                "win[{MAIN_WINDOW_LABEL}]: restored (visible={:?})",
+                window.is_visible()
+            );
+        }
+        None => log::warn!("win[{MAIN_WINDOW_LABEL}]: cannot restore — main window is gone"),
+    }
 }
 
 /// Updates the unread-mail indicator: the OS badge (the macOS dock, the Linux
@@ -912,129 +1117,131 @@ fn show_main_window(app: &tauri::AppHandle) {
 /// clears both.
 #[tauri::command]
 fn set_unread_badge(app: tauri::AppHandle, count: u32) -> Result<(), String> {
-  if let Some(window) = app.get_webview_window(MAIN_WINDOW_LABEL) {
-    platform::set_unread_badge(&window, count);
-  }
+    if let Some(window) = app.get_webview_window(MAIN_WINDOW_LABEL) {
+        platform::set_unread_badge(&window, count);
+    }
 
-  if let Some(tray) = app.tray_by_id(TRAY_ID) {
-    let tooltip = if count == 0 {
-      "guvercin".to_string()
-    } else {
-      format!("guvercin — {count} unread")
-    };
-    let _ = tray.set_tooltip(Some(tooltip));
-  }
+    if let Some(tray) = app.tray_by_id(TRAY_ID) {
+        let tooltip = if count == 0 {
+            "guvercin".to_string()
+        } else {
+            format!("guvercin — {count} unread")
+        };
+        let _ = tray.set_tooltip(Some(tooltip));
+    }
 
-  Ok(())
+    Ok(())
 }
 
 fn sanitize_theme_name(input: &str) -> String {
-  let mut out = String::new();
-  for ch in input.trim().to_lowercase().chars() {
-    if ch.is_ascii_alphanumeric() || ch == '-' || ch == '_' {
-      out.push(ch);
-    } else if ch.is_whitespace() {
-      out.push('-');
+    let mut out = String::new();
+    for ch in input.trim().to_lowercase().chars() {
+        if ch.is_ascii_alphanumeric() || ch == '-' || ch == '_' {
+            out.push(ch);
+        } else if ch.is_whitespace() {
+            out.push('-');
+        }
     }
-  }
-  while out.contains("--") {
-    out = out.replace("--", "-");
-  }
-  out.trim_matches('-').to_string()
+    while out.contains("--") {
+        out = out.replace("--", "-");
+    }
+    out.trim_matches('-').to_string()
 }
 
 fn user_theme_dir(handle: &tauri::AppHandle) -> Result<PathBuf, String> {
-  let base = handle
-    .path()
-    .app_data_dir()
-    .map_err(|e| e.to_string())?;
-  let dir = base.join("themes").join("user");
-  fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-  Ok(dir)
+    let base = handle.path().app_data_dir().map_err(|e| e.to_string())?;
+    let dir = base.join("themes").join("user");
+    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    Ok(dir)
 }
 
 fn validate_theme_json(raw: &str) -> Result<Value, String> {
-  let mut value: Value = serde_json::from_str(raw).map_err(|e| e.to_string())?;
-  let obj = value.as_object_mut().ok_or_else(|| "Theme JSON must be an object".to_string())?;
+    let mut value: Value = serde_json::from_str(raw).map_err(|e| e.to_string())?;
+    let obj = value
+        .as_object_mut()
+        .ok_or_else(|| "Theme JSON must be an object".to_string())?;
 
-  let name = obj
-    .get("name")
-    .and_then(|v| v.as_str())
-    .unwrap_or("")
-    .trim();
-  if name.is_empty() {
-    return Err("Theme JSON missing name".to_string());
-  }
-
-  let vars = obj
-    .get("vars")
-    .and_then(|v| v.as_object())
-    .ok_or_else(|| "Theme JSON missing vars".to_string())?;
-  if vars.is_empty() {
-    return Err("Theme JSON vars is empty".to_string());
-  }
-
-  for (k, v) in vars.iter() {
-    if !k.starts_with("--") {
-      return Err("Theme vars keys must start with --".to_string());
+    let name = obj
+        .get("name")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .trim();
+    if name.is_empty() {
+        return Err("Theme JSON missing name".to_string());
     }
-    if !v.is_string() {
-      return Err("Theme vars values must be strings".to_string());
-    }
-  }
 
-  Ok(value)
+    let vars = obj
+        .get("vars")
+        .and_then(|v| v.as_object())
+        .ok_or_else(|| "Theme JSON missing vars".to_string())?;
+    if vars.is_empty() {
+        return Err("Theme JSON vars is empty".to_string());
+    }
+
+    for (k, v) in vars.iter() {
+        if !k.starts_with("--") {
+            return Err("Theme vars keys must start with --".to_string());
+        }
+        if !v.is_string() {
+            return Err("Theme vars values must be strings".to_string());
+        }
+    }
+
+    Ok(value)
 }
 
 #[tauri::command]
 fn list_user_themes(handle: tauri::AppHandle) -> Result<Vec<String>, String> {
-  let dir = user_theme_dir(&handle)?;
-  let mut out: Vec<String> = vec![];
-  for entry in fs::read_dir(dir).map_err(|e| e.to_string())? {
-    let entry = entry.map_err(|e| e.to_string())?;
-    let path = entry.path();
-    if path.extension().and_then(|e| e.to_str()).unwrap_or("") != "json" {
-      continue;
+    let dir = user_theme_dir(&handle)?;
+    let mut out: Vec<String> = vec![];
+    for entry in fs::read_dir(dir).map_err(|e| e.to_string())? {
+        let entry = entry.map_err(|e| e.to_string())?;
+        let path = entry.path();
+        if path.extension().and_then(|e| e.to_str()).unwrap_or("") != "json" {
+            continue;
+        }
+        if let Some(stem) = path.file_stem().and_then(|s| s.to_str()) {
+            if !stem.trim().is_empty() {
+                out.push(stem.to_string());
+            }
+        }
     }
-    if let Some(stem) = path.file_stem().and_then(|s| s.to_str()) {
-      if !stem.trim().is_empty() {
-        out.push(stem.to_string());
-      }
-    }
-  }
-  out.sort();
-  out.dedup();
-  Ok(out)
+    out.sort();
+    out.dedup();
+    Ok(out)
 }
 
 #[tauri::command]
 fn read_user_theme(handle: tauri::AppHandle, name: String) -> Result<String, String> {
-  let safe = sanitize_theme_name(&name);
-  if safe.is_empty() {
-    return Err("Invalid theme name".to_string());
-  }
-  let dir = user_theme_dir(&handle)?;
-  let path = dir.join(format!("{safe}.json"));
-  fs::read_to_string(path).map_err(|e| e.to_string())
+    let safe = sanitize_theme_name(&name);
+    if safe.is_empty() {
+        return Err("Invalid theme name".to_string());
+    }
+    let dir = user_theme_dir(&handle)?;
+    let path = dir.join(format!("{safe}.json"));
+    fs::read_to_string(path).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
 fn write_user_theme(handle: tauri::AppHandle, name: String, json: String) -> Result<(), String> {
-  let safe = sanitize_theme_name(&name);
-  if safe.is_empty() {
-    return Err("Invalid theme name".to_string());
-  }
-  let mut value = validate_theme_json(&json)?;
+    let safe = sanitize_theme_name(&name);
+    if safe.is_empty() {
+        return Err("Invalid theme name".to_string());
+    }
+    let mut value = validate_theme_json(&json)?;
 
-  if let Some(obj) = value.as_object_mut() {
-    obj.insert("name".to_string(), Value::String(safe.clone()));
-  }
+    if let Some(obj) = value.as_object_mut() {
+        obj.insert("name".to_string(), Value::String(safe.clone()));
+    }
 
-  let dir = user_theme_dir(&handle)?;
-  let path = dir.join(format!("{safe}.json"));
-  fs::write(path, serde_json::to_string_pretty(&value).map_err(|e| e.to_string())?)
+    let dir = user_theme_dir(&handle)?;
+    let path = dir.join(format!("{safe}.json"));
+    fs::write(
+        path,
+        serde_json::to_string_pretty(&value).map_err(|e| e.to_string())?,
+    )
     .map_err(|e| e.to_string())?;
-  Ok(())
+    Ok(())
 }
 
 /// Every directory this app writes user data into. Resolved through Tauri's
@@ -1043,53 +1250,53 @@ fn write_user_theme(handle: tauri::AppHandle, name: String, json: String) -> Res
 /// previous hardcoded `~/Library/Application Support/Guvercin` never existed,
 /// which is why uninstalling used to leave all data behind.
 fn user_data_dirs(handle: &tauri::AppHandle) -> Vec<PathBuf> {
-  let path = handle.path();
-  let mut dirs: Vec<PathBuf> = vec![];
-  for dir in [
-    path.app_data_dir(),
-    path.app_local_data_dir(),
-    path.app_config_dir(),
-    path.app_cache_dir(),
-    path.app_log_dir(),
-  ]
-  .into_iter()
-  .flatten()
-  {
-    if !dirs.contains(&dir) {
-      dirs.push(dir);
+    let path = handle.path();
+    let mut dirs: Vec<PathBuf> = vec![];
+    for dir in [
+        path.app_data_dir(),
+        path.app_local_data_dir(),
+        path.app_config_dir(),
+        path.app_cache_dir(),
+        path.app_log_dir(),
+    ]
+    .into_iter()
+    .flatten()
+    {
+        if !dirs.contains(&dir) {
+            dirs.push(dir);
+        }
     }
-  }
-  dirs
+    dirs
 }
 
 /// Lists the user-data directories that currently exist, so the frontend can
 /// tell the user exactly what would be removed before they decide.
 #[tauri::command]
 fn list_user_data_paths(handle: tauri::AppHandle) -> Vec<String> {
-  user_data_dirs(&handle)
-    .into_iter()
-    .filter(|dir| dir.exists())
-    .map(|dir| dir.to_string_lossy().to_string())
-    .collect()
+    user_data_dirs(&handle)
+        .into_iter()
+        .filter(|dir| dir.exists())
+        .map(|dir| dir.to_string_lossy().to_string())
+        .collect()
 }
 
 /// Deletes every user-data directory without touching the installed app.
 #[tauri::command]
 fn delete_user_data(handle: tauri::AppHandle) -> Result<(), String> {
-  let mut failures: Vec<String> = vec![];
-  for dir in user_data_dirs(&handle) {
-    if !dir.exists() {
-      continue;
+    let mut failures: Vec<String> = vec![];
+    for dir in user_data_dirs(&handle) {
+        if !dir.exists() {
+            continue;
+        }
+        if let Err(e) = fs::remove_dir_all(&dir) {
+            failures.push(format!("{}: {e}", dir.display()));
+        }
     }
-    if let Err(e) = fs::remove_dir_all(&dir) {
-      failures.push(format!("{}: {e}", dir.display()));
+    if failures.is_empty() {
+        Ok(())
+    } else {
+        Err(failures.join("; "))
     }
-  }
-  if failures.is_empty() {
-    Ok(())
-  } else {
-    Err(failures.join("; "))
-  }
 }
 
 /// Where this copy of guvercin is installed — the `.app` bundle on macOS, the
@@ -1097,7 +1304,7 @@ fn delete_user_data(handle: tauri::AppHandle) -> Result<(), String> {
 /// the user before an uninstall.
 #[tauri::command]
 fn installed_app_location(handle: tauri::AppHandle) -> Option<String> {
-  platform::installed_app_path(&handle).map(|path| path.to_string_lossy().to_string())
+    platform::installed_app_path(&handle).map(|path| path.to_string_lossy().to_string())
 }
 
 /// Removes the installed application. `delete_data` decides whether the user's
@@ -1112,70 +1319,70 @@ fn installed_app_location(handle: tauri::AppHandle) -> Option<String> {
 /// message explains what is left to do.
 #[tauri::command]
 fn uninstall_app(
-  handle: tauri::AppHandle,
-  delete_data: bool,
+    handle: tauri::AppHandle,
+    delete_data: bool,
 ) -> Result<platform::AppRemoval, String> {
-  // Data first: it is the part the user explicitly asked about, and it must not
-  // depend on whether the app itself could be removed. A file the running
-  // process still holds open (the log, on Windows) can refuse to go — that is
-  // worth reporting, but not worth cancelling the uninstall over, since what is
-  // left behind goes with the installer's own cleanup.
-  let mut leftover_data: Option<String> = None;
-  if delete_data {
-    if let Err(e) = delete_user_data(handle.clone()) {
-      log::warn!("uninstall: some user data could not be removed: {e}");
-      leftover_data = Some(e);
+    // Data first: it is the part the user explicitly asked about, and it must not
+    // depend on whether the app itself could be removed. A file the running
+    // process still holds open (the log, on Windows) can refuse to go — that is
+    // worth reporting, but not worth cancelling the uninstall over, since what is
+    // left behind goes with the installer's own cleanup.
+    let mut leftover_data: Option<String> = None;
+    if delete_data {
+        if let Err(e) = delete_user_data(handle.clone()) {
+            log::warn!("uninstall: some user data could not be removed: {e}");
+            leftover_data = Some(e);
+        }
     }
-  }
 
-  let mut outcome = platform::remove_installed_app(&handle)?;
-  if !outcome.removed {
-    // The app stays up, so this is the one moment the user can be told.
-    if let Some(e) = leftover_data {
-      outcome.message = format!(
-        "{} Some of your data could not be removed while guvercin was running: {e}",
-        outcome.message
-      );
+    let mut outcome = platform::remove_installed_app(&handle)?;
+    if !outcome.removed {
+        // The app stays up, so this is the one moment the user can be told.
+        if let Some(e) = leftover_data {
+            outcome.message = format!(
+                "{} Some of your data could not be removed while guvercin was running: {e}",
+                outcome.message
+            );
+        }
+        log::info!("uninstall: {}", outcome.message);
+        return Ok(outcome);
     }
-    log::info!("uninstall: {}", outcome.message);
-    return Ok(outcome);
-  }
 
-  let quit_handle = handle.clone();
-  std::thread::spawn(move || {
-    // Give the frontend a moment to show the result before the window goes.
-    std::thread::sleep(std::time::Duration::from_millis(500));
-    quit_handle.exit(0);
-  });
+    let quit_handle = handle.clone();
+    std::thread::spawn(move || {
+        // Give the frontend a moment to show the result before the window goes.
+        std::thread::sleep(std::time::Duration::from_millis(500));
+        quit_handle.exit(0);
+    });
 
-  Ok(outcome)
+    Ok(outcome)
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-  #[allow(unused_mut)]
-  let mut builder = tauri::Builder::default();
+    #[allow(unused_mut)]
+    let mut builder = tauri::Builder::default();
 
-  // Single-instance must be registered first so a second launch (e.g. the OS
-  // spawning us to handle a `mailto:` link) is forwarded to the already-running
-  // instance instead of opening a duplicate. Its `deep-link` feature hands the
-  // URL to the deep-link plugin, which the frontend receives via `onOpenUrl`.
-  // macOS delivers deep links to the running instance natively, so this is only
-  // needed on Windows and Linux.
-  #[cfg(any(target_os = "windows", target_os = "linux"))]
-  {
-    builder = builder.plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
-      let handle = app.app_handle().clone();
-      // Launching guvercin while it is already running means the user wants it
-      // in front — the same thing macOS asks for with its Reopen event.
-      show_main_window(&handle);
-      // Files from Explorer / the file managers: "Send with guvercin", or a
-      // double-clicked .eml.
-      handle_launch_args(&handle, argv, true);
-    }));
-  }
+    // Single-instance must be registered first so a second launch (e.g. the OS
+    // spawning us to handle a `mailto:` link) is forwarded to the already-running
+    // instance instead of opening a duplicate. Its `deep-link` feature hands the
+    // URL to the deep-link plugin, which the frontend receives via `onOpenUrl`.
+    // macOS delivers deep links to the running instance natively, so this is only
+    // needed on Windows and Linux.
+    #[cfg(any(target_os = "windows", target_os = "linux"))]
+    {
+        builder = builder.plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
+            let handle = app.app_handle().clone();
+            // Launching guvercin while it is already running means the user wants it
+            // in front — the same thing macOS asks for with its Reopen event.
+            show_main_window(&handle);
+            // Files from Explorer / the file managers: "Send with guvercin", or a
+            // double-clicked .eml.
+            handle_launch_args(&handle, argv, true);
+        }));
+    }
 
-  builder
+    builder
     .plugin(tauri_plugin_deep_link::init())
     .plugin(tauri_plugin_notification::init())
     .plugin(
@@ -1329,7 +1536,6 @@ pub fn run() {
       // otherwise installed; harmless on macOS.
       #[cfg(desktop)]
       {
-        use tauri_plugin_deep_link::DeepLinkExt;
         if let Err(e) = app.deep_link().register_all() {
           log::warn!("Failed to register deep-link schemes: {}", e);
         }
@@ -1371,7 +1577,11 @@ pub fn run() {
       // and they arrive before the webview exists — so they wait in the queue
       // until the frontend asks for them.
       handle_launch_args(app.handle(), std::env::args().collect(), false);
-
+      let handle = app.handle().clone();
+      app.deep_link().on_open_url(move |event| handle_attachment_urls(&handle, event.urls()));
+      if let Ok(Some(urls)) = app.deep_link().get_current() {
+        handle_attachment_urls(app.handle(), urls);
+      }
 
       // Get app data directory for database
       let db_dir = app.path().app_data_dir().ok().map(|path| {
@@ -1382,17 +1592,23 @@ pub fn run() {
 
       // Spawn backend in a separate thread
       std::thread::spawn(move || {
-        let rt = tokio::runtime::Runtime::new().unwrap();
+        let rt = match tokio::runtime::Runtime::new() {
+          Ok(runtime) => runtime,
+          Err(error) => {
+            log::error!("Could not initialize the backend runtime: {error}");
+            let state = _app_handle.state::<BackendPort>();
+            *state.0.lock().unwrap() = BackendConnection::Failed(error.to_string());
+            return;
+          }
+        };
         rt.block_on(async {
-          use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
-          
           loop {
             let token = rust_backend::new_api_token();
             match rust_backend::run(db_dir.clone(), token.clone(), 0).await {
               Ok(port) => {
                 // Store the port so the frontend can retrieve it.
                 let state = _app_handle.state::<BackendPort>();
-                *state.0.lock().unwrap() = Some((port, token));
+                *state.0.lock().unwrap() = BackendConnection::Ready(port, token);
                 // Keep the runtime alive so the spawned axum server keeps running.
                 std::future::pending::<()>().await;
                 break;
@@ -1400,12 +1616,12 @@ pub fn run() {
               Err(rust_backend::error::AppError::KeyringDenied(_)) => {
                 log::warn!("Keyring access denied; prompting user to retry or quit");
                 let confirmed = _app_handle.dialog()
-                  .message("Access to the secure storage was denied. guvercin needs this access to protect your account data.")
-                  .title("Keyring Access Required")
+                  .message(rust_backend::i18n::tr("Access to the secure storage was denied. guvercin needs this access to protect your account data."))
+                  .title(rust_backend::i18n::tr("Keyring Access Required"))
                   .kind(MessageDialogKind::Warning)
                   .buttons(MessageDialogButtons::OkCancelCustom("Retry".to_string(), "Quit".to_string()))
                   .blocking_show();
-                
+
                 if confirmed {
                     // Retry selected (OkCustom)
                     continue;
@@ -1417,12 +1633,8 @@ pub fn run() {
               }
               Err(e) => {
                 log::error!("Backend error: {}", e);
-                _app_handle.dialog()
-                  .message(format!("The backend failed to start: {}", e))
-                  .title("Initialization Error")
-                  .kind(MessageDialogKind::Error)
-                  .blocking_show();
-                _app_handle.exit(1);
+                let state = _app_handle.state::<BackendPort>();
+                *state.0.lock().unwrap() = BackendConnection::Failed(e.to_string());
                 break;
               }
             }
@@ -1450,7 +1662,6 @@ pub fn run() {
       get_mail_window_data,
       close_mail_window,
       open_compose_window,
-      attach_file_to_compose,
       attach_files_to_compose,
       get_compose_window_data,
       close_compose_window,
@@ -1473,9 +1684,10 @@ pub fn run() {
       read_user_theme,
       write_user_theme,
       get_backend_connection,
+      open_startup_logs,
+      restart_after_startup_failure,
       read_eml_file,
       take_launch_files,
-      take_launch_attachments,
       uninstall_app,
       installed_app_location,
       list_user_data_paths,
@@ -1507,119 +1719,163 @@ pub fn run() {
 
 #[cfg(test)]
 mod tests {
-  use super::*;
+    use super::*;
 
-  fn args(list: &[&str]) -> Vec<String> {
-    list.iter().map(|s| s.to_string()).collect()
-  }
+    #[tokio::test]
+    async fn read_eml_file_accepts_small_messages_and_rejects_oversized_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("message.EML");
+        fs::write(&path, b"test").unwrap();
+        let input = path.to_str().unwrap().to_owned();
+        assert_eq!(read_eml_file(input.clone()).await.unwrap(), "dGVzdA==");
 
-  #[test]
-  fn launch_args_pick_up_message_files() {
-    let (files, attachments) = parse_launch_args(args(&["guvercin.exe", r"C:\mail\note.EML"]));
-    assert_eq!(files, vec![r"C:\mail\note.EML".to_string()]);
-    assert!(attachments.is_empty());
+        fs::OpenOptions::new()
+            .write(true)
+            .open(&path)
+            .unwrap()
+            .set_len(MAX_MESSAGE_FILE_BYTES + 1)
+            .unwrap();
+        assert_eq!(
+            read_eml_file(input).await.unwrap_err(),
+            MESSAGE_FILE_TOO_LARGE
+        );
+    }
 
-    let (files, _) = parse_launch_args(args(&["guvercin", "/home/u/a.msg", "/home/u/b.eml"]));
-    assert_eq!(files.len(), 2);
-  }
+    #[test]
+    fn export_and_attachment_paths_reject_sensitive_and_traversal_components() {
+        #[cfg(windows)]
+        let home = PathBuf::from(r"C:\Users\guvercin");
+        #[cfg(not(windows))]
+        let home = PathBuf::from("/home/guvercin");
+        for path in [
+            PathBuf::from("relative.eml"),
+            home.join("documents").join("..").join("report.pdf"),
+            home.join(".zshrc"),
+            home.join("Library").join("LaunchAgents").join("app.plist"),
+        ] {
+            assert!(validate_user_file_path(&path).is_err(), "{path:?}");
+        }
+        assert!(validate_user_file_path(&home.join("report.pdf")).is_ok());
+    }
 
-  #[test]
-  fn launch_args_pick_up_attachments_in_both_forms() {
-    let (files, attachments) =
-      parse_launch_args(args(&["guvercin", "--file-attachment", "/tmp/report.pdf"]));
-    assert!(files.is_empty());
-    assert_eq!(attachments, vec!["/tmp/report.pdf".to_string()]);
+    fn args(list: &[&str]) -> Vec<String> {
+        list.iter().map(|s| s.to_string()).collect()
+    }
 
-    let (_, attachments) = parse_launch_args(args(&["guvercin", "--file-attachment=/tmp/a b.png"]));
-    assert_eq!(attachments, vec!["/tmp/a b.png".to_string()]);
-  }
+    #[test]
+    fn launch_args_pick_up_message_files() {
+        let (files, attachments) = parse_launch_args(args(&["guvercin.exe", r"C:\mail\note.EML"]));
+        assert_eq!(files, vec![r"C:\mail\note.EML".to_string()]);
+        assert!(attachments.is_empty());
 
-  #[test]
-  fn launch_args_take_a_whole_multi_file_selection() {
-    // Dolphin and Nemo expand a multi-file selection into one argument each.
-    let (files, attachments) = parse_launch_args(args(&[
-      "guvercin",
-      "--file-attachment",
-      "/tmp/one.pdf",
-      "/tmp/two.png",
-      "/tmp/three.eml",
-    ]));
-    assert!(files.is_empty(), "an attachment is not a message to open");
-    assert_eq!(
-      attachments,
-      vec![
-        "/tmp/one.pdf".to_string(),
-        "/tmp/two.png".to_string(),
-        "/tmp/three.eml".to_string(),
-      ]
-    );
-  }
+        let (files, _) = parse_launch_args(args(&["guvercin", "/home/u/a.msg", "/home/u/b.eml"]));
+        assert_eq!(files.len(), 2);
+    }
 
-  #[test]
-  fn launch_args_ignore_urls_flags_and_the_program_name() {
-    // argv[0] is the program; a .eml-looking program name must not be opened.
-    let (files, attachments) = parse_launch_args(args(&["/opt/note.eml"]));
-    assert!(files.is_empty() && attachments.is_empty());
+    #[test]
+    fn launch_args_pick_up_attachments_in_both_forms() {
+        let (files, attachments) =
+            parse_launch_args(args(&["guvercin", "--file-attachment", "/tmp/report.pdf"]));
+        assert!(files.is_empty());
+        assert_eq!(attachments, vec!["/tmp/report.pdf".to_string()]);
 
-    // URLs belong to the deep-link plugin, not to us.
-    let (files, attachments) = parse_launch_args(args(&[
-      "guvercin",
-      "mailto:someone@example.com",
-      "guvercin://attach-file?path=%2Ftmp%2Fx",
-      "--verbose",
-      "note.txt",
-    ]));
-    assert!(files.is_empty(), "only message files are ours");
-    assert!(attachments.is_empty());
-  }
+        let (_, attachments) =
+            parse_launch_args(args(&["guvercin", "--file-attachment=/tmp/a b.png"]));
+        assert_eq!(attachments, vec!["/tmp/a b.png".to_string()]);
+    }
 
-  #[test]
-  fn launch_args_survive_a_missing_attachment_path() {
-    let (files, attachments) = parse_launch_args(args(&["guvercin", "--file-attachment"]));
-    assert!(files.is_empty());
-    assert!(attachments.is_empty());
-  }
+    #[test]
+    fn launch_args_take_a_whole_multi_file_selection() {
+        // Dolphin and Nemo expand a multi-file selection into one argument each.
+        let (files, attachments) = parse_launch_args(args(&[
+            "guvercin",
+            "--file-attachment",
+            "/tmp/one.pdf",
+            "/tmp/two.png",
+            "/tmp/three.eml",
+        ]));
+        assert!(files.is_empty(), "an attachment is not a message to open");
+        assert_eq!(
+            attachments,
+            vec![
+                "/tmp/one.pdf".to_string(),
+                "/tmp/two.png".to_string(),
+                "/tmp/three.eml".to_string(),
+            ]
+        );
+    }
 
-  #[test]
-  fn launch_args_accept_the_file_urls_a_desktop_entry_sends() {
-    // `%U` in the desktop entry means a double-clicked message arrives as a URL.
-    let (files, _) = parse_launch_args(args(&["guvercin", "file:///home/u/a%20note.eml"]));
-    assert_eq!(files, vec!["/home/u/a note.eml".to_string()]);
+    #[test]
+    fn launch_args_ignore_urls_flags_and_the_program_name() {
+        // argv[0] is the program; a .eml-looking program name must not be opened.
+        let (files, attachments) = parse_launch_args(args(&["/opt/note.eml"]));
+        assert!(files.is_empty() && attachments.is_empty());
 
-    // Non-ASCII names survive: they are percent-encoded UTF-8 bytes.
-    let (files, _) = parse_launch_args(args(&["guvercin", "file:///tmp/%C3%BCst.eml"]));
-    assert_eq!(files, vec!["/tmp/üst.eml".to_string()]);
+        // URLs belong to the deep-link plugin, not to us.
+        let (files, attachments) = parse_launch_args(args(&[
+            "guvercin",
+            "mailto:someone@example.com",
+            "guvercin://attach-file?path=%2Ftmp%2Fx",
+            "--verbose",
+            "note.txt",
+        ]));
+        assert!(files.is_empty(), "only message files are ours");
+        assert!(attachments.is_empty());
+    }
 
-    // Attachments come through the same path.
-    let (_, attachments) = parse_launch_args(args(&[
-      "guvercin",
-      "--file-attachment",
-      "file:///tmp/report%202.pdf",
-    ]));
-    assert_eq!(attachments, vec!["/tmp/report 2.pdf".to_string()]);
+    #[test]
+    fn launch_args_survive_a_missing_attachment_path() {
+        let (files, attachments) = parse_launch_args(args(&["guvercin", "--file-attachment"]));
+        assert!(files.is_empty());
+        assert!(attachments.is_empty());
+    }
 
-    let (_, attachments) = parse_launch_args(args(&[
-      "guvercin",
-      "--file-attachment=file:///tmp/rapor%20%C3%BC.pdf",
-      "file:///tmp/ikinci%20ek.png",
-    ]));
-    assert_eq!(
-      attachments,
-      vec!["/tmp/rapor ü.pdf".to_string(), "/tmp/ikinci ek.png".to_string()],
-    );
+    #[test]
+    fn launch_args_accept_the_file_urls_a_desktop_entry_sends() {
+        // `%U` in the desktop entry means a double-clicked message arrives as a URL.
+        let (files, _) = parse_launch_args(args(&["guvercin", "file:///home/u/a%20note.eml"]));
+        assert_eq!(files, vec!["/home/u/a note.eml".to_string()]);
 
-    // A plain path is untouched, and a remote URL names nothing we can read.
-    assert_eq!(decode_file_url("/tmp/plain.eml"), "/tmp/plain.eml");
-    assert_eq!(decode_file_url("file://host/share.eml"), "file://host/share.eml");
-    // A malformed escape is kept rather than swallowed.
-    assert_eq!(decode_file_url("file:///tmp/100%.eml"), "/tmp/100%.eml");
-  }
+        // Non-ASCII names survive: they are percent-encoded UTF-8 bytes.
+        let (files, _) = parse_launch_args(args(&["guvercin", "file:///tmp/%C3%BCst.eml"]));
+        assert_eq!(files, vec!["/tmp/üst.eml".to_string()]);
 
-  #[test]
-  fn external_url_schemes_are_restricted() {
-    assert!(is_allowed_external_url("https://example.com"));
-    assert!(is_allowed_external_url("mailto:a@example.com"));
-    assert!(!is_allowed_external_url("file:///etc/passwd"));
-    assert!(!is_allowed_external_url("javascript:alert(1)"));
-  }
+        // Attachments come through the same path.
+        let (_, attachments) = parse_launch_args(args(&[
+            "guvercin",
+            "--file-attachment",
+            "file:///tmp/report%202.pdf",
+        ]));
+        assert_eq!(attachments, vec!["/tmp/report 2.pdf".to_string()]);
+
+        let (_, attachments) = parse_launch_args(args(&[
+            "guvercin",
+            "--file-attachment=file:///tmp/rapor%20%C3%BC.pdf",
+            "file:///tmp/ikinci%20ek.png",
+        ]));
+        assert_eq!(
+            attachments,
+            vec![
+                "/tmp/rapor ü.pdf".to_string(),
+                "/tmp/ikinci ek.png".to_string()
+            ],
+        );
+
+        // A plain path is untouched, and a remote URL names nothing we can read.
+        assert_eq!(decode_file_url("/tmp/plain.eml"), "/tmp/plain.eml");
+        assert_eq!(
+            decode_file_url("file://host/share.eml"),
+            "file://host/share.eml"
+        );
+        // A malformed escape is kept rather than swallowed.
+        assert_eq!(decode_file_url("file:///tmp/100%.eml"), "/tmp/100%.eml");
+    }
+
+    #[test]
+    fn external_url_schemes_are_restricted() {
+        assert!(is_allowed_external_url("https://example.com"));
+        assert!(is_allowed_external_url("mailto:a@example.com"));
+        assert!(!is_allowed_external_url("file:///etc/passwd"));
+        assert!(!is_allowed_external_url("javascript:alert(1)"));
+    }
 }

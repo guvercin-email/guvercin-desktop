@@ -4,6 +4,48 @@ use std::io::{Read, Write};
 use crate::i18n::tr;
 use tracing::warn;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SecurityMode {
+    Ssl,
+    StartTls,
+    None,
+}
+
+/// Strictly parse a connection security mode. Unknown values (e.g. "TLS", typos, empty)
+/// are rejected instead of silently downgrading to unencrypted connections.
+pub fn parse_security_mode(mode: &str) -> Result<SecurityMode, String> {
+    match mode.trim().to_ascii_uppercase().as_str() {
+        "SSL" => Ok(SecurityMode::Ssl),
+        "STARTTLS" => Ok(SecurityMode::StartTls),
+        "NONE" => Ok(SecurityMode::None),
+        other => Err(format!(
+            "Unsupported security mode '{}'. Expected SSL, STARTTLS, or NONE.",
+            other
+        )),
+    }
+}
+
+/// Resolve the effective SMTP security mode with backward compatibility for legacy accounts
+/// that only stored a single `ssl_mode` column. When neither is set, port 465 defaults to
+/// implicit SSL and other ports (such as 587) default to STARTTLS.
+pub fn resolve_smtp_ssl_mode(
+    smtp_ssl_mode: Option<&str>,
+    legacy_ssl_mode: Option<&str>,
+    smtp_port: u16,
+) -> String {
+    if let Some(m) = smtp_ssl_mode.map(str::trim).filter(|s| !s.is_empty()) {
+        return m.to_ascii_uppercase();
+    }
+    if let Some(m) = legacy_ssl_mode.map(str::trim).filter(|s| !s.is_empty()) {
+        return m.to_ascii_uppercase();
+    }
+    if smtp_port == 465 {
+        "SSL".to_string()
+    } else {
+        "STARTTLS".to_string()
+    }
+}
+
 /// SASL `XOAUTH2` authenticator for Gmail (and any OAuth2 IMAP/SMTP server).
 ///
 /// On the initial (empty) continuation the client sends
@@ -63,8 +105,8 @@ fn inner_preview_mailboxes_xoauth2(
         access_token: access_token.to_string(),
     };
 
-    match ssl_mode.to_uppercase().as_str() {
-        "STARTTLS" => {
+    match parse_security_mode(ssl_mode)? {
+        SecurityMode::StartTls => {
             let client = crate::imap_session::connect_tls(server, port, &tls, true)
                 .map_err(|e| format!("Unexpected error: {e}"))?;
             let mut session = client
@@ -77,7 +119,7 @@ fn inner_preview_mailboxes_xoauth2(
             let _ = session.logout();
             Ok(mailboxes)
         }
-        _ => {
+        SecurityMode::Ssl => {
             let client = crate::imap_session::connect_tls(server, port, &tls, false)
                 .map_err(|e| format!("Unexpected error: {e}"))?;
             let mut session = client
@@ -90,6 +132,7 @@ fn inner_preview_mailboxes_xoauth2(
             let _ = session.logout();
             Ok(mailboxes)
         }
+        SecurityMode::None => Err("XOAUTH2 requires SSL or STARTTLS; NONE is not allowed.".to_string()),
     }
 }
 
@@ -158,17 +201,17 @@ pub async fn probe_server(
 fn probe_single_server(server: &str, port: u16, ssl_mode: &str) -> Result<(), String> {
     let tls = TlsConnector::new().map_err(|e| format!("{e}"))?;
 
-    match ssl_mode.to_uppercase().as_str() {
-        "SSL" => {
+    match parse_security_mode(ssl_mode)? {
+        SecurityMode::Ssl => {
             let _ = crate::imap_session::connect_tls(server, port, &tls, false)?;
             Ok(())
         }
-        "STARTTLS" => {
+        SecurityMode::StartTls => {
             let _ =
                 crate::imap_session::connect_tls(server, port, &tls, true)?;
             Ok(())
         }
-        _ => {
+        SecurityMode::None => {
             let stream = crate::imap_session::connect_tcp(server, port)?;
             let mut client = imap::Client::new(stream);
             client.read_greeting().map_err(|e| format!("{e}"))?;
@@ -199,15 +242,20 @@ fn inner_authorize(
         }
     };
 
-    match ssl_mode.to_uppercase().as_str() {
-        "SSL" => match crate::imap_session::connect_tls(server, port, &tls, false) {
+    let mode = match parse_security_mode(ssl_mode) {
+        Ok(m) => m,
+        Err(e) => return (false, tr(&e)),
+    };
+
+    match mode {
+        SecurityMode::Ssl => match crate::imap_session::connect_tls(server, port, &tls, false) {
             Ok(client) => perform_auth(client, email, password),
             Err(e) => {
                 warn!("IMAP SSL connect failed for {}:{} - {}", server, port, e);
                 (false, tr(&format!("Unexpected error: {e}")))
             }
         },
-        "STARTTLS" => match crate::imap_session::connect_tls(server, port, &tls, true) {
+        SecurityMode::StartTls => match crate::imap_session::connect_tls(server, port, &tls, true) {
             Ok(client) => perform_auth(client, email, password),
             Err(e) => {
                 warn!(
@@ -217,7 +265,7 @@ fn inner_authorize(
                 (false, tr(&format!("Unexpected error: {e}")))
             }
         },
-        _ => match crate::imap_session::connect_tcp(server, port) {
+        SecurityMode::None => match crate::imap_session::connect_tcp(server, port) {
             Ok(stream) => {
                 let mut client = imap::Client::new(stream);
                 if let Err(e) = client.read_greeting() {
@@ -271,22 +319,22 @@ fn inner_preview_mailboxes(
     let tls = TlsConnector::new()
         .map_err(|e| format!("Unexpected error: {e}"))?;
 
-    match ssl_mode.to_uppercase().as_str() {
-        "SSL" => {
+    match parse_security_mode(ssl_mode)? {
+        SecurityMode::Ssl => {
             let client = crate::imap_session::connect_tls(server, port, &tls, false).map_err(|e| {
                 warn!("IMAP SSL probe failed for {}:{} - {}", server, port, e);
                 format!("Unexpected error: {e}")
             })?;
             perform_preview(client, email, password)
         }
-        "STARTTLS" => {
+        SecurityMode::StartTls => {
             let client = crate::imap_session::connect_tls(server, port, &tls, true).map_err(|e| {
                 warn!("IMAP STARTTLS probe failed for {}:{} - {}", server, port, e);
                 format!("Unexpected error: {e}")
             })?;
             perform_preview(client, email, password)
         }
-        _ => {
+        SecurityMode::None => {
             let stream = crate::imap_session::connect_tcp(server, port).map_err(|e| {
                 warn!("TCP probe to IMAP failed for {}:{} - {}", server, port, e);
                 format!("Unexpected error: {e}")
@@ -315,4 +363,43 @@ fn perform_preview<T: Read + Write>(
     let mailboxes = list.iter().map(|n| crate::imap_utf7::decode(n.name())).collect();
     let _ = session.logout();
     Ok(mailboxes)
+}
+
+#[cfg(test)]
+mod security_mode_tests {
+    use super::{parse_security_mode, resolve_smtp_ssl_mode, SecurityMode};
+
+    #[test]
+    fn accepts_valid_security_modes() {
+        assert_eq!(parse_security_mode("SSL"), Ok(SecurityMode::Ssl));
+        assert_eq!(parse_security_mode("ssl"), Ok(SecurityMode::Ssl));
+        assert_eq!(parse_security_mode(" STARTTLS "), Ok(SecurityMode::StartTls));
+        assert_eq!(parse_security_mode("none"), Ok(SecurityMode::None));
+    }
+
+    #[test]
+    fn rejects_unknown_security_modes_instead_of_plaintext_downgrade() {
+        assert!(parse_security_mode("TLS").is_err());
+        assert!(parse_security_mode("STARTLS").is_err());
+        assert!(parse_security_mode("").is_err());
+        assert!(parse_security_mode("AUTO").is_err());
+    }
+
+    #[test]
+    fn resolves_independent_smtp_ssl_mode_with_safe_fallbacks() {
+        // Explicit SMTP mode wins (e.g. IMAP SSL + SMTP STARTTLS on 587)
+        assert_eq!(
+            resolve_smtp_ssl_mode(Some("STARTTLS"), Some("SSL"), 587),
+            "STARTTLS"
+        );
+        // Legacy account with only ssl_mode set preserves compatibility
+        assert_eq!(resolve_smtp_ssl_mode(None, Some("SSL"), 465), "SSL");
+        assert_eq!(
+            resolve_smtp_ssl_mode(None, Some("STARTTLS"), 587),
+            "STARTTLS"
+        );
+        // Nothing saved: port 465 defaults to SSL (not broken STARTTLS), 587 defaults to STARTTLS
+        assert_eq!(resolve_smtp_ssl_mode(None, None, 465), "SSL");
+        assert_eq!(resolve_smtp_ssl_mode(None, None, 587), "STARTTLS");
+    }
 }

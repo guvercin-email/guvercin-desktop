@@ -48,8 +48,8 @@ export function ThemeProvider({ children }) {
       try {
         await refreshThemes()
         await applyThemePreference(pref)
-      } catch {
-        
+      } catch (err) {
+        console.warn('[ThemeContext] Failed to apply external theme change:', err)
       }
     }
 
@@ -57,8 +57,8 @@ export function ThemeProvider({ children }) {
       try {
         await refreshThemes()
         await apply(themeMode, themeName)
-      } catch {
-        
+      } catch (err) {
+        console.warn('[ThemeContext] Failed to initialize theme:', err)
       }
 
       unsubscribe = listenToSystemThemeChanges(async () => {
@@ -66,8 +66,8 @@ export function ThemeProvider({ children }) {
         if (getStoredThemePreference().mode !== 'system') return
         try {
           await applyThemePreference(getStoredThemePreference())
-        } catch {
-          
+        } catch (err) {
+          console.warn('[ThemeContext] Failed to apply system theme change:', err)
         }
       })
     }

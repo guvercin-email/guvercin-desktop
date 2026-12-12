@@ -25,6 +25,8 @@ pub struct AppState {
     pub transfer_progress: Arc<Mutex<HashMap<i64, TransferSnapshot>>>,
     mail_sync_minutes: Arc<AtomicU32>,
     user_db_pools: Arc<Mutex<UserDbPools>>,
+    /// Only locked while `user_db_pools` is held. Account ids are never reused.
+    deleted_accounts: Arc<Mutex<std::collections::HashSet<i64>>>,
     workspace_sync: Arc<Mutex<WorkspaceSyncLocks>>,
     inner: Arc<RwLock<Option<Arc<AppStateInner>>>>,
     // Prevent concurrent initialization which can cause duplicate keyring prompts
@@ -51,9 +53,17 @@ impl AppState {
             .map_err(|e| AppError::BadRequest(format!("Failed to create DB dir: {e}")))?;
         tracing::info!("Using databases directory: {:?}", databases_dir);
 
+        // Finish or undo any migration cut short, before judging what is on disk.
+        let databases = database_files(&databases_dir).await;
+        for path in &databases {
+            recover_interrupted_migration(path)
+                .await
+                .map_err(|e| AppError::BadRequest(format!("Failed to recover database: {e}")))?;
+        }
+
         // Read encryption setting from security_settings.json
         let security_file = databases_dir.join("security_settings.json");
-        let encryption_enabled = match tokio::fs::read_to_string(&security_file).await {
+        let mut encryption_enabled = match tokio::fs::read_to_string(&security_file).await {
             Ok(s) => {
                 let v: serde_json::Value = serde_json::from_str(&s).unwrap_or_default();
                 v.get("data_encrypted")
@@ -62,50 +72,32 @@ impl AppState {
             }
             Err(_) => true, // default: encrypted
         };
-        tracing::info!("Encryption enabled: {encryption_enabled}");
 
-        let general_db_path = databases_dir.join("general.db");
-        let general_db_path_str = general_db_path.to_string_lossy().into_owned();
-
-        let inner = if !encryption_enabled {
-            // ── Unencrypted mode ─────────────────────────────────────────
-            // If existing DB is SQLCipher, migrate to plaintext first.
-            let exists = general_db_path.exists()
-                && tokio::fs::metadata(&general_db_path)
-                    .await
-                    .map(|m| m.len() > 0)
-                    .unwrap_or(false);
-            if exists && !is_plaintext_sqlite(&general_db_path).await {
-                tracing::info!("Migrating general.db from SQLCipher to plaintext…");
-                match keystore::load_master_key(crate::crypto::KEYRING_PROMPT).await {
-                    Ok(raw) => {
-                        let crypto = CryptoManager::from_raw(raw)
-                            .map_err(|e| AppError::KeyringUnavailable(e.to_string()))?;
-                        let key_hex =
-                            crypto
-                                .sqlcipher_key_hex_for_db(&general_db_path)
-                                .map_err(|e| {
-                                    AppError::db(
-                                        sqlx::Error::Protocol(e.to_string()),
-                                        &general_db_path_str,
-                                    )
-                                })?;
-                        migrate_sqlcipher_to_plaintext(&general_db_path, &key_hex)
-                            .await
-                            .map_err(|e| AppError::db(e, &general_db_path_str))?;
-                        tracing::info!("Migration complete.");
-                    }
-                    Err(KeyStoreError::NotFound) => {
-                        tracing::warn!(
-                            "No keyring key found; assuming general.db is already plaintext."
-                        );
-                    }
-                    Err(KeyStoreError::Other(e)) => {
-                        return Err(AppError::KeyringUnavailable(e));
-                    }
+        // The settings file is not authenticated, so it must never be able to
+        // decrypt existing data: any encrypted database keeps encryption on.
+        if !encryption_enabled {
+            for path in &databases {
+                if has_data(path).await && !is_plaintext_sqlite(path).await {
+                    tracing::warn!(
+                        "security_settings.json disables encryption but {:?} is encrypted; keeping encryption on",
+                        path
+                    );
+                    encryption_enabled = true;
+                    break;
                 }
             }
-            let pool = connect_plain(&general_db_path)
+        }
+        tracing::info!("Encryption enabled: {encryption_enabled}");
+
+        // In encrypted mode the key is NOT loaded here, so that the OS keychain
+        // prompt only appears once the user interacts with an account.
+        // Plaintext installations open their database straight away.
+        let inner = if encryption_enabled {
+            None
+        } else {
+            let general_db_path = databases_dir.join("general.db");
+            let general_db_path_str = general_db_path.to_string_lossy().into_owned();
+            let pool = connect_plain(&general_db_path, GENERAL_DB_CONNECTIONS)
                 .await
                 .map_err(|e| AppError::db(e, &general_db_path_str))?;
             init_general_db(&pool)
@@ -115,13 +107,6 @@ impl AppState {
                 general_pool: pool,
                 crypto: None,
             }))
-        } else {
-            // ── Encrypted mode (default) ──────────────────────────────────
-            // DEFERRED: We do NOT call load_master_key here.
-            // This ensures that the OS password prompt (Keyring/Keychain) only appears
-            // when the user explicitly interacts with an account, satisfying the request:
-            // "ask when entering account, not on app launch".
-            None
         };
 
         Ok(Self {
@@ -130,6 +115,7 @@ impl AppState {
             transfer_progress: Arc::new(Mutex::new(HashMap::new())),
             mail_sync_minutes: Arc::new(AtomicU32::new(5)),
             user_db_pools: Arc::new(Mutex::new(HashMap::new())),
+            deleted_accounts: Default::default(),
             workspace_sync: Default::default(),
             inner: Arc::new(RwLock::new(inner)),
             init_lock: Arc::new(Mutex::new(())),
@@ -173,7 +159,7 @@ impl AppState {
         }
 
         // Try to load the key (this might prompt the user via OS dialog)
-        let raw = match keystore::load_master_key(crate::crypto::KEYRING_PROMPT).await {
+        let raw = match keystore::load_master_key().await {
             Ok(raw) => raw,
             Err(KeyStoreError::NotFound) => {
                 let general_db_path = self.databases_dir.join("general.db");
@@ -191,8 +177,7 @@ impl AppState {
                             .to_string(),
                     ));
                 }
-                let crypto = match CryptoManager::create_and_store(crate::crypto::KEYRING_PROMPT)
-                    .await
+                let crypto = match CryptoManager::create_and_store().await
                 {
                     Ok(crypto) => crypto,
                     Err(KeyStoreError::Other(e)) => {
@@ -243,7 +228,7 @@ impl AppState {
 
         let general_db_path = self.databases_dir.join("general.db");
         let general_db_path_str = general_db_path.to_string_lossy().into_owned();
-        let general_pool = connect_sqlite(&general_db_path, &crypto)
+        let general_pool = connect_sqlite(&general_db_path, &crypto, GENERAL_DB_CONNECTIONS)
             .await
             .map_err(|e| AppError::db(e, &general_db_path_str))?;
         init_general_db(&general_pool)
@@ -265,7 +250,7 @@ impl AppState {
         }
         let general_db_path = self.databases_dir.join("general.db");
         let general_db_path_str = general_db_path.to_string_lossy().into_owned();
-        let general_pool = connect_plain(&general_db_path)
+        let general_pool = connect_plain(&general_db_path, GENERAL_DB_CONNECTIONS)
             .await
             .map_err(|e| AppError::db(e, &general_db_path_str))?;
         init_general_db(&general_pool)
@@ -301,25 +286,121 @@ fn detect_databases_dir() -> anyhow::Result<PathBuf> {
     Ok(p)
 }
 
-async fn connect_sqlite(path: &Path, crypto: &CryptoManager) -> sqlx::Result<SqlitePool> {
-    let key_hex = crypto
-        .sqlcipher_key_hex_for_db(path)
-        .map_err(|e| sqlx::Error::Protocol(e.to_string()))?;
+const GENERAL_DB_CONNECTIONS: u32 = 1;
+/// Lets reads proceed beside a sync write (WAL). A transaction that writes must
+/// begin with `BEGIN IMMEDIATE`: a deferred one that reads first fails with
+/// `SQLITE_BUSY_SNAPSHOT` if another connection commits in between.
+const USER_DB_CONNECTIONS: u32 = 4;
 
-    let attempt = connect_sqlcipher(path, &key_hex).await;
-    if attempt.is_ok() || !path.exists() {
-        return attempt;
+async fn connect_sqlite(
+    path: &Path,
+    crypto: &CryptoManager,
+    max_connections: u32,
+) -> sqlx::Result<SqlitePool> {
+    let protocol = |e: anyhow::Error| sqlx::Error::Protocol(e.to_string());
+    let key_hex = crypto.sqlcipher_key_hex().map_err(protocol)?;
+
+    recover_interrupted_migration(path).await?;
+    if has_data(path).await {
+        if is_plaintext_sqlite(path).await {
+            migrate_plaintext_to_sqlcipher(path, &key_hex).await?;
+        } else if !opens_with_key(path, &key_hex).await {
+            let legacy = crypto.legacy_sqlcipher_key_hex_for_db(path).map_err(protocol)?;
+            if opens_with_key(path, &legacy).await {
+                rekey_sqlcipher(path, &legacy, &key_hex).await?;
+            }
+        }
     }
 
-    if is_plaintext_sqlite(path).await {
-        migrate_plaintext_to_sqlcipher(path, &key_hex).await?;
-        return connect_sqlcipher(path, &key_hex).await;
-    }
-
-    attempt
+    connect_sqlcipher(path, &key_hex, max_connections).await
 }
 
-async fn connect_sqlcipher(path: &Path, key_hex: &str) -> sqlx::Result<SqlitePool> {
+fn key_pragma(key_hex: &str) -> String {
+    format!("\"x'{key_hex}'\"")
+}
+
+async fn open_with_key(path: &Path, key_hex: &str) -> sqlx::Result<SqliteConnection> {
+    let opts = SqliteConnectOptions::new()
+        .filename(path)
+        .create_if_missing(false)
+        .busy_timeout(Duration::from_secs(10))
+        .pragma("key", key_pragma(key_hex));
+    let mut conn = SqliteConnection::connect_with(&opts).await?;
+    sqlx::query("SELECT count(*) FROM sqlite_master")
+        .fetch_one(&mut conn)
+        .await?;
+    Ok(conn)
+}
+
+async fn opens_with_key(path: &Path, key_hex: &str) -> bool {
+    match open_with_key(path, key_hex).await {
+        Ok(conn) => conn.close().await.is_ok(),
+        Err(_) => false,
+    }
+}
+
+/// SQLite rekeys inside a transaction, so an interrupted run leaves the old key.
+async fn rekey_sqlcipher(path: &Path, old_hex: &str, new_hex: &str) -> sqlx::Result<()> {
+    let mut conn = open_with_key(path, old_hex).await?;
+    sqlx::query("PRAGMA journal_mode = DELETE;").execute(&mut conn).await?;
+    sqlx::query(&format!("PRAGMA rekey = {};", key_pragma(new_hex)))
+        .execute(&mut conn)
+        .await?;
+    conn.close().await
+}
+
+async fn has_data(path: &Path) -> bool {
+    tokio::fs::metadata(path).await.is_ok_and(|m| m.len() > 0)
+}
+
+/// `general.db` and the per-account databases, including any that only survive
+/// as the backup of an interrupted migration.
+async fn database_files(dir: &Path) -> Vec<PathBuf> {
+    let mut found = std::collections::BTreeSet::new();
+    let Ok(mut entries) = tokio::fs::read_dir(dir).await else {
+        return Vec::new();
+    };
+    while let Ok(Some(entry)) = entries.next_entry().await {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        let Some((stem, rest)) = name.split_once('.') else {
+            continue;
+        };
+        let is_ours = stem == "general" || stem.parse::<i64>().is_ok();
+        if is_ours && matches!(rest, "db" | "db.bak" | "db.enc.bak") {
+            found.insert(dir.join(format!("{stem}.db")));
+        }
+    }
+    found.into_iter().collect()
+}
+
+/// Older migrations moved the database aside before moving its replacement in.
+/// Without this an empty database would be created over that gap.
+async fn recover_interrupted_migration(path: &Path) -> std::io::Result<()> {
+    if has_data(path).await {
+        return Ok(());
+    }
+    // (backup, finished replacement) for encrypting and for decrypting.
+    for (backup, replacement) in [("db.bak", Some("db.enc")), ("db.enc.bak", None)] {
+        let backup = path.with_extension(backup);
+        if !has_data(&backup).await {
+            continue;
+        }
+        if let Some(replacement) = replacement.map(|ext| path.with_extension(ext)) {
+            if has_data(&replacement).await {
+                return tokio::fs::rename(replacement, path).await;
+            }
+        }
+        tokio::fs::copy(backup, path).await?;
+        break;
+    }
+    Ok(())
+}
+
+async fn connect_sqlcipher(
+    path: &Path,
+    key_hex: &str,
+    max_connections: u32,
+) -> sqlx::Result<SqlitePool> {
     let opts = SqliteConnectOptions::new()
         .filename(path)
         .create_if_missing(true)
@@ -329,7 +410,7 @@ async fn connect_sqlcipher(path: &Path, key_hex: &str) -> sqlx::Result<SqlitePoo
         .synchronous(sqlx::sqlite::SqliteSynchronous::Normal);
 
     SqlitePoolOptions::new()
-        .max_connections(1)
+        .max_connections(max_connections)
         .acquire_timeout(Duration::from_secs(30))
         .after_connect(move |conn, _| {
             Box::pin(async move {
@@ -355,41 +436,32 @@ async fn connect_sqlcipher(path: &Path, key_hex: &str) -> sqlx::Result<SqlitePoo
 }
 
 async fn is_plaintext_sqlite(path: &Path) -> bool {
-    let metadata = match tokio::fs::metadata(path).await {
-        Ok(m) => m,
-        Err(_) => return false,
-    };
-    if metadata.len() == 0 {
+    use tokio::io::AsyncReadExt;
+
+    let mut header = [0_u8; 16];
+    let Ok(mut file) = tokio::fs::File::open(path).await else {
         return false;
-    }
-
-    let opts = SqliteConnectOptions::new()
-        .filename(path)
-        .create_if_missing(false);
-    let mut conn = match SqliteConnection::connect_with(&opts).await {
-        Ok(conn) => conn,
-        Err(_) => return false,
     };
-
-    let res = sqlx::query_scalar::<_, i64>("SELECT count(*) FROM sqlite_master")
-        .fetch_one(&mut conn)
-        .await;
-    res.is_ok()
+    file.read_exact(&mut header).await.is_ok() && &header == b"SQLite format 3\0"
 }
 
 async fn migrate_plaintext_to_sqlcipher(path: &Path, key_hex: &str) -> sqlx::Result<()> {
     let tmp_path = path.with_extension("db.enc");
     let backup_path = path.with_extension("db.bak");
     let _ = tokio::fs::remove_file(&tmp_path).await;
+    // The source is opened without the create flag, which ATTACH inherits.
+    tokio::fs::File::create(&tmp_path).await?;
 
     {
         let opts = SqliteConnectOptions::new()
             .filename(path)
             .create_if_missing(false);
         let mut conn = SqliteConnection::connect_with(&opts).await?;
+        // Folds any write-ahead log into the file, so none is left beside its replacement.
+        sqlx::query("PRAGMA journal_mode = DELETE;").execute(&mut conn).await?;
         let attach = format!(
             "ATTACH DATABASE '{}' AS encrypted KEY \"x'{}'\";",
-            tmp_path.to_string_lossy(),
+            tmp_path.to_string_lossy().replace('\'', "''"),
             key_hex
         );
         sqlx::query(&attach).execute(&mut conn).await?;
@@ -399,47 +471,18 @@ async fn migrate_plaintext_to_sqlcipher(path: &Path, key_hex: &str) -> sqlx::Res
         sqlx::query("DETACH DATABASE encrypted;")
             .execute(&mut conn)
             .await?;
+        conn.close().await?;
     }
 
-    tokio::fs::rename(path, &backup_path).await?;
-    tokio::fs::rename(&tmp_path, path).await?;
-    Ok(())
-}
-
-/// Decrypt an SQLCipher DB to a plaintext SQLite file, in-place.
-async fn migrate_sqlcipher_to_plaintext(path: &Path, key_hex: &str) -> sqlx::Result<()> {
-    let tmp_path = path.with_extension("db.dec");
-    let backup_path = path.with_extension("db.enc.bak");
-    let _ = tokio::fs::remove_file(&tmp_path).await;
-
-    {
-        // Open the encrypted source
-        let opts = SqliteConnectOptions::new()
-            .filename(path)
-            .create_if_missing(false)
-            .pragma("key", format!("\"x'{}'\"", key_hex));
-        let mut conn = SqliteConnection::connect_with(&opts).await?;
-        // Attach a plaintext target (empty key = unencrypted)
-        let attach = format!(
-            "ATTACH DATABASE '{}' AS plain KEY '';",
-            tmp_path.to_string_lossy()
-        );
-        sqlx::query(&attach).execute(&mut conn).await?;
-        sqlx::query("SELECT sqlcipher_export('plain');")
-            .execute(&mut conn)
-            .await?;
-        sqlx::query("DETACH DATABASE plain;")
-            .execute(&mut conn)
-            .await?;
-    }
-
-    tokio::fs::rename(path, &backup_path).await?;
+    // Copy, then replace in one step: the database path is never absent.
+    tokio::fs::copy(path, &backup_path).await?;
+    tokio::fs::OpenOptions::new().write(true).open(&tmp_path).await?.sync_all().await?;
     tokio::fs::rename(&tmp_path, path).await?;
     Ok(())
 }
 
 /// Open a plain (unencrypted) SQLite pool.
-async fn connect_plain(path: &Path) -> sqlx::Result<SqlitePool> {
+async fn connect_plain(path: &Path, max_connections: u32) -> sqlx::Result<SqlitePool> {
     let opts = SqliteConnectOptions::new()
         .filename(path)
         .create_if_missing(true)
@@ -448,7 +491,7 @@ async fn connect_plain(path: &Path) -> sqlx::Result<SqlitePool> {
         .synchronous(sqlx::sqlite::SqliteSynchronous::Normal);
 
     SqlitePoolOptions::new()
-        .max_connections(1)
+        .max_connections(max_connections)
         .acquire_timeout(Duration::from_secs(30))
         .after_connect(|conn, _| {
             Box::pin(async move {
@@ -465,9 +508,63 @@ async fn connect_plain(path: &Path) -> sqlx::Result<SqlitePool> {
         .await
 }
 
+pub(crate) async fn cache_mailbox_entries(
+    pool: &SqlitePool,
+    entries: &[crate::mail_models::MailboxEntry],
+) -> Result<(), sqlx::Error> {
+    if entries.is_empty() {
+        return Ok(());
+    }
+    let json = serde_json::to_string(entries).map_err(|error| sqlx::Error::Encode(Box::new(error)))?;
+    sqlx::query(
+        "INSERT INTO mailbox_capabilities_cache (capability_key, capability_value)
+         VALUES ('special_use', ?)
+         ON CONFLICT(capability_key) DO UPDATE SET capability_value = excluded.capability_value
+         WHERE capability_value IS NOT excluded.capability_value",
+    )
+    .bind(json)
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
+pub(crate) async fn cached_mailbox_entries(
+    connection: &mut sqlx::SqliteConnection,
+) -> Result<Vec<crate::mail_models::MailboxEntry>, sqlx::Error> {
+    let json: Option<String> = sqlx::query_scalar(
+        "SELECT capability_value FROM mailbox_capabilities_cache WHERE capability_key = 'special_use'",
+    )
+    .fetch_optional(connection)
+    .await?
+    .flatten();
+    Ok(json.and_then(|json| serde_json::from_str(&json).ok()).unwrap_or_default())
+}
+
 pub async fn get_user_db_pool(state: &AppState, account_id: i64) -> Result<SqlitePool, AppError> {
-    let cell = state.user_db_pools.lock().await.entry(account_id).or_default().clone();
+    let cell = {
+        let mut pools = state.user_db_pools.lock().await;
+        if state.deleted_accounts.lock().await.contains(&account_id) {
+            return Err(AppError::BadRequest(crate::i18n::tr("Account not found")));
+        }
+        pools.entry(account_id).or_default().clone()
+    };
     cell.get_or_try_init(|| open_user_db_pool(state, account_id)).await.cloned()
+}
+
+/// Close a deleted account's database and refuse to open it again, so that late
+/// requests or background workers cannot recreate its files.
+pub async fn close_user_db_pool(state: &AppState, account_id: i64) {
+    let cell = {
+        let mut pools = state.user_db_pools.lock().await;
+        state.deleted_accounts.lock().await.insert(account_id);
+        pools.remove(&account_id)
+    };
+    if let Some(cell) = cell {
+        // Waits for an open that is already in flight; never starts one.
+        if let Ok(pool) = cell.get_or_try_init(|| async { Err(()) }).await {
+            pool.close().await;
+        }
+    }
 }
 
 async fn open_user_db_pool(state: &AppState, account_id: i64) -> Result<SqlitePool, AppError> {
@@ -476,38 +573,23 @@ async fn open_user_db_pool(state: &AppState, account_id: i64) -> Result<SqlitePo
 
     let inner = state.ensure_ready(false).await?;
 
-    let pool = if let Some(crypto) = inner.crypto.as_ref() {
-        // Encrypted mode
-        connect_sqlite(&user_db_path, crypto)
-            .await
-            .map_err(|e| AppError::db(e, &user_db_path_str))?
-    } else {
-        // Unencrypted mode: migrate if needed
-        let exists = user_db_path.exists()
-            && tokio::fs::metadata(&user_db_path)
-                .await
-                .map(|m| m.len() > 0)
-                .unwrap_or(false);
-        if exists && !is_plaintext_sqlite(&user_db_path).await {
-            // DB is still SQLCipher — try to migrate using keyring key
-            // Serialize access to the system keyring to avoid duplicate OS prompts
-            let _guard = state.init_lock.lock().await;
-            if let Ok(raw) = keystore::load_master_key(crate::crypto::KEYRING_PROMPT).await {
-                if let Ok(crypto) = CryptoManager::from_raw(raw) {
-                    if let Ok(key_hex) = crypto.sqlcipher_key_hex_for_db(&user_db_path) {
-                        let _ = migrate_sqlcipher_to_plaintext(&user_db_path, &key_hex).await;
-                    }
-                }
-            }
+    let crypto = inner.crypto.as_deref();
+    let path = user_db_path.as_path();
+    let open = |connections| async move {
+        match crypto {
+            Some(crypto) => connect_sqlite(path, crypto, connections).await,
+            // Encrypted databases never reach this mode, see `initialize`.
+            None => connect_plain(path, connections).await,
         }
-        connect_plain(&user_db_path)
-            .await
-            .map_err(|e| AppError::db(e, &user_db_path_str))?
     };
+    let failed = |e| AppError::db(e, &user_db_path_str);
 
-    init_user_db(&pool)
-        .await
-        .map_err(|e| AppError::db(e, &user_db_path_str))?;
+    // Set up the schema on one connection. Spread over several, each would
+    // reload it after every change, which makes opening twice as slow.
+    let setup = open(1).await.map_err(failed)?;
+    init_user_db(&setup).await.map_err(failed)?;
+    setup.close().await;
+    let pool = open(USER_DB_CONNECTIONS).await.map_err(failed)?;
 
     Ok(pool)
 }
@@ -541,6 +623,10 @@ async fn init_general_db(pool: &SqlitePool) -> Result<(), sqlx::Error> {
     .await?;
 
     let _ = sqlx::query("ALTER TABLE accounts ADD COLUMN ssl_mode TEXT DEFAULT 'STARTTLS'")
+        .execute(pool)
+        .await;
+
+    let _ = sqlx::query("ALTER TABLE accounts ADD COLUMN smtp_ssl_mode TEXT")
         .execute(pool)
         .await;
 
@@ -654,7 +740,7 @@ async fn init_general_db(pool: &SqlitePool) -> Result<(), sqlx::Error> {
     Ok(())
 }
 
-async fn init_user_db(pool: &SqlitePool) -> Result<(), sqlx::Error> {
+pub(crate) async fn init_user_db(pool: &SqlitePool) -> Result<(), sqlx::Error> {
     crate::spam_filter::init(pool).await?;
     crate::carddav_sync::init_books(pool).await?;
     sqlx::query("CREATE TABLE IF NOT EXISTS google_task_subtasks (
@@ -687,7 +773,7 @@ async fn init_user_db(pool: &SqlitePool) -> Result<(), sqlx::Error> {
             UNIQUE(folder_id, uid_validity, server_uid)
         )
     "#;
-    let mut migration = pool.begin().await?;
+    let mut migration = pool.begin_with("BEGIN IMMEDIATE").await?;
     let legacy_emails: bool = sqlx::query_scalar(
         "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE name = 'emails' AND sql LIKE '%server_uid%INTEGER UNIQUE%')",
     ).fetch_one(&mut *migration).await?;
@@ -1127,34 +1213,72 @@ async fn init_user_db(pool: &SqlitePool) -> Result<(), sqlx::Error> {
         .execute(pool)
         .await;
 
-    let mut search_tx = pool.begin().await?;
+    sqlx::query(
+        "CREATE INDEX IF NOT EXISTS idx_local_mail_cache_folder_date
+         ON local_mail_cache (folder, date_ms DESC, uid DESC)",
+    )
+    .execute(pool)
+    .await?;
+
+    let mut search_tx = pool.begin_with("BEGIN IMMEDIATE").await?;
     let rebuild_search: bool = sqlx::query_scalar(
-        "SELECT NOT EXISTS (SELECT 1 FROM sqlite_master WHERE name = 'local_mail_fts')",
+        "SELECT NOT EXISTS (SELECT 1 FROM sqlite_master WHERE name = 'local_mail_fts')
+             OR NOT EXISTS (SELECT 1 FROM sqlite_master WHERE name = 'local_mail_search_content')",
     )
     .fetch_one(&mut *search_tx)
     .await?;
+    if rebuild_search {
+        // Replace the old index atomically and rebuild it from existing mail.
+        for statement in [
+            "DROP TRIGGER IF EXISTS local_mail_fts_insert",
+            "DROP TRIGGER IF EXISTS local_mail_fts_delete",
+            "DROP TRIGGER IF EXISTS local_mail_fts_update",
+            "DROP TABLE IF EXISTS local_mail_fts",
+        ] {
+            sqlx::query(statement).execute(&mut *search_tx).await?;
+        }
+    }
+
+    let columns = [
+        "subject", "sender_name", "sender_address", "recipient_to", "cc_value", "plain_body",
+        "html_body",
+    ];
+    let column_list = columns.join(", ");
+    let folded = |row| {
+        columns
+            .iter()
+            .map(|column| crate::offline_search_helpers::folded_mail_sql(&format!("{row}.{column}")))
+            .collect::<Vec<_>>()
+    };
+    let projection = folded("mail")
+        .iter()
+        .zip(columns)
+        .map(|(expr, column)| format!("{expr} AS {column}"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let insert = format!(
+        "INSERT INTO local_mail_fts(rowid, {column_list}) VALUES (NEW.id, {});",
+        folded("NEW").join(", "),
+    );
+    let delete = format!(
+        "INSERT INTO local_mail_fts(local_mail_fts, rowid, {column_list})
+         VALUES ('delete', OLD.id, {});",
+        folded("OLD").join(", "),
+    );
     for statement in [
-        r#"CREATE VIRTUAL TABLE IF NOT EXISTS local_mail_fts USING fts5(
-            subject, sender_name, sender_address, recipient_to, cc_value, plain_body, html_body,
-            content='local_mail_cache', content_rowid='id', tokenize='unicode61'
-            );"#,
-        r#"CREATE TRIGGER IF NOT EXISTS local_mail_fts_insert AFTER INSERT ON local_mail_cache BEGIN
-            INSERT INTO local_mail_fts(rowid, subject, sender_name, sender_address, recipient_to, cc_value, plain_body, html_body)
-            VALUES (NEW.id, NEW.subject, NEW.sender_name, NEW.sender_address, NEW.recipient_to, NEW.cc_value, NEW.plain_body, NEW.html_body);
-            END;"#,
-        r#"CREATE TRIGGER IF NOT EXISTS local_mail_fts_delete AFTER DELETE ON local_mail_cache BEGIN
-            INSERT INTO local_mail_fts(local_mail_fts, rowid, subject, sender_name, sender_address, recipient_to, cc_value, plain_body, html_body)
-            VALUES ('delete', OLD.id, OLD.subject, OLD.sender_name, OLD.sender_address, OLD.recipient_to, OLD.cc_value, OLD.plain_body, OLD.html_body);
-            END;"#,
-        r#"CREATE TRIGGER IF NOT EXISTS local_mail_fts_update
-            AFTER UPDATE OF subject, sender_name, sender_address, recipient_to, cc_value, plain_body, html_body ON local_mail_cache BEGIN
-            INSERT INTO local_mail_fts(local_mail_fts, rowid, subject, sender_name, sender_address, recipient_to, cc_value, plain_body, html_body)
-            VALUES ('delete', OLD.id, OLD.subject, OLD.sender_name, OLD.sender_address, OLD.recipient_to, OLD.cc_value, OLD.plain_body, OLD.html_body);
-            INSERT INTO local_mail_fts(rowid, subject, sender_name, sender_address, recipient_to, cc_value, plain_body, html_body)
-            VALUES (NEW.id, NEW.subject, NEW.sender_name, NEW.sender_address, NEW.recipient_to, NEW.cc_value, NEW.plain_body, NEW.html_body);
-            END;"#,
+        format!("CREATE VIEW IF NOT EXISTS local_mail_search_content AS
+                 SELECT id, {projection} FROM local_mail_cache AS mail"),
+        format!("CREATE VIRTUAL TABLE IF NOT EXISTS local_mail_fts USING fts5(
+                 {column_list}, content='local_mail_search_content', content_rowid='id',
+                 tokenize='unicode61')"),
+        format!("CREATE TRIGGER IF NOT EXISTS local_mail_fts_insert
+                 AFTER INSERT ON local_mail_cache BEGIN {insert} END"),
+        format!("CREATE TRIGGER IF NOT EXISTS local_mail_fts_delete
+                 AFTER DELETE ON local_mail_cache BEGIN {delete} END"),
+        format!("CREATE TRIGGER IF NOT EXISTS local_mail_fts_update
+                 AFTER UPDATE OF {column_list} ON local_mail_cache BEGIN {delete} {insert} END"),
     ] {
-        sqlx::query(statement).execute(&mut *search_tx).await?;
+        sqlx::query(&statement).execute(&mut *search_tx).await?;
     }
     if rebuild_search {
         sqlx::query("INSERT INTO local_mail_fts(local_mail_fts) VALUES ('rebuild')")
@@ -1276,6 +1400,119 @@ async fn init_user_db(pool: &SqlitePool) -> Result<(), sqlx::Error> {
             action_type TEXT NOT NULL,
             target_folder TEXT,
             created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+        )
+        "#,
+    )
+    .execute(pool)
+    .await?;
+
+    sqlx::query(
+        r#"
+        CREATE TABLE IF NOT EXISTS saved_searches (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            name TEXT UNIQUE NOT NULL,
+            query_json TEXT NOT NULL,
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+        )
+        "#,
+    )
+    .execute(pool)
+    .await?;
+
+    // Snoozed messages live here so that subjects stay inside the encrypted store.
+    sqlx::query(
+        r#"
+        CREATE TABLE IF NOT EXISTS snoozes (
+            key TEXT PRIMARY KEY,
+            subject TEXT NOT NULL DEFAULT '',
+            until_ms INTEGER NOT NULL
+        )
+        "#,
+    )
+    .execute(pool)
+    .await?;
+
+    sqlx::query(
+        r#"
+        CREATE TABLE IF NOT EXISTS mail_rules (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            name TEXT NOT NULL,
+            enabled INTEGER NOT NULL DEFAULT 1,
+            position INTEGER NOT NULL DEFAULT 0,
+            expression TEXT NOT NULL,
+            actions_json TEXT NOT NULL,
+            stop_processing INTEGER NOT NULL DEFAULT 0,
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+        )
+        "#,
+    )
+    .execute(pool)
+    .await?;
+
+    sqlx::query(
+        r#"
+        CREATE TABLE IF NOT EXISTS follow_ups (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            message_id TEXT NOT NULL UNIQUE,
+            subject TEXT NOT NULL DEFAULT '',
+            recipient TEXT NOT NULL DEFAULT '',
+            due_at_ms INTEGER NOT NULL,
+            status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'completed')),
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+        )
+        "#,
+    )
+    .execute(pool)
+    .await?;
+
+    sqlx::query(
+        r#"
+        CREATE TABLE IF NOT EXISTS muted_threads (
+            thread_key TEXT PRIMARY KEY,
+            muted_at_ms INTEGER NOT NULL
+        )
+        "#,
+    )
+    .execute(pool)
+    .await?;
+
+    sqlx::query(
+        r#"
+        CREATE TABLE IF NOT EXISTS identities (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            address TEXT NOT NULL,
+            display_name TEXT NOT NULL DEFAULT '',
+            reply_to TEXT,
+            signature_id INTEGER,
+            is_default INTEGER NOT NULL DEFAULT 0,
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+        )
+        "#,
+    )
+    .execute(pool)
+    .await?;
+
+    sqlx::query(
+        r#"
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_identities_single_default
+        ON identities(is_default) WHERE is_default = 1
+        "#,
+    )
+    .execute(pool)
+    .await?;
+
+    sqlx::query(
+        r#"
+        CREATE TABLE IF NOT EXISTS snippets (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            kind TEXT NOT NULL CHECK (kind IN ('template', 'signature')),
+            name TEXT NOT NULL,
+            subject TEXT NOT NULL DEFAULT '',
+            html TEXT NOT NULL DEFAULT '',
+            plain TEXT NOT NULL DEFAULT '',
+            shortcut TEXT UNIQUE,
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+            UNIQUE (kind, name)
         )
         "#,
     )
@@ -1554,6 +1791,57 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn turkish_full_text_search_reindexes_legacy_mail_and_tracks_updates() {
+        use crate::offline_search_helpers::apply_advanced_search_filters;
+        use crate::mail_models::AdvancedSearchRequest;
+        use sqlx::QueryBuilder;
+
+        let pool = SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect("sqlite::memory:")
+            .await
+            .unwrap();
+        init_user_db(&pool).await.unwrap();
+        sqlx::raw_sql(
+            "DROP TRIGGER local_mail_fts_insert;
+             DROP TRIGGER local_mail_fts_delete;
+             DROP TRIGGER local_mail_fts_update;
+             DROP TABLE local_mail_fts;
+             DROP VIEW local_mail_search_content;
+             CREATE VIRTUAL TABLE local_mail_fts USING fts5(
+                 plain_body, content='local_mail_cache', content_rowid='id'
+             );
+             INSERT INTO local_mail_cache (uid, folder, plain_body)
+             VALUES ('7', 'INBOX', 'ÇAĞRI IŞIĞI GÖRÜŞTÜ İZİN');",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        init_user_db(&pool).await.unwrap();
+        let search = |keywords: &str| {
+            let mut qb = QueryBuilder::new("SELECT COUNT(*) FROM local_mail_cache WHERE 1 = 1");
+            apply_advanced_search_filters(
+                &mut qb,
+                &AdvancedSearchRequest { keywords: Some(keywords.into()), ..Default::default() },
+                &[],
+            );
+            qb
+        };
+        let phrase = "text:\"çağri işiği görüştü ızın\"";
+        assert_eq!(search(phrase).build_query_scalar::<i64>().fetch_one(&pool).await.unwrap(), 1);
+
+        sqlx::query("UPDATE local_mail_cache SET plain_body = 'ŞİİR' WHERE uid = '7'")
+            .execute(&pool).await.unwrap();
+        assert_eq!(search(phrase).build_query_scalar::<i64>().fetch_one(&pool).await.unwrap(), 0);
+        assert_eq!(search("text:şıır").build_query_scalar::<i64>().fetch_one(&pool).await.unwrap(), 1);
+
+        sqlx::query("DELETE FROM local_mail_cache WHERE uid = '7'")
+            .execute(&pool).await.unwrap();
+        assert_eq!(search("text:şiir").build_query_scalar::<i64>().fetch_one(&pool).await.unwrap(), 0);
+    }
+
+    #[tokio::test]
     async fn cache_revisions_follow_visible_changes_and_existing_outbox_tracks_queue() {
         let pool = SqlitePoolOptions::new().max_connections(1)
             .connect("sqlite::memory:").await.unwrap();
@@ -1599,7 +1887,7 @@ mod tests {
         let path = dir.join("legacy.db");
         let key = "01".repeat(32);
 
-        let pool = connect_sqlcipher(&path, &key).await.unwrap();
+        let pool = connect_sqlcipher(&path, &key, 1).await.unwrap();
         init_user_db(&pool).await.unwrap();
         for query in [
             "ALTER TABLE offline_sync_queue DROP COLUMN uid_validity",
@@ -1613,7 +1901,7 @@ mod tests {
         pool.close().await;
 
         assert!(!is_plaintext_sqlite(&path).await);
-        let pool = connect_sqlcipher(&path, &key).await.unwrap();
+        let pool = connect_sqlcipher(&path, &key, 1).await.unwrap();
         init_user_db(&pool).await.unwrap();
         crate::offline_routes::record_mailbox_generation(&pool, "INBOX", 7).await.unwrap();
         let queued: (Option<u32>, String) = sqlx::query_as("SELECT uid_validity, status FROM offline_sync_queue")
@@ -1625,6 +1913,151 @@ mod tests {
         let legacy_body: String = sqlx::query_scalar("SELECT plain_body FROM local_mail_cache")
             .fetch_one(&pool).await.unwrap();
         assert_eq!(legacy_body, "Legacy body");
+        pool.close().await;
+    }
+
+    struct Scratch(std::path::PathBuf);
+    impl Scratch {
+        fn new() -> Self {
+            let dir = std::env::temp_dir().join(format!("guvercin-db-{:016x}", rand::random::<u64>()));
+            std::fs::create_dir(&dir).unwrap();
+            Self(dir)
+        }
+    }
+    impl Drop for Scratch {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn synthetic_crypto() -> CryptoManager {
+        CryptoManager::from_raw(vec![3; 32]).unwrap()
+    }
+
+    async fn write_marker(pool: SqlitePool) {
+        sqlx::query("CREATE TABLE marker (value TEXT)").execute(&pool).await.unwrap();
+        sqlx::query("INSERT INTO marker VALUES ('kept')").execute(&pool).await.unwrap();
+        pool.close().await;
+    }
+
+    async fn assert_marker(path: &Path) {
+        let pool = connect_sqlite(path, &synthetic_crypto(), 1).await.unwrap();
+        let value: String = sqlx::query_scalar("SELECT value FROM marker").fetch_one(&pool).await.unwrap();
+        pool.close().await;
+        assert_eq!(value, "kept");
+        assert!(!is_plaintext_sqlite(path).await);
+    }
+
+    #[tokio::test]
+    async fn legacy_path_keyed_database_opens_and_then_survives_moving() {
+        let dir = Scratch::new();
+        let path = dir.0.join("1.db");
+        let legacy = synthetic_crypto().legacy_sqlcipher_key_hex_for_db(&path).unwrap();
+        write_marker(connect_sqlcipher(&path, &legacy, 1).await.unwrap()).await;
+
+        assert_marker(&path).await;
+        let moved = dir.0.join("renamed.db");
+        std::fs::rename(&path, &moved).unwrap();
+        assert_marker(&moved).await;
+    }
+
+    #[tokio::test]
+    async fn wrong_key_leaves_the_database_untouched() {
+        let dir = Scratch::new();
+        let path = dir.0.join("1.db");
+        write_marker(connect_sqlcipher(&path, &"ab".repeat(32), 1).await.unwrap()).await;
+        let before = std::fs::read(&path).unwrap();
+        assert!(connect_sqlite(&path, &synthetic_crypto(), 1).await.is_err());
+        assert_eq!(std::fs::read(&path).unwrap(), before);
+    }
+
+    #[tokio::test]
+    async fn settings_file_cannot_decrypt_an_encrypted_database() {
+        for name in ["general.db", "7.db"] {
+            let dir = Scratch::new();
+            let path = dir.0.join(name);
+            write_marker(connect_sqlite(&path, &synthetic_crypto(), 1).await.unwrap()).await;
+            let before = std::fs::read(&path).unwrap();
+            std::fs::write(dir.0.join("security_settings.json"), r#"{"data_encrypted":false}"#).unwrap();
+
+            let state = AppState::initialize(Some(dir.0.clone())).await.unwrap();
+            assert!(state.encryption_enabled, "{name}");
+            assert!(state.ready_or_none().await.is_none());
+            assert_eq!(std::fs::read(&path).unwrap(), before);
+        }
+    }
+
+    #[tokio::test]
+    async fn plaintext_database_is_encrypted_and_interrupted_migrations_recover() {
+        let dir = Scratch::new();
+        let path = dir.0.join("general.db");
+        write_marker(connect_plain(&path, 1).await.unwrap()).await;
+        assert_marker(&path).await;
+
+        // Stopped between the two renames of the earlier encrypt migration.
+        std::fs::rename(&path, path.with_extension("db.enc")).unwrap();
+        assert_eq!(database_files(&dir.0).await, [path.clone()]);
+        assert_marker(&path).await;
+
+        // Stopped between the two renames of the earlier decrypt migration.
+        std::fs::rename(&path, path.with_extension("db.enc.bak")).unwrap();
+        std::fs::remove_file(path.with_extension("db.bak")).unwrap();
+        assert_marker(&path).await;
+    }
+
+    #[tokio::test]
+    async fn user_pool_reads_beside_a_writer_and_writers_wait_their_turn() {
+        let dir = Scratch::new();
+        let path = dir.0.join("1.db");
+        let pool = connect_plain(&path, USER_DB_CONNECTIONS).await.unwrap();
+        sqlx::query("CREATE TABLE counter (value INTEGER)")
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO counter VALUES (0)")
+            .execute(&pool)
+            .await
+            .unwrap();
+
+        let mut writer = pool.begin_with("BEGIN IMMEDIATE").await.unwrap();
+        sqlx::query("UPDATE counter SET value = 100")
+            .execute(&mut *writer)
+            .await
+            .unwrap();
+        let seen: i64 = tokio::time::timeout(
+            Duration::from_secs(2),
+            sqlx::query_scalar("SELECT value FROM counter").fetch_one(&pool),
+        )
+        .await
+        .expect("a read must not wait for the writer")
+        .unwrap();
+        assert_eq!(seen, 0);
+        writer.commit().await.unwrap();
+
+        // Read-then-write transactions must not lose updates or fail as busy.
+        let increments = (0..8).map(|_| {
+            let pool = pool.clone();
+            tokio::spawn(async move {
+                let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
+                let value: i64 = sqlx::query_scalar("SELECT value FROM counter")
+                    .fetch_one(&mut *tx)
+                    .await?;
+                tokio::time::sleep(Duration::from_millis(5)).await;
+                sqlx::query("UPDATE counter SET value = ?")
+                    .bind(value + 1)
+                    .execute(&mut *tx)
+                    .await?;
+                tx.commit().await
+            })
+        });
+        for task in increments.collect::<Vec<_>>() {
+            task.await.unwrap().unwrap();
+        }
+        let total: i64 = sqlx::query_scalar("SELECT value FROM counter")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(total, 108);
         pool.close().await;
     }
 }

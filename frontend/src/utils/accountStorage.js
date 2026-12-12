@@ -97,6 +97,34 @@ export function clearAccountSession() {
   notifyAccountSessionChanged(null)
 }
 
+// Removes everything stored in the browser for an account that was deleted.
+// Logging out must not call this: the account's settings have to survive.
+export function clearAccountData(accountId) {
+  const id = String(accountId)
+  const keys = [
+    'compose_recovery_default_tab',
+    'compose_recovery_default_inline',
+    'compose_recovery_default_detached',
+    ...[
+      'compose_recovery_%_tab',
+      'compose_recovery_%_inline',
+      'compose_recovery_%_detached',
+      'compose_sender_aliases_%',
+      'compose_settings_%',
+      'compose_signatures_%',
+      'compose_templates_%',
+      'general_settings_%',
+      'mailbox_display_%',
+      'notification_settings_%',
+      'recent_recipients_%',
+      'snoozed_mail_%',
+      'spam_feedback_%',
+      'ui_preferences_%',
+    ].map((pattern) => pattern.replace('%', id)),
+  ]
+  keys.forEach((key) => localStorage.removeItem(key))
+}
+
 export function getActiveAccountSessionId() {
   try {
     const id = sessionStorage.getItem(ACTIVE_ACCOUNT_SESSION_KEY)

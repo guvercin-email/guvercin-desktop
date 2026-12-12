@@ -1,3 +1,4 @@
+import { confirmDialog, promptDialog } from '../utils/dialog.js'
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import ComposeIcon from './ComposeIcon.jsx'
@@ -6,6 +7,12 @@ import { canPreviewOffice } from '../utils/officePreview.js'
 import { buildComposePreviewDocument, escapeHtml, seedHtmlFromPlainText } from '../utils/composeHtml.js'
 import { composeRecipientsToString, ensureHtmlDraftSeed } from '../utils/compose.js'
 import { fetchContacts, displayNameOf } from '../utils/contactsApi.js'
+import {
+    checkEmptySubject,
+    checkExternalReplyAll,
+    checkForgottenAttachment,
+    checkSimilarRecipients,
+} from '../utils/preSendChecks.js'
 import './ComposeView.css'
 
 // The rich editor pulls in ProseMirror; loading it on first compose keeps it
@@ -48,15 +55,15 @@ function ComposeSnippets({ accountId, draft, onApply }) {
         }
     }
 
-    const save = (kind) => {
-        const name = window.prompt(t(kind === 'templates' ? 'Template name' : 'Signature name'))?.trim()
+    const save = async (kind) => {
+        const name = (await promptDialog(t(kind === 'templates' ? 'Template name' : 'Signature name')))?.trim()
         if (!name) return
-        const signature = kind === 'signatures' ? window.prompt(t('Signature text')) : null
+        const signature = kind === 'signatures' ? await promptDialog(t('Signature text')) : null
         if (kind === 'signatures' && !signature?.trim()) return
         const entry = kind === 'templates'
             ? { name, subject: draft?.subject || '', plainBody: draft?.plainBody || '', htmlBody: (draft?.htmlBody || '').replace(/<img\b[^>]*\bsrc=["']cid:[^"']+["'][^>]*>/gi, '') }
             : { name, plainBody: signature }
-        if (banks[kind].some((item) => item.name === name) && !window.confirm(t('Replace the existing item?'))) return
+        if (banks[kind].some((item) => item.name === name) && !await confirmDialog(t('Replace the existing item?'))) return
         writeBank(kind, [...banks[kind].filter((item) => item.name !== name), entry])
     }
 
@@ -83,9 +90,9 @@ function ComposeSnippets({ accountId, draft, onApply }) {
                     <button type="button" onClick={() => save(kind)}>
                         {t(kind === 'templates' ? 'Save as template' : 'New signature')}
                     </button>
-                    {!!entries.length && <button type="button" onClick={() => {
-                        const name = window.prompt(t(kind === 'templates' ? 'Template name' : 'Signature name'))?.trim()
-                        if (name && entries.some((entry) => entry.name === name) && window.confirm(t('Delete the saved item?'))) {
+                    {!!entries.length && <button type="button" onClick={async () => {
+                        const name = (await promptDialog(t(kind === 'templates' ? 'Template name' : 'Signature name')))?.trim()
+                        if (name && entries.some((entry) => entry.name === name) && await confirmDialog(t('Delete the saved item?'))) {
                             writeBank(kind, entries.filter((entry) => entry.name !== name))
                         }
                     }}>{t(kind === 'templates' ? 'Delete template' : 'Delete signature')}</button>}
@@ -437,7 +444,7 @@ export default function ComposeView({ draft, onDraftChange, onSend, onDiscard, a
             const unique = new Map()
             ;[...contacts, ...(Array.isArray(recent) ? recent : [])].forEach((item) => { if (item?.email && !unique.has(item.email.toLowerCase())) unique.set(item.email.toLowerCase(), item) })
             setAddressSuggestions([...unique.values()])
-        }).catch(() => {})
+        }).catch((err) => console.warn('[ComposeView] Async operation failed:', err))
         return () => { live = false }
     }, [accountId])
     const forwardCount = Array.isArray(draft?.forwardTargets) ? draft.forwardTargets.length : 0
@@ -500,12 +507,24 @@ export default function ComposeView({ draft, onDraftChange, onSend, onDiscard, a
             window.alert(t('Check the recipient address: {{address}}', { address: invalid }))
             return
         }
-        const body = `${draft?.plainBody || ''} ${draft?.htmlBody || ''}`.replace(/<[^>]*>/g, ' ').toLocaleLowerCase()
-        const mentionsAttachment = /\b(attach(?:ed|ment)?|enclos(?:ed|ure)|dosya(?:yı|yı)? ek|ekli dosya|ekte)\b/i.test(body)
-        if (mentionsAttachment && !(draft?.attachments || []).some((attachment) => attachment.disposition !== 'inline')) {
-            if (!window.confirm(t('Your message mentions an attachment, but no file is attached. Send anyway?'))) return
+        const nonInlineAttachmentsCount = (draft?.attachments || []).filter((attachment) => attachment.disposition !== 'inline').length
+        const bodyForAttachmentCheck = `${draft?.plainBody || ''}\n${draft?.htmlBody || ''}`
+        if (checkForgottenAttachment(bodyForAttachmentCheck, nonInlineAttachmentsCount)) {
+            if (!await confirmDialog(t('Your message mentions an attachment, but no file is attached. Send anyway?'))) return
         }
-        if (!(draft?.subject || '').trim() && !window.confirm(t('The subject is empty. Send anyway?'))) return
+        if (checkEmptySubject(draft?.subject) && !await confirmDialog(t('The subject is empty. Send anyway?'))) return
+        if (!isBulkReplyMode) {
+            const externalCheck = checkExternalReplyAll(from || accountEmail, draft?.to || [], draft?.cc || [])
+            if (externalCheck.hasExternal) {
+                const domainList = externalCheck.externalDomains.join(', ')
+                if (!await confirmDialog(t('This reply includes external recipients ({{domains}}). Send anyway?', { domains: domainList }))) return
+            }
+            const similarPairs = checkSimilarRecipients(recipients)
+            if (similarPairs.length > 0) {
+                const pairList = similarPairs.map(([a, b]) => `${a} / ${b}`).join(', ')
+                if (!await confirmDialog(t('Some recipients look very similar ({{pairs}}). Send anyway?', { pairs: pairList }))) return
+            }
+        }
         const sent = await onSend?.({
             ...draft,
             from: from || '',
@@ -869,11 +888,11 @@ export default function ComposeView({ draft, onDraftChange, onSend, onDiscard, a
                 )}
             </div>
 
-            {accountId && <ComposeSnippets key={accountId} accountId={accountId} draft={draft} onApply={(entry, kind) => {
+            {accountId && <ComposeSnippets key={accountId} accountId={accountId} draft={draft} onApply={async (entry, kind) => {
                 const html = entry.htmlBody || seedHtmlFromPlainText(entry.plainBody || '')
                 if (kind === 'templates') {
                     if ((draft?.subject || draft?.plainBody || draft?.htmlBody) &&
-                        !window.confirm(t('Replace the subject and message body?'))) return
+                        !await confirmDialog(t('Replace the subject and message body?'))) return
                     patchDraft({ subject: entry.subject, plainBody: entry.plainBody, htmlBody: html })
                 } else {
                     patchDraft({

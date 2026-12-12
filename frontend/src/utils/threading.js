@@ -29,8 +29,8 @@ export function normalizeSubject(subject) {
   if (!s) return ''
 
   // Strip common reply/forward prefixes repeatedly (Gmail/Outlook-like display normalization).
-  // Examples: "Re:", "Re[2]:", "Fwd:", "Fw:", "Ynt:".
-  const prefixRe = /^\s*(?:(re|fwd?|fw|ynt|sv|aw)\s*(?:\[\d+\])?\s*:\s*)+/i
+  // Examples: "Re:", "Re[2]:", "Fwd:", "Fw:", "Ynt:", "İlt:".
+  const prefixRe = /^\s*(?:(re|fwd?|fw|ynt|[iİı]lt|sv|aw)\s*(?:\[\d+\])?\s*:\s*)+/iu
   s = s.replace(prefixRe, '').replace(/\s+/g, ' ').trim()
   return s
 }
