@@ -1,11 +1,23 @@
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { apiFetch } from '../utils/api.js'
-import { mailKey } from '../utils/mailIdentity.js'
+import { mailboxIdentity, mailKey } from '../utils/mailIdentity.js'
 import { loadSnoozedMail } from '../utils/snoozedMail.js'
 import { systemHour12Preference } from '../utils/timeFormat.js'
 
 const PAGE_SIZE = 50
+const roles = [
+    ['inbox', 'Inbox'],
+    ['sent', 'Sent'],
+    ['drafts', 'Drafts'],
+    ['flagged', 'Flagged'],
+]
+const fold = (value) => (value || '').replace(/[Iİı]/g, 'i').toLowerCase().replace(/̇/g, '')
+const fallbackNames = {
+    sent: ['sent', 'sent items', 'sent messages', 'gönderilmiş', 'gönderilen', 'gönderilmiş öğeler'],
+    drafts: ['drafts', 'draft', 'taslaklar'],
+    flagged: ['flagged', 'starred', 'yildizli'],
+}
 const rowKey = (mail) => JSON.stringify([mail.accountId, mailKey(mail)])
 const actions = [
     ['mark_read', 'Mark as read'],
@@ -28,27 +40,84 @@ async function request(path, options) {
     return response.json()
 }
 
-async function readAccountInbox(account, page, signal) {
+function roleMailboxes(data, role) {
+    if (role === 'inbox') return ['INBOX']
+    const mailboxes = (data.mailboxes || []).filter((name) => !data.noselect?.includes(name))
+    const explicit = mailboxes.filter((name) => data.roles?.[name] === role)
+    if (explicit.length) return explicit
+    return mailboxes.filter((name) => !data.roles?.[name] &&
+        !/^(labels|etiketler|\[labels\])\//i.test(name) &&
+        fallbackNames[role].includes(fold(name.split('/').at(-1).trim())))
+}
+
+async function readAccountFallback(account, role, page, signal) {
+    const id = account.account_id
+    const data = role === 'inbox' ? {} : await request(`/api/offline/${id}/local-mailboxes`, { signal })
+    const folderMatches = roleMailboxes(data, role)
+    const mailboxes = role === 'flagged'
+        ? [...new Set([...(data.mailboxes || []).filter((name) => !data.noselect?.includes(name)), 'INBOX'])]
+        : folderMatches
     const mails = []
     let hasMore = false
-    let mailboxRevision
-    for (let index = 1; index <= page; index += 1) {
-        const data = await request(`/api/offline/${account.account_id}/local-list?mailbox=INBOX&page=${index}&per_page=${PAGE_SIZE}`, { signal })
-        if (index > 1 && mailboxRevision !== data.revision) throw new Error('Inbox changed during pagination')
-        mailboxRevision = data.revision
-        const chunk = data.mails || []
-        mails.push(...chunk)
-        hasMore = mails.length < data.total_count
-        if (!hasMore) break
-    }
     const now = Date.now()
-    const snoozes = await loadSnoozedMail(account.account_id).catch(() => [])
-    const snoozed = new Set(snoozes
-        .filter(({ until }) => until > now).map(({ key }) => key))
+    const snoozed = role === 'inbox'
+        ? new Set((await loadSnoozedMail(id).catch(() => [])).filter(({ until }) => until > now).map(({ key }) => key))
+        : new Set()
+
+    for (const mailbox of mailboxes) {
+        let readCount = 0
+        let mailboxRevision
+        for (let index = 1; index <= page; index += 1) {
+            const params = new URLSearchParams({ mailbox, page: index, per_page: PAGE_SIZE })
+            const result = await request(`/api/offline/${id}/local-list?${params}`, { signal })
+            if (index > 1 && mailboxRevision !== result.revision) throw new Error('Mailbox changed during pagination')
+            mailboxRevision = result.revision
+            const chunk = result.mails || []
+            readCount += chunk.length
+            for (const mail of chunk) {
+                const row = { ...mail, accountId: id, accountEmail: account.email_address, mailbox: mailboxIdentity(mailbox) }
+                if ((role !== 'flagged' || mail.flagged) && !snoozed.has(mailKey(row))) mails.push(row)
+            }
+            if (!chunk.length || readCount >= result.total_count) break
+            if (index === page) hasMore = true
+        }
+    }
+    return { mails, hasMore }
+}
+
+async function readUnified(role, query, page, signal) {
+    const rows = []
+    let cursor
+    let unavailable = 0
+    let remaining = page * PAGE_SIZE
+    do {
+        const limit = Math.min(200, remaining)
+        const params = new URLSearchParams({ role, limit, q: query })
+        if (cursor) params.set('cursor', cursor)
+        const data = await request(`/api/unified/list?${params}`, { signal })
+        if (!Array.isArray(data.mails)) throw new Error('Invalid unified list response')
+        rows.push(...data.mails)
+        unavailable = Math.max(unavailable, data.unavailable || 0)
+        remaining -= limit
+        cursor = data.nextCursor
+    } while (cursor && remaining > 0)
+    return { rows, hasMore: Boolean(cursor), unavailable }
+}
+
+async function readFallback(role, query, page, signal) {
+    const { accounts = [] } = await request('/api/auth/accounts', { signal })
+    const results = await Promise.allSettled(accounts.map((account) => readAccountFallback(account, role, page, signal)))
+    const fulfilled = results.filter((result) => result.status === 'fulfilled').map((result) => result.value)
+    const needle = fold(query)
+    const rows = fulfilled.flatMap((result) => result.mails)
+        .filter((mail) => !needle || [mail.subject, mail.name, mail.address, mail.snippet, mail.accountEmail]
+            .some((value) => fold(value).includes(needle)))
+        .sort((left, right) => (Date.parse(right.date) || 0) - (Date.parse(left.date) || 0))
     return {
-        hasMore,
-        mails: mails.filter((mail) => !snoozed.has(mailKey(mail, 'INBOX')))
-            .map((mail) => ({ ...mail, accountId: account.account_id, accountEmail: account.email_address, mailbox: 'INBOX' })),
+        rows,
+        hasMore: fulfilled.some((result) => result.hasMore),
+        unavailable: results.length - fulfilled.length,
+        fallback: true,
     }
 }
 
@@ -71,9 +140,14 @@ export default function UnifiedInbox({ onOpen, online, searchQuery = '' }) {
             return raw
         }
     }
-    const [page, setPage] = useState(1)
+    const [role, setRole] = useState('inbox')
+    const query = searchQuery.trim()
+    const viewKey = JSON.stringify([role, query])
+    const [pagination, setPagination] = useState(null)
+    const page = pagination?.viewKey === viewKey ? pagination.page : 1
     const [revision, setRevision] = useState(0)
     const [snapshot, setSnapshot] = useState(null)
+    const [cacheRevision, setCacheRevision] = useState(0)
     const [refreshing, setRefreshing] = useState(false)
     const [liveFailures, setLiveFailures] = useState(0)
     const [selected, setSelected] = useState(new Set())
@@ -88,37 +162,33 @@ export default function UnifiedInbox({ onOpen, online, searchQuery = '' }) {
             if (reading) return
             reading = true
             try {
-                const { accounts = [] } = await request('/api/auth/accounts', { signal })
-                const results = await Promise.allSettled(accounts.map((account) => readAccountInbox(account, page, signal)))
-                if (signal.aborted) return
-                const fulfilled = results.filter((result) => result.status === 'fulfilled').map((result) => result.value)
-                const rows = fulfilled.flatMap((result) => result.mails)
-                    .sort((left, right) => (Date.parse(right.date) || 0) - (Date.parse(left.date) || 0))
-                setSnapshot({ rows, hasMore: fulfilled.some((result) => result.hasMore), unavailable: results.length - fulfilled.length })
+                let data
+                try {
+                    data = await readUnified(role, query, page, signal)
+                } catch (error) {
+                    if (signal.aborted) return
+                    data = await readFallback(role, query, page, signal)
+                }
+                if (!signal.aborted) setSnapshot({ ...data, viewKey })
             } catch {
-                if (!signal.aborted) setSnapshot({ rows: [], hasMore: false, unavailable: 0, failed: true })
+                if (!signal.aborted) setSnapshot({ viewKey, rows: [], hasMore: false, failed: true })
             } finally {
                 reading = false
             }
         }
-        void readCache()
+        const debounce = window.setTimeout(readCache, query ? 250 : 0)
         const poll = () => {
-            if (typeof document !== 'undefined' && document.hidden) return
-            void readCache()
-        }
-        const onVisibilityChange = () => {
-            if (typeof document !== 'undefined' && !document.hidden) {
-                void readCache()
-            }
+            if (!document.hidden && !query && page === 1) void readCache()
         }
         const timer = window.setInterval(poll, 5_000)
-        document.addEventListener('visibilitychange', onVisibilityChange)
+        document.addEventListener('visibilitychange', poll)
         return () => {
             controller.abort()
+            window.clearTimeout(debounce)
             window.clearInterval(timer)
-            document.removeEventListener('visibilitychange', onVisibilityChange)
+            document.removeEventListener('visibilitychange', poll)
         }
-    }, [page, revision])
+    }, [cacheRevision, page, query, revision, role, viewKey])
 
     useEffect(() => {
         if (!online) return
@@ -128,23 +198,35 @@ export default function UnifiedInbox({ onOpen, online, searchQuery = '' }) {
         async function refreshAll() {
             try {
                 const { accounts = [] } = await request('/api/auth/accounts', { signal })
-                const results = await Promise.allSettled(accounts.map(({ account_id: id }) =>
-                    request(`/api/offline/${id}/sync-mailbox?mailbox=INBOX&per_page=250&force_all=${revision > 0}`, { method: 'POST', signal })))
+                const results = await Promise.allSettled(accounts.map(async ({ account_id: id }) => {
+                    let mailboxes = ['INBOX']
+                    if (role !== 'inbox') {
+                        const live = await request(`/api/mail/${id}/mailboxes`, { signal }).catch(() => null)
+                        const data = live?.mailboxes?.length ? live : await request(`/api/offline/${id}/local-mailboxes`, { signal })
+                        mailboxes = roleMailboxes(data, role)
+                        if (role === 'flagged' && !mailboxes.length) mailboxes = ['INBOX']
+                    }
+                    for (const mailbox of mailboxes) {
+                        const params = new URLSearchParams({ mailbox, per_page: 250, force_all: revision > 0 })
+                        await request(`/api/offline/${id}/sync-mailbox?${params}`, { method: 'POST', signal })
+                    }
+                }))
                 if (!signal.aborted) setLiveFailures(results.filter((result) => result.status === 'rejected').length)
             } catch {
                 if (!signal.aborted) setLiveFailures(1)
             } finally {
-                if (!signal.aborted) setRefreshing(false)
+                if (!signal.aborted) {
+                    setRefreshing(false)
+                    setCacheRevision((value) => value + 1)
+                }
             }
         }
         void refreshAll()
         return () => controller.abort()
-    }, [online, revision])
+    }, [online, revision, role])
 
-    const query = searchQuery.trim().toLocaleLowerCase(locale)
-    const rows = (snapshot?.rows || []).filter((mail) => !query ||
-        [mail.subject || t('(no subject)'), mail.name, mail.address, mail.accountEmail]
-            .some((value) => value?.toLocaleLowerCase(locale).includes(query)))
+    const currentSnapshot = snapshot?.viewKey === viewKey ? snapshot : null
+    const rows = currentSnapshot?.rows || []
     const selectable = rows.filter((mail) => mail.uid_validity > 0)
     const selectedRows = selectable.filter((mail) => selected.has(rowKey(mail)))
     const allSelected = selectable.length > 0 && selectable.length === selectedRows.length
@@ -191,14 +273,18 @@ export default function UnifiedInbox({ onOpen, online, searchQuery = '' }) {
                 }
             }))
             setSelected((current) => new Set([...current].filter((key) => !applied.has(key))))
-            setSnapshot((current) => current && {
+            setSnapshot((current) => current?.viewKey === viewKey ? {
                 ...current,
-                rows: current.rows.filter((mail) => !applied.get(rowKey(mail))).map((mail) => {
+                rows: current.rows.filter((mail) => {
+                    const key = rowKey(mail)
+                    return !applied.get(key) && !(role === 'flagged' && action === 'unstar' && applied.has(key))
+                }).map((mail) => {
                     if (!applied.has(rowKey(mail))) return mail
                     if (action === 'star' || action === 'unstar') return { ...mail, flagged: action === 'star' }
                     return { ...mail, seen: action === 'mark_read' }
                 }),
-            })
+            } : current)
+            setCacheRevision((value) => value + 1)
             setActionResult({ queued: applied.size, failed: selectedRows.length - applied.size })
         } finally {
             setBusy(false)
@@ -209,15 +295,30 @@ export default function UnifiedInbox({ onOpen, online, searchQuery = '' }) {
         <section className="db-unified-inbox" aria-label={t('Unified inbox')}>
             <header>
                 <h2>{t('Unified inbox')}</h2>
-                <button type="button" disabled={online && refreshing} onClick={() => setRevision((value) => value + 1)}>{t('Refresh')}</button>
+                <div className="db-unified-controls">
+                    <label>
+                        {t('Mailbox role')}
+                        <select value={role} disabled={busy} onChange={(event) => {
+                            setRole(event.target.value)
+                            setSelected(new Set())
+                            setActionResult(null)
+                            setPagination(null)
+                            setLiveFailures(0)
+                        }}>
+                            {roles.map(([value, label]) => <option key={value} value={value}>{t(label)}</option>)}
+                        </select>
+                    </label>
+                    <button type="button" disabled={online && refreshing} onClick={() => setRevision((value) => value + 1)}>{t('Refresh')}</button>
+                </div>
             </header>
-            {online && refreshing && <p role="status">{t('Refreshing account inboxes…')}</p>}
-            {online && !!liveFailures && <p role="status">{t('Some inboxes could only be loaded from the cache.')}</p>}
-            {!snapshot && <p role="status">{t('Loading…')}</p>}
-            {snapshot?.failed && <p role="alert">{t('Could not load the unified inbox.')}</p>}
-            {!!snapshot?.unavailable && <p role="status">{t('Some account inboxes are unavailable.')}</p>}
-            {snapshot && !snapshot.failed && !snapshot.rows.length && <p>{t('No cached inbox messages.')}</p>}
-            {!!snapshot?.rows.length && query && !rows.length && <p>{t('No matching messages in the loaded inboxes.')}</p>}
+            {online && refreshing && <p role="status">{t('Refreshing account mailboxes…')}</p>}
+            {online && !!liveFailures && <p role="status">{t('Some mailboxes could only be loaded from the cache.')}</p>}
+            {!currentSnapshot && <p role="status">{t('Loading…')}</p>}
+            {currentSnapshot?.failed && <p role="alert">{t('Could not load the unified inbox.')}</p>}
+            {!!currentSnapshot?.unavailable && <p role="status">{t('Some account mailboxes are unavailable.')}</p>}
+            {currentSnapshot?.fallback && query && <p role="status">{t('Searching loaded message headers only.')}</p>}
+            {currentSnapshot && !currentSnapshot.failed && !rows.length &&
+                <p>{query ? t('No matching messages.') : t('No cached messages in this view.')}</p>}
             {selectable.length > 0 && (
                 <div className="db-unified-actions">
                     <label><input type="checkbox" checked={allSelected} disabled={busy}
@@ -259,7 +360,7 @@ export default function UnifiedInbox({ onOpen, online, searchQuery = '' }) {
                     )
                 })}
             </ul>
-            {snapshot?.hasMore && <button type="button" onClick={() => setPage((value) => value + 1)}>{t('Load more')}</button>}
+            {currentSnapshot?.hasMore && <button type="button" onClick={() => setPagination({ viewKey, page: page + 1 })}>{t('Load more')}</button>}
         </section>
     )
 }

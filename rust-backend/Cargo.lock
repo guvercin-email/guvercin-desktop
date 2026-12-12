@@ -2337,6 +2337,7 @@ dependencies = [
  "chrono",
  "dirs",
  "dotenvy",
+ "futures-util",
  "hex",
  "hkdf",
  "imap",

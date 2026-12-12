@@ -2798,7 +2798,7 @@ const DashboardPage = () => {
                     mail,
                     accountId: mail.accountId,
                     accountEmail: mail.accountEmail,
-                    mailbox: 'INBOX',
+                    mailbox: mail.mailbox || 'INBOX',
                     preferOffline: true,
                 }),
             })

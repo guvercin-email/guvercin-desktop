@@ -16,7 +16,7 @@ pub(crate) fn mailbox_identity(mailbox: &str) -> &str {
 /// The role lets the UI recognise folders like Sent/Trash/All Mail regardless
 /// of their (possibly localised) name, and `selectable == false` marks pure
 /// container folders such as Gmail's `[Gmail]` parent.
-#[derive(Serialize, Clone)]
+#[derive(Serialize, Deserialize, Clone)]
 pub struct MailboxEntry {
     pub name: String,
     #[serde(skip_serializing_if = "Option::is_none")]

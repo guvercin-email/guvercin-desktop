@@ -122,7 +122,7 @@ mod tests {
         // Plaintext mode keeps the test away from the OS keychain.
         std::fs::write(
             directory.join("security_settings.json"),
-            r#"{"encryption_enabled":false}"#,
+            r#"{"data_encrypted":false}"#,
         )
         .unwrap();
         let state = Arc::new(AppState::initialize(Some(directory.clone())).await.unwrap());

@@ -340,7 +340,7 @@ pub(crate) async fn scan_inbox(
     Ok(())
 }
 
-fn html_text(body: &str) -> String {
+pub(crate) fn html_text(body: &str) -> String {
     scraper::Html::parse_fragment(body)
         .root_element()
         .text()

@@ -4083,6 +4083,23 @@ body.resizing * {
   justify-content: space-between;
 }
 
+.db-unified-controls,
+.db-unified-controls label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.db-unified-controls select {
+  font: inherit;
+  color: var(--c-text-1);
+  background: var(--c-surface-2);
+  border: 1px solid var(--c-border-1);
+  border-radius: 6px;
+  padding: 4px 8px;
+}
+
 .db-unified-inbox ul {
   list-style: none;
   padding: 0;

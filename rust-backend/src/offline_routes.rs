@@ -502,7 +502,14 @@ pub async fn get_local_mailboxes(
         }
     }
 
-    Ok(Json(MailboxListResponse::from_mailboxes(mailboxes)))
+    let mut response = MailboxListResponse::from_mailboxes(mailboxes);
+    let mut connection = pool.acquire().await?;
+    let cached = db::cached_mailbox_entries(&mut connection).await?;
+    response.roles = cached.iter().filter_map(|entry| {
+        entry.role.clone().map(|role| (entry.name.clone(), role))
+    }).collect();
+    response.noselect = cached.into_iter().filter(|entry| !entry.selectable).map(|entry| entry.name).collect();
+    Ok(Json(response))
 }
 
 pub async fn get_mailbox_counts_cached(
@@ -3601,6 +3608,16 @@ async fn run_account_worker(state: Arc<MailAppState>, account_id: i64) {
                 })
                 .await
                 {
+                    if !entries.is_empty() {
+                        match db::get_user_db_pool(&state._db, account_id).await {
+                            Ok(pool) => {
+                                if let Err(error) = db::cache_mailbox_entries(&pool, &entries).await {
+                                    tracing::warn!(account_id, %error, "Could not cache mailbox roles");
+                                }
+                            }
+                            Err(error) => tracing::warn!(account_id, %error, "Could not open mailbox role cache"),
+                        }
+                    }
                     let mut next: Vec<_> = entries
                         .into_iter()
                         .filter(|entry| entry.selectable)
@@ -3816,13 +3833,18 @@ async fn sync_cached_mailboxes(
 
     let mailbox_list = tokio::task::spawn_blocking({
         let imap_state = imap_state.clone();
-        move || imap_session::list_mailboxes(&imap_state, account_id)
+        move || imap_session::list_mailboxes_detailed(&imap_state, account_id)
     })
     .await
     .unwrap_or_default();
 
+    if let Err(error) = db::cache_mailbox_entries(&user_pool, &mailbox_list).await {
+        tracing::warn!(account_id, %error, "Could not cache mailbox roles");
+    }
     let selected_mailboxes: Vec<String> = mailbox_list
         .into_iter()
+        .filter(|entry| entry.selectable)
+        .map(|entry| entry.name)
         .filter(|mailbox| mailbox_is_selected(mailbox, &includes, &excludes))
         .collect();
 

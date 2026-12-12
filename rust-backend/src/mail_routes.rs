@@ -1,3 +1,4 @@
+use crate::db;
 use crate::safe_fetch::{self, FetchError};
 use axum::http::HeaderValue;
 use axum::{
@@ -439,6 +440,16 @@ pub async fn get_mailboxes(
     .await
     .unwrap_or_default();
 
+    if !entries.is_empty() {
+        match db::get_user_db_pool(&state._db, account_id).await {
+            Ok(pool) => {
+                if let Err(error) = db::cache_mailbox_entries(&pool, &entries).await {
+                    tracing::warn!(account_id, %error, "Could not cache mailbox roles");
+                }
+            }
+            Err(error) => tracing::warn!(account_id, %error, "Could not open mailbox role cache"),
+        }
+    }
     Json(MailboxListResponse::from_entries(entries))
 }
 

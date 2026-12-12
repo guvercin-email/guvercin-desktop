@@ -1128,5 +1128,13 @@
   "Event created from email.": "Event created from email.",
   "Could not create a task from this email.": "Could not create a task from this email.",
   "Could not create an event from this email.": "Could not create an event from this email.",
-  "Message ID:": "Message ID:"
+  "Message ID:": "Message ID:",
+  "Mailbox role": "Mailbox role",
+  "Flagged": "Flagged",
+  "Refreshing account mailboxes…": "Refreshing account mailboxes…",
+  "Some mailboxes could only be loaded from the cache.": "Some mailboxes could only be loaded from the cache.",
+  "Some account mailboxes are unavailable.": "Some account mailboxes are unavailable.",
+  "Searching loaded message headers only.": "Searching loaded message headers only.",
+  "No matching messages.": "No matching messages.",
+  "No cached messages in this view.": "No cached messages in this view."
 }

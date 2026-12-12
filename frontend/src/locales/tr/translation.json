@@ -784,5 +784,13 @@
   "Event created from email.": "E-postadan etkinlik oluşturuldu.",
   "Could not create a task from this email.": "Bu e-postadan görev oluşturulamadı.",
   "Could not create an event from this email.": "Bu e-postadan etkinlik oluşturulamadı.",
-  "Message ID:": "İleti kimliği:"
+  "Message ID:": "İleti kimliği:",
+  "Mailbox role": "Posta kutusu türü",
+  "Flagged": "Yıldızlı",
+  "Refreshing account mailboxes…": "Hesapların posta kutuları yenileniyor…",
+  "Some mailboxes could only be loaded from the cache.": "Bazı posta kutuları yalnızca önbellekten yüklenebildi.",
+  "Some account mailboxes are unavailable.": "Bazı hesapların posta kutularına erişilemiyor.",
+  "Searching loaded message headers only.": "Yalnızca yüklenen ileti başlıkları aranıyor.",
+  "No matching messages.": "Eşleşen ileti yok.",
+  "No cached messages in this view.": "Bu görünümde önbelleğe alınmış ileti yok."
 }
