@@ -31,8 +31,10 @@ use serde_json::{json, Value};
 use sqlx::{Row, SqlitePool};
 
 use crate::{
-    calendar_routes as cal, db, db::AppState,
+    calendar_routes as cal,
     dav::{self, DavConfig, DavKind},
+    db,
+    db::AppState,
     error::AppError,
     sync_reconcile::{reconcile_orphan, LocalState, OrphanAction},
 };
@@ -55,9 +57,21 @@ pub async fn load_config(
     .fetch_optional(&general)
     .await?;
     let Some(row) = row else { return Ok(None) };
-    let url: String = row.try_get::<Option<String>, _>("caldav_url").ok().flatten().unwrap_or_default();
-    let username: String = row.try_get::<Option<String>, _>("caldav_username").ok().flatten().unwrap_or_default();
-    let password: String = row.try_get::<Option<String>, _>("caldav_password").ok().flatten().unwrap_or_default();
+    let url: String = row
+        .try_get::<Option<String>, _>("caldav_url")
+        .ok()
+        .flatten()
+        .unwrap_or_default();
+    let username: String = row
+        .try_get::<Option<String>, _>("caldav_username")
+        .ok()
+        .flatten()
+        .unwrap_or_default();
+    let password: String = row
+        .try_get::<Option<String>, _>("caldav_password")
+        .ok()
+        .flatten()
+        .unwrap_or_default();
     if url.trim().is_empty() || username.trim().is_empty() || password.is_empty() {
         return Ok(None);
     }
@@ -74,18 +88,22 @@ pub async fn caldav_status(
     Path(account_id): Path<i64>,
 ) -> Result<Json<Value>, AppError> {
     let general = state.ensure_ready(false).await?.general_pool.clone();
-    let row = sqlx::query(
-        "SELECT caldav_url, caldav_username FROM accounts WHERE account_id = ?",
-    )
-    .bind(account_id)
-    .fetch_optional(&general)
-    .await?;
+    let row = sqlx::query("SELECT caldav_url, caldav_username FROM accounts WHERE account_id = ?")
+        .bind(account_id)
+        .fetch_optional(&general)
+        .await?;
     let cfg = load_config(&state, account_id).await?;
     let (url, username) = row
         .map(|r| {
             (
-                r.try_get::<Option<String>, _>("caldav_url").ok().flatten().unwrap_or_default(),
-                r.try_get::<Option<String>, _>("caldav_username").ok().flatten().unwrap_or_default(),
+                r.try_get::<Option<String>, _>("caldav_url")
+                    .ok()
+                    .flatten()
+                    .unwrap_or_default(),
+                r.try_get::<Option<String>, _>("caldav_username")
+                    .ok()
+                    .flatten()
+                    .unwrap_or_default(),
             )
         })
         .unwrap_or_default();
@@ -112,10 +130,19 @@ pub async fn caldav_get_config(
         .map(|r| {
             let pw: Option<String> = r.try_get("caldav_password").ok().flatten();
             (
-                r.try_get::<Option<String>, _>("caldav_url").ok().flatten().unwrap_or_default(),
-                r.try_get::<Option<String>, _>("caldav_username").ok().flatten().unwrap_or_default(),
+                r.try_get::<Option<String>, _>("caldav_url")
+                    .ok()
+                    .flatten()
+                    .unwrap_or_default(),
+                r.try_get::<Option<String>, _>("caldav_username")
+                    .ok()
+                    .flatten()
+                    .unwrap_or_default(),
                 pw.map(|p| !p.is_empty()).unwrap_or(false),
-                r.try_get::<Option<String>, _>("email_address").ok().flatten().unwrap_or_default(),
+                r.try_get::<Option<String>, _>("email_address")
+                    .ok()
+                    .flatten()
+                    .unwrap_or_default(),
             )
         })
         .unwrap_or_default();
@@ -231,19 +258,41 @@ async fn fetch_events(
     let body = format!(
         r#"<?xml version="1.0" encoding="utf-8"?><c:calendar-query xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav"><d:prop><d:getetag/><c:calendar-data/></d:prop><c:filter><c:comp-filter name="VCALENDAR"><c:comp-filter name="VEVENT"><c:time-range start="{start}" end="{end}"/></c:comp-filter></c:comp-filter></c:filter></c:calendar-query>"#
     );
-    let resp = dav::dav_request(http, cfg, dav::report(), collection.as_str(), Some("1"), Some(dav::XML_CT), &[], Some(body)).await?;
+    let resp = dav::dav_request(
+        http,
+        cfg,
+        dav::report(),
+        collection.as_str(),
+        Some("1"),
+        Some(dav::XML_CT),
+        &[],
+        Some(body),
+    )
+    .await?;
     if !dav::is_dav_success(resp.status) || !dav::has_elem(&resp.body, "multistatus") {
-        return Err(AppError::BadRequest(format!("CalDAV could not list calendar events (HTTP {})", resp.status.as_u16())));
+        return Err(AppError::BadRequest(format!(
+            "CalDAV could not list calendar events (HTTP {})",
+            resp.status.as_u16()
+        )));
     }
     let mut out = Vec::new();
     for r in dav::responses(&resp.body) {
-        let Some(href) = dav::elem_text(r, "href").filter(|s| !s.trim().is_empty()) else { continue };
+        let Some(href) = dav::elem_text(r, "href").filter(|s| !s.trim().is_empty()) else {
+            continue;
+        };
         let ics = dav::elem_text(r, "calendar-data").unwrap_or_default();
         if !ics.to_uppercase().contains("BEGIN:VEVENT") {
             continue;
         }
-        let abs = collection.join(&href).map(|u| u.to_string()).unwrap_or(href);
-        out.push(RemoteEvent { href: abs, etag: dav::elem_text(r, "getetag"), ics });
+        let abs = collection
+            .join(&href)
+            .map(|u| u.to_string())
+            .unwrap_or(href);
+        out.push(RemoteEvent {
+            href: abs,
+            etag: dav::elem_text(r, "getetag"),
+            ics,
+        });
     }
     Ok(out)
 }
@@ -278,27 +327,63 @@ fn parse_state(row: &sqlx::sqlite::SqliteRow) -> LocalState {
         dirty: row.try_get::<i64, _>("dirty").unwrap_or(0) != 0,
         deleted: row.try_get::<i64, _>("deleted").unwrap_or(0) != 0,
         has_remote_id: remote_id.as_deref().map(|s| !s.is_empty()).unwrap_or(false),
-        remote_updated_ms: row.try_get::<Option<i64>, _>("remote_updated_ms").ok().flatten().unwrap_or(0),
-        local_updated_ms: row.try_get::<Option<i64>, _>("local_updated_ms").ok().flatten().unwrap_or(0),
+        remote_updated_ms: row
+            .try_get::<Option<i64>, _>("remote_updated_ms")
+            .ok()
+            .flatten()
+            .unwrap_or(0),
+        local_updated_ms: row
+            .try_get::<Option<i64>, _>("local_updated_ms")
+            .ok()
+            .flatten()
+            .unwrap_or(0),
     }
 }
 
+struct SeriesResource<'a> {
+    href: &'a str,
+    etag: Option<&'a str>,
+    original: Option<&'a str>,
+}
+
 async fn push_series(
-    http: &reqwest::Client, cfg: &DavConfig, pool: &SqlitePool,
-    id: i64, href: &str, card: &cal::EventCard,
-    changes: &[cal::OccurrenceChange], etag: Option<&str>, original: Option<&str>,
+    http: &reqwest::Client,
+    cfg: &DavConfig,
+    pool: &SqlitePool,
+    id: i64,
+    card: &cal::EventCard,
+    changes: &[cal::OccurrenceChange],
+    resource: SeriesResource<'_>,
 ) -> Result<(), AppError> {
+    let SeriesResource {
+        href,
+        etag,
+        original,
+    } = resource;
     let payload = if let Some(original) = original {
-        cal::patch_ics_occurrences(original, card, changes)
-            .ok_or_else(|| AppError::BadRequest("Could not locate the event series in the CalDAV resource".into()))?
+        cal::patch_ics_occurrences(original, card, changes).ok_or_else(|| {
+            AppError::BadRequest("Could not locate the event series in the CalDAV resource".into())
+        })?
     } else {
         cal::build_ics_series(card, changes)
     };
     let new_etag = if original.is_some() {
-        let response = dav::dav_request(http, cfg, reqwest::Method::PUT, href, None, Some(dav::ICAL_CT),
-            &[("If-Match", etag.unwrap_or("*"))], Some(payload)).await?;
+        let response = dav::dav_request(
+            http,
+            cfg,
+            reqwest::Method::PUT,
+            href,
+            None,
+            Some(dav::ICAL_CT),
+            &[("If-Match", etag.unwrap_or("*"))],
+            Some(payload),
+        )
+        .await?;
         if !dav::is_dav_success(response.status) {
-            return Err(AppError::BadRequest(format!("CalDAV rejected the occurrence update (HTTP {})", response.status.as_u16())));
+            return Err(AppError::BadRequest(format!(
+                "CalDAV rejected the occurrence update (HTTP {})",
+                response.status.as_u16()
+            )));
         }
         response.etag
     } else {
@@ -329,9 +414,16 @@ pub async fn sync_caldav(
 
     // Fetch window (±1 year), mirroring the Google integration.
     let now = chrono::Utc::now();
-    let time_start = (now - Duration::days(365)).format("%Y%m%dT%H%M%SZ").to_string();
-    let time_end = (now + Duration::days(365)).format("%Y%m%dT%H%M%SZ").to_string();
-    let naive_now = chrono::Local::now().naive_local().and_utc().timestamp_millis();
+    let time_start = (now - Duration::days(365))
+        .format("%Y%m%dT%H%M%SZ")
+        .to_string();
+    let time_end = (now + Duration::days(365))
+        .format("%Y%m%dT%H%M%SZ")
+        .to_string();
+    let naive_now = chrono::Local::now()
+        .naive_local()
+        .and_utc()
+        .timestamp_millis();
     let win_from = naive_now - 365 * DAY_MS;
     let win_to = naive_now + 365 * DAY_MS;
 
@@ -341,7 +433,12 @@ pub async fn sync_caldav(
     let mut col_by_local: HashMap<i64, Url> = HashMap::new();
     let mut remote: Vec<(i64, RemoteEvent)> = Vec::new();
     for col in &collections {
-        let local_cal = cal::ensure_named_calendar(&pool, &format!("{} (CalDAV)", col.display_name), &col.color).await?;
+        let local_cal = cal::ensure_named_calendar(
+            &pool,
+            &format!("{} (CalDAV)", col.display_name),
+            &col.color,
+        )
+        .await?;
         set_remote_id(&pool, local_cal, col.url.as_str()).await;
         caldav_cal_ids.insert(local_cal);
         col_by_local.insert(local_cal, col.url.clone());
@@ -361,11 +458,23 @@ pub async fn sync_caldav(
         .map(|r| LocalRow {
             id: r.try_get("event_id").unwrap_or_default(),
             remote_id: r.try_get("remote_id").ok().flatten(),
-            uid: r.try_get::<Option<String>, _>("uid").ok().flatten().unwrap_or_default(),
+            uid: r
+                .try_get::<Option<String>, _>("uid")
+                .ok()
+                .flatten()
+                .unwrap_or_default(),
             etag: r.try_get("etag").ok().flatten(),
             state: parse_state(r),
-            card_json: r.try_get::<Option<String>, _>("event_json").ok().flatten().unwrap_or_default(),
-            calendar_id: r.try_get::<Option<i64>, _>("calendar_id").ok().flatten().unwrap_or(0),
+            card_json: r
+                .try_get::<Option<String>, _>("event_json")
+                .ok()
+                .flatten()
+                .unwrap_or_default(),
+            calendar_id: r
+                .try_get::<Option<i64>, _>("calendar_id")
+                .ok()
+                .flatten()
+                .unwrap_or(0),
             start_ms: r.try_get::<i64, _>("start_ms").unwrap_or(0),
             recurs: r.try_get::<i64, _>("recurs").unwrap_or(0) != 0,
         })
@@ -389,8 +498,13 @@ pub async fn sync_caldav(
     // 3. Reconcile each remote event against local (ETag drives change detection).
     for (local_cal, ev) in &remote {
         let cards = cal::parse_ics(&ev.ics);
-        let Some(mut card) = cards.iter().find(|c| c.recurrence_id.is_none() && !c.start.trim().is_empty()).cloned()
-            else { continue };
+        let Some(mut card) = cards
+            .iter()
+            .find(|c| c.recurrence_id.is_none() && !c.start.trim().is_empty())
+            .cloned()
+        else {
+            continue;
+        };
         card.calendar_id = Some(*local_cal);
         let remote_etag = ev.etag.as_deref();
         let remote_changes = cal::ics_occurrences(&card, &cards);
@@ -401,7 +515,8 @@ pub async fn sync_caldav(
             .copied();
         match idx {
             None => {
-                let id = cal::sync_write_event(&pool, None, &card, &ev.href, remote_etag, 0).await?;
+                let id =
+                    cal::sync_write_event(&pool, None, &card, &ev.href, remote_etag, 0).await?;
                 cal::receive_occurrences(&pool, id, &remote_changes, true).await?;
                 pulled += 1;
             }
@@ -414,27 +529,58 @@ pub async fn sync_caldav(
                     deleted_remote += 1;
                 } else {
                     let master = if local.state.dirty {
-                        serde_json::from_str::<cal::EventCard>(&local.card_json).unwrap_or_else(|_| card.clone())
+                        serde_json::from_str::<cal::EventCard>(&local.card_json)
+                            .unwrap_or_else(|_| card.clone())
                     } else {
                         card.clone()
                     };
                     let edits = cal::occurrence_changes(&pool, local.id, &master).await?;
                     if local.state.dirty || edits.iter().any(|change| change.revision != 0) {
-                        let mut merged: std::collections::BTreeMap<_, _> = remote_changes.into_iter()
-                            .map(|change| (change.occurrence_start, change)).collect();
+                        let mut merged: std::collections::BTreeMap<_, _> = remote_changes
+                            .into_iter()
+                            .map(|change| (change.occurrence_start, change))
+                            .collect();
                         for change in edits.into_iter().filter(|change| change.revision != 0) {
                             merged.insert(change.occurrence_start, change);
                         }
                         let changes: Vec<_> = merged.into_values().collect();
                         if !local.state.dirty && local.etag.as_deref() != remote_etag {
-                            cal::sync_write_event(&pool, Some(local.id), &card, &ev.href, remote_etag, 0).await?;
+                            cal::sync_write_event(
+                                &pool,
+                                Some(local.id),
+                                &card,
+                                &ev.href,
+                                remote_etag,
+                                0,
+                            )
+                            .await?;
                         }
                         cal::receive_occurrences(&pool, local.id, &changes, true).await?;
-                        push_series(&http, &cfg, &pool, local.id, &ev.href, &master, &changes, remote_etag,
-                            (!local.state.dirty).then_some(ev.ics.as_str())).await?;
+                        push_series(
+                            &http,
+                            &cfg,
+                            &pool,
+                            local.id,
+                            &master,
+                            &changes,
+                            SeriesResource {
+                                href: &ev.href,
+                                etag: remote_etag,
+                                original: (!local.state.dirty).then_some(ev.ics.as_str()),
+                            },
+                        )
+                        .await?;
                         pushed += 1;
                     } else if local.etag.as_deref() != remote_etag || local.etag.is_none() {
-                        cal::sync_write_event(&pool, Some(local.id), &card, &ev.href, remote_etag, 0).await?;
+                        cal::sync_write_event(
+                            &pool,
+                            Some(local.id),
+                            &card,
+                            &ev.href,
+                            remote_etag,
+                            0,
+                        )
+                        .await?;
                         cal::receive_occurrences(&pool, local.id, &remote_changes, true).await?;
                         pulled += 1;
                     }
@@ -451,7 +597,8 @@ pub async fn sync_caldav(
             continue;
         }
         let is_caldav = caldav_cal_ids.contains(&local.calendar_id);
-        let in_scope = is_caldav && !local.recurs && local.start_ms >= win_from && local.start_ms < win_to;
+        let in_scope =
+            is_caldav && !local.recurs && local.start_ms >= win_from && local.start_ms < win_to;
         match reconcile_orphan(local.state, in_scope) {
             OrphanAction::Noop => {}
             OrphanAction::DropLocal => {
@@ -476,23 +623,42 @@ pub async fn sync_caldav(
                         .get(&local.calendar_id)
                         .cloned()
                         .or_else(|| collections.first().map(|c| c.url.clone()))
-                    else { continue };
+                    else {
+                        continue;
+                    };
                     let mut lcard = lcard;
                     if lcard.uid.trim().is_empty() {
                         lcard.uid = cal::new_uid();
                     }
                     let uid = &lcard.uid;
                     let name = dav::sanitize_name(uid, "event");
-                    let Ok(href) = collection.join(&format!("{name}.ics")) else { continue };
+                    let Ok(href) = collection.join(&format!("{name}.ics")) else {
+                        continue;
+                    };
                     let edits = cal::occurrence_changes(&pool, local.id, &lcard).await?;
-                    push_series(&http, &cfg, &pool, local.id, href.as_str(), &lcard, &edits, None, None).await?;
+                    push_series(
+                        &http,
+                        &cfg,
+                        &pool,
+                        local.id,
+                        &lcard,
+                        &edits,
+                        SeriesResource {
+                            href: href.as_str(),
+                            etag: None,
+                            original: None,
+                        },
+                    )
+                    .await?;
                     pushed += 1;
                 }
             }
         }
     }
 
-    Ok(Json(json!({ "pulled": pulled, "pushed": pushed, "deletedRemote": deleted_remote })))
+    Ok(Json(
+        json!({ "pulled": pulled, "pushed": pushed, "deletedRemote": deleted_remote }),
+    ))
 }
 
 async fn set_remote_id(pool: &SqlitePool, calendar_id: i64, remote_id: &str) {

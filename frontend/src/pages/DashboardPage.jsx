@@ -6,7 +6,7 @@ import MailReadingControls, { useMailReadingSettings } from '../components/MailR
 import React, { lazy, Suspense, useState, useEffect, useLayoutEffect, useCallback, useMemo, useRef } from 'react'
 import { useNavigate, useLocation } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
-import { apiUrl } from '../utils/api'
+import { apiFetch, downloadApiFile } from '../utils/api'
 import {
     normalizeMailboxResponse,
     indexInOrderIgnoreCase,
@@ -49,6 +49,7 @@ import {
     getLinkClickBehavior,
     getUrlDomain,
     installIframeLinkInterceptor,
+    loadMailImages,
     openExternalUrl,
     sanitizeMailHtml,
     setDomainLinkBehavior,
@@ -412,7 +413,7 @@ function attachmentUrl(accountId, uid, attachmentId, mailbox, online, uidValidit
     const path = online
         ? `/api/mail/${accountId}/content/${encodeURIComponent(uid)}/attachments/${attachmentId}`
         : `/api/offline/${accountId}/local-content/${encodeURIComponent(uid)}/attachments/${attachmentId}`
-    return apiUrl(`${path}?${mailQuery(mailbox, uidValidity)}`)
+    return `${path}?${mailQuery(mailbox, uidValidity)}`
 }
 
 function systemHour12Preference() {
@@ -520,9 +521,9 @@ function isMoveTargetMailbox(value) {
 async function fetchMessageContent(accountId, mail, mailbox, canUseRemoteMail, signal) {
     const query = `${encodeURIComponent(mail.id)}?${mailQuery(mailbox, mail.uid_validity)}`
     const options = { cache: 'no-store', signal }
-    let response = await fetch(apiUrl(`/api/offline/${accountId}/local-content/${query}`), options)
+    let response = await apiFetch(`/api/offline/${accountId}/local-content/${query}`, options)
     if (!response.ok && canUseRemoteMail) {
-        response = await fetch(apiUrl(`/api/mail/${accountId}/content/${query}`), options)
+        response = await apiFetch(`/api/mail/${accountId}/content/${query}`, options)
     }
     return response.ok ? response.json() : null
 }
@@ -1023,34 +1024,11 @@ function buildSimplePdfBytes(text) {
 async function saveBlobWithPicker(blob, options) {
     const { suggestedName, types } = options
 
-    try {
-        const { save } = await import('@tauri-apps/plugin-dialog')
-        const filters = Array.isArray(types)
-            ? types.map((entry) => ({
-                name: entry.description || 'File',
-                extensions: Object.values(entry.accept || {})
-                    .flat()
-                    .map((extension) => extension.replace(/^\./, '')),
-            })).filter((entry) => entry.extensions.length > 0)
-            : []
-        const selectedPath = await save({
-            title: 'Save File',
-            defaultPath: suggestedName,
-            filters,
-        })
-        if (!selectedPath) {
-            throw new DOMException('Save cancelled', 'AbortError')
-        }
+    if ('__TAURI_INTERNALS__' in window) {
         const bytes = Array.from(new Uint8Array(await blob.arrayBuffer()))
-        await invoke('save_export_file_to_path', {
-            path: selectedPath,
-            bytes,
-        })
+        const saved = await invoke('save_export_file_to_path', { suggestedName, bytes })
+        if (!saved) throw new DOMException('Save cancelled', 'AbortError')
         return
-    } catch (error) {
-        if (error?.name === 'AbortError') throw error
-        console.error('Native save dialog failed, falling back to browser download:', error)
-
     }
 
     if (typeof window.showSaveFilePicker === 'function') {
@@ -1090,7 +1068,8 @@ function printMailHtml(html) {
             window.setTimeout(() => frame.remove(), 1000)
         }
 
-        frame.onload = () => {
+        frame.onload = async () => {
+            await loadMailImages(frame.contentDocument)
             const targetWindow = frame.contentWindow
             if (!targetWindow) {
                 cleanup()
@@ -1170,6 +1149,7 @@ async function buildVisualPdfBytesFromHtml(html, { accountId } = {}) {
         throw new Error('HTML render failed.')
     }
 
+    await loadMailImages(doc)
     const images = Array.from(doc.images || [])
     const awaitImages = async () => {
         const start = Date.now()
@@ -1728,7 +1708,7 @@ const DashboardPage = () => {
     const fetchMailboxCounts = useCallback(async () => {
         if (!accountId || !backendReachable) return
         try {
-            const res = await fetch(apiUrl(`/api/offline/${accountId}/mailbox-counts`), { cache: 'no-store' })
+            const res = await apiFetch(`/api/offline/${accountId}/mailbox-counts`, { cache: 'no-store' })
             if (!res.ok) return
             const data = await res.json()
             if (accountIdRef.current !== accountId) return
@@ -1776,7 +1756,7 @@ const DashboardPage = () => {
 
     const fetchAccount = async (id) => {
         try {
-            const res = await fetch(apiUrl('/api/auth/accounts'), { cache: 'no-store' })
+            const res = await apiFetch('/api/auth/accounts', { cache: 'no-store' })
             const data = await res.json()
             const accounts = Array.isArray(data?.accounts) ? data.accounts : []
             const acc = accounts.find((a) => a.account_id?.toString() === id.toString())
@@ -1861,7 +1841,7 @@ const DashboardPage = () => {
         lastConnectAttemptAtRef.current = now
         setConnecting(true)
         try {
-            const res = await fetch(apiUrl(`/api/mail/${accountId}/connect-stored`), { method: 'POST' })
+            const res = await apiFetch(`/api/mail/${accountId}/connect-stored`, { method: 'POST' })
             if (res.ok) {
                 setConnected(true)
                 refreshStatus(accountId)
@@ -1881,7 +1861,7 @@ const DashboardPage = () => {
         if (!accountId) return
         try {
             // First load from local cache (always available, no backendReachable required)
-            let localRes = await fetch(apiUrl(`/api/offline/${accountId}/local-mailboxes`), { cache: 'no-store' })
+            let localRes = await apiFetch(`/api/offline/${accountId}/local-mailboxes`, { cache: 'no-store' })
             if (localRes.ok) {
                 const data = await localRes.json()
                 if (accountIdRef.current !== accountId) return
@@ -1898,7 +1878,7 @@ const DashboardPage = () => {
             if (networkOnline && backendReachable) {
                 const ok = remoteMailAvailable || (await ensureImapConnected())
                 if (ok && accountIdRef.current === accountId) {
-                    const remoteRes = await fetch(apiUrl(`/api/mail/${accountId}/mailboxes`), { cache: 'no-store' })
+                    const remoteRes = await apiFetch(`/api/mail/${accountId}/mailboxes`, { cache: 'no-store' })
                     if (remoteRes.ok) {
                         const data = await remoteRes.json()
                         if (accountIdRef.current !== accountId) return
@@ -1920,7 +1900,7 @@ const DashboardPage = () => {
     const cancelScheduledSend = async (entryId) => {
         if (!window.confirm(t('Cancel this scheduled message?'))) return
         try {
-            const response = await fetch(apiUrl(`/api/offline/${accountId}/outbox/${entryId}/cancel`), { method: 'POST' })
+            const response = await apiFetch(`/api/offline/${accountId}/outbox/${entryId}/cancel`, { method: 'POST' })
             if (!response.ok) throw new Error(t('Could not cancel the scheduled message.'))
             setOutboxResult((current) => current?.accountId === accountId
                 ? { ...current, entries: current.entries.filter((entry) => entry.id !== entryId) }
@@ -1933,7 +1913,7 @@ const DashboardPage = () => {
 
     const retryOfflineActions = async () => {
         try {
-            const response = await fetch(apiUrl(`/api/offline/${accountId}/retry-actions`), { method: 'POST' })
+            const response = await apiFetch(`/api/offline/${accountId}/retry-actions`, { method: 'POST' })
             if (!response.ok) throw new Error(t('Could not retry mail actions.'))
             if (accountIdRef.current !== accountId) return
             await flushQueue(accountId)
@@ -1949,7 +1929,7 @@ const DashboardPage = () => {
         const controller = new AbortController()
         const refresh = async () => {
             try {
-                const response = await fetch(apiUrl(`/api/offline/${accountId}/outbox`), {
+                const response = await apiFetch(`/api/offline/${accountId}/outbox`, {
                     cache: 'no-store',
                     signal: controller.signal,
                 })
@@ -1998,8 +1978,8 @@ const DashboardPage = () => {
             let nextPage = 1
 
             while (true) {
-                const res = await fetch(
-                    apiUrl(`/api/offline/${accountId}/local-list?mailbox=${encodeURIComponent(mailbox)}&page=${nextPage}&per_page=${pageSize}${nextPage === 1 ? revisionQuery : ''}`),
+                const res = await apiFetch(
+                    `/api/offline/${accountId}/local-list?mailbox=${encodeURIComponent(mailbox)}&page=${nextPage}&per_page=${pageSize}${nextPage === 1 ? revisionQuery : ''}`,
                     { cache: 'no-store' },
                 )
                 if (requestId !== cacheListRequestIdRef.current) return 0
@@ -2047,7 +2027,7 @@ const DashboardPage = () => {
         try {
             const params = new URLSearchParams({ mailbox: folder, page: String(page), per_page: String(per) })
             if (forceAll) params.set('force_all', 'true')
-            const res = await fetch(apiUrl(`/api/offline/${accountId}/sync-mailbox?${params.toString()}`), { method: 'POST' })
+            const res = await apiFetch(`/api/offline/${accountId}/sync-mailbox?${params.toString()}`, { method: 'POST' })
             return res.ok
         } catch (err) {
             console.error('Error syncing mails from remote:', err)
@@ -2239,8 +2219,8 @@ const DashboardPage = () => {
             try {
                 if (cancelled) return
 
-                const res = await fetch(
-                    apiUrl(`/api/offline/${accountId}/local-list?mailbox=INBOX&page=1&per_page=50`),
+                const res = await apiFetch(
+                    `/api/offline/${accountId}/local-list?mailbox=INBOX&page=1&per_page=50`,
                     { cache: 'no-store' },
                 )
                 if (!res.ok) return
@@ -2469,7 +2449,7 @@ const DashboardPage = () => {
 
             if (signal.aborted) return
 
-            const search = (path) => fetch(apiUrl(path), {
+            const search = (path) => apiFetch(path, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify(payload),
@@ -2558,10 +2538,8 @@ const DashboardPage = () => {
         async (uid, mailbox, uidValidity) => {
             if (!accountId || !backendReachable || !networkOnline) return null
             try {
-                const res = await fetch(
-                    apiUrl(
-                        `/api/offline/${accountId}/local-content/${encodeURIComponent(uid)}/prefetch-inline?${mailQuery(mailbox, uidValidity)}`,
-                    ),
+                const res = await apiFetch(
+                    `/api/offline/${accountId}/local-content/${encodeURIComponent(uid)}/prefetch-inline?${mailQuery(mailbox, uidValidity)}`,
                     { method: 'POST', cache: 'no-store' },
                 )
                 if (!res.ok) return null
@@ -2605,7 +2583,7 @@ const DashboardPage = () => {
     const queueAction = useCallback(async (actionType, targetUid, payload = {}, targetFolderOverride = null, uidValidity) => {
         if (!accountId || !backendReachable) throw new Error('Mail service is unavailable.')
         const mailbox = targetFolderOverride || selectedFolder || 'INBOX'
-        const response = await fetch(apiUrl(`/api/offline/${accountId}/actions`), {
+        const response = await apiFetch(`/api/offline/${accountId}/actions`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
@@ -2803,7 +2781,7 @@ const DashboardPage = () => {
             if (networkOnline) {
                 const ok = canUseRemoteMail || (await ensureImapConnected({ force: true }))
                 if (ok) {
-                    const res = await fetch(apiUrl(`/api/mail/${accountId}/mailboxes`), {
+                    const res = await apiFetch(`/api/mail/${accountId}/mailboxes`, {
                         method: 'POST',
                         headers: { 'Content-Type': 'application/json' },
                         body: JSON.stringify({ name: mailboxName }),
@@ -4110,7 +4088,7 @@ function MailSection({
             : '')
         const features = spamFeatures(mail, body || '')
         try {
-            const response = await fetch(apiUrl(`/api/offline/${accountId}/spam-feedback`), {
+            const response = await apiFetch(`/api/offline/${accountId}/spam-feedback`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ key, spam: label === 'spam', features }),
@@ -4423,7 +4401,7 @@ function MailSection({
 
         for (const endpoint of candidates) {
             try {
-                const res = await fetch(apiUrl(endpoint), { cache: 'no-store' })
+                const res = await apiFetch(endpoint, { cache: 'no-store' })
                 if (!res.ok) continue
                 return await res.json().catch(() => null)
             } catch {
@@ -4986,7 +4964,7 @@ function MailSection({
 
         for (const endpoint of candidates) {
             try {
-                const response = await fetch(apiUrl(endpoint), { cache: 'no-store' })
+                const response = await apiFetch(endpoint, { cache: 'no-store' })
                 if (!response.ok) continue
                 return new Uint8Array(await response.arrayBuffer())
             } catch {
@@ -5256,7 +5234,7 @@ function MailSection({
         try {
             const bytes = await file.arrayBuffer()
             const endpoint = `/api/mail/${accountId}/import-preview?kind=${encodeURIComponent(kind)}`
-            const res = await fetch(apiUrl(endpoint), {
+            const res = await apiFetch(endpoint, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/octet-stream' },
                 body: bytes,
@@ -5780,7 +5758,7 @@ function MailSection({
 
                 const kind = filePath.toLowerCase().endsWith('.msg') ? 'msg' : 'eml'
                 const endpoint = `/api/mail/${accountId}/import-preview?kind=${encodeURIComponent(kind)}`
-                const res = await fetch(apiUrl(endpoint), {
+                const res = await apiFetch(endpoint, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/octet-stream' },
                     body: bytes,
@@ -6552,7 +6530,7 @@ function MailSection({
         const action = actionType === 'Delete' ? 'delete' : 'move'
 
         try {
-            const res = await fetch(apiUrl(`/api/offline/${accountId}/blocked-senders`), {
+            const res = await apiFetch(`/api/offline/${accountId}/blocked-senders`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
@@ -7708,11 +7686,10 @@ function MailSection({
                                                         Download
                                                     </button>
                                                 ) : (
-                                                    <a
+                                                    <button type="button"
                                                         className="db-attachments__link"
-                                                        href={attachmentUrl(accountId, activeTabContent.id, at.id, activeTab.mailbox, canUseRemoteMail, activeTab.mail?.uid_validity)}
-                                                        download={at.filename}
-                                                    >Download</a>
+                                                        onClick={() => downloadApiFile(attachmentUrl(accountId, activeTabContent.id, at.id, activeTab.mailbox, canUseRemoteMail, activeTab.mail?.uid_validity), at.filename).catch(console.error)}
+                                                    >Download</button>
                                                 )}
                                             </li>
                                         ))}
@@ -8946,13 +8923,12 @@ function MailSection({
                                                                         </div>
                                                                         <OfficeAttachmentPreview name={at.filename} base64={at.data_base64} href={attachmentUrl(accountId, mailContent.id, at.id, selectedMail?.mailbox || selectedFolder || 'INBOX', canUseRemoteMail, selectedMail?.uid_validity)} />
                                                                         <CalendarInvitation attachment={at} href={attachmentUrl(accountId, mailContent.id, at.id, selectedMail?.mailbox || selectedFolder || 'INBOX', canUseRemoteMail, selectedMail?.uid_validity)} accountId={accountId} email={accountEmail} />
-                                                                        <a
+                                                                        <button type="button"
                                                                             className="db-attachments__link"
-                                                                            href={attachmentUrl(accountId, mailContent.id, at.id, selectedMail?.mailbox || selectedFolder || 'INBOX', canUseRemoteMail, selectedMail?.uid_validity)}
-                                                                            download={at.filename}
+                                                                            onClick={() => downloadApiFile(attachmentUrl(accountId, mailContent.id, at.id, selectedMail?.mailbox || selectedFolder || 'INBOX', canUseRemoteMail, selectedMail?.uid_validity), at.filename).catch(console.error)}
                                                                         >
                                                                             Download
-                                                                        </a>
+                                                                        </button>
                                                                     </li>
                                                                 ))}
                                                             </ul>

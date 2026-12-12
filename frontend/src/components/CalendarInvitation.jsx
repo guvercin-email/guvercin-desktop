@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { apiUrl } from '../utils/api.js'
+import { apiFetch } from '../utils/api.js'
 import { calendarInvitationReply, parseCalendarInvitations } from '../utils/calendarInvitation.js'
 
 const CHOICES = [
@@ -30,7 +30,7 @@ export default function CalendarInvitation({ attachment, href, accountId, email 
                 if (base64.length > 350000) throw new Error('Invalid invitation')
                 source = new TextDecoder().decode(Uint8Array.from(atob(base64), (byte) => byte.charCodeAt(0)))
             } else {
-                const response = await fetch(href, { signal: controller.signal })
+                const response = await apiFetch(href, { signal: controller.signal })
                 if (!response.ok || Number(response.headers.get('content-length')) > 262144) throw new Error('Invalid invitation')
                 source = await response.text()
             }
@@ -51,7 +51,7 @@ export default function CalendarInvitation({ attachment, href, accountId, email 
         if (!window.confirm(t('Send your calendar response to {{email}}?', { email: invitation.organizer }))) return
         setStatus((previous) => ({ ...previous, [id]: 'sending' }))
         try {
-            const response = await fetch(apiUrl(`/api/offline/${accountId}/actions`), {
+            const response = await apiFetch(`/api/offline/${accountId}/actions`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({

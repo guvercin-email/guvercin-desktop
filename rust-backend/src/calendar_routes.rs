@@ -116,7 +116,11 @@ pub struct EventCard {
     pub time_zone: String,
     #[serde(default, rename = "endTimeZone")]
     pub end_time_zone: String,
-    #[serde(default, rename = "zoneObservances", skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    #[serde(
+        default,
+        rename = "zoneObservances",
+        skip_serializing_if = "std::collections::BTreeMap::is_empty"
+    )]
     pub(crate) zone_observances: std::collections::BTreeMap<String, Vec<ZoneObservance>>,
     #[serde(skip)]
     pub(crate) recurrence_id: Option<i64>,
@@ -231,7 +235,9 @@ fn parse_iso_ms(s: &str) -> Option<i64> {
         }
     }
     if let Ok(d) = NaiveDate::parse_from_str(s, "%Y-%m-%d") {
-        return d.and_hms_opt(0, 0, 0).map(|dt| dt.and_utc().timestamp_millis());
+        return d
+            .and_hms_opt(0, 0, 0)
+            .map(|dt| dt.and_utc().timestamp_millis());
     }
     None
 }
@@ -293,7 +299,8 @@ fn advance(base: NaiveDateTime, freq: &str, step: i64, k: i64) -> NaiveDateTime 
         "weekly" => base + Duration::days(n * 7),
         "monthly" => {
             if n >= 0 {
-                base.checked_add_months(Months::new(n as u32)).unwrap_or(base)
+                base.checked_add_months(Months::new(n as u32))
+                    .unwrap_or(base)
             } else {
                 base.checked_sub_months(Months::new((-n) as u32))
                     .unwrap_or(base)
@@ -434,10 +441,11 @@ fn row_to_card(row: &sqlx::sqlite::SqliteRow) -> (i64, EventCard) {
 }
 
 async fn ensure_default_calendar(pool: &SqlitePool) -> Result<i64, AppError> {
-    if let Some(id) =
-        sqlx::query_scalar::<_, i64>("SELECT calendar_id FROM calendars ORDER BY is_default DESC, calendar_id ASC LIMIT 1")
-            .fetch_optional(pool)
-            .await?
+    if let Some(id) = sqlx::query_scalar::<_, i64>(
+        "SELECT calendar_id FROM calendars ORDER BY is_default DESC, calendar_id ASC LIMIT 1",
+    )
+    .fetch_optional(pool)
+    .await?
     {
         return Ok(id);
     }
@@ -548,10 +556,11 @@ pub async fn ensure_named_calendar(
     name: &str,
     color: &str,
 ) -> Result<i64, AppError> {
-    if let Some(id) = sqlx::query_scalar::<_, i64>("SELECT calendar_id FROM calendars WHERE name = ? LIMIT 1")
-        .bind(name)
-        .fetch_optional(pool)
-        .await?
+    if let Some(id) =
+        sqlx::query_scalar::<_, i64>("SELECT calendar_id FROM calendars WHERE name = ? LIMIT 1")
+            .bind(name)
+            .fetch_optional(pool)
+            .await?
     {
         let _ = sqlx::query("UPDATE calendars SET color = ? WHERE calendar_id = ?")
             .bind(sanitize_color(color))
@@ -608,7 +617,12 @@ pub async fn list_events(
     let from = q.from.unwrap_or(now - 365 * DAY_MS);
     let to = q.to.unwrap_or(now + 365 * DAY_MS);
     let cal_ids = parse_id_csv(&q.calendars);
-    let search = q.search.as_deref().map(str::trim).unwrap_or("").to_lowercase();
+    let search = q
+        .search
+        .as_deref()
+        .map(str::trim)
+        .unwrap_or("")
+        .to_lowercase();
 
     let mut sql = format!("SELECT {SELECT_COLS} FROM events WHERE deleted = 0 AND ");
     // Overlap for one-off events, or a live recurrence that could reach the window.
@@ -629,7 +643,13 @@ pub async fn list_events(
     }
     sql.push_str(" ORDER BY start_ms ASC");
 
-    let mut query = sqlx::query(&sql).bind(to).bind(from).bind(to).bind(from).bind(to).bind(from);
+    let mut query = sqlx::query(&sql)
+        .bind(to)
+        .bind(from)
+        .bind(to)
+        .bind(from)
+        .bind(to)
+        .bind(from);
     for id in &cal_ids {
         query = query.bind(id);
     }
@@ -654,10 +674,18 @@ pub async fn list_events(
         "SELECT event_id, occurrence_start, start_ms, end_ms, override_json, is_deleted
          FROM calendar_occurrence_moves
          WHERE (start_ms < ? AND end_ms > ?) OR occurrence_start < ?",
-    ).bind(to).bind(from).bind(to).fetch_all(&pool).await?;
+    )
+    .bind(to)
+    .bind(from)
+    .bind(to)
+    .fetch_all(&pool)
+    .await?;
     let mut moves_by_event = std::collections::HashMap::<i64, Vec<OccurrenceOverride>>::new();
     for entry in moves {
-        moves_by_event.entry(entry.event_id).or_default().push(entry);
+        moves_by_event
+            .entry(entry.event_id)
+            .or_default()
+            .push(entry);
     }
 
     let mut out: Vec<EventInstance> = Vec::new();
@@ -668,18 +696,40 @@ pub async fn list_events(
             .and_then(|cid| cals.get(&cid).cloned())
             .unwrap_or_else(|| (String::new(), "#246bce".to_string()));
         let is_recurring = card.recurrence.is_active();
-        let moved = moves_by_event.get(&id).map(Vec::as_slice).unwrap_or_default();
-        let mut occurrences: Vec<_> = expand_occurrences(&card, from, to).into_iter()
-            .filter(|(start, _)| !is_recurring || !moved.iter().any(|entry| entry.occurrence_start == *start))
-            .map(|(start, end)| (start, start, end, None)).collect();
+        let moved = moves_by_event
+            .get(&id)
+            .map(Vec::as_slice)
+            .unwrap_or_default();
+        let mut occurrences: Vec<_> = expand_occurrences(&card, from, to)
+            .into_iter()
+            .filter(|(start, _)| {
+                !is_recurring || !moved.iter().any(|entry| entry.occurrence_start == *start)
+            })
+            .map(|(start, end)| (start, start, end, None))
+            .collect();
         if is_recurring {
-            occurrences.extend(moved.iter().filter(|entry| {
-                !entry.is_deleted && entry.start_ms < to && entry.end_ms > from
-                    && occurrence_exists(&card, entry.occurrence_start)
-            }).map(|entry| (entry.occurrence_start, entry.start_ms, entry.end_ms, entry.override_json.as_deref())));
+            occurrences.extend(
+                moved
+                    .iter()
+                    .filter(|entry| {
+                        !entry.is_deleted
+                            && entry.start_ms < to
+                            && entry.end_ms > from
+                            && occurrence_exists(&card, entry.occurrence_start)
+                    })
+                    .map(|entry| {
+                        (
+                            entry.occurrence_start,
+                            entry.start_ms,
+                            entry.end_ms,
+                            entry.override_json.as_deref(),
+                        )
+                    }),
+            );
         }
         for (original, occ_start, occ_end, override_json) in occurrences {
-            let mut inst_card = override_json.and_then(|value| serde_json::from_str::<EventCard>(value).ok())
+            let mut inst_card = override_json
+                .and_then(|value| serde_json::from_str::<EventCard>(value).ok())
                 .unwrap_or_else(|| card.clone());
             inst_card.calendar_id = card.calendar_id;
             inst_card.zone_observances.clear();
@@ -688,10 +738,14 @@ pub async fn list_events(
                 // stored end is inclusive last day → subtract the exclusive day
                 inst_card.end = iso_date((occ_end - 1).max(occ_start));
             } else {
-                if (is_recurring && override_json.is_none()) || parse_iso_ms(&inst_card.start).is_none() {
+                if (is_recurring && override_json.is_none())
+                    || parse_iso_ms(&inst_card.start).is_none()
+                {
                     inst_card.start = iso_datetime(occ_start);
                 }
-                if (is_recurring && override_json.is_none()) || parse_iso_ms(&inst_card.end).is_none() {
+                if (is_recurring && override_json.is_none())
+                    || parse_iso_ms(&inst_card.end).is_none()
+                {
                     inst_card.end = iso_datetime(occ_end);
                 }
             }
@@ -799,7 +853,11 @@ pub(crate) struct OccurrenceChange {
 }
 
 impl OccurrenceChange {
-    pub(crate) fn from_remote(master: &EventCard, original: i64, card: Option<EventCard>) -> Option<Self> {
+    pub(crate) fn from_remote(
+        master: &EventCard,
+        original: i64,
+        card: Option<EventCard>,
+    ) -> Option<Self> {
         if !master.recurrence.is_active() || !occurrence_exists(master, original) {
             return None;
         }
@@ -813,38 +871,70 @@ impl OccurrenceChange {
             }
             None => (original, original, None, true),
         };
-        Some(Self { occurrence_start: original, start_ms, end_ms, override_json, is_deleted, revision: 0 })
+        Some(Self {
+            occurrence_start: original,
+            start_ms,
+            end_ms,
+            override_json,
+            is_deleted,
+            revision: 0,
+        })
     }
 
     pub(crate) fn card(&self, master: &EventCard) -> EventCard {
-        let mut card: EventCard = self.override_json.as_deref().and_then(|raw| serde_json::from_str(raw).ok())
+        let mut card: EventCard = self
+            .override_json
+            .as_deref()
+            .and_then(|raw| serde_json::from_str(raw).ok())
             .unwrap_or_else(|| master.clone());
         card.uid = master.uid.clone();
         card.recurrence = Recurrence::default();
         if self.override_json.is_none() {
-            card.start = if card.all_day { iso_date(self.start_ms) } else { iso_datetime(self.start_ms) };
-            card.end = if card.all_day { iso_date(self.end_ms - 1) } else { iso_datetime(self.end_ms) };
+            card.start = if card.all_day {
+                iso_date(self.start_ms)
+            } else {
+                iso_datetime(self.start_ms)
+            };
+            card.end = if card.all_day {
+                iso_date(self.end_ms - 1)
+            } else {
+                iso_datetime(self.end_ms)
+            };
         }
         card
     }
 }
 
-pub(crate) async fn occurrence_changes(pool: &SqlitePool, event_id: i64, master: &EventCard) -> Result<Vec<OccurrenceChange>, AppError> {
+pub(crate) async fn occurrence_changes(
+    pool: &SqlitePool,
+    event_id: i64,
+    master: &EventCard,
+) -> Result<Vec<OccurrenceChange>, AppError> {
     let mut rows: Vec<OccurrenceChange> = sqlx::query_as(
         "SELECT occurrence_start, start_ms, end_ms, override_json, is_deleted, revision
          FROM calendar_occurrence_moves WHERE event_id = ? ORDER BY occurrence_start",
-    ).bind(event_id).fetch_all(pool).await?;
-    rows.retain(|change| master.recurrence.is_active() && occurrence_exists(master, change.occurrence_start));
+    )
+    .bind(event_id)
+    .fetch_all(pool)
+    .await?;
+    rows.retain(|change| {
+        master.recurrence.is_active() && occurrence_exists(master, change.occurrence_start)
+    });
     Ok(rows)
 }
 
 pub(crate) async fn receive_occurrences(
-    pool: &SqlitePool, event_id: i64, changes: &[OccurrenceChange], replace: bool,
+    pool: &SqlitePool,
+    event_id: i64,
+    changes: &[OccurrenceChange],
+    replace: bool,
 ) -> Result<(), AppError> {
     let mut tx = pool.begin().await?;
     if replace {
         sqlx::query("DELETE FROM calendar_occurrence_moves WHERE event_id = ? AND revision = 0")
-            .bind(event_id).execute(&mut *tx).await?;
+            .bind(event_id)
+            .execute(&mut *tx)
+            .await?;
     }
     for change in changes {
         sqlx::query(
@@ -860,7 +950,11 @@ pub(crate) async fn receive_occurrences(
     Ok(())
 }
 
-pub(crate) async fn mark_occurrence_pushed(pool: &SqlitePool, event_id: i64, change: &OccurrenceChange) -> Result<(), AppError> {
+pub(crate) async fn mark_occurrence_pushed(
+    pool: &SqlitePool,
+    event_id: i64,
+    change: &OccurrenceChange,
+) -> Result<(), AppError> {
     sqlx::query("UPDATE calendar_occurrence_moves SET revision = 0 WHERE event_id = ? AND occurrence_start = ? AND revision = ?")
         .bind(event_id).bind(change.occurrence_start).bind(change.revision).execute(pool).await?;
     Ok(())
@@ -872,7 +966,8 @@ pub(crate) fn occurrence_key(value: &str) -> Option<i64> {
 
 fn occurrence_exists(card: &EventCard, original: i64) -> bool {
     expand_occurrences(card, original, original.saturating_add(1))
-        .iter().any(|(start, _)| *start == original)
+        .iter()
+        .any(|(start, _)| *start == original)
 }
 
 #[derive(Deserialize)]
@@ -888,11 +983,14 @@ pub async fn move_occurrence(
     Json(change): Json<MoveOccurrence>,
 ) -> Result<Json<serde_json::Value>, AppError> {
     let pool = db::get_user_db_pool(&state, account_id).await?;
-    let mut card = fetch_card(&pool, event_id).await?
+    let mut card = fetch_card(&pool, event_id)
+        .await?
         .map(|(_, card)| card)
         .ok_or_else(|| AppError::BadRequest("Event not found".into()))?;
     if !card.recurrence.is_active() || !occurrence_exists(&card, change.original) {
-        return Err(AppError::BadRequest("The event occurrence is no longer available.".into()));
+        return Err(AppError::BadRequest(
+            "The event occurrence is no longer available.".into(),
+        ));
     }
     if parse_iso_ms(&change.start).is_none() || parse_iso_ms(&change.end).is_none() {
         return Err(AppError::BadRequest("Invalid occurrence dates.".into()));
@@ -906,7 +1004,13 @@ pub async fn move_occurrence(
          DO UPDATE SET start_ms = excluded.start_ms, end_ms = excluded.end_ms,
                        revision = calendar_occurrence_moves.revision + 1
          WHERE calendar_occurrence_moves.is_deleted = 0",
-    ).bind(event_id).bind(change.original).bind(start).bind(end).execute(&pool).await?;
+    )
+    .bind(event_id)
+    .bind(change.original)
+    .bind(start)
+    .bind(end)
+    .execute(&pool)
+    .await?;
     Ok(Json(serde_json::json!({ "ok": true })))
 }
 
@@ -922,10 +1026,14 @@ pub async fn change_occurrence(
     Json(change): Json<ChangeOccurrence>,
 ) -> Result<Json<serde_json::Value>, AppError> {
     let pool = db::get_user_db_pool(&state, account_id).await?;
-    let master = fetch_card(&pool, event_id).await?.map(|(_, card)| card)
+    let master = fetch_card(&pool, event_id)
+        .await?
+        .map(|(_, card)| card)
         .ok_or_else(|| AppError::BadRequest("Event not found".into()))?;
     if !master.recurrence.is_active() || !occurrence_exists(&master, change.original) {
-        return Err(AppError::BadRequest("The event occurrence is no longer available.".into()));
+        return Err(AppError::BadRequest(
+            "The event occurrence is no longer available.".into(),
+        ));
     }
     let (start, end, json, deleted) = match change.card {
         Some(mut card) => {
@@ -936,7 +1044,8 @@ pub async fn change_occurrence(
             card.uid = master.uid;
             card.recurrence = Recurrence::default();
             let (start, end) = compute_bounds(&card);
-            let json = serde_json::to_string(&card).map_err(|error| AppError::BadRequest(error.to_string()))?;
+            let json = serde_json::to_string(&card)
+                .map_err(|error| AppError::BadRequest(error.to_string()))?;
             (start, end, Some(json), false)
         }
         None => (change.original, change.original, None, true),
@@ -1081,10 +1190,23 @@ pub async fn sync_write_event(
             WHERE event_id = ?
             "#,
         )
-        .bind(card.calendar_id).bind(&card.uid).bind(&card.title).bind(&card.location)
-        .bind(card.all_day as i64).bind(start_ms).bind(end_ms).bind(recurs as i64).bind(until_ms)
-        .bind(&event_json).bind(remote_id).bind(etag).bind(remote_ms).bind(remote_ms).bind(id)
-        .execute(pool).await?;
+        .bind(card.calendar_id)
+        .bind(&card.uid)
+        .bind(&card.title)
+        .bind(&card.location)
+        .bind(card.all_day as i64)
+        .bind(start_ms)
+        .bind(end_ms)
+        .bind(recurs as i64)
+        .bind(until_ms)
+        .bind(&event_json)
+        .bind(remote_id)
+        .bind(etag)
+        .bind(remote_ms)
+        .bind(remote_ms)
+        .bind(id)
+        .execute(pool)
+        .await?;
         Ok(id)
     } else {
         let res = sqlx::query(
@@ -1129,9 +1251,14 @@ pub async fn set_calendar_backend(
     Path(account_id): Path<i64>,
     Json(body): Json<BackendBody>,
 ) -> Result<Json<serde_json::Value>, AppError> {
-    let backend =
-        db::set_backend_pref(&state, account_id, "calendar_backend", "caldav", &body.backend)
-            .await?;
+    let backend = db::set_backend_pref(
+        &state,
+        account_id,
+        "calendar_backend",
+        "caldav",
+        &body.backend,
+    )
+    .await?;
     Ok(Json(json!({ "backend": backend })))
 }
 
@@ -1166,7 +1293,10 @@ pub async fn get_calendars(
             color: r.try_get("color").unwrap_or_default(),
             is_visible: r.try_get::<i64, _>("is_visible").unwrap_or(1) != 0,
             is_default: r.try_get::<i64, _>("is_default").unwrap_or(0) != 0,
-            google_calendar: r.try_get::<Option<String>, _>("remote_id").ok().flatten()
+            google_calendar: r
+                .try_get::<Option<String>, _>("remote_id")
+                .ok()
+                .flatten()
                 .is_some_and(|id| !id.is_empty() && !id.contains("://")),
             count: cnt,
         });
@@ -1191,7 +1321,12 @@ pub async fn create_calendar(
     Json(body): Json<CalendarBody>,
 ) -> Result<Json<CalendarSummary>, AppError> {
     let pool = db::get_user_db_pool(&state, account_id).await?;
-    let name = body.name.as_deref().map(str::trim).unwrap_or("").to_string();
+    let name = body
+        .name
+        .as_deref()
+        .map(str::trim)
+        .unwrap_or("")
+        .to_string();
     if name.is_empty() {
         return Err(AppError::BadRequest("Calendar name is required".into()));
     }
@@ -1286,7 +1421,10 @@ pub async fn delete_calendar(
 
 fn sanitize_color(input: &str) -> String {
     let s = input.trim();
-    if s.starts_with('#') && (s.len() == 7 || s.len() == 4) && s[1..].chars().all(|c| c.is_ascii_hexdigit()) {
+    if s.starts_with('#')
+        && (s.len() == 7 || s.len() == 4)
+        && s[1..].chars().all(|c| c.is_ascii_hexdigit())
+    {
         s.to_string()
     } else {
         "#246bce".to_string()
@@ -1318,7 +1456,11 @@ pub async fn import_events(
     }
     let mut imported = 0i64;
     let mut skipped = 0i64;
-    for mut card in cards.iter().filter(|card| card.recurrence_id.is_none()).cloned() {
+    for mut card in cards
+        .iter()
+        .filter(|card| card.recurrence_id.is_none())
+        .cloned()
+    {
         if card.start.trim().is_empty() {
             skipped += 1;
             continue;
@@ -1331,7 +1473,9 @@ pub async fn import_events(
         receive_occurrences(&pool, id, &ics_occurrences(&card, &cards), false).await?;
         if card.recurrence.is_active() {
             sqlx::query("UPDATE calendar_occurrence_moves SET revision = 1 WHERE event_id = ?")
-                .bind(id).execute(&pool).await?;
+                .bind(id)
+                .execute(&pool)
+                .await?;
         }
         imported += 1;
     }
@@ -1360,13 +1504,20 @@ pub async fn export_events(
     if !ids.is_empty() {
         clauses.push(format!(
             "event_id IN ({})",
-            ids.iter().map(|i| i.to_string()).collect::<Vec<_>>().join(",")
+            ids.iter()
+                .map(|i| i.to_string())
+                .collect::<Vec<_>>()
+                .join(",")
         ));
     }
     if !cal_ids.is_empty() {
         clauses.push(format!(
             "calendar_id IN ({})",
-            cal_ids.iter().map(|i| i.to_string()).collect::<Vec<_>>().join(",")
+            cal_ids
+                .iter()
+                .map(|i| i.to_string())
+                .collect::<Vec<_>>()
+                .join(",")
         ));
     }
     if !clauses.is_empty() {
@@ -1387,8 +1538,10 @@ pub async fn export_events(
     ics.push_str("END:VCALENDAR\r\n");
 
     let mut resp = Response::new(ics.into());
-    resp.headers_mut()
-        .insert(CONTENT_TYPE, "text/calendar; charset=utf-8".parse().unwrap());
+    resp.headers_mut().insert(
+        CONTENT_TYPE,
+        "text/calendar; charset=utf-8".parse().unwrap(),
+    );
     resp.headers_mut().insert(
         CONTENT_DISPOSITION,
         "attachment; filename=\"guvercin.ics\"".parse().unwrap(),
@@ -1399,12 +1552,18 @@ pub async fn export_events(
 // ── ICS writing ──
 
 fn ics_header() -> String {
-    "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//guvercin//Calendar//EN\r\nCALSCALE:GREGORIAN\r\n".into()
+    "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//guvercin//Calendar//EN\r\nCALSCALE:GREGORIAN\r\n"
+        .into()
 }
 
 pub(crate) fn build_ics_series(card: &EventCard, changes: &[OccurrenceChange]) -> String {
     let mut out = ics_header();
-    push_series_zones(&mut out, card, changes, &mut std::collections::HashSet::new());
+    push_series_zones(
+        &mut out,
+        card,
+        changes,
+        &mut std::collections::HashSet::new(),
+    );
     push_series(&mut out, card, changes);
     out.push_str("END:VCALENDAR\r\n");
     out
@@ -1413,15 +1572,23 @@ pub(crate) fn build_ics_series(card: &EventCard, changes: &[OccurrenceChange]) -
 /// Apply instance changes to the server's original resource so organizer
 /// data, custom properties, timezone definitions, and other exceptions survive.
 pub(crate) fn patch_ics_occurrences(
-    source: &str, master: &EventCard, changes: &[OccurrenceChange],
+    source: &str,
+    master: &EventCard,
+    changes: &[OccurrenceChange],
 ) -> Option<String> {
-    let edits: std::collections::BTreeMap<_, _> = changes.iter()
-        .filter(|change| change.revision != 0).map(|change| (change.occurrence_start, change)).collect();
+    let edits: std::collections::BTreeMap<_, _> = changes
+        .iter()
+        .filter(|change| change.revision != 0)
+        .map(|change| (change.occurrence_start, change))
+        .collect();
     let lines = ics_unfold(source);
-    let mut zones: std::collections::HashSet<_> = lines.iter().filter_map(|line| {
-        let prop = parse_prop(line)?;
-        (prop.name == "TZID").then_some(prop.value)
-    }).collect();
+    let mut zones: std::collections::HashSet<_> = lines
+        .iter()
+        .filter_map(|line| {
+            let prop = parse_prop(line)?;
+            (prop.name == "TZID").then_some(prop.value)
+        })
+        .collect();
     let original_property = |property: &str, original: i64| {
         if master.all_day {
             format!("{property};VALUE=DATE:{}", ics_date(original))
@@ -1429,7 +1596,9 @@ pub(crate) fn patch_ics_occurrences(
             time_property(property, original, &master.time_zone)
         }
     };
-    let key = |value: &str| parse_ics_datetime(value, master.all_day).and_then(|(iso, _)| parse_iso_ms(&iso));
+    let key = |value: &str| {
+        parse_ics_datetime(value, master.all_day).and_then(|(iso, _)| parse_iso_ms(&iso))
+    };
     let mut output = String::new();
     let mut event = Vec::new();
     let mut keep = Vec::new();
@@ -1441,12 +1610,19 @@ pub(crate) fn patch_ics_occurrences(
         }
         if in_event {
             event.push(line.as_str());
-            if !line.eq_ignore_ascii_case("END:VEVENT") { continue; }
+            if !line.eq_ignore_ascii_case("END:VEVENT") {
+                continue;
+            }
             in_event = false;
             let properties: Vec<_> = event.iter().filter_map(|line| parse_prop(line)).collect();
-            let matches = properties.iter().any(|prop| prop.name == "UID" && unescape_text(&prop.value) == master.uid);
+            let matches = properties
+                .iter()
+                .any(|prop| prop.name == "UID" && unescape_text(&prop.value) == master.uid);
             let recurrence_id = properties.iter().find(|prop| prop.name == "RECURRENCE-ID");
-            if matches && recurrence_id.is_some_and(|prop| key(&prop.value).is_some_and(|id| edits.contains_key(&id))) {
+            if matches
+                && recurrence_id
+                    .is_some_and(|prop| key(&prop.value).is_some_and(|id| edits.contains_key(&id)))
+            {
                 continue;
             }
             if matches && recurrence_id.is_none() {
@@ -1455,7 +1631,12 @@ pub(crate) fn patch_ics_occurrences(
                     match parse_prop(line).as_ref().map(|prop| prop.name.as_str()) {
                         Some("EXDATE") => {
                             let prop = parse_prop(line)?;
-                            let values = prop.value.split(',').filter(|value| !key(value).is_some_and(|id| edits.contains_key(&id)))
+                            let values = prop
+                                .value
+                                .split(',')
+                                .filter(|value| {
+                                    !key(value).is_some_and(|id| edits.contains_key(&id))
+                                })
                                 .collect::<Vec<_>>();
                             if !values.is_empty() {
                                 let head = line.split_once(':')?.0;
@@ -1469,7 +1650,10 @@ pub(crate) fn patch_ics_occurrences(
                         _ => {
                             if line.eq_ignore_ascii_case("END:VEVENT") {
                                 for change in edits.values().filter(|change| change.is_deleted) {
-                                    fold_line(&mut output, &original_property("EXDATE", change.occurrence_start));
+                                    fold_line(
+                                        &mut output,
+                                        &original_property("EXDATE", change.occurrence_start),
+                                    );
                                 }
                             }
                             fold_line(&mut output, line);
@@ -1477,7 +1661,9 @@ pub(crate) fn patch_ics_occurrences(
                     }
                 }
             } else {
-                for line in &event { fold_line(&mut output, line); }
+                for line in &event {
+                    fold_line(&mut output, line);
+                }
             }
             continue;
         }
@@ -1497,39 +1683,69 @@ pub(crate) fn patch_ics_occurrences(
 }
 
 fn push_series_zones(
-    out: &mut String, master: &EventCard, changes: &[OccurrenceChange],
+    out: &mut String,
+    master: &EventCard,
+    changes: &[OccurrenceChange],
     written: &mut std::collections::HashSet<String>,
 ) {
     push_zones(out, master, written);
-    for change in changes.iter().filter(|change| !change.is_deleted && change.override_json.is_some()) {
+    for change in changes
+        .iter()
+        .filter(|change| !change.is_deleted && change.override_json.is_some())
+    {
         push_zones(out, &change.card(master), written);
     }
 }
 
 fn push_zones(out: &mut String, card: &EventCard, written: &mut std::collections::HashSet<String>) {
-    if card.all_day { return; }
+    if card.all_day {
+        return;
+    }
     for zone in [&card.time_zone, &card.end_time_zone] {
-        if zone == "UTC" || !valid_zone_id(zone) || written.contains(zone) { continue; }
-        let Some(observances) = card.zone_observances.get(zone) else { continue };
+        if zone == "UTC" || !valid_zone_id(zone) || written.contains(zone) {
+            continue;
+        }
+        let Some(observances) = card.zone_observances.get(zone) else {
+            continue;
+        };
         let mut lines = Vec::new();
         for rule in observances.iter().take(128) {
-            let Some(onset) = parse_iso_ms(&rule.onset) else { continue };
-            let (Some(from), Some(to)) = (ical_offset(rule.from), ical_offset(rule.to)) else { continue };
-            let kind = if rule.to > rule.from { "DAYLIGHT" } else { "STANDARD" };
-            lines.extend([format!("BEGIN:{kind}"), format!("DTSTART:{}", ics_datetime(onset)),
-                format!("TZOFFSETFROM:{from}"), format!("TZOFFSETTO:{to}"), format!("END:{kind}")]);
+            let Some(onset) = parse_iso_ms(&rule.onset) else {
+                continue;
+            };
+            let (Some(from), Some(to)) = (ical_offset(rule.from), ical_offset(rule.to)) else {
+                continue;
+            };
+            let kind = if rule.to > rule.from {
+                "DAYLIGHT"
+            } else {
+                "STANDARD"
+            };
+            lines.extend([
+                format!("BEGIN:{kind}"),
+                format!("DTSTART:{}", ics_datetime(onset)),
+                format!("TZOFFSETFROM:{from}"),
+                format!("TZOFFSETTO:{to}"),
+                format!("END:{kind}"),
+            ]);
         }
-        if lines.is_empty() { continue; }
+        if lines.is_empty() {
+            continue;
+        }
         written.insert(zone.clone());
         fold_line(out, "BEGIN:VTIMEZONE");
         fold_line(out, &format!("TZID:{zone}"));
-        for line in &lines { fold_line(out, line); }
+        for line in &lines {
+            fold_line(out, line);
+        }
         fold_line(out, "END:VTIMEZONE");
     }
 }
 
 fn ical_offset(minutes: i32) -> Option<String> {
-    if !(-1439..=1439).contains(&minutes) { return None; }
+    if !(-1439..=1439).contains(&minutes) {
+        return None;
+    }
     let sign = if minutes < 0 { '-' } else { '+' };
     let absolute = minutes.abs();
     Some(format!("{sign}{:02}{:02}", absolute / 60, absolute % 60))
@@ -1549,7 +1765,11 @@ fn push_series(out: &mut String, master: &EventCard, changes: &[OccurrenceChange
     }
     push_vevent(out, master, &master_extra);
     for change in changes.iter().filter(|change| !change.is_deleted) {
-        push_vevent(out, &change.card(master), &[original_property("RECURRENCE-ID", change.occurrence_start)]);
+        push_vevent(
+            out,
+            &change.card(master),
+            &[original_property("RECURRENCE-ID", change.occurrence_start)],
+        );
     }
 }
 
@@ -1562,7 +1782,8 @@ pub(crate) fn ics_occurrences(master: &EventCard, cards: &[EventCard]) -> Vec<Oc
     }
     for card in cards.iter().filter(|card| card.uid == master.uid) {
         if let Some(original) = card.recurrence_id {
-            let override_card = (card.status != "cancelled" && !card.start.is_empty()).then(|| card.clone());
+            let override_card =
+                (card.status != "cancelled" && !card.start.is_empty()).then(|| card.clone());
             if let Some(change) = OccurrenceChange::from_remote(master, original, override_card) {
                 changes.insert(original, change);
             }
@@ -1582,8 +1803,11 @@ fn build_ics(cards: &[EventCard]) -> String {
 }
 
 fn valid_zone_id(zone: &str) -> bool {
-    !zone.is_empty() && zone.len() <= 128 && zone.bytes().all(|byte|
-        byte.is_ascii_alphanumeric() || matches!(byte, b'/' | b'_' | b'-' | b'+' | b'.'))
+    !zone.is_empty()
+        && zone.len() <= 128
+        && zone.bytes().all(|byte| {
+            byte.is_ascii_alphanumeric() || matches!(byte, b'/' | b'_' | b'-' | b'+' | b'.')
+        })
 }
 
 fn time_property(property: &str, ms: i64, zone: &str) -> String {
@@ -1601,8 +1825,13 @@ fn prop_time_zone(prop: &IcsProp) -> String {
     if prop.value.ends_with('Z') {
         return "UTC".into();
     }
-    prop.params.iter().find(|(name, _)| name == "TZID").map(|(_, zone)| zone.trim_matches('"'))
-        .filter(|zone| valid_zone_id(zone)).unwrap_or_default().to_owned()
+    prop.params
+        .iter()
+        .find(|(name, _)| name == "TZID")
+        .map(|(_, zone)| zone.trim_matches('"'))
+        .filter(|zone| valid_zone_id(zone))
+        .unwrap_or_default()
+        .to_owned()
 }
 
 fn push_vevent(out: &mut String, card: &EventCard, extra: &[String]) {
@@ -1624,9 +1853,17 @@ fn push_vevent(out: &mut String, card: &EventCard, extra: &[String]) {
         // ICS all-day DTEND is exclusive — our end_ms is already exclusive.
         fold_line(out, &format!("DTEND;VALUE=DATE:{}", ics_date(end_ms)));
     } else {
-        let end_zone = if card.end_time_zone.is_empty() { &card.time_zone } else { &card.end_time_zone };
+        let end_zone = if card.end_time_zone.is_empty() {
+            &card.time_zone
+        } else {
+            &card.end_time_zone
+        };
         fold_line(out, &time_property("DTSTART", start_ms, &card.time_zone));
-        let end = if end_zone != &card.time_zone { parse_iso_ms(&card.end).unwrap_or(end_ms) } else { end_ms };
+        let end = if end_zone != &card.time_zone {
+            parse_iso_ms(&card.end).unwrap_or(end_ms)
+        } else {
+            end_ms
+        };
         fold_line(out, &time_property("DTEND", end, end_zone));
     }
     if !card.title.trim().is_empty() {
@@ -1636,7 +1873,10 @@ fn push_vevent(out: &mut String, card: &EventCard, extra: &[String]) {
         fold_line(out, &format!("LOCATION:{}", escape_text(&card.location)));
     }
     if !card.description.trim().is_empty() {
-        fold_line(out, &format!("DESCRIPTION:{}", escape_text(&card.description)));
+        fold_line(
+            out,
+            &format!("DESCRIPTION:{}", escape_text(&card.description)),
+        );
     }
     match card.status.as_str() {
         "tentative" => fold_line(out, "STATUS:TENTATIVE"),
@@ -1679,11 +1919,24 @@ pub fn build_rrule(card: &EventCard) -> Option<String> {
                 ics_date(ms)
             } else if card.time_zone == "UTC" {
                 format!("{}Z", ics_datetime(end))
-            } else if let Some(offset) = card.zone_observances.get(&card.time_zone).and_then(|rules|
-                rules.iter().filter_map(|rule| parse_iso_ms(&rule.onset).map(|onset| (onset, rule.to)))
-                    .filter(|(onset, _)| *onset <= end).max_by_key(|(onset, _)| *onset).map(|(_, offset)| offset))
+            } else if let Some(offset) =
+                card.zone_observances
+                    .get(&card.time_zone)
+                    .and_then(|rules| {
+                        rules
+                            .iter()
+                            .filter_map(|rule| {
+                                parse_iso_ms(&rule.onset).map(|onset| (onset, rule.to))
+                            })
+                            .filter(|(onset, _)| *onset <= end)
+                            .max_by_key(|(onset, _)| *onset)
+                            .map(|(_, offset)| offset)
+                    })
             {
-                format!("{}Z", ics_datetime(end.saturating_sub(i64::from(offset) * 60000)))
+                format!(
+                    "{}Z",
+                    ics_datetime(end.saturating_sub(i64::from(offset) * 60000))
+                )
             } else {
                 ics_datetime(end)
             };
@@ -1822,7 +2075,10 @@ pub(crate) fn parse_prop(line: &str) -> Option<IcsProp> {
     let mut params = Vec::new();
     for seg in segs {
         if let Some(eq) = seg.find('=') {
-            params.push((seg[..eq].trim().to_uppercase(), seg[eq + 1..].trim().to_string()));
+            params.push((
+                seg[..eq].trim().to_uppercase(),
+                seg[eq + 1..].trim().to_string(),
+            ));
         } else {
             params.push((seg.trim().to_uppercase(), String::new()));
         }
@@ -1885,7 +2141,9 @@ pub fn parse_rrule(value: &str) -> Recurrence {
                     .split(',')
                     .filter_map(|tok| {
                         // Strip any leading ordinal like "2MO" → "MO".
-                        let t = tok.trim_start_matches(|c: char| c == '+' || c == '-' || c.is_ascii_digit());
+                        let t = tok.trim_start_matches(|c: char| {
+                            c == '+' || c == '-' || c.is_ascii_digit()
+                        });
                         ics_from_weekday(t)
                     })
                     .collect();
@@ -1896,12 +2154,23 @@ pub fn parse_rrule(value: &str) -> Recurrence {
     r
 }
 
-fn read_zone_observances(lines: &[String]) -> std::collections::BTreeMap<String, Vec<ZoneObservance>> {
+fn read_zone_observances(
+    lines: &[String],
+) -> std::collections::BTreeMap<String, Vec<ZoneObservance>> {
     fn read_offset(value: &str) -> Option<i32> {
-        let sign = match value.as_bytes().first()? { b'-' => -1, b'+' => 1, _ => return None };
+        let sign = match value.as_bytes().first()? {
+            b'-' => -1,
+            b'+' => 1,
+            _ => return None,
+        };
         let digits = value.get(1..)?;
-        if digits.len() != 4 || !digits.bytes().all(|byte| byte.is_ascii_digit()) { return None; }
-        Some(sign * (digits.get(..2)?.parse::<i32>().ok()? * 60 + digits.get(2..)?.parse::<i32>().ok()?))
+        if digits.len() != 4 || !digits.bytes().all(|byte| byte.is_ascii_digit()) {
+            return None;
+        }
+        Some(
+            sign * (digits.get(..2)?.parse::<i32>().ok()? * 60
+                + digits.get(2..)?.parse::<i32>().ok()?),
+        )
     }
     let mut zones = std::collections::BTreeMap::new();
     let mut inside = false;
@@ -1910,7 +2179,9 @@ fn read_zone_observances(lines: &[String]) -> std::collections::BTreeMap<String,
     let (mut onset, mut from, mut to) = (None, None, None);
     let mut simple = true;
     for line in lines {
-        let Some(prop) = parse_prop(line) else { continue };
+        let Some(prop) = parse_prop(line) else {
+            continue;
+        };
         match (prop.name.as_str(), prop.value.as_str()) {
             ("BEGIN", "VTIMEZONE") => {
                 inside = true;
@@ -1933,7 +2204,9 @@ fn read_zone_observances(lines: &[String]) -> std::collections::BTreeMap<String,
                 }
             }
             ("TZID", value) if inside => zone = value.to_owned(),
-            ("DTSTART", value) if inside => onset = parse_ics_datetime(value, false).map(|(iso, _)| iso),
+            ("DTSTART", value) if inside => {
+                onset = parse_ics_datetime(value, false).map(|(iso, _)| iso)
+            }
             ("TZOFFSETFROM", value) if inside => from = read_offset(value),
             ("TZOFFSETTO", value) if inside => to = read_offset(value),
             ("RRULE" | "RDATE", _) if inside => simple = false,
@@ -1965,8 +2238,7 @@ pub fn parse_ics(input: &str) -> Vec<EventCard> {
                 // For all-day events the ICS DTEND is exclusive; convert back to
                 // our inclusive last-day representation.
                 if card.all_day && end_is_date {
-                    if let (Some(s), Some(e)) =
-                        (parse_iso_ms(&card.start), parse_iso_ms(&card.end))
+                    if let (Some(s), Some(e)) = (parse_iso_ms(&card.start), parse_iso_ms(&card.end))
                     {
                         if e > s {
                             card.end = iso_date(e - DAY_MS);
@@ -1983,7 +2255,9 @@ pub fn parse_ics(input: &str) -> Vec<EventCard> {
             continue;
         }
         let Some(card) = cur.as_mut() else { continue };
-        let Some(prop) = parse_prop(line) else { continue };
+        let Some(prop) = parse_prop(line) else {
+            continue;
+        };
         let is_date_param = prop
             .params
             .iter()
@@ -2023,9 +2297,12 @@ pub fn parse_ics(input: &str) -> Vec<EventCard> {
                     .and_then(|(iso, _)| parse_iso_ms(&iso));
             }
             "EXDATE" => {
-                card.exclusions.extend(prop.value.split(',')
-                    .filter_map(|value| parse_ics_datetime(value, is_date_param))
-                    .filter_map(|(iso, _)| parse_iso_ms(&iso)));
+                card.exclusions.extend(
+                    prop.value
+                        .split(',')
+                        .filter_map(|value| parse_ics_datetime(value, is_date_param))
+                        .filter_map(|(iso, _)| parse_iso_ms(&iso)),
+                );
             }
             "ATTENDEE" => {
                 let email = prop
@@ -2086,9 +2363,16 @@ mod tests {
     #[test]
     fn series_ics_round_trips_moved_and_cancelled_occurrences() {
         let master = EventCard {
-            uid: "agenda-42".into(), start: "2026-11-28T09:00".into(), end: "2026-11-28T10:00".into(),
+            uid: "agenda-42".into(),
+            start: "2026-11-28T09:00".into(),
+            end: "2026-11-28T10:00".into(),
             time_zone: "Europe/Istanbul".into(),
-            recurrence: Recurrence { freq: "daily".into(), interval: 1, count: 4, ..Default::default() },
+            recurrence: Recurrence {
+                freq: "daily".into(),
+                interval: 1,
+                count: 4,
+                ..Default::default()
+            },
             ..Default::default()
         };
         let original = occurrence_key("2026-11-29T09:00").unwrap();
@@ -2097,7 +2381,12 @@ mod tests {
         modified.end = "2026-11-29T14:00".into();
         modified.title = "Moved and edited".into();
         let change = OccurrenceChange::from_remote(&master, original, Some(modified)).unwrap();
-        let cancelled = OccurrenceChange::from_remote(&master, occurrence_key("2026-11-30T09:00").unwrap(), None).unwrap();
+        let cancelled = OccurrenceChange::from_remote(
+            &master,
+            occurrence_key("2026-11-30T09:00").unwrap(),
+            None,
+        )
+        .unwrap();
         let ics = build_ics_series(&master, &[change, cancelled]);
         assert!(ics.contains("RECURRENCE-ID;TZID=Europe/Istanbul:20261129T090000"));
         assert!(ics.contains("EXDATE;TZID=Europe/Istanbul:20261130T090000"));
@@ -2108,9 +2397,17 @@ mod tests {
         assert_eq!(changes[0].card(&cards[0]).start, "2026-11-29T13:00");
         assert!(changes[1].is_deleted);
 
-        let original = build_ics_series(&master, &[]).replace("UID:agenda-42",
-            "UID:agenda-42\r\nORGANIZER:mailto:owner@example.test\r\nX-MEETING-KEY:example");
-        let edits: Vec<_> = changes.into_iter().map(|mut change| { change.revision = 1; change }).collect();
+        let original = build_ics_series(&master, &[]).replace(
+            "UID:agenda-42",
+            "UID:agenda-42\r\nORGANIZER:mailto:owner@example.test\r\nX-MEETING-KEY:example",
+        );
+        let edits: Vec<_> = changes
+            .into_iter()
+            .map(|mut change| {
+                change.revision = 1;
+                change
+            })
+            .collect();
         let patched = patch_ics_occurrences(&original, &master, &edits).unwrap();
         assert!(patched.contains("ORGANIZER:mailto:owner@example.test"));
         assert!(patched.contains("X-MEETING-KEY:example"));
@@ -2146,7 +2443,12 @@ mod tests {
     #[test]
     fn daily_with_count() {
         let mut c = ev("2026-07-01T09:00", "2026-07-01T10:00", false);
-        c.recurrence = Recurrence { freq: "daily".into(), interval: 1, count: 5, ..Default::default() };
+        c.recurrence = Recurrence {
+            freq: "daily".into(),
+            interval: 1,
+            count: 5,
+            ..Default::default()
+        };
         let from = parse_iso_ms("2026-07-01T00:00").unwrap();
         let to = parse_iso_ms("2026-08-01T00:00").unwrap();
         // COUNT=5 caps the series regardless of the (larger) window.
@@ -2173,7 +2475,11 @@ mod tests {
         // Master starts years before the window; expansion must still be cheap
         // and land the right daily occurrences inside a narrow window.
         let mut c = ev("2000-01-01T09:00", "2000-01-01T10:00", false);
-        c.recurrence = Recurrence { freq: "daily".into(), interval: 1, ..Default::default() };
+        c.recurrence = Recurrence {
+            freq: "daily".into(),
+            interval: 1,
+            ..Default::default()
+        };
         let from = parse_iso_ms("2026-07-01T00:00").unwrap();
         let to = parse_iso_ms("2026-07-08T00:00").unwrap();
         assert_eq!(expand_occurrences(&c, from, to).len(), 7);
@@ -2185,7 +2491,12 @@ mod tests {
         c.title = "Team sync, weekly".into(); // comma must survive escaping
         c.location = "Room 5".into();
         c.uid = "abc-123".into();
-        c.recurrence = Recurrence { freq: "weekly".into(), interval: 1, by_weekday: vec![1, 3], ..Default::default() };
+        c.recurrence = Recurrence {
+            freq: "weekly".into(),
+            interval: 1,
+            by_weekday: vec![1, 3],
+            ..Default::default()
+        };
         let ics = build_ics(std::slice::from_ref(&c));
         assert!(ics.contains("BEGIN:VEVENT"));
         assert!(ics.contains("RRULE:FREQ=WEEKLY"));

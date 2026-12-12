@@ -158,7 +158,9 @@ fn prune_flows(map: &mut HashMap<String, PendingFlow>) {
 }
 
 fn set_flow(flow_id: &str, state: FlowState) {
-    let mut map = FLOWS.lock().unwrap();
+    let mut map = FLOWS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     if let Some(f) = map.get_mut(flow_id) {
         f.state = state;
     }
@@ -247,7 +249,9 @@ pub async fn begin_flow() -> Result<BeginResult, String> {
     .to_string();
 
     {
-        let mut map = FLOWS.lock().unwrap();
+        let mut map = FLOWS
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         prune_flows(&mut map);
         map.insert(
             flow_id.clone(),
@@ -289,7 +293,9 @@ pub async fn begin_flow() -> Result<BeginResult, String> {
 
 /// Non-consuming progress check for the frontend.
 pub fn flow_status(flow_id: &str) -> FlowStatus {
-    let map = FLOWS.lock().unwrap();
+    let map = FLOWS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     match map.get(flow_id) {
         None => FlowStatus::Unknown,
         Some(f) => match &f.state {
@@ -306,7 +312,9 @@ pub fn flow_status(flow_id: &str) -> FlowStatus {
 /// Read a ready flow's access token without consuming it (used for the
 /// mailbox preview during onboarding, before the account exists).
 pub fn peek_ready(flow_id: &str) -> Option<(String, String)> {
-    let map = FLOWS.lock().unwrap();
+    let map = FLOWS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     match map.get(flow_id) {
         Some(PendingFlow {
             state: FlowState::Ready(t),
@@ -327,7 +335,9 @@ pub struct CompletedFlow {
 
 /// Consume a ready flow so the account can be created.
 pub fn take_completed(flow_id: &str) -> Option<CompletedFlow> {
-    let mut map = FLOWS.lock().unwrap();
+    let mut map = FLOWS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let is_ready = matches!(
         map.get(flow_id),
         Some(PendingFlow {
@@ -528,18 +538,24 @@ fn expiry_from(expires_in: Option<u64>) -> Instant {
 /// Seed the cache with the access token obtained during onboarding so the
 /// first connection after account creation doesn't need a refresh round-trip.
 pub fn seed_account_token(account_id: i64, access_token: String, expires_at: Instant) {
-    ACCOUNT_TOKENS.lock().unwrap().insert(
-        account_id,
-        CachedToken {
-            access_token,
-            expires_at,
-        },
-    );
+    ACCOUNT_TOKENS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .insert(
+            account_id,
+            CachedToken {
+                access_token,
+                expires_at,
+            },
+        );
 }
 
 /// Drop any cached token for an account (e.g. on deletion).
 pub fn invalidate_account_token(account_id: i64) {
-    ACCOUNT_TOKENS.lock().unwrap().remove(&account_id);
+    ACCOUNT_TOKENS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .remove(&account_id);
 }
 
 /// Return a currently-valid access token for a Gmail account, refreshing from
@@ -548,7 +564,11 @@ pub async fn access_token_for_account(
     pool: &SqlitePool,
     account_id: i64,
 ) -> Result<String, String> {
-    if let Some(tok) = ACCOUNT_TOKENS.lock().unwrap().get(&account_id) {
+    if let Some(tok) = ACCOUNT_TOKENS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .get(&account_id)
+    {
         if tok.expires_at.saturating_duration_since(Instant::now()) > TOKEN_SKEW {
             return Ok(tok.access_token.clone());
         }

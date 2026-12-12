@@ -22,9 +22,9 @@ mod oauth;
 mod oauth_routes;
 mod offline_routes;
 mod routes;
-mod safe_fetch;
-mod security_routes;
+pub mod safe_fetch;
 mod search_expression;
+mod security_routes;
 pub mod smtp_send;
 mod spam_filter;
 mod sync_reconcile;
@@ -32,7 +32,7 @@ mod todo_routes;
 
 use axum::{
     extract::{DefaultBodyLimit, Request, State},
-    http::{HeaderValue, StatusCode},
+    http::{header, HeaderMap, HeaderValue, Method, StatusCode},
     middleware::{self, Next},
     response::Response,
     routing::{delete, get, post},
@@ -40,7 +40,7 @@ use axum::{
 };
 use std::sync::Arc;
 use tokio::net::TcpListener;
-use tower_http::cors::{AllowOrigin, Any, CorsLayer};
+use tower_http::cors::CorsLayer;
 use tracing_subscriber::EnvFilter;
 
 use crate::db::AppState;
@@ -72,13 +72,13 @@ pub fn new_api_token() -> String {
     hex::encode(secret)
 }
 
-fn has_api_token(uri: &axum::http::Uri, token: &str) -> bool {
+fn has_api_token(headers: &HeaderMap, token: &str) -> bool {
     use subtle::ConstantTimeEq;
 
-    uri.query().unwrap_or_default().split('&').any(|part| {
-        part.strip_prefix("_guv_token=")
-            .is_some_and(|value| bool::from(value.as_bytes().ct_eq(token.as_bytes())))
-    })
+    headers
+        .get(header::AUTHORIZATION)
+        .and_then(|value| value.as_bytes().strip_prefix(b"Bearer "))
+        .is_some_and(|value| bool::from(value.ct_eq(token.as_bytes())))
 }
 
 async fn require_api_token(
@@ -86,18 +86,23 @@ async fn require_api_token(
     request: Request,
     next: Next,
 ) -> Result<Response, StatusCode> {
-    let allowed = has_api_token(request.uri(), &token);
+    let allowed = has_api_token(request.headers(), &token);
     if !allowed {
         return Err(StatusCode::UNAUTHORIZED);
     }
 
     let mut response = next.run(request).await;
-    response.headers_mut().insert("referrer-policy", HeaderValue::from_static("no-referrer"));
-    response.headers_mut().insert("x-content-type-options", HeaderValue::from_static("nosniff"));
+    response
+        .headers_mut()
+        .insert("referrer-policy", HeaderValue::from_static("no-referrer"));
+    response.headers_mut().insert(
+        "x-content-type-options",
+        HeaderValue::from_static("nosniff"),
+    );
     Ok(response)
 }
 
-fn api_cors(token: Arc<str>) -> CorsLayer {
+fn api_cors() -> CorsLayer {
     let mut origins = vec![
         HeaderValue::from_static("tauri://localhost"),
         HeaderValue::from_static("http://tauri.localhost"),
@@ -108,16 +113,24 @@ fn api_cors(token: Arc<str>) -> CorsLayer {
         origins.push(HeaderValue::from_static("http://localhost:5173"));
     }
     CorsLayer::new()
-        .allow_origin(AllowOrigin::predicate(move |origin, request| {
-            origins.contains(origin)
-                // Some WebViews serialize custom-scheme origins as opaque.
-                || (origin.as_bytes() == b"null" && has_api_token(&request.uri, &token))
-        }))
-        .allow_methods(Any)
-        .allow_headers(Any)
+        .allow_origin(origins)
+        .allow_methods([
+            Method::GET,
+            Method::HEAD,
+            Method::POST,
+            Method::PUT,
+            Method::PATCH,
+            Method::DELETE,
+        ])
+        .allow_headers([header::AUTHORIZATION, header::CONTENT_TYPE])
+        .expose_headers([header::CONTENT_DISPOSITION])
 }
 
-pub async fn run(db_dir: Option<PathBuf>, token: String, port: u16) -> Result<u16, crate::error::AppError> {
+pub async fn run(
+    db_dir: Option<PathBuf>,
+    token: String,
+    port: u16,
+) -> Result<u16, crate::error::AppError> {
     dotenvy::dotenv().ok();
 
     init_tracing();
@@ -133,7 +146,7 @@ pub async fn run(db_dir: Option<PathBuf>, token: String, port: u16) -> Result<u1
     });
 
     let token: Arc<str> = token.into();
-    let cors = api_cors(token.clone());
+    let cors = api_cors();
 
     let auth_router = Router::new()
         .route("/health", get(routes::health_check))
@@ -210,8 +223,7 @@ pub async fn run(db_dir: Option<PathBuf>, token: String, port: u16) -> Result<u1
         )
         .route(
             "/api/contacts/:account_id/lists/:list_id",
-            axum::routing::put(contacts_routes::rename_list)
-                .delete(contacts_routes::delete_list),
+            axum::routing::put(contacts_routes::rename_list).delete(contacts_routes::delete_list),
         )
         .route(
             "/api/contacts/:account_id/import",
@@ -272,8 +284,7 @@ pub async fn run(db_dir: Option<PathBuf>, token: String, port: u16) -> Result<u1
         )
         .route(
             "/api/calendar/:account_id/backend",
-            get(calendar_routes::get_calendar_backend)
-                .put(calendar_routes::set_calendar_backend),
+            get(calendar_routes::get_calendar_backend).put(calendar_routes::set_calendar_backend),
         )
         .route(
             "/api/calendar/:account_id/google-sync",
@@ -301,14 +312,16 @@ pub async fn run(db_dir: Option<PathBuf>, token: String, port: u16) -> Result<u1
         )
         .route(
             "/api/contacts/:account_id/backend",
-            get(contacts_routes::get_contacts_backend)
-                .put(contacts_routes::set_contacts_backend),
+            get(contacts_routes::get_contacts_backend).put(contacts_routes::set_contacts_backend),
         )
         .route(
             "/api/carddav/:account_id/config",
             get(carddav_sync::carddav_get_config).put(carddav_sync::carddav_put_config),
         )
-        .route("/api/carddav/:account_id/address-books", get(carddav_sync::address_books))
+        .route(
+            "/api/carddav/:account_id/address-books",
+            get(carddav_sync::address_books),
+        )
         .route(
             "/api/carddav/:account_id/status",
             get(carddav_sync::carddav_status),
@@ -501,7 +514,10 @@ pub async fn run(db_dir: Option<PathBuf>, token: String, port: u16) -> Result<u1
             "/api/offline/:account_id/spam-settings",
             get(spam_filter::settings).put(spam_filter::update_settings),
         )
-        .route("/api/offline/:account_id/spam-feedback", post(spam_filter::save_feedback))
+        .route(
+            "/api/offline/:account_id/spam-feedback",
+            post(spam_filter::save_feedback),
+        )
         .route(
             "/api/offline/:account_id/blocked-senders",
             get(offline_routes::get_blocked_senders).post(offline_routes::add_blocked_sender),
@@ -540,35 +556,102 @@ pub async fn run(db_dir: Option<PathBuf>, token: String, port: u16) -> Result<u1
     Ok(port)
 }
 
-
 #[cfg(test)]
 mod api_access_tests {
     use super::*;
+    use axum::body::Body;
+    use tower::ServiceExt;
 
     #[tokio::test]
     async fn local_api_requires_the_launch_token_and_limits_cors() {
         let token: Arc<str> = new_api_token().into();
         let app = Router::new()
             .route("/health", get(|| async { "ok" }))
-            .layer(middleware::from_fn_with_state(token.clone(), require_api_token))
-            .layer(api_cors(token.clone()));
-        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let health = format!("http://{}/health", listener.local_addr().unwrap());
-        let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
-        let client = reqwest::Client::builder().no_proxy().build().unwrap();
+            .layer(middleware::from_fn_with_state(
+                token.clone(),
+                require_api_token,
+            ))
+            .layer(api_cors());
 
-        let denied = client.get(&health).header("origin", "https://example.test").send().await.unwrap();
+        let request = |origin: &str| {
+            Request::builder()
+                .uri("/health")
+                .header(header::ORIGIN, origin)
+        };
+        let denied = app
+            .clone()
+            .oneshot(request("https://example.test").body(Body::empty()).unwrap())
+            .await
+            .unwrap();
         assert_eq!(denied.status(), StatusCode::UNAUTHORIZED);
-        assert!(denied.headers().get("access-control-allow-origin").is_none());
+        assert!(!denied
+            .headers()
+            .contains_key(header::ACCESS_CONTROL_ALLOW_ORIGIN));
 
-        let authenticated = format!("{health}?_guv_token={token}");
-        for origin in ["tauri://localhost", "null"] {
-            let response = client.get(&authenticated).header("origin", origin).send().await.unwrap();
+        let legacy = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri(format!("/health?_guv_token={token}"))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(legacy.status(), StatusCode::UNAUTHORIZED);
+
+        for origin in [
+            "tauri://localhost",
+            "http://tauri.localhost",
+            "https://tauri.localhost",
+            "null",
+            "https://example.test",
+        ] {
+            let response = app
+                .clone()
+                .oneshot(
+                    request(origin)
+                        .header(header::AUTHORIZATION, format!("Bearer {token}"))
+                        .body(Body::empty())
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
             assert_eq!(response.status(), StatusCode::OK);
-            assert_eq!(response.headers()["access-control-allow-origin"], origin);
+            let allowed = response.headers().get(header::ACCESS_CONTROL_ALLOW_ORIGIN);
+            if origin == "null" || origin == "https://example.test" {
+                assert!(allowed.is_none());
+            } else {
+                assert_eq!(allowed.unwrap(), origin);
+            }
         }
-        let foreign = client.get(&authenticated).header("origin", "https://example.test").send().await.unwrap();
-        assert!(foreign.headers().get("access-control-allow-origin").is_none());
-        server.abort();
+
+        let preflight = app
+            .oneshot(
+                request("tauri://localhost")
+                    .method(Method::OPTIONS)
+                    .header(header::ACCESS_CONTROL_REQUEST_METHOD, "GET")
+                    .header(header::ACCESS_CONTROL_REQUEST_HEADERS, "authorization")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        let headers = preflight.headers();
+        assert_eq!(
+            headers[header::ACCESS_CONTROL_ALLOW_ORIGIN],
+            "tauri://localhost"
+        );
+        let allowed = headers[header::ACCESS_CONTROL_ALLOW_HEADERS]
+            .to_str()
+            .unwrap();
+        assert!(allowed
+            .split(',')
+            .any(|name| name.trim() == "authorization"));
+        assert!(!allowed.split(',').any(|name| name.trim() == "*"));
+        assert!(!headers[header::ACCESS_CONTROL_ALLOW_METHODS]
+            .to_str()
+            .unwrap()
+            .contains("CONNECT"));
     }
 }

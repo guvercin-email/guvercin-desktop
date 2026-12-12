@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
-import { apiUrl } from '../utils/api'
+import { apiFetch } from '../utils/api'
 import { getActiveAccountSessionId } from '../utils/accountStorage.js'
 
 const OfflineSyncContext = createContext(null)
@@ -54,7 +54,7 @@ export function OfflineSyncProvider({ children }) {
     const requestId = ++statusRequestIdRef.current
     let blockedByKeyring = false
     try {
-      const response = await fetch(apiUrl(`/api/offline/${accountId}/status`), { cache: 'no-store' })
+      const response = await apiFetch(`/api/offline/${accountId}/status`, { cache: 'no-store' })
       if (!response.ok) {
         blockedByKeyring = response.status === 428 || response.status === 403
         throw new Error('Status endpoint failed')
@@ -97,7 +97,7 @@ export function OfflineSyncProvider({ children }) {
   const runSyncNow = useCallback(async (accountId) => {
     if (!accountId) return false
     try {
-      const res = await fetch(apiUrl(`/api/offline/${accountId}/sync-now`), { method: 'POST' })
+      const res = await apiFetch(`/api/offline/${accountId}/sync-now`, { method: 'POST' })
       return res.ok && (await res.json())?.status === 'ok'
     } catch {
       return false
@@ -117,7 +117,7 @@ export function OfflineSyncProvider({ children }) {
   const attemptImapReconnect = useCallback(async (accountId) => {
     if (!accountId || !backendReachable || !networkOnline) return false
     try {
-      const res = await fetch(apiUrl(`/api/mail/${accountId}/connect-stored`), { method: 'POST', cache: 'no-store' })
+      const res = await apiFetch(`/api/mail/${accountId}/connect-stored`, { method: 'POST', cache: 'no-store' })
       if (res.ok) {
         await refreshStatus(accountId)
         return true

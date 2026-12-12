@@ -1,4 +1,4 @@
-import { apiReady, apiUrl } from './api.js'
+import { apiFetch, apiReady } from './api.js'
 
 /**
  * General and behavior preferences.
@@ -64,7 +64,7 @@ export function saveGeneralSettings(accountId, settings) {
 export async function applyMailSyncInterval(value) {
   await apiReady
   const interval = clampNumber(value, GENERAL_SETTINGS_DEFAULTS.autoSyncInterval, 0, 60)
-  const response = await fetch(apiUrl('/api/mail-sync/settings'), {
+  const response = await apiFetch('/api/mail-sync/settings', {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ interval_minutes: interval }),

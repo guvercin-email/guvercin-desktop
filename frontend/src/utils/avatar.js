@@ -1,6 +1,6 @@
 
 import { useState, useEffect } from 'react'
-import { apiUrl } from './api'
+import { apiFetch } from './api'
 
 const _cache = new Map()
 
@@ -50,12 +50,12 @@ export function getAvatarColor(nameOrDomain) {
 }
 
 async function fetchAvatar(email, accountId, delays = [1000, 2000, 4000]) {
-    const url = apiUrl(`/api/avatar/${accountId}?email=${encodeURIComponent(email)}`)
+    const url = `/api/avatar/${accountId}?email=${encodeURIComponent(email)}`
 
     for (let attempt = 0; attempt <= delays.length; attempt++) {
         let resp
         try {
-            resp = await fetch(url, { cache: 'no-store' })
+            resp = await apiFetch(url, { cache: 'no-store' })
         } catch {
             return null
         }

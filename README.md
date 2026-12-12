@@ -127,7 +127,7 @@ listen for — rather than through `libunity`, which only a real unity session h
 **prerequisites**
 
 - node.js 20.19+, 22.12+ or 24+ (vite 7's floor)
-- rust 1.77.2+
+- rust 1.96+
 - a c toolchain — sqlcipher is compiled from source
 - macos: xcode command line tools
 - windows: msvc build tools and the webview2 runtime
@@ -147,6 +147,19 @@ npm run app:build
 ```
 
 installers land in `frontend/src-tauri/target/release/bundle/`.
+
+For tagged releases, GitHub Actions attaches `SHA256SUMS.txt` alongside the installers.
+The workflow accepts these optional signing settings:
+
+| Repository variable | Required configuration |
+| --- | --- |
+| `MACOS_SIGNING=true` | Developer ID Application certificate in `APPLE_CERTIFICATE` and `APPLE_CERTIFICATE_PASSWORD`. Set `APPLE_SIGNING_IDENTITY` and `APPLE_TEAM_ID` as variables, and `APPLE_ID` and the app-specific `APPLE_PASSWORD` as secrets for notarization. |
+| `WINDOWS_SIGNING=true` | Authenticode certificate in `WINDOWS_CERTIFICATE`, a base64-encoded PFX, and `WINDOWS_CERTIFICATE_PASSWORD`. |
+| `UPDATER_SIGNING=true` | Tauri key pair with `UPDATER_PUBLIC_KEY` and an HTTPS `UPDATER_ENDPOINT` as variables. Set `TAURI_SIGNING_PRIVATE_KEY` and its password, if applicable, as secrets. |
+
+Updater signing prepares artifacts and signatures. Automatic updates also require
+the Tauri updater plugin in the app and a hosted update manifest for each supported
+platform and architecture.
 
 ---
 

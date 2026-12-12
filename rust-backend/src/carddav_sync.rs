@@ -17,7 +17,6 @@
 //! Each contact remembers its address book. Reconciliation only writes to
 //! discovered collections and keeps identical UIDs in different books separate.
 
-
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
@@ -31,8 +30,10 @@ use serde_json::{json, Value};
 use sqlx::Row;
 
 use crate::{
-    calendar_routes as cal, contacts_routes as con, db, db::AppState,
+    calendar_routes as cal, contacts_routes as con,
     dav::{self, DavConfig, DavKind},
+    db,
+    db::AppState,
     error::AppError,
     sync_reconcile::{reconcile_orphan, LocalState, OrphanAction},
 };
@@ -52,9 +53,21 @@ async fn load_config(
     .fetch_optional(&general)
     .await?;
     let Some(row) = row else { return Ok(None) };
-    let url: String = row.try_get::<Option<String>, _>("carddav_url").ok().flatten().unwrap_or_default();
-    let username: String = row.try_get::<Option<String>, _>("carddav_username").ok().flatten().unwrap_or_default();
-    let password: String = row.try_get::<Option<String>, _>("carddav_password").ok().flatten().unwrap_or_default();
+    let url: String = row
+        .try_get::<Option<String>, _>("carddav_url")
+        .ok()
+        .flatten()
+        .unwrap_or_default();
+    let username: String = row
+        .try_get::<Option<String>, _>("carddav_username")
+        .ok()
+        .flatten()
+        .unwrap_or_default();
+    let password: String = row
+        .try_get::<Option<String>, _>("carddav_password")
+        .ok()
+        .flatten()
+        .unwrap_or_default();
     if url.trim().is_empty() || username.trim().is_empty() || password.is_empty() {
         return Ok(None);
     }
@@ -71,16 +84,23 @@ pub async fn carddav_status(
     Path(account_id): Path<i64>,
 ) -> Result<Json<Value>, AppError> {
     let general = state.ensure_ready(false).await?.general_pool.clone();
-    let row = sqlx::query("SELECT carddav_url, carddav_username FROM accounts WHERE account_id = ?")
-        .bind(account_id)
-        .fetch_optional(&general)
-        .await?;
+    let row =
+        sqlx::query("SELECT carddav_url, carddav_username FROM accounts WHERE account_id = ?")
+            .bind(account_id)
+            .fetch_optional(&general)
+            .await?;
     let cfg = load_config(&state, account_id).await?;
     let (url, username) = row
         .map(|r| {
             (
-                r.try_get::<Option<String>, _>("carddav_url").ok().flatten().unwrap_or_default(),
-                r.try_get::<Option<String>, _>("carddav_username").ok().flatten().unwrap_or_default(),
+                r.try_get::<Option<String>, _>("carddav_url")
+                    .ok()
+                    .flatten()
+                    .unwrap_or_default(),
+                r.try_get::<Option<String>, _>("carddav_username")
+                    .ok()
+                    .flatten()
+                    .unwrap_or_default(),
             )
         })
         .unwrap_or_default();
@@ -104,16 +124,25 @@ pub async fn carddav_get_config(
     .fetch_optional(&general)
     .await?;
     let Some(row) = row else {
-        return Ok(Json(json!({ "url": "", "username": "", "hasPassword": false, "suggestedUsername": "" })));
+        return Ok(Json(
+            json!({ "url": "", "username": "", "hasPassword": false, "suggestedUsername": "" }),
+        ));
     };
     let get = |col: &str| -> String {
-        row.try_get::<Option<String>, _>(col).ok().flatten().unwrap_or_default()
+        row.try_get::<Option<String>, _>(col)
+            .ok()
+            .flatten()
+            .unwrap_or_default()
     };
     let password: Option<String> = row.try_get("carddav_password").ok().flatten();
     // An empty form pre-fills from whatever the user already typed for CalDAV,
     // falling back to the mail address — the same login on both, in practice.
     let caldav_username = get("caldav_username");
-    let suggested = if caldav_username.trim().is_empty() { get("email_address") } else { caldav_username };
+    let suggested = if caldav_username.trim().is_empty() {
+        get("email_address")
+    } else {
+        caldav_username
+    };
     Ok(Json(json!({
         "url": get("carddav_url"),
         "username": get("carddav_username"),
@@ -195,7 +224,9 @@ pub async fn carddav_put_config(
     .execute(&general)
     .await?;
 
-    Ok(Json(json!({ "configured": true, "addressBooks": books.len() as i64 })))
+    Ok(Json(
+        json!({ "configured": true, "addressBooks": books.len() as i64 }),
+    ))
 }
 
 // ─────────────────────────── remote fetch ───────────────────────────
@@ -214,15 +245,40 @@ async fn fetch_cards(
     collection: &Url,
 ) -> Result<Vec<RemoteCard>, AppError> {
     const BODY: &str = r#"<?xml version="1.0" encoding="utf-8"?><c:addressbook-query xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:carddav"><d:prop><d:getetag/><c:address-data/></d:prop></c:addressbook-query>"#;
-    let resp = dav::dav_request(http, cfg, dav::report(), collection.as_str(), Some("1"), Some(dav::XML_CT), &[], Some(BODY.to_string())).await?;
-    if dav::is_dav_success(resp.status) && !dav::has_elem(&resp.body, "number-of-matches-within-limits") {
+    let resp = dav::dav_request(
+        http,
+        cfg,
+        dav::report(),
+        collection.as_str(),
+        Some("1"),
+        Some(dav::XML_CT),
+        &[],
+        Some(BODY.to_string()),
+    )
+    .await?;
+    if dav::is_dav_success(resp.status)
+        && !dav::has_elem(&resp.body, "number-of-matches-within-limits")
+    {
         return collect_full_snapshot(http, cfg, collection, &resp.body).await;
     }
     // A Depth:1 PROPFIND can discover vCard hrefs on servers that reject REPORT.
     const PROPFIND_BODY: &str = r#"<?xml version="1.0" encoding="utf-8"?><d:propfind xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:carddav"><d:prop><d:getetag/><c:address-data/></d:prop></d:propfind>"#;
-    let fallback = dav::dav_request(http, cfg, dav::propfind(), collection.as_str(), Some("1"), Some(dav::XML_CT), &[], Some(PROPFIND_BODY.to_string())).await?;
+    let fallback = dav::dav_request(
+        http,
+        cfg,
+        dav::propfind(),
+        collection.as_str(),
+        Some("1"),
+        Some(dav::XML_CT),
+        &[],
+        Some(PROPFIND_BODY.to_string()),
+    )
+    .await?;
     if !dav::is_dav_success(fallback.status) {
-        return Err(AppError::BadRequest(format!("Could not read CardDAV address book (HTTP {})", fallback.status.as_u16())));
+        return Err(AppError::BadRequest(format!(
+            "Could not read CardDAV address book (HTTP {})",
+            fallback.status.as_u16()
+        )));
     }
     collect_full_snapshot(http, cfg, collection, &fallback.body).await
 }
@@ -234,59 +290,106 @@ fn scoped_card_href(response: &str, collection: &Url) -> Option<Url> {
 }
 
 async fn collect_full_snapshot(
-    http: &reqwest::Client, cfg: &DavConfig, collection: &Url, body: &str,
+    http: &reqwest::Client,
+    cfg: &DavConfig,
+    collection: &Url,
+    body: &str,
 ) -> Result<Vec<RemoteCard>, AppError> {
-    if !dav::has_elem(body, "multistatus") || dav::has_elem(body, "number-of-matches-within-limits") {
-        return Err(AppError::BadRequest("CardDAV did not return a complete address book".into()));
+    if !dav::has_elem(body, "multistatus") || dav::has_elem(body, "number-of-matches-within-limits")
+    {
+        return Err(AppError::BadRequest(
+            "CardDAV did not return a complete address book".into(),
+        ));
     }
     let mut out = Vec::new();
     collect_cards(body, collection, &mut out);
     let found: HashSet<_> = out.iter().map(|card| card.href.clone()).collect();
     for response in dav::responses(body) {
-        let Some(href) = scoped_card_href(response, collection) else { continue };
+        let Some(href) = scoped_card_href(response, collection) else {
+            continue;
+        };
         if found.contains(href.as_str()) {
             continue;
         }
-        let resource = dav::dav_request(http, cfg, reqwest::Method::GET, href.as_str(),
-            None, None, &[], None).await?;
-        if !dav::is_dav_success(resource.status) || !resource.body.to_ascii_uppercase().contains("BEGIN:VCARD") {
-            return Err(AppError::BadRequest("A CardDAV contact could not be loaded".into()));
+        let resource = dav::dav_request(
+            http,
+            cfg,
+            reqwest::Method::GET,
+            href.as_str(),
+            None,
+            None,
+            &[],
+            None,
+        )
+        .await?;
+        if !dav::is_dav_success(resource.status)
+            || !resource.body.to_ascii_uppercase().contains("BEGIN:VCARD")
+        {
+            return Err(AppError::BadRequest(
+                "A CardDAV contact could not be loaded".into(),
+            ));
         }
-        out.push(RemoteCard { href: href.to_string(), address_book: collection.to_string(),
-            etag: resource.etag.or_else(|| dav::elem_text(response, "getetag")), vcf: resource.body });
+        out.push(RemoteCard {
+            href: href.to_string(),
+            address_book: collection.to_string(),
+            etag: resource
+                .etag
+                .or_else(|| dav::elem_text(response, "getetag")),
+            vcf: resource.body,
+        });
     }
     Ok(out)
 }
 
 fn collect_cards(body: &str, collection: &Url, out: &mut Vec<RemoteCard>) {
     for r in dav::responses(body) {
-        let Some(absolute) = scoped_card_href(r, collection) else { continue };
+        let Some(absolute) = scoped_card_href(r, collection) else {
+            continue;
+        };
         let vcf = dav::elem_text(r, "address-data").unwrap_or_default();
         if vcf.to_uppercase().contains("BEGIN:VCARD") {
-            out.push(RemoteCard { href: absolute.to_string(), address_book: collection.to_string(),
-                etag: dav::elem_text(r, "getetag"), vcf });
+            out.push(RemoteCard {
+                href: absolute.to_string(),
+                address_book: collection.to_string(),
+                etag: dav::elem_text(r, "getetag"),
+                vcf,
+            });
         }
     }
 }
 
 fn belongs_to(collection: &Url, item: &Url) -> bool {
     item.origin() == collection.origin()
-        && item.path().strip_prefix(collection.path().trim_end_matches('/'))
-            .and_then(|rest| rest.strip_prefix('/')).is_some_and(|rest| !rest.is_empty() && !rest.contains('/'))
+        && item
+            .path()
+            .strip_prefix(collection.path().trim_end_matches('/'))
+            .and_then(|rest| rest.strip_prefix('/'))
+            .is_some_and(|rest| !rest.is_empty() && !rest.contains('/'))
 }
 
 pub(crate) async fn init_books(pool: &sqlx::SqlitePool) -> Result<(), sqlx::Error> {
-    sqlx::query("CREATE TABLE IF NOT EXISTS carddav_books (href TEXT PRIMARY KEY, name TEXT NOT NULL)")
-        .execute(pool).await?;
+    sqlx::query(
+        "CREATE TABLE IF NOT EXISTS carddav_books (href TEXT PRIMARY KEY, name TEXT NOT NULL)",
+    )
+    .execute(pool)
+    .await?;
     Ok(())
 }
 
-pub(crate) async fn require_book(pool: &sqlx::SqlitePool, book: Option<&str>) -> Result<(), AppError> {
+pub(crate) async fn require_book(
+    pool: &sqlx::SqlitePool,
+    book: Option<&str>,
+) -> Result<(), AppError> {
     if let Some(book) = book {
-        let available: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM carddav_books WHERE href = ?)")
-            .bind(book).fetch_one(pool).await?;
+        let available: bool =
+            sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM carddav_books WHERE href = ?)")
+                .bind(book)
+                .fetch_one(pool)
+                .await?;
         if !available {
-            return Err(AppError::BadRequest("CardDAV address book is unavailable.".into()));
+            return Err(AppError::BadRequest(
+                "CardDAV address book is unavailable.".into(),
+            ));
         }
     }
     Ok(())
@@ -297,9 +400,14 @@ pub async fn address_books(
     Path(account_id): Path<i64>,
 ) -> Result<Json<Value>, AppError> {
     let pool = db::get_user_db_pool(&state, account_id).await?;
-    let books: Vec<(String, String)> = sqlx::query_as("SELECT href, name FROM carddav_books ORDER BY name, href")
-        .fetch_all(&pool).await?;
-    Ok(Json(json!(books.into_iter().map(|(href, name)| json!({ "href": href, "name": name })).collect::<Vec<_>>())))
+    let books: Vec<(String, String)> =
+        sqlx::query_as("SELECT href, name FROM carddav_books ORDER BY name, href")
+            .fetch_all(&pool)
+            .await?;
+    Ok(Json(json!(books
+        .into_iter()
+        .map(|(href, name)| json!({ "href": href, "name": name }))
+        .collect::<Vec<_>>())))
 }
 
 // ─────────────────────────── local rows ───────────────────────────
@@ -320,8 +428,16 @@ fn parse_state(row: &sqlx::sqlite::SqliteRow) -> LocalState {
         dirty: row.try_get::<i64, _>("dirty").unwrap_or(0) != 0,
         deleted: row.try_get::<i64, _>("deleted").unwrap_or(0) != 0,
         has_remote_id: remote_id.as_deref().map(|s| !s.is_empty()).unwrap_or(false),
-        remote_updated_ms: row.try_get::<Option<i64>, _>("remote_updated_ms").ok().flatten().unwrap_or(0),
-        local_updated_ms: row.try_get::<Option<i64>, _>("local_updated_ms").ok().flatten().unwrap_or(0),
+        remote_updated_ms: row
+            .try_get::<Option<i64>, _>("remote_updated_ms")
+            .ok()
+            .flatten()
+            .unwrap_or(0),
+        local_updated_ms: row
+            .try_get::<Option<i64>, _>("local_updated_ms")
+            .ok()
+            .flatten()
+            .unwrap_or(0),
     }
 }
 
@@ -372,16 +488,30 @@ async fn run_sync(
     }
 
     let mut tx = pool.begin().await?;
-    sqlx::query("DELETE FROM carddav_books").execute(&mut *tx).await?;
+    sqlx::query("DELETE FROM carddav_books")
+        .execute(&mut *tx)
+        .await?;
     for book in &books {
-        let name = if book.display_name.is_empty() { book.url.path() } else { &book.display_name };
+        let name = if book.display_name.is_empty() {
+            book.url.path()
+        } else {
+            &book.display_name
+        };
         sqlx::query("INSERT INTO carddav_books (href, name) VALUES (?, ?)")
-            .bind(book.url.as_str()).bind(name).execute(&mut *tx).await?;
+            .bind(book.url.as_str())
+            .bind(name)
+            .execute(&mut *tx)
+            .await?;
         sqlx::query(
             "UPDATE contacts SET card_json = json_set(card_json, '$.addressBook', ?)
              WHERE json_valid(card_json) AND json_extract(card_json, '$.addressBook') IS NULL
                AND substr(remote_id, 1, length(?)) = ?",
-        ).bind(book.url.as_str()).bind(book.url.as_str()).bind(book.url.as_str()).execute(&mut *tx).await?;
+        )
+        .bind(book.url.as_str())
+        .bind(book.url.as_str())
+        .bind(book.url.as_str())
+        .execute(&mut *tx)
+        .await?;
     }
     tx.commit().await?;
 
@@ -397,11 +527,19 @@ async fn run_sync(
         .map(|r| LocalRow {
             id: r.try_get("contact_id").unwrap_or_default(),
             remote_id: r.try_get("remote_id").ok().flatten(),
-            uid: r.try_get::<Option<String>, _>("uid").ok().flatten().unwrap_or_default(),
+            uid: r
+                .try_get::<Option<String>, _>("uid")
+                .ok()
+                .flatten()
+                .unwrap_or_default(),
             etag: r.try_get("etag").ok().flatten(),
             address_book: r.try_get("address_book").ok().flatten(),
             state: parse_state(r),
-            card_json: r.try_get::<Option<String>, _>("card_json").ok().flatten().unwrap_or_default(),
+            card_json: r
+                .try_get::<Option<String>, _>("card_json")
+                .ok()
+                .flatten()
+                .unwrap_or_default(),
         })
         .collect();
 
@@ -412,7 +550,10 @@ async fn run_sync(
         if let Some(rid) = l.remote_id.as_deref().filter(|s| !s.is_empty()) {
             by_remote.insert(rid, i);
         } else if !l.uid.is_empty() {
-            let book = l.address_book.as_deref().unwrap_or_else(|| primary.as_str());
+            let book = l
+                .address_book
+                .as_deref()
+                .unwrap_or_else(|| primary.as_str());
             by_uid.entry((book, l.uid.as_str())).or_insert(i);
         }
     }
@@ -422,13 +563,17 @@ async fn run_sync(
 
     // 3. Reconcile each remote vCard against local (ETag drives change detection).
     for rc in &remote {
-        let Some(mut card) = con::parse_vcards(&rc.vcf).into_iter().next() else { continue };
+        let Some(mut card) = con::parse_vcards(&rc.vcf).into_iter().next() else {
+            continue;
+        };
         card.address_book = Some(rc.address_book.clone());
         let remote_etag = rc.etag.as_deref();
-        let idx = by_remote
-            .get(rc.href.as_str()).copied()
-            .or_else(|| by_uid.get(&(rc.address_book.as_str(), card.uid.trim()))
-                .copied().filter(|i| !seen.contains(i)));
+        let idx = by_remote.get(rc.href.as_str()).copied().or_else(|| {
+            by_uid
+                .get(&(rc.address_book.as_str(), card.uid.trim()))
+                .copied()
+                .filter(|i| !seen.contains(i))
+        });
         match idx {
             None => {
                 con::sync_write_contact(pool, None, &card, &rc.href, remote_etag, 0).await?;
@@ -445,14 +590,32 @@ async fn run_sync(
                     // Local wins; overwrite with the freshly-fetched ETag so a
                     // genuine conflict can't 412 and wedge every later sync.
                     if let Ok(lcard) = serde_json::from_str::<con::ContactCard>(&local.card_json) {
-                        let new_etag = dav::put_resource(http, cfg, &rc.href, dav::VCARD_CT, &con::card_to_vcard(&lcard), remote_etag).await?;
-                        cal::sync_mark_pushed(pool, "contacts", "contact_id", local.id, &rc.href, new_etag.as_deref(), 0).await?;
+                        let new_etag = dav::put_resource(
+                            http,
+                            cfg,
+                            &rc.href,
+                            dav::VCARD_CT,
+                            &con::card_to_vcard(&lcard),
+                            remote_etag,
+                        )
+                        .await?;
+                        cal::sync_mark_pushed(
+                            pool,
+                            "contacts",
+                            "contact_id",
+                            local.id,
+                            &rc.href,
+                            new_etag.as_deref(),
+                            0,
+                        )
+                        .await?;
                         sqlx::query("UPDATE contacts SET card_json = json_set(card_json, '$.addressBook', ?) WHERE contact_id = ?")
                             .bind(&rc.address_book).bind(local.id).execute(pool).await?;
                         pushed += 1;
                     }
                 } else if local.etag.as_deref() != remote_etag {
-                    con::sync_write_contact(pool, Some(local.id), &card, &rc.href, remote_etag, 0).await?;
+                    con::sync_write_contact(pool, Some(local.id), &card, &rc.href, remote_etag, 0)
+                        .await?;
                     pulled += 1;
                 }
             }
@@ -470,11 +633,20 @@ async fn run_sync(
         if local.state.has_remote_id && !ours {
             continue;
         }
-        let remote_url = local.remote_id.as_deref().and_then(|href| Url::parse(href).ok());
+        let remote_url = local
+            .remote_id
+            .as_deref()
+            .and_then(|href| Url::parse(href).ok());
         let target = if let Some(href) = remote_url {
-            books.iter().find(|book| belongs_to(&book.url, &href)).map(|book| &book.url)
+            books
+                .iter()
+                .find(|book| belongs_to(&book.url, &href))
+                .map(|book| &book.url)
         } else if let Some(owner) = local.address_book.as_deref() {
-            books.iter().find(|book| book.url.as_str() == owner).map(|book| &book.url)
+            books
+                .iter()
+                .find(|book| book.url.as_str() == owner)
+                .map(|book| &book.url)
         } else {
             Some(primary)
         };
@@ -490,9 +662,28 @@ async fn run_sync(
                         lcard.uid = con::new_uid();
                     }
                     let name = dav::sanitize_name(&lcard.uid, "contact");
-                    let Ok(href) = target.join(&format!("{name}.vcf")) else { continue };
-                    let new_etag = dav::put_resource(http, cfg, href.as_str(), dav::VCARD_CT, &con::card_to_vcard(&lcard), None).await?;
-                    cal::sync_mark_pushed(pool, "contacts", "contact_id", local.id, href.as_str(), new_etag.as_deref(), 0).await?;
+                    let Ok(href) = target.join(&format!("{name}.vcf")) else {
+                        continue;
+                    };
+                    let new_etag = dav::put_resource(
+                        http,
+                        cfg,
+                        href.as_str(),
+                        dav::VCARD_CT,
+                        &con::card_to_vcard(&lcard),
+                        None,
+                    )
+                    .await?;
+                    cal::sync_mark_pushed(
+                        pool,
+                        "contacts",
+                        "contact_id",
+                        local.id,
+                        href.as_str(),
+                        new_etag.as_deref(),
+                        0,
+                    )
+                    .await?;
                     sqlx::query("UPDATE contacts SET card_json = json_set(card_json, '$.addressBook', ?) WHERE contact_id = ?")
                         .bind(target.as_str()).bind(local.id).execute(pool).await?;
                     pushed += 1;
@@ -510,7 +701,9 @@ mod tests {
 
     #[test]
     fn only_dav_hrefs_count_as_ours() {
-        assert!(is_dav_href(Some("https://dav.example.com/addressbooks/u/default/x.vcf")));
+        assert!(is_dav_href(Some(
+            "https://dav.example.com/addressbooks/u/default/x.vcf"
+        )));
         assert!(is_dav_href(Some("http://localhost:5232/u/book/x.vcf")));
         assert!(!is_dav_href(Some("people/c12345")));
         assert!(!is_dav_href(Some("")));
@@ -562,9 +755,13 @@ mod tests {
     ) -> Response {
         let path = req.uri().path().to_string();
         let method = req.method().as_str().to_string();
-        let body = axum::body::to_bytes(req.into_body(), 256 * 1024).await.unwrap();
+        let body = axum::body::to_bytes(req.into_body(), 256 * 1024)
+            .await
+            .unwrap();
         let body = String::from_utf8_lossy(&body).to_string();
-        let mut srv = state.lock().unwrap();
+        let mut srv = state
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         srv.log.push(format!("{method} {path}"));
 
         match (method.as_str(), path.as_str()) {
@@ -691,22 +888,61 @@ mod tests {
     async fn reconcile_moves_every_direction_and_spares_other_backends() {
         let srv: Shared = Arc::new(Mutex::new(Server::default()));
         {
-            let mut s = srv.lock().unwrap();
+            let mut s = srv
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             // Only on the server: must be pulled.
-            s.cards.insert("remote-only.vcf".into(), (vcard("remote-only", "Remote Only"), "\"r1\"".into()));
+            s.cards.insert(
+                "remote-only.vcf".into(),
+                (vcard("remote-only", "Remote Only"), "\"r1\"".into()),
+            );
             // Locally edited: our copy must overwrite this.
-            s.cards.insert("edited.vcf".into(), (vcard("edited", "Stale Server Name"), "\"r2\"".into()));
+            s.cards.insert(
+                "edited.vcf".into(),
+                (vcard("edited", "Stale Server Name"), "\"r2\"".into()),
+            );
             // Locally deleted: must disappear from the server.
-            s.cards.insert("gone.vcf".into(), (vcard("gone", "Doomed"), "\"r3\"".into()));
+            s.cards.insert(
+                "gone.vcf".into(),
+                (vcard("gone", "Doomed"), "\"r3\"".into()),
+            );
         }
         let base = spawn(srv.clone()).await;
         let pool = test_pool().await;
         let book = format!("{}books/default/", base);
 
-        let edited_id = insert_local(&pool, "edited", "Fresh Local Name", Some(&format!("{book}edited.vcf")), Some("\"r2\""), true, false).await;
-        insert_local(&pool, "gone", "Doomed", Some(&format!("{book}gone.vcf")), Some("\"r3\""), false, true).await;
-        let created_id = insert_local(&pool, "brand-new", "Brand New", None, None, true, false).await;
-        let google_id = insert_local(&pool, "people/c1", "Google Person", Some("people/c1"), Some("\"g1\""), false, false).await;
+        let edited_id = insert_local(
+            &pool,
+            "edited",
+            "Fresh Local Name",
+            Some(&format!("{book}edited.vcf")),
+            Some("\"r2\""),
+            true,
+            false,
+        )
+        .await;
+        insert_local(
+            &pool,
+            "gone",
+            "Doomed",
+            Some(&format!("{book}gone.vcf")),
+            Some("\"r3\""),
+            false,
+            true,
+        )
+        .await;
+        let created_id =
+            insert_local(&pool, "brand-new", "Brand New", None, None, true, false).await;
+        let google_id = insert_local(
+            &pool,
+            "people/c1",
+            "Google Person",
+            Some("people/c1"),
+            Some("\"g1\""),
+            false,
+            false,
+        )
+        .await;
 
         let cfg = DavConfig {
             kind: DavKind::CardDav,
@@ -715,15 +951,32 @@ mod tests {
             password: "app-specific".into(),
         };
         let stats = run_sync(&dav::dav_client(), &cfg, &pool).await.unwrap();
-        assert_eq!(stats["pulled"], 1, "the server-only contact should be pulled: {stats}");
-        assert_eq!(stats["pushed"], 2, "the edit and the new contact should be pushed: {stats}");
-        assert_eq!(stats["deletedRemote"], 1, "the tombstone should delete remotely: {stats}");
+        assert_eq!(
+            stats["pulled"], 1,
+            "the server-only contact should be pulled: {stats}"
+        );
+        assert_eq!(
+            stats["pushed"], 2,
+            "the edit and the new contact should be pushed: {stats}"
+        );
+        assert_eq!(
+            stats["deletedRemote"], 1,
+            "the tombstone should delete remotely: {stats}"
+        );
 
         // Scoped so the guard is dropped before the awaits below.
         {
-            let s = srv.lock().unwrap();
-            assert!(!s.cards.contains_key("gone.vcf"), "tombstoned contact still on the server");
-            assert!(s.cards["edited.vcf"].0.contains("Fresh Local Name"), "local edit did not win");
+            let s = srv
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            assert!(
+                !s.cards.contains_key("gone.vcf"),
+                "tombstoned contact still on the server"
+            );
+            assert!(
+                s.cards["edited.vcf"].0.contains("Fresh Local Name"),
+                "local edit did not win"
+            );
             assert!(
                 s.cards.keys().any(|k| k.starts_with("brand-new")),
                 "new local contact was not created: {:?}",
@@ -732,25 +985,47 @@ mod tests {
         }
 
         // Pulled row exists and is clean; the pushed rows are no longer dirty.
-        let pulled: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM contacts WHERE uid = 'remote-only' AND dirty = 0 AND deleted = 0")
-            .fetch_one(&pool).await.unwrap();
+        let pulled: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM contacts WHERE uid = 'remote-only' AND dirty = 0 AND deleted = 0",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
         assert_eq!(pulled, 1);
         for id in [edited_id, created_id] {
-            let dirty: i64 = sqlx::query_scalar("SELECT dirty FROM contacts WHERE contact_id = ?").bind(id).fetch_one(&pool).await.unwrap();
+            let dirty: i64 = sqlx::query_scalar("SELECT dirty FROM contacts WHERE contact_id = ?")
+                .bind(id)
+                .fetch_one(&pool)
+                .await
+                .unwrap();
             assert_eq!(dirty, 0, "row {id} should be marked pushed");
         }
-        let remote_id: Option<String> = sqlx::query_scalar("SELECT remote_id FROM contacts WHERE contact_id = ?")
-            .bind(created_id).fetch_one(&pool).await.unwrap();
-        assert!(remote_id.unwrap().starts_with(&book), "created row should remember its href");
+        let remote_id: Option<String> =
+            sqlx::query_scalar("SELECT remote_id FROM contacts WHERE contact_id = ?")
+                .bind(created_id)
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert!(
+            remote_id.unwrap().starts_with(&book),
+            "created row should remember its href"
+        );
 
         // The Google-owned row is untouched — not deleted, not re-homed, not pushed.
         let (rid, dirty): (Option<String>, i64) =
             sqlx::query_as("SELECT remote_id, dirty FROM contacts WHERE contact_id = ?")
-                .bind(google_id).fetch_one(&pool).await.unwrap();
+                .bind(google_id)
+                .fetch_one(&pool)
+                .await
+                .unwrap();
         assert_eq!(rid.as_deref(), Some("people/c1"));
         assert_eq!(dirty, 0);
         assert!(
-            !srv.lock().unwrap().cards.keys().any(|k| k.starts_with("people")),
+            !srv.lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .cards
+                .keys()
+                .any(|k| k.starts_with("people")),
             "a Google-synced contact must never be pushed to CardDAV"
         );
     }
@@ -759,22 +1034,43 @@ mod tests {
     async fn a_clean_local_row_takes_the_remote_copy_when_the_etag_moves() {
         let srv: Shared = Arc::new(Mutex::new(Server::default()));
         {
-            let mut s = srv.lock().unwrap();
-            s.cards.insert("x.vcf".into(), (vcard("x", "New Server Name"), "\"v2\"".into()));
+            let mut s = srv
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            s.cards.insert(
+                "x.vcf".into(),
+                (vcard("x", "New Server Name"), "\"v2\"".into()),
+            );
         }
         let base = spawn(srv.clone()).await;
         let pool = test_pool().await;
         let href = format!("{base}books/default/x.vcf");
         // Same contact, stale ETag, no local edits.
-        insert_local(&pool, "x", "Old Local Name", Some(&href), Some("\"v1\""), false, false).await;
+        insert_local(
+            &pool,
+            "x",
+            "Old Local Name",
+            Some(&href),
+            Some("\"v1\""),
+            false,
+            false,
+        )
+        .await;
 
-        let cfg = DavConfig { kind: DavKind::CardDav, url: base, username: "u".into(), password: "p".into() };
+        let cfg = DavConfig {
+            kind: DavKind::CardDav,
+            url: base,
+            username: "u".into(),
+            password: "p".into(),
+        };
         let stats = run_sync(&dav::dav_client(), &cfg, &pool).await.unwrap();
         assert_eq!(stats["pulled"], 1);
         assert_eq!(stats["pushed"], 0);
         let (name, etag): (Option<String>, Option<String>) =
             sqlx::query_as("SELECT display_name, etag FROM contacts WHERE uid = 'x'")
-                .fetch_one(&pool).await.unwrap();
+                .fetch_one(&pool)
+                .await
+                .unwrap();
         assert_eq!(name.as_deref(), Some("New Server Name"));
         assert_eq!(etag.as_deref(), Some("\"v2\""));
         // Unchanged on a second pass: nothing is dirty, the ETag now matches.
@@ -799,7 +1095,10 @@ END:VCARD</card:address-data></d:prop></d:propstat></d:response>
         let mut out = Vec::new();
         collect_cards(body, &collection, &mut out);
         assert_eq!(out.len(), 1, "the collection itself must be skipped");
-        assert_eq!(out[0].href, "https://dav.example.com/addressbooks/user/default/a.vcf");
+        assert_eq!(
+            out[0].href,
+            "https://dav.example.com/addressbooks/user/default/a.vcf"
+        );
         assert_eq!(out[0].etag.as_deref(), Some("\"e1\""));
         assert!(out[0].vcf.contains("FN:Ada & Co"));
     }

@@ -1,4 +1,4 @@
-import { apiUrl } from '../utils/api'
+import { apiFetch } from '../utils/api'
 import { useState, useEffect, useCallback, useRef } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
@@ -433,7 +433,7 @@ function LoginPage() {
 
     const loadRegisteredAccounts = useCallback(async () => {
         try {
-            const response = await fetch(apiUrl('/api/auth/accounts'))
+            const response = await apiFetch('/api/auth/accounts')
             const data = await response.json()
 
             if (data.accounts && data.accounts.length > 0) {
@@ -498,7 +498,7 @@ function LoginPage() {
         setGoogleBusy(true)
 
         try {
-            const beginResp = await fetch(apiUrl('/api/oauth/google/begin'), {
+            const beginResp = await apiFetch('/api/oauth/google/begin', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: '{}',
@@ -532,8 +532,8 @@ function LoginPage() {
                 // Cancelled from the dialog while this poll was in flight.
                 if (googleCancelledRef.current) return
 
-                const statusResp = await fetch(
-                    apiUrl(`/api/oauth/google/status/${encodeURIComponent(flowId)}`),
+                const statusResp = await apiFetch(
+                    `/api/oauth/google/status/${encodeURIComponent(flowId)}`,
                 )
                 const statusData = await statusResp.json().catch(() => ({}))
                 if (googleCancelledRef.current) return
@@ -720,7 +720,7 @@ function LoginPage() {
         urlParams.append('SMTP_SSL_MODE', formData.smtpSslMode || (String(formData.smtpPort) === '465' ? 'SSL' : 'STARTTLS'))
 
         try {
-            const response = await fetch(apiUrl('/api/auth/setup'), {
+            const response = await apiFetch('/api/auth/setup', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
                 body: urlParams.toString(),

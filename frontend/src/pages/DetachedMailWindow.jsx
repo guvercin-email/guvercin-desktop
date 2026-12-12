@@ -3,7 +3,7 @@ import OfficeAttachmentPreview from '../components/OfficeAttachmentPreview.jsx'
 import MailReadingControls, { useMailReadingSettings } from '../components/MailReadingControls.jsx'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { apiUrl } from '../utils/api'
+import { apiFetch, downloadApiFile } from '../utils/api'
 import { mailQuery } from '../utils/mailIdentity.js'
 import { getUIPreferences } from '../utils/uiPreferences.js'
 import { normalizeMailboxResponse } from '../utils/mailboxes'
@@ -266,7 +266,7 @@ export default function DetachedMailWindow({ initialLabel = '' } = {}) {
   const queueAction = useCallback(async (actionType, payload = {}, showError = true) => {
     if (!accountId || !mail?.id) return false
     try {
-      const response = await fetch(apiUrl(`/api/offline/${accountId}/actions`), {
+      const response = await apiFetch(`/api/offline/${accountId}/actions`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -353,7 +353,7 @@ export default function DetachedMailWindow({ initialLabel = '' } = {}) {
         : `/api/offline/${accountId}/local-content/${mail.id}${mailboxParam}`
 
       const loadFromPath = async (path) => {
-        const res = await fetch(apiUrl(path), { cache: 'no-store' })
+        const res = await apiFetch(path, { cache: 'no-store' })
         if (!res.ok) {
           let message = 'Content could not be loaded'
           try {
@@ -403,13 +403,13 @@ export default function DetachedMailWindow({ initialLabel = '' } = {}) {
     let active = true
     const loadFolders = async () => {
       try {
-        let res = await fetch(apiUrl(`/api/offline/${accountId}/local-mailboxes`), { cache: 'no-store' })
+        let res = await apiFetch(`/api/offline/${accountId}/local-mailboxes`, { cache: 'no-store' })
         if (res.ok && active) {
           const json = await res.json()
           const normalized = normalizeMailboxResponse(json)
           setFolders(normalized.allMailboxes)
         }
-        res = await fetch(apiUrl(`/api/mail/${accountId}/mailboxes`), { cache: 'no-store' })
+        res = await apiFetch(`/api/mail/${accountId}/mailboxes`, { cache: 'no-store' })
         if (res.ok && active) {
           const json = await res.json()
           const normalized = normalizeMailboxResponse(json)
@@ -474,7 +474,7 @@ export default function DetachedMailWindow({ initialLabel = '' } = {}) {
     const mailboxName = (name || '').trim()
     if (!accountId || !mailboxName) return false
     try {
-      const res = await fetch(apiUrl(`/api/mail/${accountId}/mailboxes`), {
+      const res = await apiFetch(`/api/mail/${accountId}/mailboxes`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ name: mailboxName }),
@@ -535,7 +535,7 @@ export default function DetachedMailWindow({ initialLabel = '' } = {}) {
 
     for (const endpoint of candidates) {
       try {
-        const res = await fetch(apiUrl(endpoint), { cache: 'no-store' })
+        const res = await apiFetch(endpoint, { cache: 'no-store' })
         if (!res.ok) continue
         return new Uint8Array(await res.arrayBuffer())
       } catch {
@@ -619,7 +619,7 @@ export default function DetachedMailWindow({ initialLabel = '' } = {}) {
     const path = preferOffline
       ? `/api/offline/${accountId}/local-content/${encodeURIComponent(uid)}/attachments/${attachmentId}`
       : `/api/mail/${accountId}/content/${encodeURIComponent(uid)}/attachments/${attachmentId}`
-    return apiUrl(`${path}?${mailQuery(safeMailbox, mail?.uid_validity)}`)
+    return `${path}?${mailQuery(safeMailbox, mail?.uid_validity)}`
   }, [accountId, mail?.uid_validity, mailbox, preferOffline])
 
   const buildQuotedBody = () => {
@@ -872,13 +872,12 @@ export default function DetachedMailWindow({ initialLabel = '' } = {}) {
                             Download
                           </button>
                         ) : (
-                          <a
+                          <button type="button"
                             className="db-attachments__link"
-                            href={attachmentHref(mailContent.id, at.id)}
-                            download={at.filename}
+                            onClick={() => downloadApiFile(attachmentHref(mailContent.id, at.id), at.filename).catch(console.error)}
                           >
                             Download
-                          </a>
+                          </button>
                         )}
                       </li>
                     ))}

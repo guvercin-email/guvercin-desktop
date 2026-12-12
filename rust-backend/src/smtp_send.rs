@@ -216,7 +216,10 @@ fn build_message(msg: OutgoingMessage<'_>) -> Result<Message, String> {
 }
 
 fn build_message_with_bcc(msg: OutgoingMessage<'_>, draft: bool) -> Result<Message, String> {
-    let from: Mailbox = msg.from.parse().map_err(|e| format!("Invalid 'from' address: {}", e))?;
+    let from: Mailbox = msg
+        .from
+        .parse()
+        .map_err(|e| format!("Invalid 'from' address: {}", e))?;
     let mut builder = Message::builder().subject(msg.subject);
     if draft {
         builder = builder.keep_bcc();
@@ -295,7 +298,10 @@ impl From<&str> for SmtpSendError {
 /// Sends `msg` through `server`. When `server.xoauth2` is set the SMTP
 /// `XOAUTH2` mechanism is used and `server.password` is an access token
 /// (Gmail); otherwise plain credentials are used.
-pub async fn send_mail(server: SmtpServer<'_>, msg: OutgoingMessage<'_>) -> Result<(), SmtpSendError> {
+pub async fn send_mail(
+    server: SmtpServer<'_>,
+    msg: OutgoingMessage<'_>,
+) -> Result<(), SmtpSendError> {
     send_mail_with_delivery_receipt(server, msg, false).await
 }
 
@@ -361,26 +367,37 @@ pub async fn send_mail_with_delivery_receipt(
     };
     let mut connection = tokio::time::timeout(timeout, async {
         let mut connection = AsyncSmtpConnection::connect_tokio1(
-            (smtp_host, smtp_port), Some(timeout), &hello, implicit_tls, None,
-        ).await?;
+            (smtp_host, smtp_port),
+            Some(timeout),
+            &hello,
+            implicit_tls,
+            None,
+        )
+        .await?;
         if let Some(tls) = upgrade_tls {
             connection.starttls(tls, &hello).await?;
         }
         let credentials = Credentials::new(email.to_owned(), password.to_owned());
-        let mechanisms = if xoauth2 { &[Mechanism::Xoauth2] } else { DEFAULT_MECHANISMS };
+        let mechanisms = if xoauth2 {
+            &[Mechanism::Xoauth2]
+        } else {
+            DEFAULT_MECHANISMS
+        };
         connection.auth(mechanisms, &credentials).await?;
         Ok::<_, lettre::transport::smtp::Error>(connection)
-    }).await
-        .map_err(|_| SmtpSendError {
-            message: "SMTP connection or authentication timed out".into(),
-            delivery_uncertain: false,
-            connection_unavailable: true,
-        })?
-        .map_err(|error| SmtpSendError {
-            message: format!("SMTP connection or authentication failed: {error}"),
-            delivery_uncertain: false,
-            connection_unavailable: error.is_timeout() || (error.status().is_none() && !error.is_client() && !error.is_tls()),
-        })?;
+    })
+    .await
+    .map_err(|_| SmtpSendError {
+        message: "SMTP connection or authentication timed out".into(),
+        delivery_uncertain: false,
+        connection_unavailable: true,
+    })?
+    .map_err(|error| SmtpSendError {
+        message: format!("SMTP connection or authentication failed: {error}"),
+        delivery_uncertain: false,
+        connection_unavailable: error.is_timeout()
+            || (error.status().is_none() && !error.is_client() && !error.is_tls()),
+    })?;
 
     let formatted = email_message.formatted();
     let envelope = email_message.envelope();
@@ -390,42 +407,64 @@ pub async fn send_mail_with_delivery_receipt(
             .await
             .map_err(|_| "SMTP capability check timed out".to_string())?
             .map_err(|error| format!("SMTP capability check failed: {error}"))?;
-        if !response.message().any(|line| line.split_ascii_whitespace().next()
-            .is_some_and(|extension| extension.eq_ignore_ascii_case("DSN")))
-        {
+        if !response.message().any(|line| {
+            line.split_ascii_whitespace()
+                .next()
+                .is_some_and(|extension| extension.eq_ignore_ascii_case("DSN"))
+        }) {
             return Err("SMTP server does not support delivery receipts (DSN)".into());
         }
-        mail_options.push(MailParameter::Other { keyword: "RET".into(), value: Some("HDRS".into()) });
+        mail_options.push(MailParameter::Other {
+            keyword: "RET".into(),
+            value: Some("HDRS".into()),
+        });
     }
-    if envelope.from().into_iter().chain(envelope.to()).any(|address| !AsRef::<str>::as_ref(address).is_ascii()) {
-        if !connection.server_info().supports_feature(Extension::SmtpUtfEight) {
+    if envelope
+        .from()
+        .into_iter()
+        .chain(envelope.to())
+        .any(|address| !AsRef::<str>::as_ref(address).is_ascii())
+    {
+        if !connection
+            .server_info()
+            .supports_feature(Extension::SmtpUtfEight)
+        {
             return Err("SMTP server does not support SMTPUTF8".into());
         }
         mail_options.push(MailParameter::SmtpUtfEight);
     }
     if !formatted.is_ascii() {
-        if !connection.server_info().supports_feature(Extension::EightBitMime) {
+        if !connection
+            .server_info()
+            .supports_feature(Extension::EightBitMime)
+        {
             return Err("SMTP server does not support 8BITMIME".into());
         }
         mail_options.push(MailParameter::Body(MailBodyParameter::EightBitMime));
     }
 
     let data_ready = tokio::time::timeout(timeout, async {
-        connection.command(Mail::new(envelope.from().cloned(), mail_options)).await?;
+        connection
+            .command(Mail::new(envelope.from().cloned(), mail_options))
+            .await?;
         for recipient in envelope.to() {
             let options = if request_delivery_receipt {
                 vec![RcptParameter::Other {
-                    keyword: "NOTIFY".into(), value: Some("SUCCESS,FAILURE,DELAY".into()),
+                    keyword: "NOTIFY".into(),
+                    value: Some("SUCCESS,FAILURE,DELAY".into()),
                 }]
             } else {
                 Vec::new()
             };
-            connection.command(Rcpt::new(recipient.clone(), options)).await?;
+            connection
+                .command(Rcpt::new(recipient.clone(), options))
+                .await?;
         }
         connection.command(Data).await
-    }).await
-        .map_err(|_| "SMTP envelope or DATA command timed out".to_string())?
-        .map_err(|error| format!("SMTP rejected the envelope or DATA command: {error}"))?;
+    })
+    .await
+    .map_err(|_| "SMTP envelope or DATA command timed out".to_string())?
+    .map_err(|error| format!("SMTP rejected the envelope or DATA command: {error}"))?;
     if u16::from(data_ready.code()) != 354 {
         return Err(format!("SMTP did not accept message data: {}", data_ready.code()).into());
     }
@@ -454,14 +493,13 @@ pub async fn send_mail_with_delivery_receipt(
             connection_unavailable: false,
         }),
     }
-
 }
 
 #[cfg(test)]
 mod tests {
     use super::{
-        build_message, build_rfc822_draft, OutgoingAttachment, OutgoingAttachmentDisposition, OutgoingMailFormat,
-        OutgoingMessage,
+        build_message, build_rfc822_draft, OutgoingAttachment, OutgoingAttachmentDisposition,
+        OutgoingMailFormat, OutgoingMessage,
     };
 
     #[tokio::test]
@@ -479,8 +517,18 @@ mod tests {
         for (outcome, expected_uncertainty, expected_messages, request_receipt) in [
             (SmtpOutcome::RejectAuthentication, false, 0, false),
             (SmtpOutcome::DropBeforeData, false, 0, false),
-            (SmtpOutcome::AfterData(Some("451 try again later\r\n")), false, 1, false),
-            (SmtpOutcome::AfterData(Some("550 message rejected\r\n")), false, 1, true),
+            (
+                SmtpOutcome::AfterData(Some("451 try again later\r\n")),
+                false,
+                1,
+                false,
+            ),
+            (
+                SmtpOutcome::AfterData(Some("550 message rejected\r\n")),
+                false,
+                1,
+                true,
+            ),
             (SmtpOutcome::AfterData(None), true, 1, false),
         ] {
             let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -495,13 +543,20 @@ mod tests {
                         "250-localhost\r\n250-DSN\r\n250 AUTH PLAIN\r\n"
                     } else if line.starts_with("AUTH PLAIN ") {
                         if matches!(outcome, SmtpOutcome::RejectAuthentication) {
-                            writer.write_all(b"535 invalid credentials\r\n").await.unwrap();
+                            writer
+                                .write_all(b"535 invalid credentials\r\n")
+                                .await
+                                .unwrap();
                             return 0;
                         }
                         "235 authenticated\r\n"
                     } else if line.starts_with("MAIL FROM:") || line.starts_with("RCPT TO:") {
                         if request_receipt {
-                            let expected = if line.starts_with("MAIL FROM:") { "RET=HDRS" } else { "NOTIFY=SUCCESS,FAILURE,DELAY" };
+                            let expected = if line.starts_with("MAIL FROM:") {
+                                "RET=HDRS"
+                            } else {
+                                "NOTIFY=SUCCESS,FAILURE,DELAY"
+                            };
                             assert!(line.ends_with(expected), "{line}");
                         }
                         if matches!(outcome, SmtpOutcome::DropBeforeData) {
@@ -511,7 +566,11 @@ mod tests {
                     } else if line == "DATA" {
                         writer.write_all(b"354 send data\r\n").await.unwrap();
                         loop {
-                            let line = lines.next_line().await.unwrap().expect("SMTP message ended early");
+                            let line = lines
+                                .next_line()
+                                .await
+                                .unwrap()
+                                .expect("SMTP message ended early");
                             if line == "." {
                                 break;
                             }
@@ -531,13 +590,24 @@ mod tests {
                 std::time::Duration::from_secs(5),
                 super::send_mail_with_delivery_receipt(
                     super::SmtpServer {
-                        host: "127.0.0.1", port, ssl_mode: "NONE",
-                        email: "sender@example.test", password: "fixture", xoauth2: false,
+                        host: "127.0.0.1",
+                        port,
+                        ssl_mode: "NONE",
+                        email: "sender@example.test",
+                        password: "fixture",
+                        xoauth2: false,
                     },
                     OutgoingMessage {
-                        from: "sender@example.test", to: vec!["recipient@example.test".into()],
-                        cc: vec![], bcc: vec![], subject: "Fixture", format: OutgoingMailFormat::Plain,
-                        html_body: "", plain_body: "Fixture body", attachments: &[], raw_headers: &[],
+                        from: "sender@example.test",
+                        to: vec!["recipient@example.test".into()],
+                        cc: vec![],
+                        bcc: vec![],
+                        subject: "Fixture",
+                        format: OutgoingMailFormat::Plain,
+                        html_body: "",
+                        plain_body: "Fixture body",
+                        attachments: &[],
+                        raw_headers: &[],
                     },
                     request_receipt,
                 ),
@@ -696,7 +766,10 @@ mod tests {
         let address = "blind@example.com".to_string();
         let draft = build_rfc822_draft(make_message(vec![address.clone()])).unwrap();
         let parsed = mailparse::parse_mail(&draft).unwrap();
-        assert_eq!(parsed.headers.get_first_value("Bcc").as_deref(), Some(address.as_str()));
+        assert_eq!(
+            parsed.headers.get_first_value("Bcc").as_deref(),
+            Some(address.as_str())
+        );
 
         let outbound = build_message(make_message(vec![address.clone()])).unwrap();
         let outbound_bytes = outbound.formatted();

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { apiUrl } from '../utils/api'
+import { apiFetch } from '../utils/api'
 import ComposeMailContent from '../components/ComposeMailContent.jsx'
 import ComposeFormatTools from '../components/ComposeFormatTools.jsx'
 import { ComposeEditorProvider } from '../context/ComposeEditorContext.jsx'
@@ -261,7 +261,7 @@ export default function DetachedComposeWindow({ initialLabel = '' } = {}) {
 
     const queueOfflineAction = useCallback(async (actionType, payload, targetUid = null, targetFolder = null, uidValidity) => {
         if (!accountId) return null
-        const response = await fetch(apiUrl(`/api/offline/${accountId}/actions`), {
+        const response = await apiFetch(`/api/offline/${accountId}/actions`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({

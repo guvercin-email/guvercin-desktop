@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
-import { apiUrl } from '../utils/api'
+import { apiFetch } from '../utils/api'
 import {
     isDefaultMailClient,
     setAsDefaultMailClient,
@@ -85,7 +85,7 @@ function AccountSettingsPage() {
     const fetchAccounts = useCallback(async () => {
         try {
             setLoading(true)
-            const response = await fetch(apiUrl('/api/auth/accounts'))
+            const response = await apiFetch('/api/auth/accounts')
             if (!response.ok) throw new Error('Failed to fetch accounts')
             const data = await response.json()
             setAccounts(data.accounts || [])
@@ -120,7 +120,7 @@ function AccountSettingsPage() {
         setDeleteError(null)
 
         try {
-            const res = await fetch(apiUrl(`/api/account/${deleteCandidate.account_id}`), {
+            const res = await apiFetch(`/api/account/${deleteCandidate.account_id}`, {
                 method: 'DELETE',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ password: deletePassword }),

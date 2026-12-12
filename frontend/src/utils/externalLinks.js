@@ -1,4 +1,4 @@
-import { apiUrl } from './api.js'
+import { apiFetch } from './api.js'
 import { invoke } from '@tauri-apps/api/core'
 
 const WEB_FALLBACK_KEY = 'guv_link_click_behavior'
@@ -190,13 +190,36 @@ export function allowRemoteAssets(doc, accountId) {
   doc.querySelectorAll('[data-blocked-src]').forEach((el) => {
     const url = normalizeExternalUrl(el.getAttribute('data-blocked-src'))
     if (!accountId || !url || !/^https?:/i.test(url)) return
-    el.setAttribute('src', apiUrl(`/api/mail/${accountId}/proxy-image?url=${encodeURIComponent(url)}`))
+    el.setAttribute('data-guv-image', `/api/mail/${accountId}/proxy-image?url=${encodeURIComponent(url)}`)
     el.removeAttribute('data-blocked-src')
     restored += 1
   })
   doc.getElementById?.(REMOTE_BAR_ID)?.remove()
   if (doc.body) doc.body.removeAttribute(BLOCKED_REMOTE_ATTR)
+  void loadMailImages(doc)
   return restored
+}
+
+export async function loadMailImages(doc) {
+  await Promise.all(Array.from(doc?.querySelectorAll('img[data-guv-image]') ?? [], async (img) => {
+    const path = img.getAttribute('data-guv-image')
+    img.removeAttribute('data-guv-image')
+    try {
+      const response = await apiFetch(path)
+      if (!response.ok) return
+      const blob = await response.blob()
+      const mime = blob.type.split(';', 1)[0].trim()
+      if (!/^image\/(?:png|jpe?g|gif|webp|avif|bmp|x-icon|vnd\.microsoft\.icon)$/i.test(mime)) return
+      const reader = new FileReader()
+      reader.onload = () => img.setAttribute('src', reader.result)
+      await new Promise((resolve) => {
+        reader.onloadend = resolve
+        reader.readAsDataURL(blob)
+      })
+    } catch (error) {
+      console.error('Could not load the mail image:', error)
+    }
+  }))
 }
 
 /** How many remote assets a sanitized document is currently withholding. */
@@ -277,7 +300,7 @@ export function sanitizeMailHtml(html, options = {}) {
     ).forEach((el) => el.remove())
 
     doc.querySelectorAll('*').forEach((el) => {
-      for (const attribute of ['data-blocked-src', 'data-blocked-style', 'data-guv-cached', BLOCKED_REMOTE_ATTR]) {
+      for (const attribute of ['data-blocked-src', 'data-blocked-style', 'data-guv-cached', 'data-guv-image', BLOCKED_REMOTE_ATTR]) {
         el.removeAttribute(attribute)
       }
       if (el.id === REMOTE_BAR_ID) el.removeAttribute('id')
@@ -388,7 +411,8 @@ export function sanitizeMailHtml(html, options = {}) {
       const assetAccount = (attachment || inlineAsset)?.[1]
       const cachedAsset = assetAccount && (!options.accountId || String(options.accountId) === assetAccount)
       if (cachedAsset) {
-        img.setAttribute('src', apiUrl(cachedPath))
+        img.removeAttribute('src')
+        img.setAttribute('data-guv-image', cachedPath)
         img.setAttribute('data-guv-cached', '')
       } else if (!/^(?:https?:\/\/|\/\/|cid:|data:image\/(?:png|jpeg|gif|webp|avif);base64,)/i.test(src)) {
         img.removeAttribute('src')
@@ -396,7 +420,8 @@ export function sanitizeMailHtml(html, options = {}) {
       if (!cachedAsset && remoteImages === 'auto' && isRemoteUrl(src)) {
         const url = normalizeExternalUrl(src)
         if (options.accountId && url) {
-          img.setAttribute('src', apiUrl(`/api/mail/${options.accountId}/proxy-image?url=${encodeURIComponent(url)}`))
+          img.removeAttribute('src')
+          img.setAttribute('data-guv-image', `/api/mail/${options.accountId}/proxy-image?url=${encodeURIComponent(url)}`)
         }
       }
       img.removeAttribute('loading')
@@ -429,8 +454,7 @@ export function sanitizeMailHtml(html, options = {}) {
     if (!options.forPrint) head.appendChild(baseStyle)
     const policy = doc.createElement('meta')
     policy.httpEquiv = 'Content-Security-Policy'
-    const images = new URL(apiUrl('/')).origin
-    policy.content = `default-src 'none'; style-src 'unsafe-inline'; img-src data: blob: ${images}; base-uri 'none'; form-action 'none'`
+    policy.content = "default-src 'none'; style-src 'unsafe-inline'; img-src data: blob:; base-uri 'none'; form-action 'none'"
     head.prepend(policy)
     const referrer = doc.createElement('meta')
     referrer.name = 'referrer'
@@ -618,6 +642,7 @@ export function installIframeLinkInterceptor(iframe, onUrl) {
     if (!doc || doc === attachedDoc) return
 
     attachedDoc = doc
+    void loadMailImages(doc)
     handler = (event) => {
       try {
         const remoteButton = doc.getElementById(REMOTE_BAR_ID)?.querySelector('button')

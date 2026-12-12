@@ -30,13 +30,25 @@ export const apiReady = new Promise(res => { _readyResolve = res; });
   _readyResolve();
 })();
 
-// Synchronous — safe to call from non-async contexts.
-export const apiUrl = (path) => {
-  if (path.startsWith('http')) return path;
+export async function apiFetch(path, options = {}) {
+  await apiReady;
   const url = new URL(path, _resolvedBase);
+  const headers = new Headers(options.headers);
   if (apiToken && url.origin === new URL(_resolvedBase).origin
     && (url.pathname.startsWith('/api/') || url.pathname === '/health')) {
-    url.searchParams.set('_guv_token', apiToken);
+    headers.set('Authorization', `Bearer ${apiToken}`);
+    return fetch(url.href, { ...options, headers, redirect: 'error' });
   }
-  return url.href;
-};
+  return fetch(url.href, options);
+}
+
+export async function downloadApiFile(path, filename) {
+  const response = await apiFetch(path);
+  if (!response.ok) throw new Error(`Download failed (${response.status})`);
+  const url = URL.createObjectURL(await response.blob());
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}

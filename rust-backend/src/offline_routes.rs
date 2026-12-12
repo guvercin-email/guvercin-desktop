@@ -596,8 +596,11 @@ async fn load_draft_attachments(
 
 fn normalize_mailbox_list(values: &[String]) -> Vec<String> {
     let mut seen = std::collections::HashSet::new();
-    values.iter()
-        .filter(|value| !value.is_empty() && seen.insert(crate::mail_models::mailbox_identity(value)))
+    values
+        .iter()
+        .filter(|value| {
+            !value.is_empty() && seen.insert(crate::mail_models::mailbox_identity(value))
+        })
         .cloned()
         .collect()
 }
@@ -607,11 +610,17 @@ fn parse_ymd(value: &str) -> Option<NaiveDate> {
 }
 
 fn literal_search_pattern(value: &str) -> String {
-    let escaped = value.replace('!', "!!").replace('%', "!%").replace('_', "!_");
+    let escaped = value
+        .replace('!', "!!")
+        .replace('%', "!%")
+        .replace('_', "!_");
     format!("%{escaped}%")
 }
 
-fn push_keyword_expression(qb: &mut QueryBuilder<'_, Sqlite>, expression: crate::search_expression::SearchExpression) {
+fn push_keyword_expression(
+    qb: &mut QueryBuilder<'_, Sqlite>,
+    expression: crate::search_expression::SearchExpression,
+) {
     use crate::search_expression::{Field, SearchExpression::*};
     match expression {
         Term(Field::IndexedText, text) => {
@@ -626,13 +635,21 @@ fn push_keyword_expression(qb: &mut QueryBuilder<'_, Sqlite>, expression: crate:
                 Field::To => &["recipient_to"],
                 Field::Cc => &["cc_value"],
                 Field::Subject => &["subject"],
-                Field::Text | Field::IndexedText => &["plain_body", "html_body", "subject", "sender_address",
-                                 "sender_name", "recipient_to", "cc_value"],
+                Field::Text | Field::IndexedText => &[
+                    "plain_body",
+                    "html_body",
+                    "subject",
+                    "sender_address",
+                    "sender_name",
+                    "recipient_to",
+                    "cc_value",
+                ],
             };
             qb.push("(");
             let mut terms = qb.separated(" OR ");
             for column in columns {
-                terms.push(format!("LOWER(COALESCE({column}, '')) LIKE LOWER("))
+                terms
+                    .push(format!("LOWER(COALESCE({column}, '')) LIKE LOWER("))
                     .push_bind_unseparated(literal_search_pattern(&text))
                     .push_unseparated(") ESCAPE '!'");
             }
@@ -896,10 +913,10 @@ pub async fn get_local_mailboxes(
         .await?;
 
         for mailbox in cached_mailboxes {
-            if !mailboxes
-                .iter()
-                .any(|existing| crate::mail_models::mailbox_identity(existing) == crate::mail_models::mailbox_identity(&mailbox))
-            {
+            if !mailboxes.iter().any(|existing| {
+                crate::mail_models::mailbox_identity(existing)
+                    == crate::mail_models::mailbox_identity(&mailbox)
+            }) {
                 mailboxes.push(mailbox);
             }
         }
@@ -962,8 +979,12 @@ pub async fn get_local_mail_list(
 ) -> Result<Response, AppError> {
     let pool = db::get_user_db_pool(&state._db, account_id).await?;
     let mut tx = pool.begin().await?;
-    let revision: i64 = sqlx::query_scalar("SELECT revision FROM mailbox_list_revision WHERE folder = ?")
-        .bind(&q.mailbox).fetch_optional(&mut *tx).await?.unwrap_or(0);
+    let revision: i64 =
+        sqlx::query_scalar("SELECT revision FROM mailbox_list_revision WHERE folder = ?")
+            .bind(&q.mailbox)
+            .fetch_optional(&mut *tx)
+            .await?
+            .unwrap_or(0);
     if q.revision == Some(revision) {
         return Ok(StatusCode::NOT_MODIFIED.into_response());
     }
@@ -1094,7 +1115,8 @@ pub async fn get_local_mail_list(
         "total_count": total.max(0),
         "mails": mails,
         "revision": revision,
-    })).into_response())
+    }))
+    .into_response())
 }
 
 pub async fn sync_mailbox(
@@ -1106,13 +1128,25 @@ pub async fn sync_mailbox(
         "INBOX"
     } else {
         crate::mail_models::mailbox_identity(&q.mailbox)
-    }.to_string();
+    }
+    .to_string();
 
     let sync_lock = state.account_sync_lock(account_id).await;
     let _guard = sync_lock.lock().await;
     ensure_imap_connected(&state._db, &state.imap, account_id).await?;
-    let processed = refresh_mailbox(&state, account_id, &mailbox, q.per_page, q.force_all.unwrap_or(false)).await?;
-    Ok(Json(SyncNowResponse { status: "ok", processed, failed: 0 }))
+    let processed = refresh_mailbox(
+        &state,
+        account_id,
+        &mailbox,
+        q.per_page,
+        q.force_all.unwrap_or(false),
+    )
+    .await?;
+    Ok(Json(SyncNowResponse {
+        status: "ok",
+        processed,
+        failed: 0,
+    }))
 }
 
 // The UID snapshot stays stable even when sequence numbers shift during FETCH.
@@ -1128,35 +1162,54 @@ async fn refresh_mailbox(
         let imap = state.imap.clone();
         let mailbox = mailbox.to_owned();
         move || imap_session::fetch_new_uids_since(&imap, account_id, &mailbox, (0, 0))
-    }).await.map_err(|error| AppError::BadRequest(error.to_string()))?
-        .map_err(AppError::BadRequest)?;
+    })
+    .await
+    .map_err(|error| AppError::BadRequest(error.to_string()))?
+    .map_err(AppError::BadRequest)?;
     record_mailbox_generation(&pool, mailbox, generation).await?;
     upsert_folder_metadata(&pool, mailbox).await?;
 
     let cached: Vec<String> = sqlx::query_scalar(
         "SELECT uid FROM local_mail_cache WHERE folder = ? AND uid_validity = ?",
-    ).bind(mailbox).bind(generation).fetch_all(&pool).await?;
+    )
+    .bind(mailbox)
+    .bind(generation)
+    .fetch_all(&pool)
+    .await?;
     let server_ids: std::collections::HashSet<_> = server_uids.iter().copied().collect();
-    let cached_ids: std::collections::HashSet<_> = cached.iter()
-        .filter_map(|uid| uid.parse::<u32>().ok()).collect();
+    let cached_ids: std::collections::HashSet<_> = cached
+        .iter()
+        .filter_map(|uid| uid.parse::<u32>().ok())
+        .collect();
     let mut tx = pool.begin().await?;
-    for uid in cached.iter().filter(|uid| uid.parse::<u32>().is_ok_and(|uid| !server_ids.contains(&uid))) {
+    for uid in cached.iter().filter(|uid| {
+        uid.parse::<u32>()
+            .is_ok_and(|uid| !server_ids.contains(&uid))
+    }) {
         remove_cached_source(&mut tx, uid, mailbox, Some(generation)).await?;
     }
     tx.commit().await?;
 
-    let fetch_uids: Vec<_> = server_uids.into_iter()
-        .filter(|uid| refresh_flags || !cached_ids.contains(uid)).collect();
+    let fetch_uids: Vec<_> = server_uids
+        .into_iter()
+        .filter(|uid| refresh_flags || !cached_ids.contains(uid))
+        .collect();
     let mut processed = 0;
     for chunk in fetch_uids.chunks(batch_size.clamp(50, 250)) {
         let previews = tokio::task::spawn_blocking({
             let imap = state.imap.clone();
             let mailbox = mailbox.to_owned();
             let uids = chunk.to_vec();
-            move || imap_session::fetch_headers_for_uids(&imap, account_id, &mailbox, &uids, generation)
-        }).await.map_err(|error| AppError::BadRequest(error.to_string()))?;
+            move || {
+                imap_session::fetch_headers_for_uids(&imap, account_id, &mailbox, &uids, generation)
+            }
+        })
+        .await
+        .map_err(|error| AppError::BadRequest(error.to_string()))?;
         if align_previews_to_uids(chunk, &previews).len() != chunk.len() {
-            return Err(AppError::BadRequest("The mailbox changed during refresh. Try again.".into()));
+            return Err(AppError::BadRequest(
+                "The mailbox changed during refresh. Try again.".into(),
+            ));
         }
         for preview in previews {
             cache_mail_preview(&pool, mailbox, &preview).await?;
@@ -1164,7 +1217,9 @@ async fn refresh_mailbox(
         }
     }
     if mailbox == "INBOX" {
-        if let Err(error) = crate::spam_filter::scan_inbox(state, &pool, account_id, generation).await {
+        if let Err(error) =
+            crate::spam_filter::scan_inbox(state, &pool, account_id, generation).await
+        {
             tracing::debug!(account_id, %error, "Automatic spam classification failed");
         }
     }
@@ -1339,11 +1394,16 @@ pub async fn get_local_mail_content(
                 .ok()
                 .flatten()
                 .and_then(|value| serde_json::from_str(&value).ok());
-            let cached_bcc = r.try_get::<Option<String>, _>("bcc_value")
-                .ok().flatten().unwrap_or_default();
+            let cached_bcc = r
+                .try_get::<Option<String>, _>("bcc_value")
+                .ok()
+                .flatten()
+                .unwrap_or_default();
             if let Some(raw) = r.try_get::<Option<Vec<u8>>, _>("raw_rfc822").ok().flatten() {
-                let content = if draft_send_options.is_some() || is_drafts_mailbox_name(&q.mailbox) {
-                    let mut content = imap_session::parse_mail_content_with_attachment_data(uid, &raw);
+                let content = if draft_send_options.is_some() || is_drafts_mailbox_name(&q.mailbox)
+                {
+                    let mut content =
+                        imap_session::parse_mail_content_with_attachment_data(uid, &raw);
                     if content.bcc.is_empty() {
                         content.bcc = cached_bcc;
                     }
@@ -1477,7 +1537,8 @@ pub(crate) fn rewrite_inline_attachment_urls(
     mailbox: &str,
     generation: Option<u32>,
 ) -> String {
-    let attachments = build_inline_cid_attachment_map(content_path, mailbox, generation, &content.attachments);
+    let attachments =
+        build_inline_cid_attachment_map(content_path, mailbox, generation, &content.attachments);
     rewrite_html_inline_image_srcs(&content.html_body, &attachments)
 }
 
@@ -1530,7 +1591,12 @@ pub async fn prefetch_local_inline_assets(
         .as_deref()
         .map(|raw_bytes| {
             let content = imap_session::parse_mail_content(uid.clone(), raw_bytes);
-            build_inline_cid_attachment_map(&format!("/api/offline/{account_id}/local-content/{uid}"), &q.mailbox, generation, &content.attachments)
+            build_inline_cid_attachment_map(
+                &format!("/api/offline/{account_id}/local-content/{uid}"),
+                &q.mailbox,
+                generation,
+                &content.attachments,
+            )
         })
         .unwrap_or_default();
     let rewritten = rewrite_html_inline_image_srcs(&html, &cid_to_attachment);
@@ -1765,8 +1831,13 @@ pub async fn get_local_reply_seed(
     let mut raw = cached_raw;
     if raw.is_none() {
         let _ = ensure_imap_connected(&state._db, &state.imap, account_id).await;
-        raw = imap_session::fetch_mail_raw_in_mailbox(&state.imap, account_id, &q.mailbox, &uid, q.uid_validity);
-
+        raw = imap_session::fetch_mail_raw_in_mailbox(
+            &state.imap,
+            account_id,
+            &q.mailbox,
+            &uid,
+            q.uid_validity,
+        );
     }
 
     let Some(raw_bytes) = raw else {
@@ -1974,7 +2045,9 @@ pub async fn put_mail_sync_settings(
     Json(settings): Json<MailSyncSettings>,
 ) -> Result<StatusCode, AppError> {
     if settings.interval_minutes > 60 {
-        return Err(AppError::BadRequest("The sync interval must be between 0 and 60 minutes.".into()));
+        return Err(AppError::BadRequest(
+            "The sync interval must be between 0 and 60 minutes.".into(),
+        ));
     }
     state._db.set_mail_sync_minutes(settings.interval_minutes);
     Ok(StatusCode::NO_CONTENT)
@@ -1997,9 +2070,10 @@ pub async fn get_offline_status(
     let retryable_failures: i64 = sqlx::query_scalar(
         "SELECT COUNT(*) FROM offline_sync_queue WHERE status IN ('failed', 'dead') AND manual_retry = 1",
     ).fetch_one(&pool).await?;
-    let stopped_actions: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*) FROM offline_sync_queue WHERE status = 'dead'",
-    ).fetch_one(&pool).await?;
+    let stopped_actions: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM offline_sync_queue WHERE status = 'dead'")
+            .fetch_one(&pool)
+            .await?;
 
     let status_row = sqlx::query(
         "SELECT sync_status, last_sync_time, smtp_host FROM accounts WHERE account_id = ?",
@@ -2124,7 +2198,9 @@ pub async fn cancel_scheduled_send(
     .execute(&mut *tx)
     .await?;
     if result.rows_affected() == 0 {
-        return Err(AppError::BadRequest("This scheduled message can no longer be cancelled.".into()));
+        return Err(AppError::BadRequest(
+            "This scheduled message can no longer be cancelled.".into(),
+        ));
     }
     sqlx::query("DELETE FROM outbox_mails WHERE id = ?")
         .bind(outbox_id)
@@ -2145,7 +2221,9 @@ pub async fn retry_offline_actions(
         "UPDATE offline_sync_queue SET status = 'pending', attempt_count = 0, next_retry_at = NULL,
          last_error = NULL, updated_at = CURRENT_TIMESTAMP
          WHERE status IN ('failed', 'dead') AND manual_retry = 1",
-    ).execute(&pool).await?;
+    )
+    .execute(&pool)
+    .await?;
     Ok(Json(json!({ "retried": result.rows_affected() })))
 }
 
@@ -2160,20 +2238,33 @@ async fn queue_bulk_forward(
     pool: &SqlitePool,
     mut payload: serde_json::Value,
 ) -> Result<OfflineActionResponse, AppError> {
-    let targets = payload.as_object_mut().and_then(|object| object.remove("targets"))
+    let targets = payload
+        .as_object_mut()
+        .and_then(|object| object.remove("targets"))
         .ok_or_else(|| AppError::BadRequest("Forward targets are required.".into()))?;
-    let targets: Vec<BulkForwardTarget> = serde_json::from_value(targets)
-        .map_err(|_| AppError::BadRequest("Invalid forward targets. Refresh the source mailbox.".into()))?;
+    let targets: Vec<BulkForwardTarget> = serde_json::from_value(targets).map_err(|_| {
+        AppError::BadRequest("Invalid forward targets. Refresh the source mailbox.".into())
+    })?;
     if !(2..=50).contains(&targets.len()) {
-        return Err(AppError::BadRequest("Select between 2 and 50 messages.".into()));
+        return Err(AppError::BadRequest(
+            "Select between 2 and 50 messages.".into(),
+        ));
     }
     let mut identities = std::collections::HashSet::new();
     for target in &targets {
         let valid_uid = target.uid.parse::<u32>().is_ok_and(|uid| uid > 0);
-        if !valid_uid || target.mailbox.trim().is_empty() || target.uid_validity == 0
-            || !identities.insert((&target.uid, crate::mail_models::mailbox_identity(&target.mailbox), target.uid_validity))
+        if !valid_uid
+            || target.mailbox.trim().is_empty()
+            || target.uid_validity == 0
+            || !identities.insert((
+                &target.uid,
+                crate::mail_models::mailbox_identity(&target.mailbox),
+                target.uid_validity,
+            ))
         {
-            return Err(AppError::BadRequest("Invalid or duplicate forward target.".into()));
+            return Err(AppError::BadRequest(
+                "Invalid or duplicate forward target.".into(),
+            ));
         }
     }
 
@@ -2211,7 +2302,9 @@ pub async fn post_offline_action(
     validate_offline_action_type(&payload.action_type)?;
     let pool = db::get_user_db_pool(&state._db, account_id).await?;
     if payload.action_type == "forward_many" {
-        return Ok(Json(queue_bulk_forward(&pool, payload.payload.unwrap_or_default()).await?));
+        return Ok(Json(
+            queue_bulk_forward(&pool, payload.payload.unwrap_or_default()).await?,
+        ));
     }
     let payload_json = payload
         .payload
@@ -2221,14 +2314,21 @@ pub async fn post_offline_action(
     let payload_value = payload.payload.clone().unwrap_or_else(|| json!({}));
 
     if payload.action_type == "save_draft" {
-        let send_options: DraftSendOptions = payload_value.get("draft_send_options")
+        let send_options: DraftSendOptions = payload_value
+            .get("draft_send_options")
             .cloned()
             .map(serde_json::from_value)
             .transpose()
             .map_err(|_| AppError::BadRequest("Invalid draft send options.".into()))?
             .unwrap_or_default();
-        if send_options.scheduled_send_at.as_deref().is_some_and(|value| DateTime::parse_from_rfc3339(value).is_err()) {
-            return Err(AppError::BadRequest("Invalid scheduled sending time.".into()));
+        if send_options
+            .scheduled_send_at
+            .as_deref()
+            .is_some_and(|value| DateTime::parse_from_rfc3339(value).is_err())
+        {
+            return Err(AppError::BadRequest(
+                "Invalid scheduled sending time.".into(),
+            ));
         }
         let sync_lock = state.account_sync_lock(account_id).await;
         let _guard = sync_lock.lock().await;
@@ -2251,8 +2351,10 @@ pub async fn post_offline_action(
             }
             imap_session::create_mailbox(&imap, account_id, "Drafts")?;
             Ok::<_, String>("Drafts".to_string())
-        }).await.map_err(|e| AppError::BadRequest(e.to_string()))?
-            .map_err(AppError::BadRequest)?;
+        })
+        .await
+        .map_err(|e| AppError::BadRequest(e.to_string()))?
+        .map_err(AppError::BadRequest)?;
 
         let existing_draft_id = payload_value
             .get("draft_id")
@@ -2291,10 +2393,15 @@ pub async fn post_offline_action(
             .to_string();
         let attachments = parse_send_attachments(&payload_value);
         use sha2::{Digest, Sha256};
-        let tracking_key = format!("draft-{}", hex::encode(Sha256::digest(payload_json.as_bytes())));
-        let previous_attempt: Option<String> = sqlx::query_scalar(
-            "SELECT folder FROM remote_draft_writes WHERE tracking_key = ?",
-        ).bind(&tracking_key).fetch_optional(&pool).await?;
+        let tracking_key = format!(
+            "draft-{}",
+            hex::encode(Sha256::digest(payload_json.as_bytes()))
+        );
+        let previous_attempt: Option<String> =
+            sqlx::query_scalar("SELECT folder FROM remote_draft_writes WHERE tracking_key = ?")
+                .bind(&tracking_key)
+                .fetch_optional(&pool)
+                .await?;
         let append_new = previous_attempt.is_none();
         let drafts_mailbox = previous_attempt.unwrap_or(drafts_mailbox);
         let raw_rfc822 = build_rfc822_draft(OutgoingMessage {
@@ -2312,21 +2419,35 @@ pub async fn post_offline_action(
         .map_err(AppError::BadRequest)?;
         if append_new {
             sqlx::query("INSERT INTO remote_draft_writes(tracking_key, folder) VALUES (?, ?)")
-                .bind(&tracking_key).bind(&drafts_mailbox).execute(&pool).await?;
+                .bind(&tracking_key)
+                .bind(&drafts_mailbox)
+                .execute(&pool)
+                .await?;
         }
         let imap = state.imap.clone();
         let folder = drafts_mailbox.clone();
         let key = tracking_key.clone();
         let result = tokio::task::spawn_blocking(move || {
-            let result = imap_session::append_draft(&imap, account_id, &folder, &raw_rfc822, &key, append_new);
+            let result = imap_session::append_draft(
+                &imap,
+                account_id,
+                &folder,
+                &raw_rfc822,
+                &key,
+                append_new,
+            );
             result.map(|identity| (identity, raw_rfc822))
-        }).await.map_err(|e| AppError::BadRequest(e.to_string()))?;
+        })
+        .await
+        .map_err(|e| AppError::BadRequest(e.to_string()))?;
         let ((draft_uid, generation), raw_rfc822) = match result {
             Ok(result) => result,
             Err(error) => {
                 if !error.may_exist {
                     sqlx::query("DELETE FROM remote_draft_writes WHERE tracking_key = ?")
-                        .bind(&tracking_key).execute(&pool).await?;
+                        .bind(&tracking_key)
+                        .execute(&pool)
+                        .await?;
                 }
                 return Err(AppError::BadRequest(error.message));
             }
@@ -2356,18 +2477,34 @@ pub async fn post_offline_action(
                 let uid = previous_draft_id.clone();
                 let removed = tokio::task::spawn_blocking(move || {
                     imap_session::apply_queued_mail_action(
-                        &imap, account_id, &folder, &uid, Some(generation), imap_session::QueuedMailAction::Delete,
-                    ).is_ok()
-                }).await.unwrap_or(false);
+                        &imap,
+                        account_id,
+                        &folder,
+                        &uid,
+                        Some(generation),
+                        imap_session::QueuedMailAction::Delete,
+                    )
+                    .is_ok()
+                })
+                .await
+                .unwrap_or(false);
                 if removed {
                     let mut connection = pool.acquire().await?;
-                    remove_cached_source(&mut connection, &previous_draft_id, &drafts_mailbox, Some(generation)).await?;
+                    remove_cached_source(
+                        &mut connection,
+                        &previous_draft_id,
+                        &drafts_mailbox,
+                        Some(generation),
+                    )
+                    .await?;
                 }
             }
         }
 
         sqlx::query("DELETE FROM remote_draft_writes WHERE tracking_key = ?")
-            .bind(&tracking_key).execute(&pool).await?;
+            .bind(&tracking_key)
+            .execute(&pool)
+            .await?;
 
         return Ok(Json(OfflineActionResponse {
             status: "saved",
@@ -2467,14 +2604,21 @@ pub async fn post_offline_action(
 
     let answered = parse_post_send_mark_answered(&payload_value);
     let (uid, folder) = if payload.action_type == "send" {
-        answered.as_ref().map(|(uid, folder)| (Some(uid.as_str()), Some(folder.as_str())))
+        answered
+            .as_ref()
+            .map(|(uid, folder)| (Some(uid.as_str()), Some(folder.as_str())))
             .unwrap_or((None, None))
     } else {
-        (payload.target_uid.as_deref(), payload.target_folder.as_deref())
+        (
+            payload.target_uid.as_deref(),
+            payload.target_folder.as_deref(),
+        )
     };
     let scheduled_send_at = match payload_value.get("scheduled_send_at") {
         Some(value) if payload.action_type == "send" => {
-            let date = value.as_str().and_then(|value| DateTime::parse_from_rfc3339(value).ok())
+            let date = value
+                .as_str()
+                .and_then(|value| DateTime::parse_from_rfc3339(value).ok())
                 .ok_or_else(|| AppError::BadRequest("Invalid scheduled sending time.".into()))?
                 .with_timezone(&Utc);
             if date <= Utc::now() {
@@ -2485,7 +2629,9 @@ pub async fn post_offline_action(
         _ => None,
     };
     let uid_validity = payload.uid_validity;
-    if requires_queued_uid(&payload.action_type) && uid_validity.filter(|value| *value > 0).is_none() {
+    if requires_queued_uid(&payload.action_type)
+        && uid_validity.filter(|value| *value > 0).is_none()
+    {
         return Err(AppError::BadRequest(
             "Message UIDVALIDITY is unavailable. Refresh the folder and repeat the action.".into(),
         ));
@@ -2572,7 +2718,9 @@ async fn sync_now_impl(
     state: &Arc<MailAppState>,
     account_id: i64,
 ) -> Result<(usize, usize), AppError> {
-    let imap_ready = ensure_imap_connected(&state._db, &state.imap, account_id).await.is_ok();
+    let imap_ready = ensure_imap_connected(&state._db, &state.imap, account_id)
+        .await
+        .is_ok();
     let result = process_queue_once(state, account_id, 200, imap_ready).await;
     set_transfer_sending(&state._db, account_id, None).await;
     let (processed, failed) = result?;
@@ -2650,7 +2798,18 @@ async fn discard_superseded_mail_actions(pool: &SqlitePool) -> Result<(), sqlx::
 }
 
 fn requires_queued_uid(action: &str) -> bool {
-    matches!(action, "mark_read" | "mark_unread" | "star" | "unstar" | "delete" | "move" | "label_add" | "label_remove" | "forward")
+    matches!(
+        action,
+        "mark_read"
+            | "mark_unread"
+            | "star"
+            | "unstar"
+            | "delete"
+            | "move"
+            | "label_add"
+            | "label_remove"
+            | "forward"
+    )
 }
 
 async fn process_queue_once(
@@ -2750,43 +2909,78 @@ async fn process_queue_once(
             let uid = target_uid.clone();
             async move {
                 tokio::task::spawn_blocking(move || {
-                    imap_session::apply_queued_mail_action(&imap, account_id, &folder, &uid, uid_validity, action)
+                    imap_session::apply_queued_mail_action(
+                        &imap,
+                        account_id,
+                        &folder,
+                        &uid,
+                        uid_validity,
+                        action,
+                    )
                 })
                 .await
-                .unwrap_or_else(|error| Err(imap_session::QueuedMailError {
-                    message: error.to_string(),
-                    retryable: false,
-                }))
+                .unwrap_or_else(|error| {
+                    Err(imap_session::QueuedMailError {
+                        message: error.to_string(),
+                        retryable: false,
+                    })
+                })
             }
         };
         let mut classify_imap_error = |error: imap_session::QueuedMailError| {
             remote_outcome_uncertain = !error.retryable;
             error.message
         };
-        let result = if requires_queued_uid(&action_type) && uid_validity.filter(|value| *value > 0).is_none() {
+        let result = if requires_queued_uid(&action_type)
+            && uid_validity.filter(|value| *value > 0).is_none()
+        {
             remote_outcome_uncertain = true;
-            Err("Queued message has no UIDVALIDITY. Refresh the folder and repeat the action.".into())
+            Err(
+                "Queued message has no UIDVALIDITY. Refresh the folder and repeat the action."
+                    .into(),
+            )
         } else if is_removed_flag_action(action_type.as_str()) {
             Ok(())
         } else {
             match action_type.as_str() {
-                "mark_read" => apply(QueuedMailAction::Seen(true)).await.map_err(&mut classify_imap_error),
-                "mark_unread" => apply(QueuedMailAction::Seen(false)).await.map_err(&mut classify_imap_error),
+                "mark_read" => apply(QueuedMailAction::Seen(true))
+                    .await
+                    .map_err(&mut classify_imap_error),
+                "mark_unread" => apply(QueuedMailAction::Seen(false))
+                    .await
+                    .map_err(&mut classify_imap_error),
                 "star" | "unstar" => apply(QueuedMailAction::Flagged(action_type == "star"))
-                    .await.map_err(&mut classify_imap_error),
-                "delete" => apply(QueuedMailAction::Delete).await.map_err(&mut classify_imap_error),
+                    .await
+                    .map_err(&mut classify_imap_error),
+                "delete" => apply(QueuedMailAction::Delete)
+                    .await
+                    .map_err(&mut classify_imap_error),
                 "move" => {
-                    let destination = parsed.get("destination").and_then(|value| value.as_str())
+                    let destination = parsed
+                        .get("destination")
+                        .and_then(|value| value.as_str())
                         .unwrap_or(&target_folder);
-                    if crate::mail_models::mailbox_identity(destination) == crate::mail_models::mailbox_identity(&target_folder) {
+                    if crate::mail_models::mailbox_identity(destination)
+                        == crate::mail_models::mailbox_identity(&target_folder)
+                    {
                         Ok(())
                     } else {
-                        apply(QueuedMailAction::Move(destination.to_owned())).await.map_err(&mut classify_imap_error)
+                        apply(QueuedMailAction::Move(destination.to_owned()))
+                            .await
+                            .map_err(&mut classify_imap_error)
                     }
                 }
                 "label_add" | "label_remove" => {
-                    let label = parsed.get("label").and_then(|value| value.as_str()).unwrap_or_default();
-                    apply(QueuedMailAction::Label(label.to_owned(), action_type == "label_add")).await.map_err(&mut classify_imap_error)
+                    let label = parsed
+                        .get("label")
+                        .and_then(|value| value.as_str())
+                        .unwrap_or_default();
+                    apply(QueuedMailAction::Label(
+                        label.to_owned(),
+                        action_type == "label_add",
+                    ))
+                    .await
+                    .map_err(&mut classify_imap_error)
                 }
                 "send" => {
                     let account_row = sqlx::query(
@@ -2883,11 +3077,18 @@ async fn process_queue_once(
                             let attachments = parse_send_attachments(&parsed);
 
                             let mut headers = parse_payload_headers(&parsed);
-                            if parsed.get("request_read_receipt").and_then(|value| value.as_bool()) == Some(true)
-                                && !from.is_empty() && !from.contains(['\r', '\n'])
+                            if parsed
+                                .get("request_read_receipt")
+                                .and_then(|value| value.as_bool())
+                                == Some(true)
+                                && !from.is_empty()
+                                && !from.contains(['\r', '\n'])
                             {
-                                headers.retain(|(name, _)| !name.eq_ignore_ascii_case("Disposition-Notification-To"));
-                                headers.push(("Disposition-Notification-To".into(), from.to_owned()));
+                                headers.retain(|(name, _)| {
+                                    !name.eq_ignore_ascii_case("Disposition-Notification-To")
+                                });
+                                headers
+                                    .push(("Disposition-Notification-To".into(), from.to_owned()));
                             }
                             let provider_type = row
                                 .try_get::<Option<String>, _>("provider_type")
@@ -2925,7 +3126,10 @@ async fn process_queue_once(
                                             attachments: &attachments,
                                             raw_headers: &headers,
                                         },
-                                        parsed.get("request_delivery_receipt").and_then(|value| value.as_bool()) == Some(true),
+                                        parsed
+                                            .get("request_delivery_receipt")
+                                            .and_then(|value| value.as_bool())
+                                            == Some(true),
                                     )
                                     .await
                                     {
@@ -2940,8 +3144,12 @@ async fn process_queue_once(
                                                 )
                                                 .await;
                                                 let _ = imap_session::apply_queued_mail_action(
-                                                    &state.imap, account_id, &mailbox, &uid,
-                                                    uid_validity, QueuedMailAction::Answered,
+                                                    &state.imap,
+                                                    account_id,
+                                                    &mailbox,
+                                                    &uid,
+                                                    uid_validity,
+                                                    QueuedMailAction::Answered,
                                                 );
                                             }
                                             Ok(())
@@ -3024,7 +3232,9 @@ async fn process_queue_once(
                                         .to_string();
                                     let extra_attachments = parse_send_attachments(&parsed);
 
-                                    let _ = ensure_imap_connected(&state._db, &state.imap, account_id).await;
+                                    let _ =
+                                        ensure_imap_connected(&state._db, &state.imap, account_id)
+                                            .await;
                                     let cached_raw = sqlx::query_scalar::<_, Option<Vec<u8>>>(
                                         "SELECT raw_rfc822 FROM local_mail_cache WHERE uid = ? AND folder = ? AND uid_validity = ?",
                                     )
@@ -3035,7 +3245,12 @@ async fn process_queue_once(
                                     .await?
                                     .flatten();
                                     let raw = imap_session::fetch_queued_mail_raw(
-                                        &state.imap, account_id, &target_folder, &target_uid, uid_validity, cached_raw,
+                                        &state.imap,
+                                        account_id,
+                                        &target_folder,
+                                        &target_uid,
+                                        uid_validity,
+                                        cached_raw,
                                     );
                                     if let Err(error) = &raw {
                                         remote_outcome_uncertain = !error.retryable;
@@ -3191,7 +3406,8 @@ async fn process_queue_once(
                                                 )
                                                 .await
                                                 .map_err(|err| {
-                                                    remote_outcome_uncertain = err.delivery_uncertain;
+                                                    remote_outcome_uncertain =
+                                                        err.delivery_uncertain;
                                                     err.message
                                                 })
                                             }
@@ -3205,15 +3421,23 @@ async fn process_queue_once(
                                             )
                                             .await;
                                             let _ = imap_session::apply_queued_mail_action(
-                                                &state.imap, account_id, &target_folder, &target_uid,
-                                                uid_validity, QueuedMailAction::Forwarded,
+                                                &state.imap,
+                                                account_id,
+                                                &target_folder,
+                                                &target_uid,
+                                                uid_validity,
+                                                QueuedMailAction::Forwarded,
                                             );
                                         }
 
                                         result
                                     } else {
-                                        Err(raw.err().map(|error| error.message)
-                                            .unwrap_or_else(|| "Original message is unavailable for forwarding.".into()))
+                                        Err(raw.err().map(|error| error.message).unwrap_or_else(
+                                            || {
+                                                "Original message is unavailable for forwarding."
+                                                    .into()
+                                            },
+                                        ))
                                     }
                                 }
                             }
@@ -3504,8 +3728,10 @@ async fn process_queue_once(
 
         if result.is_err() && !remote_outcome_uncertain && requires_queued_uid(&action_type) {
             let imap = state.imap.clone();
-            imap_available = tokio::task::spawn_blocking(move || imap_session::is_connected(&imap, account_id))
-                .await.unwrap_or(false);
+            imap_available =
+                tokio::task::spawn_blocking(move || imap_session::is_connected(&imap, account_id))
+                    .await
+                    .unwrap_or(false);
             if !imap_available {
                 // Leave retry attempts untouched. A later sync will reconnect
                 // before picking up this action again.
@@ -3528,12 +3754,16 @@ async fn process_queue_once(
                 let mut tx = pool.begin().await?;
                 if action_type == "delete"
                     || (action_type == "move"
-                        && parsed.get("destination").and_then(|value| value.as_str())
-                            .is_some_and(|destination|
+                        && parsed
+                            .get("destination")
+                            .and_then(|value| value.as_str())
+                            .is_some_and(|destination| {
                                 crate::mail_models::mailbox_identity(destination)
-                                    != crate::mail_models::mailbox_identity(&target_folder)))
+                                    != crate::mail_models::mailbox_identity(&target_folder)
+                            }))
                 {
-                    remove_cached_source(&mut tx, &target_uid, &target_folder, uid_validity).await?;
+                    remove_cached_source(&mut tx, &target_uid, &target_folder, uid_validity)
+                        .await?;
                 }
                 sqlx::query(
                     r#"
@@ -3686,8 +3916,11 @@ pub(crate) async fn run_mail_workers(state: Arc<MailAppState>) {
     loop {
         timer.tick().await;
         let accounts = match state._db.ready_or_none().await {
-            Some(db) => sqlx::query_scalar::<_, i64>("SELECT account_id FROM accounts")
-                .fetch_all(&db.general_pool).await,
+            Some(db) => {
+                sqlx::query_scalar::<_, i64>("SELECT account_id FROM accounts")
+                    .fetch_all(&db.general_pool)
+                    .await
+            }
             None => Ok(Vec::new()),
         };
         let Ok(accounts) = accounts else { continue };
@@ -3700,13 +3933,18 @@ pub(crate) async fn run_mail_workers(state: Arc<MailAppState>) {
             !worker.is_finished()
         });
         for id in active {
-            workers.entry(id).or_insert_with(|| tokio::spawn(run_account_worker(state.clone(), id)));
+            workers
+                .entry(id)
+                .or_insert_with(|| tokio::spawn(run_account_worker(state.clone(), id)));
         }
     }
 }
 
 async fn run_account_worker(state: Arc<MailAppState>, account_id: i64) {
-    use std::{collections::{HashMap, HashSet}, time::Duration};
+    use std::{
+        collections::{HashMap, HashSet},
+        time::Duration,
+    };
     let mut watchers = tokio::task::JoinSet::new();
     let mut active_watches = HashSet::new();
     let mut folders = Vec::new();
@@ -3725,9 +3963,13 @@ async fn run_account_worker(state: Arc<MailAppState>, account_id: i64) {
                 active_watches.remove(&mailbox);
             }
         }
-        let Ok(pool) = db::get_user_db_pool(&state._db, account_id).await else { continue };
+        let Ok(pool) = db::get_user_db_pool(&state._db, account_id).await else {
+            continue;
+        };
         let sync_lock = state.account_sync_lock(account_id).await;
-        let Ok(_guard) = sync_lock.try_lock() else { continue };
+        let Ok(_guard) = sync_lock.try_lock() else {
+            continue;
+        };
         let due: (bool, bool) = sqlx::query_as(
             "SELECT COALESCE(MAX(action_type = 'send'), 0), COALESCE(MAX(action_type != 'send'), 0)
              FROM offline_sync_queue WHERE status = 'processing' OR
@@ -3753,10 +3995,16 @@ async fn run_account_worker(state: Arc<MailAppState>, account_id: i64) {
             poll_cursor = 0;
             watch_cursor = 0;
         }
-        let discover = sync_minutes > 0 && cycle % 12 == 0;
-        cycle = if sync_minutes == 0 { 0 } else { cycle.wrapping_add(1) };
+        let discover = sync_minutes > 0 && cycle.is_multiple_of(12);
+        cycle = if sync_minutes == 0 {
+            0
+        } else {
+            cycle.wrapping_add(1)
+        };
         if (due.1 || discover || !folders.is_empty())
-            && ensure_imap_connected(&state._db, &state.imap, account_id).await.is_ok()
+            && ensure_imap_connected(&state._db, &state.imap, account_id)
+                .await
+                .is_ok()
         {
             if due.1 {
                 let result = process_queue_once(&state, account_id, 100, true).await;
@@ -3767,11 +4015,16 @@ async fn run_account_worker(state: Arc<MailAppState>, account_id: i64) {
             }
             if discover {
                 let imap = state.imap.clone();
-                if let Ok(entries) = tokio::task::spawn_blocking(move ||
-                    imap_session::list_mailboxes_detailed(&imap, account_id)).await
+                if let Ok(entries) = tokio::task::spawn_blocking(move || {
+                    imap_session::list_mailboxes_detailed(&imap, account_id)
+                })
+                .await
                 {
-                    let mut next: Vec<_> = entries.into_iter().filter(|entry| entry.selectable)
-                        .map(|entry| crate::mail_models::mailbox_identity(&entry.name).to_owned()).collect();
+                    let mut next: Vec<_> = entries
+                        .into_iter()
+                        .filter(|entry| entry.selectable)
+                        .map(|entry| crate::mail_models::mailbox_identity(&entry.name).to_owned())
+                        .collect();
                     next.sort_by_key(|mailbox| (mailbox != "INBOX", mailbox.clone()));
                     next.dedup();
                     if !next.is_empty() && folders != next {
@@ -3794,7 +4047,11 @@ async fn run_account_worker(state: Arc<MailAppState>, account_id: i64) {
             let active_count = watchers.len();
             let mut start_watch = |mailbox: &String| {
                 if !active_watches.contains(mailbox)
-                    && watch_attempts.get(mailbox).map_or(true, |attempt: &std::time::Instant| attempt.elapsed() >= Duration::from_secs(120))
+                    && watch_attempts
+                        .get(mailbox)
+                        .is_none_or(|attempt: &std::time::Instant| {
+                            attempt.elapsed() >= Duration::from_secs(120)
+                        })
                 {
                     active_watches.insert(mailbox.clone());
                     watch_attempts.insert(mailbox.clone(), std::time::Instant::now());
@@ -3814,24 +4071,35 @@ async fn run_account_worker(state: Arc<MailAppState>, account_id: i64) {
                 free_slots = free_slots.saturating_sub(1);
             }
             for _ in 0..other_folders.len() {
-                if free_slots == 0 { break; }
+                if free_slots == 0 {
+                    break;
+                }
                 let mailbox = &other_folders[watch_cursor % other_folders.len()];
                 watch_cursor = watch_cursor.wrapping_add(1);
-                if start_watch(mailbox) { free_slots -= 1; }
+                if start_watch(mailbox) {
+                    free_slots -= 1;
+                }
             }
             // Poll even when a provider disables IDLE or limits connections.
             if !folders.is_empty() {
                 let interval = Duration::from_secs(u64::from(sync_minutes) * 60);
                 let mailbox = &folders[poll_cursor % folders.len()];
                 poll_cursor = poll_cursor.wrapping_add(1);
-                if last_refresh.get(mailbox).map_or(true, |last: &std::time::Instant| last.elapsed() >= interval) {
-                    if let Err(error) = refresh_mailbox(&state, account_id, mailbox, 250, false).await {
+                if last_refresh
+                    .get(mailbox)
+                    .is_none_or(|last: &std::time::Instant| last.elapsed() >= interval)
+                {
+                    if let Err(error) =
+                        refresh_mailbox(&state, account_id, mailbox, 250, false).await
+                    {
                         tracing::debug!(account_id, %mailbox, %error, "Background mailbox poll failed");
                     }
                     last_refresh.insert(mailbox.clone(), std::time::Instant::now());
                 }
-                if last_cache_sync.map_or(true, |last| last.elapsed() >= interval) {
-                    if let Err(error) = sync_cached_mailboxes(&state._db, &state.imap, account_id).await {
+                if last_cache_sync.is_none_or(|last| last.elapsed() >= interval) {
+                    if let Err(error) =
+                        sync_cached_mailboxes(&state._db, &state.imap, account_id).await
+                    {
                         tracing::debug!(account_id, %error, "Background offline cache sync failed");
                     }
                     set_transfer_receiving(&state._db, account_id, None).await;
@@ -3845,7 +4113,10 @@ async fn run_account_worker(state: Arc<MailAppState>, account_id: i64) {
 async fn watch_mailbox(state: &Arc<MailAppState>, account_id: i64, mailbox: &str, rotate: bool) {
     // IDLE owns the socket while waiting. Keep it off the command connection.
     let watcher = Arc::new(ImapState::new());
-    if ensure_imap_connected(&state._db, &watcher, account_id).await.is_err() {
+    if ensure_imap_connected(&state._db, &watcher, account_id)
+        .await
+        .is_err()
+    {
         return;
     }
     let started = std::time::Instant::now();
@@ -3854,7 +4125,8 @@ async fn watch_mailbox(state: &Arc<MailAppState>, account_id: i64, mailbox: &str
             let watcher = watcher.clone();
             let mailbox = mailbox.to_owned();
             move || imap_session::wait_for_mailbox_change(&watcher, account_id, &mailbox)
-        }).await;
+        })
+        .await;
         match result {
             Ok(Ok(Some(false))) => (),
             Ok(Ok(Some(true))) => {
@@ -3863,8 +4135,12 @@ async fn watch_mailbox(state: &Arc<MailAppState>, account_id: i64, mailbox: &str
                 if state._db.mail_sync_minutes() == 0 {
                     break;
                 }
-                if ensure_imap_connected(&state._db, &state.imap, account_id).await.is_err()
-                    || refresh_mailbox(state, account_id, mailbox, 250, true).await.is_err()
+                if ensure_imap_connected(&state._db, &state.imap, account_id)
+                    .await
+                    .is_err()
+                    || refresh_mailbox(state, account_id, mailbox, 250, true)
+                        .await
+                        .is_err()
                 {
                     break;
                 }
@@ -3883,8 +4159,9 @@ async fn ensure_imap_connected(
 ) -> Result<(), AppError> {
     let current = imap_state.clone();
     if tokio::task::spawn_blocking(move || imap_session::is_connected(&current, account_id))
-        .await.map_err(|e| AppError::BadRequest(e.to_string()))? {
-
+        .await
+        .map_err(|e| AppError::BadRequest(e.to_string()))?
+    {
         return Ok(());
     }
 
@@ -3893,7 +4170,9 @@ async fn ensure_imap_connected(
     };
 
     if settings.email.is_empty() || settings.imap_host.is_empty() {
-        return Err(AppError::BadRequest("IMAP server settings are missing".into()));
+        return Err(AppError::BadRequest(
+            "IMAP server settings are missing".into(),
+        ));
     }
 
     let is_gmail = settings.is_gmail();
@@ -4049,7 +4328,11 @@ async fn initial_sync_global_by_count(
                 continue;
             }
 
-            let imap_session::MailboxPage { generation, total, previews } = tokio::task::spawn_blocking({
+            let imap_session::MailboxPage {
+                generation,
+                total,
+                previews,
+            } = tokio::task::spawn_blocking({
                 let imap_state = imap_state.clone();
                 let mailbox = mailbox.clone();
                 move || {
@@ -4099,7 +4382,10 @@ async fn initial_sync_global_by_count(
     let mut uids_by_mailbox: std::collections::HashMap<(String, u32), Vec<u32>> =
         std::collections::HashMap::new();
     for c in candidates {
-        uids_by_mailbox.entry((c.mailbox, c.generation)).or_default().push(c.uid);
+        uids_by_mailbox
+            .entry((c.mailbox, c.generation))
+            .or_default()
+            .push(c.uid);
     }
 
     for ((mailbox, generation), mut uids) in uids_by_mailbox {
@@ -4181,15 +4467,20 @@ async fn sync_specific_uids(
 
         let aligned = align_previews_to_uids(&chunk_uids, &mails);
         if aligned.len() != chunk_uids.len()
-            || aligned.iter().any(|(_, mail)| mail.uid_validity != Some(generation))
+            || aligned
+                .iter()
+                .any(|(_, mail)| mail.uid_validity != Some(generation))
         {
-            return Err(AppError::BadRequest("Incomplete IMAP headers during initial sync".into()));
+            return Err(AppError::BadRequest(
+                "Incomplete IMAP headers during initial sync".into(),
+            ));
         }
         for (uid, mut mail) in aligned {
             let mut is_blocked = false;
             for rule in &blocked_rules {
                 if !mail.address.trim().eq_ignore_ascii_case(rule.sender.trim())
-                    || (rule.action_type == "move" && rule.target_folder.as_deref() == Some(mailbox))
+                    || (rule.action_type == "move"
+                        && rule.target_folder.as_deref() == Some(mailbox))
                 {
                     continue;
                 }
@@ -4329,10 +4620,14 @@ async fn load_sync_rules_and_policy(
 }
 
 fn mailbox_is_selected(mailbox: &str, includes: &[String], excludes: &[String]) -> bool {
-    let included = includes
+    let included = includes.iter().any(|path| {
+        path == "*"
+            || mailbox == crate::mail_models::mailbox_identity(path)
+            || mailbox.starts_with(&format!("{path}/"))
+    });
+    let excluded = excludes
         .iter()
-        .any(|path| path == "*" || mailbox == crate::mail_models::mailbox_identity(path) || mailbox.starts_with(&format!("{path}/")));
-    let excluded = excludes.iter().any(|path| mailbox == crate::mail_models::mailbox_identity(path));
+        .any(|path| mailbox == crate::mail_models::mailbox_identity(path));
     included && !excluded
 }
 
@@ -4498,11 +4793,11 @@ pub(crate) async fn record_mailbox_generation(
              WHERE (folder = ? OR (? = 'INBOX' AND folder = 'INBOX' COLLATE NOCASE))
                AND uid_validity > 0 AND uid_validity != ?",
         )
-            .bind(mailbox)
-            .bind(mailbox)
-            .bind(generation)
-            .execute(&mut *tx)
-            .await?;
+        .bind(mailbox)
+        .bind(mailbox)
+        .bind(generation)
+        .execute(&mut *tx)
+        .await?;
     }
     tx.commit().await?;
     Ok(())
@@ -4559,7 +4854,11 @@ async fn sync_single_mailbox(
     .map_err(AppError::BadRequest)?;
     record_mailbox_generation(pool, mailbox, generation).await?;
 
-    let cutoff = if last_synced_uid == 0 { policy_cutoff(policy) } else { None };
+    let cutoff = if last_synced_uid == 0 {
+        policy_cutoff(policy)
+    } else {
+        None
+    };
 
     let mut uids_to_sync = new_uids;
     if last_synced_uid == 0 {
@@ -4654,7 +4953,8 @@ async fn sync_single_mailbox(
             let mut is_blocked = false;
             for rule in &blocked_rules {
                 if !mail.address.trim().eq_ignore_ascii_case(rule.sender.trim())
-                    || (rule.action_type == "move" && rule.target_folder.as_deref() == Some(mailbox))
+                    || (rule.action_type == "move"
+                        && rule.target_folder.as_deref() == Some(mailbox))
                 {
                     continue;
                 }
@@ -5112,9 +5412,18 @@ async fn cache_mail_body(
         let imap_state = imap_state.clone();
         let mailbox = mailbox.to_string();
         let uid = uid.to_string();
-        move || imap_session::fetch_queued_mail_raw(
-            &imap_state, account_id, &mailbox, &uid, uid_validity, None,
-        ).ok().flatten()
+        move || {
+            imap_session::fetch_queued_mail_raw(
+                &imap_state,
+                account_id,
+                &mailbox,
+                &uid,
+                uid_validity,
+                None,
+            )
+            .ok()
+            .flatten()
+        }
     })
     .await
     .ok()
@@ -5124,8 +5433,12 @@ async fn cache_mail_body(
         return Ok(());
     };
     let content = imap_session::parse_mail_content(uid.to_string(), &raw);
-    let cid_to_attachment =
-        build_inline_cid_attachment_map(&format!("/api/offline/{account_id}/local-content/{uid}"), mailbox, uid_validity, &content.attachments);
+    let cid_to_attachment = build_inline_cid_attachment_map(
+        &format!("/api/offline/{account_id}/local-content/{uid}"),
+        mailbox,
+        uid_validity,
+        &content.attachments,
+    );
     let rewritten_html = rewrite_html_inline_image_srcs(&content.html_body, &cid_to_attachment);
     let date_ms: i64 = DateTime::parse_from_rfc2822(&content.date)
         .map(|dt| dt.timestamp_millis())
@@ -5297,7 +5610,11 @@ mod tests {
             },
             &[],
         );
-        let matching = query.build_query_scalar::<String>().fetch_all(&pool).await.unwrap();
+        let matching = query
+            .build_query_scalar::<String>()
+            .fetch_all(&pool)
+            .await
+            .unwrap();
         assert_eq!(matching, ["Report !_100%"]);
     }
 
@@ -5325,14 +5642,21 @@ mod tests {
 
     #[tokio::test]
     async fn saved_draft_restores_send_options_and_legacy_bcc_from_cache() {
-        let directory = std::env::temp_dir().join(format!("guvercin-draft-{}", rand::random::<u64>()));
+        let directory =
+            std::env::temp_dir().join(format!("guvercin-draft-{}", rand::random::<u64>()));
         tokio::fs::create_dir(&directory).await.unwrap();
-        tokio::fs::write(directory.join("security_settings.json"), r#"{"data_encrypted":false}"#)
-            .await.unwrap();
+        tokio::fs::write(
+            directory.join("security_settings.json"),
+            r#"{"data_encrypted":false}"#,
+        )
+        .await
+        .unwrap();
         let database = Arc::new(AppState::initialize(Some(directory.clone())).await.unwrap());
         let pool = db::get_user_db_pool(&database, 17).await.unwrap();
         let state = Arc::new(MailAppState {
-            _db: database, imap: Arc::new(ImapState::new()), sync_locks: Default::default(),
+            _db: database,
+            imap: Arc::new(ImapState::new()),
+            sync_locks: Default::default(),
         });
         let payload = json!({ "bcc": ["blind@example.test"], "body_text": "Draft body" });
         let options = DraftSendOptions {
@@ -5343,38 +5667,69 @@ mod tests {
         // An older draft's stored message bytes may be missing the Bcc header.
         let raw = b"From: sender@example.test\r\nContent-Type: text/plain\r\n\r\nDraft body";
         cache_remote_draft_to_local_cache(
-            &pool, "Saved drafts", ("42", 9), &payload, "sender@example.test", raw, &options,
-        ).await.unwrap();
+            &pool,
+            "Saved drafts",
+            ("42", 9),
+            &payload,
+            "sender@example.test",
+            raw,
+            &options,
+        )
+        .await
+        .unwrap();
         let response = get_local_mail_content(
-            State(state.clone()), Path((17, "42".to_owned())),
+            State(state.clone()),
+            Path((17, "42".to_owned())),
             Query(LocalMailListQuery {
-                mailbox: "Saved drafts".into(), page: 1, per_page: 50, uid_validity: Some(9), revision: None,
+                mailbox: "Saved drafts".into(),
+                page: 1,
+                per_page: 50,
+                uid_validity: Some(9),
+                revision: None,
             }),
-        ).await.into_response();
-        let response_body = axum::body::to_bytes(response.into_body(), 4096).await.unwrap();
+        )
+        .await
+        .into_response();
+        let response_body = axum::body::to_bytes(response.into_body(), 4096)
+            .await
+            .unwrap();
         let content: serde_json::Value = serde_json::from_slice(&response_body).unwrap();
         pool.close().await;
         drop(state);
         tokio::fs::remove_dir_all(directory).await.unwrap();
         assert_eq!(content["bcc"], "blind@example.test");
         assert_eq!(content["plain_body"], "Draft body");
-        assert_eq!(content["draft_send_options"]["scheduled_send_at"], "2099-01-01T12:00:00Z");
+        assert_eq!(
+            content["draft_send_options"]["scheduled_send_at"],
+            "2099-01-01T12:00:00Z"
+        );
         assert_eq!(content["draft_send_options"]["request_read_receipt"], true);
-        assert_eq!(content["draft_send_options"]["request_delivery_receipt"], true);
+        assert_eq!(
+            content["draft_send_options"]["request_delivery_receipt"],
+            true
+        );
     }
 
     #[tokio::test]
     async fn due_sends_run_for_an_account_without_an_active_imap_session() {
         use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 
-        let directory = std::env::temp_dir().join(format!("guvercin-worker-{}", rand::random::<u64>()));
+        let directory =
+            std::env::temp_dir().join(format!("guvercin-worker-{}", rand::random::<u64>()));
         struct Cleanup(std::path::PathBuf);
         impl Drop for Cleanup {
-            fn drop(&mut self) { let _ = std::fs::remove_dir_all(&self.0); }
+            fn drop(&mut self) {
+                let _ = std::fs::remove_dir_all(&self.0);
+            }
         }
         let _cleanup = Cleanup(directory.clone());
         tokio::fs::create_dir(&directory).await.unwrap();
-        tokio::fs::write(directory.join("security_settings.json"), r#"{"data_encrypted":false}"#).await.unwrap();
+        tokio::fs::write(
+            directory.join("security_settings.json"),
+            r#"{"data_encrypted":false}"#,
+        )
+        .await
+        .unwrap();
         let database = Arc::new(AppState::initialize(Some(directory)).await.unwrap());
         let general = database.require_general_pool().await.unwrap();
         let socket = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -5382,9 +5737,19 @@ mod tests {
         sqlx::query("INSERT INTO accounts (account_id, email_address, smtp_host, smtp_port, auth_token, ssl_mode)
                      VALUES (17, 'sender@example.test', '127.0.0.1', ?, 'test-secret', 'NONE')")
             .bind(port).execute(&general).await.unwrap();
-        let state = Arc::new(MailAppState { _db: database.clone(), imap: Arc::new(ImapState::new()), sync_locks: Default::default() });
-        put_mail_sync_settings(State(state.clone()), Json(MailSyncSettings { interval_minutes: 0 }))
-            .await.unwrap();
+        let state = Arc::new(MailAppState {
+            _db: database.clone(),
+            imap: Arc::new(ImapState::new()),
+            sync_locks: Default::default(),
+        });
+        put_mail_sync_settings(
+            State(state.clone()),
+            Json(MailSyncSettings {
+                interval_minutes: 0,
+            }),
+        )
+        .await
+        .unwrap();
         let account_pool = db::get_user_db_pool(&database, 17).await.unwrap();
 
         let expired_request = serde_json::from_value(json!({
@@ -5400,11 +5765,17 @@ mod tests {
                 "action_type": "send",
                 "payload": { "to": ["recipient@example.test"], "subject": subject, "body_text": "Message", "scheduled_send_at": (Utc::now() + Duration::hours(1)).to_rfc3339() },
             })).unwrap();
-            let _ = post_offline_action(State(state.clone()), Path(17), Json(request)).await.unwrap();
+            let _ = post_offline_action(State(state.clone()), Path(17), Json(request))
+                .await
+                .unwrap();
         }
-        sqlx::query("UPDATE offline_sync_queue SET next_retry_at = DATETIME('now', '-1 minute')
-                     WHERE id = (SELECT queue_id FROM outbox_mails WHERE subject = 'Send this')")
-            .execute(&account_pool).await.unwrap();
+        sqlx::query(
+            "UPDATE offline_sync_queue SET next_retry_at = DATETIME('now', '-1 minute')
+                     WHERE id = (SELECT queue_id FROM outbox_mails WHERE subject = 'Send this')",
+        )
+        .execute(&account_pool)
+        .await
+        .unwrap();
 
         let fixture = tokio::spawn(async move {
             let (session, _) = socket.accept().await.unwrap();
@@ -5420,8 +5791,12 @@ mod tests {
                         writer.write_all(b"354 Continue\r\n").await.unwrap();
                         let mut subject = String::new();
                         while let Some(line) = lines.next_line().await.unwrap() {
-                            if line == "." { break; }
-                            if line.starts_with("Subject: ") { subject = line; }
+                            if line == "." {
+                                break;
+                            }
+                            if line.starts_with("Subject: ") {
+                                subject = line;
+                            }
                         }
                         writer.write_all(b"250 Message accepted\r\n").await.unwrap();
                         return subject;
@@ -5433,16 +5808,26 @@ mod tests {
             panic!("SMTP session finished before delivery");
         });
         let worker = tokio::spawn(run_mail_workers(state.clone()));
-        let subject = tokio::time::timeout(std::time::Duration::from_secs(5), fixture).await.unwrap().unwrap();
+        let subject = tokio::time::timeout(std::time::Duration::from_secs(5), fixture)
+            .await
+            .unwrap()
+            .unwrap();
         assert_eq!(subject, "Subject: Send this");
         tokio::time::timeout(std::time::Duration::from_secs(5), async {
             loop {
-                let statuses: Vec<String> = sqlx::query_scalar("SELECT status FROM offline_sync_queue ORDER BY id")
-                    .fetch_all(&account_pool).await.unwrap();
-                if statuses == ["done", "pending"] { break; }
+                let statuses: Vec<String> =
+                    sqlx::query_scalar("SELECT status FROM offline_sync_queue ORDER BY id")
+                        .fetch_all(&account_pool)
+                        .await
+                        .unwrap();
+                if statuses == ["done", "pending"] {
+                    break;
+                }
                 tokio::task::yield_now().await;
             }
-        }).await.expect("worker must confirm the due send and leave the future send pending");
+        })
+        .await
+        .expect("worker must confirm the due send and leave the future send pending");
         worker.abort();
     }
 
@@ -5477,10 +5862,15 @@ mod tests {
     #[tokio::test]
     async fn bulk_forward_queues_every_distinct_source_in_one_batch() {
         let pool = SqlitePool::connect("sqlite::memory:").await.unwrap();
-        sqlx::query("CREATE TABLE offline_sync_queue (
+        sqlx::query(
+            "CREATE TABLE offline_sync_queue (
             id INTEGER PRIMARY KEY, action_type TEXT, target_uid TEXT,
             target_folder TEXT, payload_json TEXT, uid_validity INTEGER
-        )").execute(&pool).await.unwrap();
+        )",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
 
         let mut payload = json!({
             "to": ["recipient@example.com"],
@@ -5494,8 +5884,11 @@ mod tests {
         payload["targets"][1] = payload["targets"][0].clone();
         assert!(queue_bulk_forward(&pool, payload).await.is_err());
         let sources: Vec<(String, i64)> = sqlx::query_as(
-            "SELECT target_folder, uid_validity FROM offline_sync_queue ORDER BY id"
-        ).fetch_all(&pool).await.unwrap();
+            "SELECT target_folder, uid_validity FROM offline_sync_queue ORDER BY id",
+        )
+        .fetch_all(&pool)
+        .await
+        .unwrap();
         assert_eq!(sources, vec![("INBOX".into(), 5), ("Archive".into(), 9)]);
     }
 
@@ -5607,7 +6000,11 @@ mod tests {
 
         let mut tx = pool.begin().await.unwrap();
         apply_local_action_side_effects(
-            &mut tx, "label_remove", Some("123"), Some("INBOX"), &payload,
+            &mut tx,
+            "label_remove",
+            Some("123"),
+            Some("INBOX"),
+            &payload,
         )
         .await
         .unwrap();
@@ -5658,12 +6055,15 @@ mod tests {
         .fetch_all(&pool)
         .await
         .unwrap();
-        assert_eq!(rows, [
-            ("mark_unread".into(), "pending".into(), true),
-            ("send".into(), "dead".into(), true),
-            ("move".into(), "dead".into(), true),
-            ("forward".into(), "pending".into(), false),
-        ]);
+        assert_eq!(
+            rows,
+            [
+                ("mark_unread".into(), "pending".into(), true),
+                ("send".into(), "dead".into(), true),
+                ("move".into(), "dead".into(), true),
+                ("forward".into(), "pending".into(), false),
+            ]
+        );
     }
 
     #[tokio::test]
@@ -5694,23 +6094,31 @@ mod tests {
         .unwrap();
 
         discard_superseded_mail_actions(&pool).await.unwrap();
-        let statuses: Vec<String> = sqlx::query_scalar("SELECT status FROM offline_sync_queue ORDER BY id")
-            .fetch_all(&pool)
-            .await
-            .unwrap();
+        let statuses: Vec<String> =
+            sqlx::query_scalar("SELECT status FROM offline_sync_queue ORDER BY id")
+                .fetch_all(&pool)
+                .await
+                .unwrap();
         assert_eq!(statuses, ["done", "failed", "done"]);
     }
 
     #[tokio::test]
     async fn delayed_label_and_move_retries_do_not_overwrite_newer_actions() {
-        let pool = SqlitePoolOptions::new().max_connections(1).connect("sqlite::memory:").await.unwrap();
+        let pool = SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect("sqlite::memory:")
+            .await
+            .unwrap();
         sqlx::query(
             "CREATE TABLE offline_sync_queue (
                 id INTEGER PRIMARY KEY, action_type TEXT, target_uid TEXT, target_folder TEXT,
                 status TEXT, last_error TEXT, next_retry_at TEXT, updated_at TEXT,
                 uid_validity INTEGER, payload_json TEXT
             )",
-        ).execute(&pool).await.unwrap();
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
         sqlx::query(
             r#"INSERT INTO offline_sync_queue
                 (action_type, target_uid, target_folder, status, uid_validity, payload_json) VALUES
@@ -5726,23 +6134,33 @@ mod tests {
                 ('move', '44', 'INBOX', 'done', 7, '{"destination":"Folder B"}'),
                 ('move', '45', 'INBOX', 'failed', 7, '{"destination":"Folder A"}'),
                 ('delete', '45', 'INBOX', 'done', 7, '{}')"#,
-        ).execute(&pool).await.unwrap();
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
 
         discard_superseded_mail_actions(&pool).await.unwrap();
-        let statuses: Vec<String> = sqlx::query_scalar("SELECT status FROM offline_sync_queue ORDER BY id")
-            .fetch_all(&pool).await.unwrap();
-        assert_eq!(statuses, [
-            "done", "failed", "failed", "failed", "failed", "done",
-            "done", "done", "done", "done", "done", "done",
-        ]);
+        let statuses: Vec<String> =
+            sqlx::query_scalar("SELECT status FROM offline_sync_queue ORDER BY id")
+                .fetch_all(&pool)
+                .await
+                .unwrap();
+        assert_eq!(
+            statuses,
+            [
+                "done", "failed", "failed", "failed", "failed", "done", "done", "done", "done",
+                "done", "done", "done",
+            ]
+        );
     }
 
     #[test]
     fn caching_inline_attachments_preserves_remote_links_for_the_renderer() {
         let html = r#"<img src="cid:logo"><img src="https://example.test/pixel.png">"#;
-        let attachments = std::collections::HashMap::from([
-            ("cid:logo".to_string(), "/api/offline/1/attachment".to_string()),
-        ]);
+        let attachments = std::collections::HashMap::from([(
+            "cid:logo".to_string(),
+            "/api/offline/1/attachment".to_string(),
+        )]);
         assert_eq!(
             rewrite_html_inline_image_srcs(html, &attachments),
             r#"<img src="/api/offline/1/attachment"><img src="https://example.test/pixel.png">"#,
@@ -5769,10 +6187,12 @@ mod tests {
             .execute(&pool)
             .await
             .unwrap();
-            sqlx::query("INSERT INTO local_mail_cache VALUES ('123', 'INBOX', 5), ('123', 'Trash', 5)")
-                .execute(&pool)
-                .await
-                .unwrap();
+            sqlx::query(
+                "INSERT INTO local_mail_cache VALUES ('123', 'INBOX', 5), ('123', 'Trash', 5)",
+            )
+            .execute(&pool)
+            .await
+            .unwrap();
 
             let mut tx = pool.begin().await.unwrap();
             sqlx::query("INSERT INTO offline_sync_queue VALUES ('123', 'INBOX', ?, 'pending', 5)")
@@ -5791,8 +6211,9 @@ mod tests {
             .unwrap();
             tx.commit().await.unwrap();
 
-            let visible_query =
-                format!("SELECT folder FROM local_mail_cache WHERE {VISIBLE_CACHED_MAIL} ORDER BY folder");
+            let visible_query = format!(
+                "SELECT folder FROM local_mail_cache WHERE {VISIBLE_CACHED_MAIL} ORDER BY folder"
+            );
             let pending: Vec<String> = sqlx::query_scalar(&visible_query)
                 .fetch_all(&pool)
                 .await
@@ -5810,7 +6231,9 @@ mod tests {
             assert_eq!(failed, ["INBOX", "Trash"]);
 
             let mut tx = pool.begin().await.unwrap();
-            remove_cached_source(&mut tx, "123", "INBOX", Some(5)).await.unwrap();
+            remove_cached_source(&mut tx, "123", "INBOX", Some(5))
+                .await
+                .unwrap();
             sqlx::query("UPDATE offline_sync_queue SET status = 'done'")
                 .execute(&mut *tx)
                 .await

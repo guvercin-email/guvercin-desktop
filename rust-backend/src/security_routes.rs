@@ -98,8 +98,6 @@ pub async fn put_security_settings(
     }
 }
 
-
-
 /* ─── AppError compat ────────────────────────────────────────────── */
 impl From<AppError> for (StatusCode, Json<serde_json::Value>) {
     fn from(e: AppError) -> Self {

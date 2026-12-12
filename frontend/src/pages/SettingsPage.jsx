@@ -12,7 +12,7 @@ import { useNavigate } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import MailReadingControls, { useMailReadingSettings } from '../components/MailReadingControls.jsx'
 import { useTheme } from '../context/ThemeContext.jsx'
-import { apiUrl } from '../utils/api'
+import { apiFetch } from '../utils/api'
 import { hydrateAccountSession, clearAccountSession } from '../utils/accountStorage.js'
 import {
     normalizeMailboxResponse,
@@ -361,7 +361,7 @@ function FontSettings({
             return
         }
         setPersistError(null)
-        const res = await fetch(apiUrl(`/api/account/${accountId}/font`), {
+        const res = await apiFetch(`/api/account/${accountId}/font`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ font: fontDraft }),
@@ -494,7 +494,7 @@ function LayoutSettings({
             return
         }
         setPersistError(null)
-        const res = await fetch(apiUrl(`/api/account/${accountId}/layout`), {
+        const res = await apiFetch(`/api/account/${accountId}/layout`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ layout: layoutJson }),
@@ -767,7 +767,7 @@ function ToolbarSettings({
 
         if (accountId) {
             try {
-                await fetch(apiUrl(`/api/account/${accountId}/toolbar-style`), {
+                await apiFetch(`/api/account/${accountId}/toolbar-style`, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ style: safeStyle }),
@@ -875,7 +875,7 @@ function ThemeSettings({
 
     const persistThemeToBackend = useCallback(async (themeValue) => {
         if (!accountId) return
-        const res = await fetch(apiUrl(`/api/account/${accountId}/theme`), {
+        const res = await apiFetch(`/api/account/${accountId}/theme`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ theme: themeValue }),
@@ -1106,7 +1106,7 @@ function ServerSettings({ accountId, type, searchQuery = '' }) {
             return
         }
         let active = true
-        fetch(apiUrl(`/api/account/${accountId}/settings`), { cache: 'no-store' })
+        apiFetch(`/api/account/${accountId}/settings`, { cache: 'no-store' })
             .then((r) => (r.ok ? r.json() : Promise.reject(r)))
             .then((data) => {
                 if (!active) return
@@ -1153,7 +1153,7 @@ function ServerSettings({ accountId, type, searchQuery = '' }) {
                     ...(f.password ? { password: f.password } : {}),
                 }
 
-            const res = await fetch(apiUrl(`/api/account/${accountId}/settings`), {
+            const res = await apiFetch(`/api/account/${accountId}/settings`, {
                 method: 'PATCH',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify(body),
@@ -1358,7 +1358,7 @@ function OfflineSettings({ accountId, searchQuery = '' }) {
     useEffect(() => {
         if (!accountId) { setLoading(false); return }
         let active = true
-        fetch(apiUrl(`/api/offline/${accountId}/config`))
+        apiFetch(`/api/offline/${accountId}/config`)
             .then((r) => r.ok ? r.json() : Promise.reject(r))
             .then((data) => {
                 if (!active) return
@@ -1411,7 +1411,7 @@ function OfflineSettings({ accountId, searchQuery = '' }) {
         setMailboxLoading(true)
         setMailboxError('')
         try {
-            const res = await fetch(apiUrl(`/api/offline/${accountId}/local-mailboxes`))
+            const res = await apiFetch(`/api/offline/${accountId}/local-mailboxes`)
             if (!res.ok) throw new Error('Unable to load mailboxes')
             const data = await res.json()
             setFolders(Array.isArray(data.folders) ? data.folders : [])
@@ -1527,7 +1527,7 @@ function OfflineSettings({ accountId, searchQuery = '' }) {
             const downloadRules = Array.from(dedupe.values())
             const normalizedValue = policyMode === 'all' ? null : Number(policyValue || 0)
 
-            const res = await fetch(apiUrl(`/api/offline/${accountId}/config`), {
+            const res = await apiFetch(`/api/offline/${accountId}/config`, {
                 method: 'PUT',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
@@ -2026,7 +2026,7 @@ function EncryptionSettings({ searchQuery = '' }) {
     // Load from backend on mount
     useEffect(() => {
         let active = true
-        fetch(apiUrl('/api/security/settings'))
+        apiFetch('/api/security/settings')
             .then((r) => r.ok ? r.json() : Promise.reject(r))
             .then((data) => {
                 if (!active) return
@@ -2061,7 +2061,7 @@ function EncryptionSettings({ searchQuery = '' }) {
         setSaveMsg(null)
         try {
             const { dataEncrypted: enc } = encStateRef.current
-            const res = await fetch(apiUrl('/api/security/settings'), {
+            const res = await apiFetch('/api/security/settings', {
                 method: 'PUT',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ data_encrypted: enc }),
@@ -2240,7 +2240,7 @@ function BlockedSendersSettings({ accountId, searchQuery = '' }) {
         if (!accountId) return
         setLoading(true)
         try {
-            const res = await fetch(apiUrl(`/api/offline/${accountId}/blocked-senders`))
+            const res = await apiFetch(`/api/offline/${accountId}/blocked-senders`)
             if (res.ok) setRules(await res.json())
         } catch (e) {
             setMessage({ type: 'error', text: 'Failed to load blocked senders' })
@@ -2252,7 +2252,7 @@ function BlockedSendersSettings({ accountId, searchQuery = '' }) {
     const fetchFolders = useCallback(async () => {
         if (!accountId) return
         try {
-            const res = await fetch(apiUrl(`/api/offline/${accountId}/local-mailboxes`))
+            const res = await apiFetch(`/api/offline/${accountId}/local-mailboxes`)
             if (res.ok) {
                 const data = await res.json()
                 const f = Array.isArray(data.folders) ? data.folders : []
@@ -2272,7 +2272,7 @@ function BlockedSendersSettings({ accountId, searchQuery = '' }) {
         setActioning(true)
         setMessage(null)
         try {
-            const res = await fetch(apiUrl(`/api/offline/${accountId}/blocked-senders/${id}`), { method: 'DELETE' })
+            const res = await apiFetch(`/api/offline/${accountId}/blocked-senders/${id}`, { method: 'DELETE' })
             if (!res.ok) throw new Error()
             setRules((prev) => prev.filter((r) => r.id !== id))
             setMessage({ type: 'success', text: 'Unblocked successfully.' })
@@ -2301,7 +2301,7 @@ function BlockedSendersSettings({ accountId, searchQuery = '' }) {
         setUpdatingRuleId(rule.id)
         setMessage(null)
         try {
-            const res = await fetch(apiUrl(`/api/offline/${accountId}/blocked-senders/${rule.id}`), {
+            const res = await apiFetch(`/api/offline/${accountId}/blocked-senders/${rule.id}`, {
                 method: 'PATCH',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
@@ -2334,7 +2334,7 @@ function BlockedSendersSettings({ accountId, searchQuery = '' }) {
         }
 
         try {
-            const res = await fetch(apiUrl(`/api/offline/${accountId}/blocked-senders`), {
+            const res = await apiFetch(`/api/offline/${accountId}/blocked-senders`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
@@ -2554,7 +2554,7 @@ function MailboxListCountDisplaySettings({ accountId, onRefreshAccount, searchQu
             return
         }
         let active = true
-        fetch(apiUrl(`/api/account/${accountId}/settings`), { cache: 'no-store' })
+        apiFetch(`/api/account/${accountId}/settings`, { cache: 'no-store' })
             .then((r) => (r.ok ? r.json() : Promise.reject(r)))
             .then((data) => {
                 if (!active) return
@@ -2583,7 +2583,7 @@ function MailboxListCountDisplaySettings({ accountId, onRefreshAccount, searchQu
         setMessage(null)
         try {
             const current = modeRef.current
-            const resp = await fetch(apiUrl(`/api/account/${accountId}/mailbox-count-display`), {
+            const resp = await apiFetch(`/api/account/${accountId}/mailbox-count-display`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ mode: current }),
@@ -2673,8 +2673,8 @@ function MailboxOrderSettings({ accountId, onRefreshAccount, searchQuery = '' })
         setLoading(true)
         try {
             const [boxRes, setRes] = await Promise.all([
-                fetch(apiUrl(`/api/offline/${accountId}/local-mailboxes`), { cache: 'no-store' }),
-                fetch(apiUrl(`/api/account/${accountId}/settings`), { cache: 'no-store' }),
+                apiFetch(`/api/offline/${accountId}/local-mailboxes`, { cache: 'no-store' }),
+                apiFetch(`/api/account/${accountId}/settings`, { cache: 'no-store' }),
             ])
             const boxData = await boxRes.json()
             const setData = await setRes.json()
@@ -2714,7 +2714,7 @@ function MailboxOrderSettings({ accountId, onRefreshAccount, searchQuery = '' })
         setMessage(null)
         try {
             const order = mailboxesRef.current
-            const resp = await fetch(apiUrl(`/api/account/${accountId}/mailbox-order`), {
+            const resp = await apiFetch(`/api/account/${accountId}/mailbox-order`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ order }),
@@ -2793,8 +2793,8 @@ function LabelOrderSettings({ accountId, onRefreshAccount, searchQuery = '' }) {
         setLoading(true)
         try {
             const [boxRes, setRes] = await Promise.all([
-                fetch(apiUrl(`/api/offline/${accountId}/local-mailboxes`), { cache: 'no-store' }),
-                fetch(apiUrl(`/api/account/${accountId}/settings`), { cache: 'no-store' }),
+                apiFetch(`/api/offline/${accountId}/local-mailboxes`, { cache: 'no-store' }),
+                apiFetch(`/api/account/${accountId}/settings`, { cache: 'no-store' }),
             ])
             const boxData = await boxRes.json()
             const setData = await setRes.json()
@@ -2832,7 +2832,7 @@ function LabelOrderSettings({ accountId, onRefreshAccount, searchQuery = '' }) {
         setMessage(null)
         try {
             const order = labelsRef.current
-            const resp = await fetch(apiUrl(`/api/account/${accountId}/label-order`), {
+            const resp = await apiFetch(`/api/account/${accountId}/label-order`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ order }),
@@ -3812,12 +3812,12 @@ function SpamFilterSettings({ accountId, searchQuery }) {
     const [enabled, setEnabled] = useState(false)
     const [saving, setSaving] = useState(false)
     const [error, setError] = useState('')
-    const endpoint = apiUrl(`/api/offline/${accountId}/spam-settings`)
+    const endpoint = `/api/offline/${accountId}/spam-settings`
 
     useEffect(() => {
         if (!accountId) return
         const controller = new AbortController()
-        fetch(endpoint, { signal: controller.signal })
+        apiFetch(endpoint, { signal: controller.signal })
             .then((response) => {
                 if (!response.ok) throw new Error()
                 return response.json()
@@ -3836,7 +3836,7 @@ function SpamFilterSettings({ accountId, searchQuery }) {
         setSaving(true)
         setError('')
         try {
-            const response = await fetch(endpoint, {
+            const response = await apiFetch(endpoint, {
                 method: 'PUT',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ enabled }),
@@ -4162,7 +4162,7 @@ function AccountsSettings({ accountId, searchQuery = '' }) {
         setLoading(true)
         setError('')
         try {
-            const res = await fetch(apiUrl('/api/auth/accounts'))
+            const res = await apiFetch('/api/auth/accounts')
             if (!res.ok) throw new Error('Failed to fetch accounts')
             const data = await res.json()
             setAccounts(Array.isArray(data.accounts) ? data.accounts : [])
@@ -4207,7 +4207,7 @@ function AccountsSettings({ accountId, searchQuery = '' }) {
         setIsDeleting(true)
         setDeleteError('')
         try {
-            const res = await fetch(apiUrl(`/api/account/${deleteCandidate.account_id}`), {
+            const res = await apiFetch(`/api/account/${deleteCandidate.account_id}`, {
                 method: 'DELETE',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ password: deletePassword }),
@@ -4773,7 +4773,7 @@ function SettingsPage(props) {
         let active = true
         setFontReady(false)
         setToolbarStyleReady(false)
-        fetch(apiUrl(`/api/account/${accountId}/settings`), { cache: 'no-store' })
+        apiFetch(`/api/account/${accountId}/settings`, { cache: 'no-store' })
             .then((r) => (r.ok ? r.json() : Promise.reject(r)))
             .then((data) => {
                 if (!active) return
