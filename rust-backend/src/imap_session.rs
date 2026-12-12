@@ -1088,30 +1088,69 @@ fn imap_search_string(value: &str) -> String {
     }
 }
 
-fn imap_expression(expression: crate::search_expression::SearchExpression) -> String {
+fn imap_expression(
+    expression: crate::search_expression::SearchExpression,
+    mailbox: &str,
+) -> String {
     use crate::search_expression::{Field, SearchExpression::*};
     match expression {
+        // IMAP has no attachment search key; match the same content types as
+        // `matches_attachment_hint`.
+        Term(Field::HasAttachment, _) => concat!(
+            "(OR HEADER Content-Type \"multipart/mixed\" ",
+            "OR HEADER Content-Type \"multipart/related\" ",
+            "HEADER Content-Type \"multipart/report\")"
+        )
+        .to_string(),
+        Term(Field::Unread, _) => "UNSEEN".to_string(),
+        Term(Field::Read, _) => "SEEN".to_string(),
+        Term(field @ (Field::Before | Field::After), text) => {
+            let key = if field == Field::Before {
+                "SENTBEFORE"
+            } else {
+                "SENTSINCE"
+            };
+            match parse_ymd(&text) {
+                Some(date) => format!("{key} {}", format_imap_date(date)),
+                None => "NOT ALL".to_string(),
+            }
+        }
+        // SEARCH runs inside one selected mailbox, so the folder test is
+        // decided here rather than by the server.
+        Term(Field::In, folder) => {
+            let identity = crate::mail_models::mailbox_identity;
+            if identity(mailbox).to_lowercase() == identity(&folder).to_lowercase() {
+                "ALL".to_string()
+            } else {
+                "NOT ALL".to_string()
+            }
+        }
         Term(field, text) => {
             let key = match field {
-                Field::Text | Field::IndexedText => "TEXT",
                 Field::From => "FROM",
                 Field::To => "TO",
                 Field::Cc => "CC",
                 Field::Subject => "SUBJECT",
+                // Text terms; the other operators are handled above.
+                _ => "TEXT",
             };
             format!("{key} {}", imap_search_string(&text))
         }
-        Not(inner) => format!("NOT ({})", imap_expression(*inner)),
-        And(left, right) => format!("({} {})", imap_expression(*left), imap_expression(*right)),
+        Not(inner) => format!("NOT ({})", imap_expression(*inner, mailbox)),
+        And(left, right) => format!(
+            "({} {})",
+            imap_expression(*left, mailbox),
+            imap_expression(*right, mailbox)
+        ),
         Or(left, right) => format!(
             "OR ({}) ({})",
-            imap_expression(*left),
-            imap_expression(*right)
+            imap_expression(*left, mailbox),
+            imap_expression(*right, mailbox)
         ),
     }
 }
 
-pub fn build_imap_advanced_query(req: &AdvancedSearchRequest) -> String {
+pub fn build_imap_advanced_query(req: &AdvancedSearchRequest, mailbox: &str) -> String {
     let mut parts: Vec<String> = Vec::new();
 
     let from = req.from.as_deref().map(str::trim).filter(|v| !v.is_empty());
@@ -1141,7 +1180,10 @@ pub fn build_imap_advanced_query(req: &AdvancedSearchRequest) -> String {
         parts.push(format!("SUBJECT {}", imap_search_string(value)));
     }
     if let Some(value) = keywords {
-        parts.push(imap_expression(crate::search_expression::keywords(value)));
+        parts.push(imap_expression(
+            crate::search_expression::keywords(value),
+            mailbox,
+        ));
     }
 
     if let Some(start) = req
@@ -1197,12 +1239,6 @@ pub fn advanced_search(
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
 
-    let mut query = build_imap_advanced_query(req);
-    let unicode = !query.is_ascii();
-    if unicode {
-        query.insert_str(0, "CHARSET UTF-8 ");
-    }
-
     let mut mailboxes: Vec<String> = match req.scope {
         SearchScope::All => session.list_mailboxes(),
         SearchScope::Mailboxes => req.mailboxes.clone(),
@@ -1229,6 +1265,12 @@ pub fn advanced_search(
         let Ok(selected) = session.select_mailbox_info(&mailbox) else {
             continue;
         };
+
+        let mut query = build_imap_advanced_query(req, &mailbox);
+        let unicode = !query.is_ascii();
+        if unicode {
+            query.insert_str(0, "CHARSET UTF-8 ");
+        }
 
         let uids = match session.uid_search_query(&query) {
             Ok(v) => v,
@@ -2758,7 +2800,7 @@ mod tests {
     #[test]
     fn build_imap_advanced_query_defaults_to_all() {
         let req = AdvancedSearchRequest::default();
-        assert_eq!(build_imap_advanced_query(&req), "ALL");
+        assert_eq!(build_imap_advanced_query(&req, "INBOX"), "ALL");
     }
 
     #[test]
@@ -2767,7 +2809,7 @@ mod tests {
             read_status: Some(ReadStatus::Unread),
             ..Default::default()
         };
-        assert_eq!(build_imap_advanced_query(&req), "UNSEEN");
+        assert_eq!(build_imap_advanced_query(&req, "INBOX"), "UNSEEN");
     }
 
     #[test]
@@ -2778,7 +2820,7 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(
-            build_imap_advanced_query(&req),
+            build_imap_advanced_query(&req, "INBOX"),
             "SENTSINCE 01-Mar-2026 SENTBEFORE 10-Mar-2026"
         );
     }
@@ -2790,7 +2832,7 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(
-            build_imap_advanced_query(&request),
+            build_imap_advanced_query(&request, "INBOX"),
             r#"OR (FROM "alice") ((SUBJECT "weekly report" NOT (TO "bob")))"#,
         );
     }
@@ -2802,8 +2844,29 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(
-            build_imap_advanced_query(&req),
+            build_imap_advanced_query(&req, "INBOX"),
             r#"SUBJECT "Hello \"world\" \\\\ test""#
         );
+    }
+
+    #[test]
+    fn build_imap_advanced_query_translates_operators() {
+        let query = |keywords: &str, mailbox: &str| {
+            let req = AdvancedSearchRequest {
+                keywords: Some(keywords.into()),
+                ..Default::default()
+            };
+            build_imap_advanced_query(&req, mailbox)
+        };
+        assert_eq!(query("is:unread", "INBOX"), "UNSEEN");
+        assert_eq!(query("is:read", "INBOX"), "SEEN");
+        assert_eq!(
+            query("before:2026-03-01", "INBOX"),
+            "SENTBEFORE 01-Mar-2026"
+        );
+        assert_eq!(query("after:2026-03-01", "INBOX"), "SENTSINCE 01-Mar-2026");
+        assert_eq!(query("in:inbox", "INBOX"), "ALL");
+        assert_eq!(query("in:Archive", "INBOX"), "NOT ALL");
+        assert!(query("has:attachment", "INBOX").contains("multipart/mixed"));
     }
 }

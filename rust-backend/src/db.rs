@@ -667,7 +667,7 @@ async fn init_general_db(pool: &SqlitePool) -> Result<(), sqlx::Error> {
     Ok(())
 }
 
-async fn init_user_db(pool: &SqlitePool) -> Result<(), sqlx::Error> {
+pub(crate) async fn init_user_db(pool: &SqlitePool) -> Result<(), sqlx::Error> {
     crate::spam_filter::init(pool).await?;
     crate::carddav_sync::init_books(pool).await?;
     sqlx::query("CREATE TABLE IF NOT EXISTS google_task_subtasks (
@@ -1295,6 +1295,19 @@ async fn init_user_db(pool: &SqlitePool) -> Result<(), sqlx::Error> {
             sender TEXT UNIQUE NOT NULL,
             action_type TEXT NOT NULL,
             target_folder TEXT,
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+        )
+        "#,
+    )
+    .execute(pool)
+    .await?;
+
+    sqlx::query(
+        r#"
+        CREATE TABLE IF NOT EXISTS saved_searches (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            name TEXT UNIQUE NOT NULL,
+            query_json TEXT NOT NULL,
             created_at DATETIME DEFAULT CURRENT_TIMESTAMP
         )
         "#,

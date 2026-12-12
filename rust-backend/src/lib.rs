@@ -25,6 +25,7 @@ mod offline_search_helpers;
 mod offline_send_helpers;
 mod routes;
 pub mod safe_fetch;
+mod saved_search_routes;
 mod search_expression;
 mod security_routes;
 pub mod smtp_send;
@@ -528,6 +529,14 @@ pub async fn run(
             "/api/offline/{account_id}/blocked-senders/{rule_id}",
             delete(offline_routes::delete_blocked_sender)
                 .patch(offline_routes::update_blocked_sender),
+        )
+        .route(
+            "/api/saved-searches/{account_id}",
+            get(saved_search_routes::list).post(saved_search_routes::create),
+        )
+        .route(
+            "/api/saved-searches/{account_id}/{search_id}",
+            delete(saved_search_routes::remove),
         )
         .with_state(mail_state.clone());
 

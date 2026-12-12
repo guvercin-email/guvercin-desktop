@@ -18,6 +18,15 @@ pub(crate) fn parse_ymd(value: &str) -> Option<NaiveDate> {
     NaiveDate::parse_from_str(value.trim(), "%Y-%m-%d").ok()
 }
 
+fn start_of_day_ms(date: NaiveDate) -> Option<i64> {
+    date.and_hms_opt(0, 0, 0)
+        .map(|dt| DateTime::<Utc>::from_naive_utc_and_offset(dt, Utc).timestamp_millis())
+}
+
+const HAS_ATTACHMENT_SQL: &str = "(LOWER(COALESCE(content_type, '')) LIKE 'multipart/mixed%' \
+     OR LOWER(COALESCE(content_type, '')) LIKE 'multipart/related%' \
+     OR LOWER(COALESCE(content_type, '')) LIKE 'multipart/report%')";
+
 pub(crate) fn literal_search_pattern(value: &str) -> String {
     let escaped = value
         .replace('!', "!!")
@@ -38,13 +47,41 @@ pub(crate) fn push_keyword_expression(
                 .push_bind(phrase)
                 .push(")");
         }
+        Term(Field::HasAttachment, _) => {
+            qb.push(HAS_ATTACHMENT_SQL);
+        }
+        Term(Field::Unread, _) => {
+            qb.push("COALESCE(seen, 0) = 0");
+        }
+        Term(Field::Read, _) => {
+            qb.push("COALESCE(seen, 0) != 0");
+        }
+        Term(field @ (Field::Before | Field::After), text) => {
+            match parse_ymd(&text).and_then(start_of_day_ms) {
+                Some(ms) => {
+                    qb.push(if field == Field::Before {
+                        "COALESCE(date_ms, 0) < "
+                    } else {
+                        "COALESCE(date_ms, 0) >= "
+                    })
+                    .push_bind(ms);
+                }
+                None => {
+                    qb.push("0");
+                }
+            }
+        }
+        Term(Field::In, text) => {
+            qb.push("folder = ").push_bind(text).push(" COLLATE NOCASE");
+        }
         Term(field, text) => {
             let columns: &[&str] = match field {
                 Field::From => &["sender_address", "sender_name"],
                 Field::To => &["recipient_to"],
                 Field::Cc => &["cc_value"],
                 Field::Subject => &["subject"],
-                Field::Text | Field::IndexedText => &[
+                // Flag, date and folder operators are handled above.
+                _ => &[
                     "plain_body",
                     "html_body",
                     "subject",
@@ -182,10 +219,51 @@ pub(crate) fn apply_advanced_search_filters(
     }
 
     if req.has_attachments {
-        qb.push(
-            " AND (LOWER(COALESCE(content_type, '')) LIKE 'multipart/mixed%'\
-             OR LOWER(COALESCE(content_type, '')) LIKE 'multipart/related%'\
-             OR LOWER(COALESCE(content_type, '')) LIKE 'multipart/report%')",
-        );
+        qb.push(" AND ").push(HAS_ATTACHMENT_SQL);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn keyword_operators_filter_cached_mail() {
+        let pool = sqlx::sqlite::SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect("sqlite::memory:")
+            .await
+            .unwrap();
+        for statement in [
+            "CREATE TABLE mail (id INTEGER, folder TEXT, seen INTEGER, date_ms INTEGER, content_type TEXT)",
+            // 2026-02-28T12:00Z and 2026-03-01T00:00Z
+            "INSERT INTO mail VALUES (1, 'INBOX', 0, 1772280000000, 'multipart/mixed; boundary=a')",
+            "INSERT INTO mail VALUES (2, 'Sent Items', 1, 1772323200000, 'text/plain')",
+        ] {
+            sqlx::query(statement).execute(&pool).await.unwrap();
+        }
+
+        for (input, expected) in [
+            ("has:attachment", vec![1]),
+            ("NOT has:attachment", vec![2]),
+            ("is:unread", vec![1]),
+            ("is:read", vec![2]),
+            ("before:2026-03-01", vec![1]),
+            ("after:2026-03-01", vec![2]),
+            ("in:inbox", vec![1]),
+            ("in:\"sent items\"", vec![2]),
+            ("in:inbox OR is:read", vec![1, 2]),
+            ("in:inbox is:read", vec![]),
+        ] {
+            let mut query = QueryBuilder::<Sqlite>::new("SELECT id FROM mail WHERE ");
+            push_keyword_expression(&mut query, crate::search_expression::keywords(input));
+            query.push(" ORDER BY id");
+            let ids = query
+                .build_query_scalar::<i64>()
+                .fetch_all(&pool)
+                .await
+                .unwrap();
+            assert_eq!(ids, expected, "{input}");
+        }
     }
 }
