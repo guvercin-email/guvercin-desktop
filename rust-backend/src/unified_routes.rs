@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use sqlx::{QueryBuilder, Sqlite, SqlitePool};
 
 use crate::{
-    contacts_routes::fold_for_search,
+    offline_search_helpers::fold_for_search,
     db::{self, AppState},
     error::AppError,
     mail_models::{is_label_mailbox, mailbox_identity, MailboxEntry},
