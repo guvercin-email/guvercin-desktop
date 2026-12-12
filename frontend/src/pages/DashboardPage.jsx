@@ -39,6 +39,9 @@ import {
     closeLinkedDraftEditors,
 } from '../utils/compose.js'
 import { queueComposeSend } from '../utils/composeSend.js'
+import { createTask } from '../utils/todoApi.js'
+import { createEvent } from '../utils/calendarApi.js'
+import { mailToTask, mailToEvent } from '../utils/mailToItem.js'
 import { getActiveComboMap, matchShortcut } from '../utils/keyboardShortcuts.js'
 import {
     getComposeSettings,
@@ -90,6 +93,7 @@ import {
     buildMailHtmlDocument,
     buildMailPlainText,
     buildSimplePdfBytes,
+    getMailSenderLabel,
     escapeHtml,
     htmlToPlainText,
 } from '../utils/mailExportHelpers.js'
@@ -3767,6 +3771,16 @@ function MailSection({
     const hasFolderAccess = folders.length > 0
     const hasMailSource = canUseRemoteMail || hasFolderAccess
     const safeToolbarStyle = normalizeToolbarStyle(toolbarStyle)
+    const itemCreationInFlight = useRef(false)
+    const [creatingMailItem, setCreatingMailItem] = useState(false)
+    const [mailItemNotice, setMailItemNotice] = useState(null)
+
+    useEffect(() => {
+        if (!mailItemNotice || mailItemNotice.error) return
+        const timer = window.setTimeout(() => setMailItemNotice(null), 6000)
+        return () => window.clearTimeout(timer)
+    }, [mailItemNotice])
+
     const [isManualRefreshing, setIsManualRefreshing] = useState(false)
     const [activeRibbonTab, setActiveRibbonTab] = useState('home')
     // Auto-focus the "Format" ribbon tab while composing inline; fall back to
@@ -4253,6 +4267,68 @@ function MailSection({
             return null
         }
     }, [accountId, canUseRemoteMail, mailContent, selectedFolder, selectedMail])
+
+    const createMailItem = async (kind, mail, loadedContent) => {
+        if (!accountId || !mail || itemCreationInFlight.current) return
+        itemCreationInFlight.current = true
+        setCreatingMailItem(true)
+        setMailItemNotice(null)
+        try {
+            const content = loadedContent || (!mail.isImported && await loadMailContentForDraft(mail))
+            const email = {
+                subject: content?.subject || mail.subject,
+                from: mail.from || getMailSenderLabel(mail, content),
+                date: content?.date || mail.date,
+                body: content?.plain_body || mail.body,
+                htmlBody: content?.html_body,
+                snippet: mail.snippet,
+                messageId: content?.message_id || mail.messageId || mail.message_id,
+            }
+            if (kind === 'task') {
+                await createTask(accountId, mailToTask(email, { t }))
+            } else {
+                await createEvent(accountId, mailToEvent(email, { t }))
+            }
+            setMailItemNotice({
+                accountId,
+                message: kind === 'task' ? t('Task created from email.') : t('Event created from email.'),
+            })
+        } catch (error) {
+            setMailItemNotice({
+                accountId,
+                error: true,
+                message: kind === 'task' ? t('Could not create a task from this email.') : t('Could not create an event from this email.'),
+                detail: error?.message,
+            })
+        } finally {
+            itemCreationInFlight.current = false
+            setCreatingMailItem(false)
+        }
+    }
+
+    const renderMailItemActions = (mail, content) => {
+        if (!accountId || !mail) return null
+        return (
+            <>
+                {[
+                    { kind: 'task', label: t('Create Task from Email'), icon: 'todo' },
+                    { kind: 'event', label: t('Create Event from Email'), icon: 'calendar' },
+                ].map(({ kind, label, icon }) => (
+                    <button
+                        key={kind}
+                        type="button"
+                        className="db-mail-action-btn"
+                        aria-label={label}
+                        title={label}
+                        disabled={creatingMailItem}
+                        onClick={() => void createMailItem(kind, mail, content)}
+                    >
+                        <img src={`/img/icons/${icon}.svg`} className="svg-icon-inline" alt="" />
+                    </button>
+                ))}
+            </>
+        )
+    }
 
     const fetchReplySeed = useCallback(async (mail) => {
         if (!mail || !accountId) return null
@@ -7595,6 +7671,7 @@ function MailSection({
                             <div className="db-mail-content-header">
                                 <div className="db-mail-content-subject">{activeTabContent?.subject || activeTabMail?.subject || t('(No Subject)')}</div>
                                 <div className="db-mail-content-actions">
+                                    {renderMailItemActions(activeTabMail, activeTabContent)}
                                     <button
                                         className="db-mail-action-btn"
                                         onClick={() => closeTab({ stopPropagation: () => { } }, activeTabId)}
@@ -8727,6 +8804,7 @@ function MailSection({
                                                 {importPreview?.content?.subject || importPreview?.mail?.subject || importPreview?.fileName || t('(Imported mail)')}
                                             </div>
                                             <div className="db-mail-content-actions">
+                                                {renderMailItemActions(importPreview.mail, importPreview.content)}
                                                 <button
                                                     className="db-mail-action-btn"
                                                     onClick={() => openImportedMailInTab(importPreview.mail, importPreview.content)}
@@ -8826,6 +8904,7 @@ function MailSection({
 	                                                    : (mailContent?.subject || selectedMail.subject || t('(No Subject)'))}
 	                                            </div>
                                                 <div className="db-mail-content-actions">
+                                                    {!(showThreadReader && selectedThread) && renderMailItemActions(selectedMail, mailContent)}
                                                     <button
                                                         className="db-mail-action-btn"
                                                         onClick={() => openMailInTab(selectedMail, mailContent)}
@@ -8888,6 +8967,9 @@ function MailSection({
                                                             </button>
                                                             {isOpen && (
                                                                 <div className="db-thread-reader-body">
+                                                                    <div className="db-mail-content-actions db-thread-mail-item-actions">
+                                                                        {renderMailItemActions(m, content)}
+                                                                    </div>
                                                                     {content && id !== selectedMessageKey && !shortcutsBlocked && (
                                                                         <MarkOpenThreadMessageRead
                                                                             mail={m}
@@ -9007,6 +9089,24 @@ function MailSection({
                     />
                 </LayoutFrame>
             </LayoutFrame>
+            <div className="db-mail-item-notices" role="status" aria-live="polite" aria-atomic="true">
+                {mailItemNotice && mailItemNotice.accountId === accountId && (
+                    <div className="db-action-notice db-action-notice__body">
+                        <span className="db-action-notice__text">
+                            {mailItemNotice.message}
+                            {mailItemNotice.detail && <><br />{mailItemNotice.detail}</>}
+                        </span>
+                        <button
+                            type="button"
+                            className="db-action-notice__icon-btn"
+                            aria-label={t('Dismiss')}
+                            onClick={() => setMailItemNotice(null)}
+                        >
+                            ×
+                        </button>
+                    </div>
+                )}
+            </div>
             {snoozeDraft && snoozeDraft.accountId === accountId && (
                 <dialog ref={snoozeDialog} className="db-compose-exit-panel" aria-label={t('Snooze message')}
                     onCancel={(event) => { event.preventDefault(); setSnoozeDraft(null) }}>
