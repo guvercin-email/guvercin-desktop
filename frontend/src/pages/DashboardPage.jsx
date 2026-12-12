@@ -75,7 +75,7 @@ import { currentPlatform, notifyMailSync, notifyNewMail, notifyReminder, setUnre
 import { getGeneralSettings } from '../utils/generalSettings.js'
 import { dedupeMailboxes, mailboxIdentity, mailKey, mailQuery, sameMail, queueMailActions } from '../utils/mailIdentity.js'
 import { getNotificationSettings, isWithinQuietHours, shouldNotifyForMail } from '../utils/notificationSettings.js'
-import { readSnoozedMail } from '../utils/snoozedMail.js'
+import { loadSnoozedMail, removeSnoozedMail, saveSnoozedMail } from '../utils/snoozedMail.js'
 import {
     isDefaultMailClient,
     setAsDefaultMailClient,
@@ -881,11 +881,37 @@ async function buildVisualPdfBytesFromHtml(html, { accountId } = {}) {
 function useSnoozedMail(accountId, t) {
     const snoozeKey = `snoozed_mail_${accountId}`
     const [snoozeState, setSnoozeState] = useState(null)
-    const snoozedMessages = useMemo(() => {
-        if (snoozeState?.key === snoozeKey) return snoozeState.entries
-        return readSnoozedMail(accountId)
-    }, [accountId, snoozeKey, snoozeState])
+    const snoozedMessages = useMemo(
+        () => (snoozeState?.key === snoozeKey ? snoozeState.entries : []),
+        [snoozeKey, snoozeState])
     const [snoozeClock, setSnoozeClock] = useState(null)
+    // Applies a change to this account's list, whatever it currently holds.
+    const updateEntries = useCallback((change) => {
+        setSnoozeState((state) => ({ key: snoozeKey, entries: change(state?.key === snoozeKey ? state.entries : []) }))
+        setSnoozeClock({ key: snoozeKey, now: Date.now() })
+    }, [snoozeKey])
+    useEffect(() => {
+        if (!accountId) return
+        let cancelled = false
+        let retry
+        const load = async () => {
+            try {
+                const entries = await loadSnoozedMail(accountId)
+                // A snooze added while loading takes precedence.
+                if (!cancelled) updateEntries((current) => [
+                    ...entries.filter((entry) => !current.some(({ key }) => key === entry.key)), ...current,
+                ])
+            } catch (error) {
+                console.error('Failed to load snoozed messages:', error)
+                if (!cancelled) retry = window.setTimeout(load, 5000)
+            }
+        }
+        void load()
+        return () => {
+            cancelled = true
+            window.clearTimeout(retry)
+        }
+    }, [accountId, updateEntries])
     useEffect(() => {
         setSnoozeClock({ key: snoozeKey, now: Date.now() })
     }, [snoozeKey])
@@ -912,18 +938,26 @@ function useSnoozedMail(accountId, t) {
         }, Math.min(2_147_483_647, Math.max(1, next - Date.now())))
         return () => window.clearTimeout(timer)
     }, [accountId, activeSnoozes, snoozeKey, t])
-    const saveSnoozes = (entries) => {
+    const addSnooze = async (entry) => {
         try {
-            localStorage.setItem(snoozeKey, JSON.stringify(entries))
-            setSnoozeState({ key: snoozeKey, entries })
-            setSnoozeClock({ key: snoozeKey, now: Date.now() })
-            return true
+            await saveSnoozedMail(accountId, entry)
         } catch {
             window.alert(t('Could not save the snooze.'))
             return false
         }
+        updateEntries((current) => [...current.filter(({ key }) => key !== entry.key), entry])
+        return true
     }
-    return { activeSnoozes, saveSnoozes }
+    const endSnooze = async (key) => {
+        try {
+            await removeSnoozedMail(accountId, key)
+        } catch {
+            window.alert(t('Could not save the snooze.'))
+            return
+        }
+        updateEntries((current) => current.filter((entry) => entry.key !== key))
+    }
+    return { activeSnoozes, addSnooze, endSnooze }
 }
 
 const DashboardPage = () => {
@@ -980,7 +1014,7 @@ const DashboardPage = () => {
         right: []
     })
     const [accountId, setAccountId] = useState(null)
-    const { activeSnoozes, saveSnoozes } = useSnoozedMail(accountId, t)
+    const { activeSnoozes, addSnooze, endSnooze } = useSnoozedMail(accountId, t)
     const mailDownload = useRef(null)
     const downloadingMail = Boolean(transfer?.receiving)
     useEffect(() => {
@@ -3271,7 +3305,8 @@ const DashboardPage = () => {
                                 accountId={accountId}
                                 accountEmail={accountEmailLabel}
                                 activeSnoozes={activeSnoozes}
-                                saveSnoozes={saveSnoozes}
+                                addSnooze={addSnooze}
+                                endSnooze={endSnooze}
                                 backendReachable={backendReachable}
                                 keyringBlocked={keyringBlocked}
                                 networkOnline={networkOnline}
@@ -3700,7 +3735,8 @@ function MailSection({
     accountId,
     accountEmail,
     activeSnoozes,
-    saveSnoozes,
+    addSnooze,
+    endSnooze,
     backendReachable,
     keyringBlocked,
     networkOnline,
@@ -3880,7 +3916,7 @@ function MailSection({
         if (!dialog || !snoozeDraft) return
         if (!dialog.open) dialog.showModal()
     }, [snoozeDraft])
-    const saveSnooze = (event) => {
+    const saveSnooze = async (event) => {
         event.preventDefault()
         if (snoozeDraft.accountId !== accountId) {
             setSnoozeDraft(null)
@@ -3891,8 +3927,7 @@ function MailSection({
             window.alert(t('Choose a future snooze time.'))
             return
         }
-        if (!saveSnoozes([...activeSnoozes.filter((entry) => entry.key !== snoozeDraft.key),
-            { key: snoozeDraft.key, subject: snoozeDraft.subject, until }])) return
+        if (!await addSnooze({ key: snoozeDraft.key, subject: snoozeDraft.subject, until })) return
         if (mailKey(selectedMail, selectedFolder) === snoozeDraft.key) {
             setSelectedMail(null)
             setMailContent(null)
@@ -6124,7 +6159,7 @@ function MailSection({
                     {activeSnoozes.map((entry) => (
                         <div key={entry.key}>
                             <span>{entry.subject || t('(no subject)')} · {new Date(entry.until).toLocaleString()}</span>
-                            <button type="button" onClick={() => saveSnoozes(activeSnoozes.filter(({ key }) => key !== entry.key))}>
+                            <button type="button" onClick={() => void endSnooze(entry.key)}>
                                 {t('End snooze')}
                             </button>
                         </div>

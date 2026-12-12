@@ -29,6 +29,7 @@ mod saved_search_routes;
 mod search_expression;
 mod security_routes;
 pub mod smtp_send;
+mod snooze_routes;
 mod spam_filter;
 mod sync_reconcile;
 mod todo_routes;
@@ -384,6 +385,12 @@ pub async fn run(
             get(google_sync::tasks_access),
         )
         .route("/api/avatar/{account_id}", get(avatar_routes::get_avatar))
+        .route(
+            "/api/snooze/{account_id}",
+            get(snooze_routes::list_snoozes)
+                .post(snooze_routes::save_snoozes)
+                .delete(snooze_routes::delete_snooze),
+        )
         .route(
             "/api/security/settings",
             get(security_routes::get_security_settings).put(security_routes::put_security_settings),

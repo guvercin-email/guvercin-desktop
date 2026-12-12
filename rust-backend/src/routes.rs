@@ -681,6 +681,21 @@ pub async fn update_account_settings(
     ))
 }
 
+/// The pool must be closed first: Windows cannot delete an open file.
+async fn remove_account_database(state: &AppState, account_id: i64) {
+    crate::db::close_user_db_pool(state, account_id).await;
+    for suffix in ["db", "db-shm", "db-wal", "db.enc"] {
+        let path = state.databases_dir.join(format!("{account_id}.{suffix}"));
+        match tokio::fs::remove_file(&path).await {
+            Ok(()) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => {
+                tracing::error!(?path, %error, "Could not delete an account database file")
+            }
+        }
+    }
+}
+
 pub async fn delete_account(
     State(state): State<Arc<AppState>>,
     axum::extract::Path(account_id): axum::extract::Path<i64>,
@@ -719,17 +734,7 @@ pub async fn delete_account(
         .execute(pool)
         .await?;
 
-    // Also remove from user_db_pools if we can (though it requires locking and we might not strictly need it if we're shutting down or ignoring it).
-    // The easiest is just removing files.
-    let db_path = state.databases_dir.join(format!("{account_id}.db"));
-    let db_shm = state.databases_dir.join(format!("{account_id}.db-shm"));
-    let db_wal = state.databases_dir.join(format!("{account_id}.db-wal"));
-    let db_enc = state.databases_dir.join(format!("{account_id}.db.enc"));
-
-    let _ = tokio::fs::remove_file(db_path).await;
-    let _ = tokio::fs::remove_file(db_shm).await;
-    let _ = tokio::fs::remove_file(db_wal).await;
-    let _ = tokio::fs::remove_file(db_enc).await;
+    remove_account_database(&state, account_id).await;
 
     Ok((
         StatusCode::OK,
