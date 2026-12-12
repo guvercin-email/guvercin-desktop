@@ -139,7 +139,7 @@ async fn list_identities(pool: &SqlitePool) -> Result<Vec<Identity>, AppError> {
 /// The first identity becomes the default whatever the request says.
 async fn insert_identity(pool: &SqlitePool, input: IdentityInput) -> Result<Identity, AppError> {
     let input = check_identity(pool, input).await?;
-    let mut tx = pool.begin().await?;
+    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
     // Writing first takes the write lock before anything is read.
     sqlx::query("UPDATE identities SET is_default = 0 WHERE ?")
         .bind(input.is_default)
@@ -168,7 +168,7 @@ async fn replace_identity(
     input: IdentityInput,
 ) -> Result<Identity, AppError> {
     let input = check_identity(pool, input).await?;
-    let mut tx = pool.begin().await?;
+    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
     sqlx::query("UPDATE identities SET is_default = 0 WHERE ? AND id != ?")
         .bind(input.is_default)
         .bind(id)
@@ -197,7 +197,7 @@ async fn replace_identity(
 
 /// Deleting the default hands it to the oldest remaining identity.
 async fn delete_identity(pool: &SqlitePool, id: i64) -> Result<(), AppError> {
-    let mut tx = pool.begin().await?;
+    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
     let result = sqlx::query("DELETE FROM identities WHERE id = ?")
         .bind(id)
         .execute(&mut *tx)
@@ -278,7 +278,7 @@ async fn replace_snippet(
     input: SnippetInput,
 ) -> Result<Snippet, AppError> {
     let input = check_snippet(input)?;
-    let mut tx = pool.begin().await?;
+    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
     if input.kind != SnippetKind::Signature {
         sqlx::query("UPDATE identities SET signature_id = NULL WHERE signature_id = ?")
             .bind(id)
@@ -306,7 +306,7 @@ async fn replace_snippet(
 }
 
 async fn delete_snippet(pool: &SqlitePool, id: i64) -> Result<(), AppError> {
-    let mut tx = pool.begin().await?;
+    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
     sqlx::query("UPDATE identities SET signature_id = NULL WHERE signature_id = ?")
         .bind(id)
         .execute(&mut *tx)

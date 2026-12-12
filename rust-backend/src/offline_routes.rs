@@ -304,7 +304,7 @@ async fn cache_remote_draft_to_local_cache(
 }
 
 async fn delete_cached_local_draft(pool: &SqlitePool, draft_uid: &str) -> Result<(), AppError> {
-    let mut tx = pool.begin().await?;
+    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
     sqlx::query("DELETE FROM draft_attachments WHERE draft_uid = ?")
         .bind(draft_uid)
         .execute(&mut *tx)
@@ -768,7 +768,7 @@ async fn refresh_mailbox(
         .iter()
         .filter_map(|uid| uid.parse::<u32>().ok())
         .collect();
-    let mut tx = pool.begin().await?;
+    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
     for uid in cached.iter().filter(|uid| {
         uid.parse::<u32>()
             .is_ok_and(|uid| !server_ids.contains(&uid))
@@ -1514,7 +1514,7 @@ pub async fn save_offline_setup(
     });
 
     let pool = db::get_user_db_pool(app_state, account_id).await?;
-    let mut tx = pool.begin().await?;
+    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
 
     sqlx::query(
         r#"
@@ -1774,7 +1774,7 @@ pub async fn cancel_scheduled_send(
     let sync_lock = state.account_sync_lock(account_id).await;
     let _guard = sync_lock.lock().await;
     let pool = db::get_user_db_pool(&state._db, account_id).await?;
-    let mut tx = pool.begin().await?;
+    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
     let result = sqlx::query(
         "DELETE FROM offline_sync_queue
          WHERE id = (SELECT queue_id FROM outbox_mails WHERE id = ?)
@@ -1856,7 +1856,7 @@ async fn queue_bulk_forward(
         }
     }
 
-    let mut tx = pool.begin().await?;
+    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
     let content = payload.to_string();
     let mut queued_id = 0;
     for target in &targets {
@@ -2103,7 +2103,7 @@ pub async fn post_offline_action(
         }));
     }
 
-    let mut tx = pool.begin().await?;
+    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
 
     let outbox_id = if payload.action_type == "send" {
         let format_value = payload
@@ -3339,7 +3339,7 @@ async fn process_queue_once(
         }
         match result {
             Ok(_) => {
-                let mut tx = pool.begin().await?;
+                let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
                 if action_type == "delete"
                     || (action_type == "move"
                         && parsed
@@ -4372,7 +4372,7 @@ pub(crate) async fn record_mailbox_generation(
     mailbox: &str,
     generation: u32,
 ) -> Result<(), AppError> {
-    let mut tx = pool.begin().await?;
+    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
     let updated = sqlx::query(
         r#"
         INSERT INTO sync_checkpoints (folder_path, last_synced_uid, last_uid_validity, updated_at)
@@ -4712,7 +4712,7 @@ pub async fn add_blocked_sender(
         return Err(AppError::BadRequest("Sender is required.".to_string()));
     }
     let pool = db::get_user_db_pool(&state._db, account_id).await?;
-    let mut tx = pool.begin().await?;
+    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
 
     let result = sqlx::query(
         r#"

@@ -74,7 +74,7 @@ pub async fn save_snoozes(
         "INSERT INTO snoozes (key, subject, until_ms) VALUES (?, ?, ?)
          ON CONFLICT(key) DO UPDATE SET subject = excluded.subject, until_ms = excluded.until_ms"
     };
-    let mut tx = pool.begin().await?;
+    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
     for entry in &body.entries {
         sqlx::query(sql)
             .bind(&entry.key)

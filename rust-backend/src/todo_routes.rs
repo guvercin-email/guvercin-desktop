@@ -451,7 +451,7 @@ pub async fn reorder_task(
     Json(order): Json<ReorderTask>,
 ) -> Result<Json<serde_json::Value>, AppError> {
     let pool = db::get_user_db_pool(&state, account_id).await?;
-    let mut tx = pool.begin().await?;
+    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
     let mut ids: Vec<i64> = sqlx::query_scalar(
         "SELECT task_id FROM tasks WHERE list_id = ? AND deleted = 0 AND completed = 0
          ORDER BY position, task_id",

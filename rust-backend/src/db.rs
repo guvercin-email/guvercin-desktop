@@ -97,7 +97,7 @@ impl AppState {
         } else {
             let general_db_path = databases_dir.join("general.db");
             let general_db_path_str = general_db_path.to_string_lossy().into_owned();
-            let pool = connect_plain(&general_db_path)
+            let pool = connect_plain(&general_db_path, GENERAL_DB_CONNECTIONS)
                 .await
                 .map_err(|e| AppError::db(e, &general_db_path_str))?;
             init_general_db(&pool)
@@ -228,7 +228,7 @@ impl AppState {
 
         let general_db_path = self.databases_dir.join("general.db");
         let general_db_path_str = general_db_path.to_string_lossy().into_owned();
-        let general_pool = connect_sqlite(&general_db_path, &crypto)
+        let general_pool = connect_sqlite(&general_db_path, &crypto, GENERAL_DB_CONNECTIONS)
             .await
             .map_err(|e| AppError::db(e, &general_db_path_str))?;
         init_general_db(&general_pool)
@@ -250,7 +250,7 @@ impl AppState {
         }
         let general_db_path = self.databases_dir.join("general.db");
         let general_db_path_str = general_db_path.to_string_lossy().into_owned();
-        let general_pool = connect_plain(&general_db_path)
+        let general_pool = connect_plain(&general_db_path, GENERAL_DB_CONNECTIONS)
             .await
             .map_err(|e| AppError::db(e, &general_db_path_str))?;
         init_general_db(&general_pool)
@@ -286,7 +286,17 @@ fn detect_databases_dir() -> anyhow::Result<PathBuf> {
     Ok(p)
 }
 
-async fn connect_sqlite(path: &Path, crypto: &CryptoManager) -> sqlx::Result<SqlitePool> {
+const GENERAL_DB_CONNECTIONS: u32 = 1;
+/// Lets reads proceed beside a sync write (WAL). A transaction that writes must
+/// begin with `BEGIN IMMEDIATE`: a deferred one that reads first fails with
+/// `SQLITE_BUSY_SNAPSHOT` if another connection commits in between.
+const USER_DB_CONNECTIONS: u32 = 4;
+
+async fn connect_sqlite(
+    path: &Path,
+    crypto: &CryptoManager,
+    max_connections: u32,
+) -> sqlx::Result<SqlitePool> {
     let protocol = |e: anyhow::Error| sqlx::Error::Protocol(e.to_string());
     let key_hex = crypto.sqlcipher_key_hex().map_err(protocol)?;
 
@@ -302,7 +312,7 @@ async fn connect_sqlite(path: &Path, crypto: &CryptoManager) -> sqlx::Result<Sql
         }
     }
 
-    connect_sqlcipher(path, &key_hex).await
+    connect_sqlcipher(path, &key_hex, max_connections).await
 }
 
 fn key_pragma(key_hex: &str) -> String {
@@ -386,7 +396,11 @@ async fn recover_interrupted_migration(path: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
-async fn connect_sqlcipher(path: &Path, key_hex: &str) -> sqlx::Result<SqlitePool> {
+async fn connect_sqlcipher(
+    path: &Path,
+    key_hex: &str,
+    max_connections: u32,
+) -> sqlx::Result<SqlitePool> {
     let opts = SqliteConnectOptions::new()
         .filename(path)
         .create_if_missing(true)
@@ -396,7 +410,7 @@ async fn connect_sqlcipher(path: &Path, key_hex: &str) -> sqlx::Result<SqlitePoo
         .synchronous(sqlx::sqlite::SqliteSynchronous::Normal);
 
     SqlitePoolOptions::new()
-        .max_connections(1)
+        .max_connections(max_connections)
         .acquire_timeout(Duration::from_secs(30))
         .after_connect(move |conn, _| {
             Box::pin(async move {
@@ -468,7 +482,7 @@ async fn migrate_plaintext_to_sqlcipher(path: &Path, key_hex: &str) -> sqlx::Res
 }
 
 /// Open a plain (unencrypted) SQLite pool.
-async fn connect_plain(path: &Path) -> sqlx::Result<SqlitePool> {
+async fn connect_plain(path: &Path, max_connections: u32) -> sqlx::Result<SqlitePool> {
     let opts = SqliteConnectOptions::new()
         .filename(path)
         .create_if_missing(true)
@@ -477,7 +491,7 @@ async fn connect_plain(path: &Path) -> sqlx::Result<SqlitePool> {
         .synchronous(sqlx::sqlite::SqliteSynchronous::Normal);
 
     SqlitePoolOptions::new()
-        .max_connections(1)
+        .max_connections(max_connections)
         .acquire_timeout(Duration::from_secs(30))
         .after_connect(|conn, _| {
             Box::pin(async move {
@@ -561,12 +575,12 @@ async fn open_user_db_pool(state: &AppState, account_id: i64) -> Result<SqlitePo
 
     let pool = if let Some(crypto) = inner.crypto.as_ref() {
         // Encrypted mode
-        connect_sqlite(&user_db_path, crypto)
+        connect_sqlite(&user_db_path, crypto, USER_DB_CONNECTIONS)
             .await
             .map_err(|e| AppError::db(e, &user_db_path_str))?
     } else {
         // Encrypted databases never reach this mode, see `initialize`.
-        connect_plain(&user_db_path)
+        connect_plain(&user_db_path, USER_DB_CONNECTIONS)
             .await
             .map_err(|e| AppError::db(e, &user_db_path_str))?
     };
@@ -757,7 +771,7 @@ pub(crate) async fn init_user_db(pool: &SqlitePool) -> Result<(), sqlx::Error> {
             UNIQUE(folder_id, uid_validity, server_uid)
         )
     "#;
-    let mut migration = pool.begin().await?;
+    let mut migration = pool.begin_with("BEGIN IMMEDIATE").await?;
     let legacy_emails: bool = sqlx::query_scalar(
         "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE name = 'emails' AND sql LIKE '%server_uid%INTEGER UNIQUE%')",
     ).fetch_one(&mut *migration).await?;
@@ -1204,7 +1218,7 @@ pub(crate) async fn init_user_db(pool: &SqlitePool) -> Result<(), sqlx::Error> {
     .execute(pool)
     .await?;
 
-    let mut search_tx = pool.begin().await?;
+    let mut search_tx = pool.begin_with("BEGIN IMMEDIATE").await?;
     let rebuild_search: bool = sqlx::query_scalar(
         "SELECT NOT EXISTS (SELECT 1 FROM sqlite_master WHERE name = 'local_mail_fts')
              OR NOT EXISTS (SELECT 1 FROM sqlite_master WHERE name = 'local_mail_search_content')",
@@ -1871,7 +1885,7 @@ mod tests {
         let path = dir.join("legacy.db");
         let key = "01".repeat(32);
 
-        let pool = connect_sqlcipher(&path, &key).await.unwrap();
+        let pool = connect_sqlcipher(&path, &key, 1).await.unwrap();
         init_user_db(&pool).await.unwrap();
         for query in [
             "ALTER TABLE offline_sync_queue DROP COLUMN uid_validity",
@@ -1885,7 +1899,7 @@ mod tests {
         pool.close().await;
 
         assert!(!is_plaintext_sqlite(&path).await);
-        let pool = connect_sqlcipher(&path, &key).await.unwrap();
+        let pool = connect_sqlcipher(&path, &key, 1).await.unwrap();
         init_user_db(&pool).await.unwrap();
         crate::offline_routes::record_mailbox_generation(&pool, "INBOX", 7).await.unwrap();
         let queued: (Option<u32>, String) = sqlx::query_as("SELECT uid_validity, status FROM offline_sync_queue")
@@ -1925,7 +1939,7 @@ mod tests {
     }
 
     async fn assert_marker(path: &Path) {
-        let pool = connect_sqlite(path, &synthetic_crypto()).await.unwrap();
+        let pool = connect_sqlite(path, &synthetic_crypto(), 1).await.unwrap();
         let value: String = sqlx::query_scalar("SELECT value FROM marker").fetch_one(&pool).await.unwrap();
         pool.close().await;
         assert_eq!(value, "kept");
@@ -1937,7 +1951,7 @@ mod tests {
         let dir = Scratch::new();
         let path = dir.0.join("1.db");
         let legacy = synthetic_crypto().legacy_sqlcipher_key_hex_for_db(&path).unwrap();
-        write_marker(connect_sqlcipher(&path, &legacy).await.unwrap()).await;
+        write_marker(connect_sqlcipher(&path, &legacy, 1).await.unwrap()).await;
 
         assert_marker(&path).await;
         let moved = dir.0.join("renamed.db");
@@ -1949,9 +1963,9 @@ mod tests {
     async fn wrong_key_leaves_the_database_untouched() {
         let dir = Scratch::new();
         let path = dir.0.join("1.db");
-        write_marker(connect_sqlcipher(&path, &"ab".repeat(32)).await.unwrap()).await;
+        write_marker(connect_sqlcipher(&path, &"ab".repeat(32), 1).await.unwrap()).await;
         let before = std::fs::read(&path).unwrap();
-        assert!(connect_sqlite(&path, &synthetic_crypto()).await.is_err());
+        assert!(connect_sqlite(&path, &synthetic_crypto(), 1).await.is_err());
         assert_eq!(std::fs::read(&path).unwrap(), before);
     }
 
@@ -1960,7 +1974,7 @@ mod tests {
         for name in ["general.db", "7.db"] {
             let dir = Scratch::new();
             let path = dir.0.join(name);
-            write_marker(connect_sqlite(&path, &synthetic_crypto()).await.unwrap()).await;
+            write_marker(connect_sqlite(&path, &synthetic_crypto(), 1).await.unwrap()).await;
             let before = std::fs::read(&path).unwrap();
             std::fs::write(dir.0.join("security_settings.json"), r#"{"data_encrypted":false}"#).unwrap();
 
@@ -1975,7 +1989,7 @@ mod tests {
     async fn plaintext_database_is_encrypted_and_interrupted_migrations_recover() {
         let dir = Scratch::new();
         let path = dir.0.join("general.db");
-        write_marker(connect_plain(&path).await.unwrap()).await;
+        write_marker(connect_plain(&path, 1).await.unwrap()).await;
         assert_marker(&path).await;
 
         // Stopped between the two renames of the earlier encrypt migration.
@@ -1987,5 +2001,61 @@ mod tests {
         std::fs::rename(&path, path.with_extension("db.enc.bak")).unwrap();
         std::fs::remove_file(path.with_extension("db.bak")).unwrap();
         assert_marker(&path).await;
+    }
+
+    #[tokio::test]
+    async fn user_pool_reads_beside_a_writer_and_writers_wait_their_turn() {
+        let dir = Scratch::new();
+        let path = dir.0.join("1.db");
+        let pool = connect_plain(&path, USER_DB_CONNECTIONS).await.unwrap();
+        sqlx::query("CREATE TABLE counter (value INTEGER)")
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO counter VALUES (0)")
+            .execute(&pool)
+            .await
+            .unwrap();
+
+        let mut writer = pool.begin_with("BEGIN IMMEDIATE").await.unwrap();
+        sqlx::query("UPDATE counter SET value = 100")
+            .execute(&mut *writer)
+            .await
+            .unwrap();
+        let seen: i64 = tokio::time::timeout(
+            Duration::from_secs(2),
+            sqlx::query_scalar("SELECT value FROM counter").fetch_one(&pool),
+        )
+        .await
+        .expect("a read must not wait for the writer")
+        .unwrap();
+        assert_eq!(seen, 0);
+        writer.commit().await.unwrap();
+
+        // Read-then-write transactions must not lose updates or fail as busy.
+        let increments = (0..8).map(|_| {
+            let pool = pool.clone();
+            tokio::spawn(async move {
+                let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
+                let value: i64 = sqlx::query_scalar("SELECT value FROM counter")
+                    .fetch_one(&mut *tx)
+                    .await?;
+                tokio::time::sleep(Duration::from_millis(5)).await;
+                sqlx::query("UPDATE counter SET value = ?")
+                    .bind(value + 1)
+                    .execute(&mut *tx)
+                    .await?;
+                tx.commit().await
+            })
+        });
+        for task in increments.collect::<Vec<_>>() {
+            task.await.unwrap().unwrap();
+        }
+        let total: i64 = sqlx::query_scalar("SELECT value FROM counter")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(total, 108);
+        pool.close().await;
     }
 }

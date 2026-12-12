@@ -70,7 +70,7 @@ pub async fn update_settings(
     let pool = db::get_user_db_pool(&state._db, account_id).await?;
     let lock = state.account_sync_lock(account_id).await;
     let _guard = lock.lock().await;
-    let mut tx = pool.begin().await?;
+    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
     sqlx::query(
         "INSERT INTO spam_settings (id, enabled, start_uid, uid_validity)
          VALUES (1, ?, COALESCE((SELECT MAX(CAST(uid AS INTEGER)) FROM local_mail_cache WHERE folder = 'INBOX'), 0),
@@ -109,7 +109,7 @@ pub async fn save_feedback(
         .iter()
         .map(|value| feature_hash(value))
         .collect();
-    let mut tx = pool.begin().await?;
+    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
     sqlx::query(
         "INSERT OR REPLACE INTO spam_feedback (message_key, spam, features) VALUES (?, ?, ?)",
     )
@@ -315,7 +315,7 @@ pub(crate) async fn scan_inbox(
                 .as_deref()
                 .is_some_and(|body| model.likely_spam(&mail, body));
         }
-        let mut tx = pool.begin().await?;
+        let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
         if spam {
             sqlx::query(
                 "INSERT INTO offline_sync_queue (action_type, target_uid, target_folder, payload_json, uid_validity)
