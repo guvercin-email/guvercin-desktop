@@ -573,21 +573,23 @@ async fn open_user_db_pool(state: &AppState, account_id: i64) -> Result<SqlitePo
 
     let inner = state.ensure_ready(false).await?;
 
-    let pool = if let Some(crypto) = inner.crypto.as_ref() {
-        // Encrypted mode
-        connect_sqlite(&user_db_path, crypto, USER_DB_CONNECTIONS)
-            .await
-            .map_err(|e| AppError::db(e, &user_db_path_str))?
-    } else {
-        // Encrypted databases never reach this mode, see `initialize`.
-        connect_plain(&user_db_path, USER_DB_CONNECTIONS)
-            .await
-            .map_err(|e| AppError::db(e, &user_db_path_str))?
+    let crypto = inner.crypto.as_deref();
+    let path = user_db_path.as_path();
+    let open = |connections| async move {
+        match crypto {
+            Some(crypto) => connect_sqlite(path, crypto, connections).await,
+            // Encrypted databases never reach this mode, see `initialize`.
+            None => connect_plain(path, connections).await,
+        }
     };
+    let failed = |e| AppError::db(e, &user_db_path_str);
 
-    init_user_db(&pool)
-        .await
-        .map_err(|e| AppError::db(e, &user_db_path_str))?;
+    // Set up the schema on one connection. Spread over several, each would
+    // reload it after every change, which makes opening twice as slow.
+    let setup = open(1).await.map_err(failed)?;
+    init_user_db(&setup).await.map_err(failed)?;
+    setup.close().await;
+    let pool = open(USER_DB_CONNECTIONS).await.map_err(failed)?;
 
     Ok(pool)
 }
