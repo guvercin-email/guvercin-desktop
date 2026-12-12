@@ -14,7 +14,7 @@ import { dedupeMailboxes, mailKey, mailQuery, mailboxIdentity, queueMailActions,
 import { markAuthenticationComplete, saveWindowPreferences, shouldUseFullscreen } from '../utils/windowPreferences.js'
 import { formatCombo, getActiveComboMap, isMac, matchShortcut } from '../utils/keyboardShortcuts.js'
 import { subscribeNavigate } from '../utils/crossLinks.js'
-import { apiUrl } from '../utils/api'
+import { apiFetch } from '../utils/api'
 import CommandPalette from '../components/CommandPalette.jsx'
 import { setStoredThemePreference } from '../theme/themeManager.js'
 import { clearAccountSession } from '../utils/accountStorage.js'
@@ -477,7 +477,7 @@ const DashboardPage = () => {
     const fetchMailboxCounts = useCallback(async () => {
         if (!accountId || !backendReachable) return
         try {
-            const res = await fetch(apiUrl(`/api/offline/${accountId}/mailbox-counts`), { cache: 'no-store' })
+            const res = await apiFetch(`/api/offline/${accountId}/mailbox-counts`, { cache: 'no-store' })
             if (!res.ok) return
             const data = await res.json()
             if (accountIdRef.current !== accountId) return
@@ -531,7 +531,7 @@ const DashboardPage = () => {
 
     const fetchAccount = async (id) => {
         try {
-            const res = await fetch(apiUrl('/api/auth/accounts'), { cache: 'no-store' })
+            const res = await apiFetch('/api/auth/accounts', { cache: 'no-store' })
             const data = await res.json()
             const accounts = Array.isArray(data?.accounts) ? data.accounts : []
             const acc = accounts.find((a) => a.account_id?.toString() === id.toString())
@@ -616,7 +616,7 @@ const DashboardPage = () => {
         lastConnectAttemptAtRef.current = now
         setConnecting(true)
         try {
-            const res = await fetch(apiUrl(`/api/mail/${accountId}/connect-stored`), { method: 'POST' })
+            const res = await apiFetch(`/api/mail/${accountId}/connect-stored`, { method: 'POST' })
             if (res.ok) {
                 setConnected(true)
                 refreshStatus(accountId)
@@ -636,7 +636,7 @@ const DashboardPage = () => {
         if (!accountId) return
         try {
             // First load from local cache (always available, no backendReachable required)
-            let localRes = await fetch(apiUrl(`/api/offline/${accountId}/local-mailboxes`), { cache: 'no-store' })
+            let localRes = await apiFetch(`/api/offline/${accountId}/local-mailboxes`, { cache: 'no-store' })
             if (localRes.ok) {
                 const data = await localRes.json()
                 if (accountIdRef.current !== accountId) return
@@ -653,7 +653,7 @@ const DashboardPage = () => {
             if (networkOnline && backendReachable) {
                 const ok = remoteMailAvailable || (await ensureImapConnected())
                 if (ok && accountIdRef.current === accountId) {
-                    const remoteRes = await fetch(apiUrl(`/api/mail/${accountId}/mailboxes`), { cache: 'no-store' })
+                    const remoteRes = await apiFetch(`/api/mail/${accountId}/mailboxes`, { cache: 'no-store' })
                     if (remoteRes.ok) {
                         const data = await remoteRes.json()
                         if (accountIdRef.current !== accountId) return
@@ -675,7 +675,7 @@ const DashboardPage = () => {
     const cancelScheduledSend = async (entryId) => {
         if (!(await confirmDialog(t('Cancel this scheduled message?')))) return
         try {
-            const response = await fetch(apiUrl(`/api/offline/${accountId}/outbox/${entryId}/cancel`), { method: 'POST' })
+            const response = await apiFetch(`/api/offline/${accountId}/outbox/${entryId}/cancel`, { method: 'POST' })
             if (!response.ok) throw new Error(t('Could not cancel the scheduled message.'))
             setOutboxResult((current) => current?.accountId === accountId
                 ? { ...current, entries: current.entries.filter((entry) => entry.id !== entryId) }
@@ -688,7 +688,7 @@ const DashboardPage = () => {
 
     const retryOfflineActions = async () => {
         try {
-            const response = await fetch(apiUrl(`/api/offline/${accountId}/retry-actions`), { method: 'POST' })
+            const response = await apiFetch(`/api/offline/${accountId}/retry-actions`, { method: 'POST' })
             if (!response.ok) throw new Error(t('Could not retry mail actions.'))
             if (accountIdRef.current !== accountId) return
             await flushQueue(accountId)
@@ -704,7 +704,7 @@ const DashboardPage = () => {
         const controller = new AbortController()
         const refresh = async () => {
             try {
-                const response = await fetch(apiUrl(`/api/offline/${accountId}/outbox`), {
+                const response = await apiFetch(`/api/offline/${accountId}/outbox`, {
                     cache: 'no-store',
                     signal: controller.signal,
                 })
@@ -753,8 +753,8 @@ const DashboardPage = () => {
             let nextPage = 1
 
             while (true) {
-                const res = await fetch(
-                    apiUrl(`/api/offline/${accountId}/local-list?mailbox=${encodeURIComponent(mailbox)}&page=${nextPage}&per_page=${pageSize}${nextPage === 1 ? revisionQuery : ''}`),
+                const res = await apiFetch(
+                    `/api/offline/${accountId}/local-list?mailbox=${encodeURIComponent(mailbox)}&page=${nextPage}&per_page=${pageSize}${nextPage === 1 ? revisionQuery : ''}`,
                     { cache: 'no-store' },
                 )
                 if (requestId !== cacheListRequestIdRef.current) return 0
@@ -802,7 +802,7 @@ const DashboardPage = () => {
         try {
             const params = new URLSearchParams({ mailbox: folder, page: String(page), per_page: String(per) })
             if (forceAll) params.set('force_all', 'true')
-            const res = await fetch(apiUrl(`/api/offline/${accountId}/sync-mailbox?${params.toString()}`), { method: 'POST' })
+            const res = await apiFetch(`/api/offline/${accountId}/sync-mailbox?${params.toString()}`, { method: 'POST' })
             return res.ok
         } catch (err) {
             console.error('Error syncing mails from remote:', err)
@@ -994,8 +994,8 @@ const DashboardPage = () => {
             try {
                 if (cancelled) return
 
-                const res = await fetch(
-                    apiUrl(`/api/offline/${accountId}/local-list?mailbox=INBOX&page=1&per_page=50`),
+                const res = await apiFetch(
+                    `/api/offline/${accountId}/local-list?mailbox=INBOX&page=1&per_page=50`,
                     { cache: 'no-store' },
                 )
                 if (!res.ok) return
@@ -1224,7 +1224,7 @@ const DashboardPage = () => {
 
             if (signal.aborted) return
 
-            const search = (path) => fetch(apiUrl(path), {
+            const search = (path) => apiFetch(path, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify(payload),
@@ -1313,10 +1313,8 @@ const DashboardPage = () => {
         async (uid, mailbox, uidValidity) => {
             if (!accountId || !backendReachable || !networkOnline) return null
             try {
-                const res = await fetch(
-                    apiUrl(
-                        `/api/offline/${accountId}/local-content/${encodeURIComponent(uid)}/prefetch-inline?${mailQuery(mailbox, uidValidity)}`,
-                    ),
+                const res = await apiFetch(
+                    `/api/offline/${accountId}/local-content/${encodeURIComponent(uid)}/prefetch-inline?${mailQuery(mailbox, uidValidity)}`,
                     { method: 'POST', cache: 'no-store' },
                 )
                 if (!res.ok) return null
@@ -1360,7 +1358,7 @@ const DashboardPage = () => {
     const queueAction = useCallback(async (actionType, targetUid, payload = {}, targetFolderOverride = null, uidValidity) => {
         if (!accountId || !backendReachable) throw new Error('Mail service is unavailable.')
         const mailbox = targetFolderOverride || selectedFolder || 'INBOX'
-        const response = await fetch(apiUrl(`/api/offline/${accountId}/actions`), {
+        const response = await apiFetch(`/api/offline/${accountId}/actions`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
@@ -1558,7 +1556,7 @@ const DashboardPage = () => {
             if (networkOnline) {
                 const ok = canUseRemoteMail || (await ensureImapConnected({ force: true }))
                 if (ok) {
-                    const res = await fetch(apiUrl(`/api/mail/${accountId}/mailboxes`), {
+                    const res = await apiFetch(`/api/mail/${accountId}/mailboxes`, {
                         method: 'POST',
                         headers: { 'Content-Type': 'application/json' },
                         body: JSON.stringify({ name: mailboxName }),

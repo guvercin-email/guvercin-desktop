@@ -1,5 +1,5 @@
 import { confirmDialog, promptDialog } from '../utils/dialog.js'
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffectEvent, useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import ComposeIcon from './ComposeIcon.jsx'
 import { OfficeAttachmentContents } from './OfficeAttachmentPreview.jsx'
@@ -7,6 +7,7 @@ import { canPreviewOffice } from '../utils/officePreview.js'
 import { buildComposePreviewDocument, escapeHtml, htmlToPlainText, seedHtmlFromPlainText } from '../utils/composeHtml.js'
 import { composeRecipientsToString, ensureHtmlDraftSeed } from '../utils/compose.js'
 import { fetchContacts, displayNameOf } from '../utils/contactsApi.js'
+import { buildNewMailFields, getComposeSettings } from '../utils/composeSettings.js'
 import { expandSnippetVariables, listIdentities, listSnippets } from '../utils/identitiesApi.js'
 import {
     checkEmptySubject,
@@ -462,6 +463,31 @@ export default function ComposeView({ draft, onDraftChange, onSend, onDiscard, a
     const [error, setError] = useState('')
     const [accountResources, setAccountResources] = useState({})
     const [selectedIdentity, setSelectedIdentity] = useState(null)
+    const defaultAppliedRef = useRef(null)
+    // Gives an untouched new message the default identity and its signature.
+    const applyDefaultIdentity = useEffectEvent((identities, snippets) => {
+        const identity = identities.find((item) => item.is_default)
+        if (!identity || linkedEditor || defaultAppliedRef.current === accountId) return
+        defaultAppliedRef.current = accountId
+        const blank = buildNewMailFields(getComposeSettings(accountId))
+        const unwritten = (value, initial) => !`${value || ''}`.trim() || value.trim() === initial.trim()
+        if ((draft?.source && draft.source !== 'new') || draft?.draftId || draft?.subject?.trim()
+            || draft?.toRecipients?.length || draft?.ccRecipients?.length || draft?.bccRecipients?.length
+            || draft?.forwardTargets?.length || draft?.bulkReplyTargets?.length || draft?.attachments?.length
+            || (draft?.from && draft.from !== accountEmail)
+            || !unwritten(draft?.plainBody, blank.plainBody) || !unwritten(draft?.htmlBody, blank.htmlBody)) return
+        const signature = expandSignature(identity, snippets)
+        setSelectedIdentity({ accountId, id: identity.id, address: identity.address, signature })
+        const filled = {
+            from: identity.address,
+            ...(signature?.htmlBody && {
+                plainBody: `\n\n${signature.plainBody}`,
+                htmlBody: `<p></p>${signature.htmlBody}`,
+                format: 'html',
+            }),
+        }
+        patchDraft({ ...filled, autoIdentity: filled })
+    })
     useEffect(() => {
         if (!accountId) return
         let live = true
@@ -472,6 +498,9 @@ export default function ComposeView({ draft, onDraftChange, onSend, onDiscard, a
                 identities: identities.status === 'fulfilled' ? identities.value : [],
                 snippets: snippets.status === 'fulfilled' ? snippets.value : [],
             })
+            if (identities.status === 'fulfilled') {
+                applyDefaultIdentity(identities.value, snippets.status === 'fulfilled' ? snippets.value : [])
+            }
             if (identities.status === 'rejected' || snippets.status === 'rejected') {
                 setError(t('Could not load sender identities or snippets.'))
             }
@@ -523,13 +552,17 @@ export default function ComposeView({ draft, onDraftChange, onSend, onDiscard, a
         onDraftChange((currentDraft) => ({ ...(currentDraft || {}), ...patch }))
     }, [onDraftChange])
 
-    const changeSender = (from, identity) => {
-        const linked = identity && snippets.find((snippet) => snippet.kind === 'signature' && snippet.id === identity.signature_id)
-        const signature = linked ? expandSnippet(linked, {
+    function expandSignature(identity, bank) {
+        const linked = bank.find((snippet) => snippet.kind === 'signature' && snippet.id === identity.signature_id)
+        return linked ? expandSnippet(linked, {
             name: identity.display_name || undefined,
             email: identity.address,
             date: new Date().toLocaleDateString(i18n.language),
         }) : null
+    }
+
+    const changeSender = (from, identity) => {
+        const signature = identity ? expandSignature(identity, snippets) : null
         const previous = activeIdentity?.signature
         setSelectedIdentity(identity ? { accountId, id: identity.id, address: from, signature } : null)
         patchDraft((current) => {

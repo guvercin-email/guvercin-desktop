@@ -5,7 +5,7 @@ import MailReadingControls, { useMailReadingSettings } from '../../components/Ma
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { mailKey, mailQuery, queueMailActions, sameMail } from '../../utils/mailIdentity.js'
 import { MAX_SPAM_EXAMPLES, buildSpamModel, isLikelySpam, spamFeatures } from '../../utils/spamModel.js'
-import { apiUrl } from '../../utils/api'
+import { apiFetch } from '../../utils/api'
 import { buildThreads } from '../../utils/threading.js'
 import { getComposeTitle, isComposeDraftDirty, isComposeDraftModified, normalizeComposeDraft, parseComposeBody, parseComposeRecipients } from '../../utils/compose.js'
 import { invoke } from '@tauri-apps/api/core'
@@ -38,7 +38,7 @@ import SmartInboxTabs from '../../components/SmartInboxTabs.jsx'
 import SavedSearchesList from '../../components/SavedSearchesList.jsx'
 import { classifyMail } from '../../utils/smartInbox.js'
 import { mailToEvent, mailToTask } from '../../utils/mailToItem.js'
-import { normalizeSenderAddress } from '../../utils/senderScreener.js'
+import { normalizeSenderAddress, setSenderDecision } from '../../utils/senderScreener.js'
 import { fetchContacts } from '../../utils/contactsApi.js'
 
 export function MailSection({
@@ -274,7 +274,7 @@ export function MailSection({
             : '')
         const features = spamFeatures(mail, body || '')
         try {
-            const response = await fetch(apiUrl(`/api/offline/${accountId}/spam-feedback`), {
+            const response = await apiFetch(`/api/offline/${accountId}/spam-feedback`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ key, spam: label === 'spam', features }),
@@ -618,7 +618,7 @@ export function MailSection({
 
         for (const endpoint of candidates) {
             try {
-                const res = await fetch(apiUrl(endpoint), { cache: 'no-store' })
+                const res = await apiFetch(endpoint, { cache: 'no-store' })
                 if (!res.ok) continue
                 return await res.json().catch(() => null)
             } catch {
@@ -1181,7 +1181,7 @@ export function MailSection({
 
         for (const endpoint of candidates) {
             try {
-                const response = await fetch(apiUrl(endpoint), { cache: 'no-store' })
+                const response = await apiFetch(endpoint, { cache: 'no-store' })
                 if (!response.ok) continue
                 return new Uint8Array(await response.arrayBuffer())
             } catch {
@@ -1433,7 +1433,7 @@ export function MailSection({
         try {
             const bytes = await file.arrayBuffer()
             const endpoint = `/api/mail/${accountId}/import-preview?kind=${encodeURIComponent(kind)}`
-            const res = await fetch(apiUrl(endpoint), {
+            const res = await apiFetch(endpoint, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/octet-stream' },
                 body: bytes,
@@ -1957,7 +1957,7 @@ export function MailSection({
 
                 const kind = filePath.toLowerCase().endsWith('.msg') ? 'msg' : 'eml'
                 const endpoint = `/api/mail/${accountId}/import-preview?kind=${encodeURIComponent(kind)}`
-                const res = await fetch(apiUrl(endpoint), {
+                const res = await apiFetch(endpoint, {
                     method: 'POST',
                     headers: { 'Content-Type': 'application/octet-stream' },
                     body: bytes,
@@ -2729,7 +2729,7 @@ export function MailSection({
         const action = actionType === 'Delete' ? 'delete' : 'move'
 
         try {
-            const res = await fetch(apiUrl(`/api/offline/${accountId}/blocked-senders`), {
+            const res = await apiFetch(`/api/offline/${accountId}/blocked-senders`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
@@ -2741,6 +2741,7 @@ export function MailSection({
             })
 
             if (!res.ok) throw new Error('Failed to block sender')
+            setSenderDecision(accountId, sender, 'blocked')
 
             if (blockSenderApplyExisting) {
                 setMails((prev) => prev.filter((item) => !belongsToSender(item)))
@@ -3015,6 +3016,7 @@ export function MailSection({
                 accountId={accountId}
                 sender={sender}
                 knownContacts={contactEmails.emails}
+                deferBlock
                 onDecision={(decision) => {
                     if (decision === 'blocked') setBlockSenderModal([selectedMail])
                 }}
@@ -5101,7 +5103,8 @@ export function MailSection({
                                                 key={mailKey(selectedMail, selectedFolder)}
                                                 accountId={accountId}
                                                 activeMail={selectedMail}
-                                                threadKey={selectedThread ? String(selectedThread.id) : ''}
+                                                // Muting is not acted on yet, so its button stays hidden.
+                                                threadKey=""
                                             />
                                             {renderMailSafetyBanners(mailContent)}
 	                                        {showThreadReader && selectedThread ? (

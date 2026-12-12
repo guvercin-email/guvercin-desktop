@@ -720,7 +720,6 @@ function ToolbarPreviewButton({ styleValue, icon, label }) {
 }
 
 function ToolbarSettings({
-    accountId,
     searchQuery = '',
     toolbarStyleDraft,
     setToolbarStyleDraft,
@@ -739,19 +738,7 @@ function ToolbarSettings({
         toolbarStyleBaselineRef.current = safeStyle
         window.dispatchEvent(new Event('guvercin-toolbar-style-changed'))
         setPersistError(null)
-
-        if (accountId) {
-            try {
-                await apiFetch(`/api/account/${accountId}/toolbar-style`, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ style: safeStyle }),
-                })
-            } catch (err) {
-                console.warn('Backend toolbar-style save optional sync skipped:', err)
-            }
-        }
-    }, [accountId, toolbarStyleBaselineRef, toolbarStyleDraft])
+    }, [toolbarStyleBaselineRef, toolbarStyleDraft])
 
     const saveToolbarDraft = useCallback(async () => {
         setSaving(true)
@@ -1951,102 +1938,18 @@ function LinksSettings({ searchQuery = '' }) {
 /* ─── Encryption settings panel ─────────────────────────────────── */
 function EncryptionSettings({ searchQuery = '' }) {
     const { t } = useTranslation()
-    const [dataEncrypted, setDataEncrypted] = useState(true)
+    const [dataEncrypted, setDataEncrypted] = useState(null)
     const [loading, setLoading] = useState(true)
-    const [saving, setSaving] = useState(false)
-    const [saveMsg, setSaveMsg] = useState(null)
-    const [confirmDisable, setConfirmDisable] = useState(false) // show confirmation dialog
-    const baselineEncRef = useRef(null)
-    const encStateRef = useRef({ dataEncrypted: true })
-    useLayoutEffect(() => {
-        encStateRef.current = { dataEncrypted }
-    }, [dataEncrypted])
 
-    // Load from backend on mount
     useEffect(() => {
         let active = true
         apiFetch('/api/security/settings')
             .then((r) => r.ok ? r.json() : Promise.reject(r))
-            .then((data) => {
-                if (!active) return
-                const enc = data.data_encrypted !== false
-                baselineEncRef.current = { dataEncrypted: enc }
-                setDataEncrypted(enc)
-                setLoading(false)
-            })
-            .catch(() => { if (active) setLoading(false) })
+            .then((data) => { if (active) setDataEncrypted(data.data_encrypted !== false) })
+            .catch((err) => console.warn('[SettingsPage] Could not load the encryption status:', err))
+            .finally(() => { if (active) setLoading(false) })
         return () => { active = false }
     }, [])
-
-    const handleToggleEncryption = () => {
-        if (dataEncrypted) {
-            // About to disable — show confirmation first
-            setConfirmDisable(true)
-        } else {
-            // Re-enabling is safe — no confirmation needed
-            setDataEncrypted(true)
-            setSaveMsg(null)
-        }
-    }
-
-    const confirmDisableEncryption = () => {
-        setDataEncrypted(false)
-        setConfirmDisable(false)
-        setSaveMsg(null)
-    }
-
-    const persistEncryptionSettings = useCallback(async () => {
-        setSaving(true)
-        setSaveMsg(null)
-        try {
-            const { dataEncrypted: enc } = encStateRef.current
-            const res = await apiFetch('/api/security/settings', {
-                method: 'PUT',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ data_encrypted: enc }),
-            })
-            if (!res.ok) throw new Error('Save failed')
-            baselineEncRef.current = { dataEncrypted: enc }
-            setSaveMsg({
-                type: 'success',
-                text: enc
-                    ? 'Settings saved.'
-                    : t('Settings saved. Restart the app — data will be decrypted on next launch.'),
-            })
-        } catch {
-            setSaveMsg({ type: 'error', text: t('Failed to save settings.') })
-            throw new Error('save_failed')
-        } finally {
-            setSaving(false)
-        }
-    }, [t])
-
-    const handleSave = () => {
-        void persistEncryptionSettings().catch((err) => console.warn('[SettingsPage] Settings action failed:', err))
-    }
-
-    const bEnc = baselineEncRef.current
-    const encDirty = !loading && bEnc != null && (
-        dataEncrypted !== bEnc.dataEncrypted
-    )
-    useSettingsDraft('encryption', 'Encryption', {
-        isDirty: encDirty,
-        save: persistEncryptionSettings,
-        revert: () => {
-            const base = baselineEncRef.current
-            if (!base) return
-            setDataEncrypted(base.dataEncrypted)
-        },
-    })
-
-    if (loading) {
-        return (
-            <div className="sp-section">
-                <h2 className="sp-section__title"><HighlightMatch text={t('Encryption')} query={searchQuery} /></h2>
-                <div className="sp-loading-row"><div className="sp-spinner" /><span>{t('Loading…')}</span></div>
-            </div>
-        )
-    }
 
     return (
         <div className="sp-section">
@@ -2054,80 +1957,25 @@ function EncryptionSettings({ searchQuery = '' }) {
             <p className="sp-section__desc">
                 <HighlightMatch text={t('Control how your data is protected at rest.')} query={searchQuery} />
             </p>
-
-            {/* Disable-encryption confirmation dialog */}
-            {confirmDisable && (
-                <div className="sp-confirm-box sp-confirm-box--warn">
-                    <div className="sp-confirm-box__icon" aria-hidden="true"></div>
-                    <div className="sp-confirm-box__body">
-                        <p className="sp-confirm-box__title">{t('Disable encryption?')}</p>
-                        <p className="sp-confirm-box__desc">
-                            {t('This will decrypt all locally stored emails and credentials on the next app restart. Your data will be stored as plain SQLite — anyone with file access can read it.')} <strong>{t('Not recommended.')}</strong>
-                        </p>
-                        <div className="sp-confirm-box__actions">
-                            <button
-                                type="button"
-                                className="sp-confirm-btn sp-confirm-btn--danger"
-                                onClick={confirmDisableEncryption}
-                            >
-                                {t('Disable encryption (not recommended)')}
-                            </button>
-                            <button
-                                type="button"
-                                className="sp-ghost-btn"
-                                onClick={() => setConfirmDisable(false)}
-                            >
-                                {t('Cancel')}
-                            </button>
-                        </div>
+            {loading ? (
+                <div className="sp-loading-row"><div className="sp-spinner" /><span>{t('Loading…')}</span></div>
+            ) : (
+                <div className="sp-toggle-row">
+                    <div className="sp-toggle-row__info">
+                        <span className="sp-toggle-row__label">
+                            <HighlightMatch text={t('Encrypt stored data')} query={searchQuery} />
+                        </span>
+                        {dataEncrypted && (
+                            <span className="sp-toggle-row__sub">
+                                <HighlightMatch text={t('AES-256 (SQLCipher + XChaCha20) — all local data is encrypted')} query={searchQuery} />
+                            </span>
+                        )}
                     </div>
-                </div>
-            )}
-
-            {/* Data encryption toggle */}
-            <div className="sp-toggle-row" style={{ marginBottom: '20px' }}>
-                <div className="sp-toggle-row__info">
-                    <span className="sp-toggle-row__label">
-                        <HighlightMatch text={t('Encrypt stored data')} query={searchQuery} />
-                        {dataEncrypted
-                            ? <span className="sp-badge sp-badge--recommended">{t('Recommended')}</span>
-                            : <span className="sp-badge sp-badge--warn">{t('Not recommended')}</span>}
-                    </span>
-                    <span className="sp-toggle-row__sub">
-                        <HighlightMatch
-                            text={dataEncrypted
-                                ? 'AES-256 (SQLCipher + XChaCha20) — all local data is encrypted'
-                                : 'Encryption disabled — data stored as plaintext SQLite'}
-                            query={searchQuery}
-                        />
+                    <span role="status">
+                        {dataEncrypted === null ? t('Unknown') : dataEncrypted ? t('Enabled') : t('Disabled')}
                     </span>
                 </div>
-                <button
-                    type="button"
-                    role="switch"
-                    aria-checked={dataEncrypted}
-                    className={`sp-toggle ${dataEncrypted ? 'on' : ''}`}
-                    onClick={handleToggleEncryption}
-                >
-                    <span className="sp-toggle__knob" />
-                </button>
-            </div>
-
-            {saveMsg && (
-                <div className={`sp-form-message sp-form-message--${saveMsg.type}`} style={{ marginTop: '16px' }}>
-                    {saveMsg.text}
-                </div>
             )}
-
-            <button
-                type="button"
-                className="sp-save-btn"
-                style={{ marginTop: '20px' }}
-                onClick={handleSave}
-                disabled={saving || !encDirty}
-            >
-                {saving ? t('Saving…') : t('Save Settings')}
-            </button>
         </div>
     )
 }
@@ -4495,7 +4343,6 @@ function renderSinglePanel(id, accountId, onClose, onRefreshAccount, searchQuery
         )
         case 'toolbar': return (
             <ToolbarSettings
-                accountId={accountId}
                 searchQuery={q}
                 toolbarStyleDraft={toolbarStyleDraft}
                 setToolbarStyleDraft={setToolbarStyleDraft}

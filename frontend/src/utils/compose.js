@@ -212,6 +212,7 @@ export function normalizeComposeDraft(draft = {}) {
     composeSurface: draft?.composeSurface === 'window' || draft?.composeSurface === 'tab' ? draft.composeSurface : 'inline',
     pendingSendNoticeId: Number.isFinite(draft?.pendingSendNoticeId) ? Number(draft.pendingSendNoticeId) : null,
     restorableSource: draft?.restorableSource || null,
+    ...(draft?.autoIdentity && { autoIdentity: draft.autoIdentity }),
     forwardTargets,
     forwardOptions,
     extraHeaders,
@@ -365,7 +366,10 @@ function composeDraftSignature(draft = {}) {
 
 export function isComposeDraftModified(draft = {}, baselineDraft = {}) {
   // Compare stable content only (ignores view state like htmlMode/composeSurface).
-  return JSON.stringify(composeDraftSignature(draft)) !== JSON.stringify(composeDraftSignature(baselineDraft))
+  return JSON.stringify(composeDraftSignature(draft)) !== JSON.stringify(composeDraftSignature(
+    // What was filled in automatically is not a change the writer made.
+    { ...baselineDraft, ...draft?.autoIdentity },
+  ))
 }
 
 export function ensureHtmlDraftSeed(draft = {}) {

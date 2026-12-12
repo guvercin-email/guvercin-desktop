@@ -103,12 +103,12 @@ test('creates an account identity and only offers signatures for assignment', as
   assert.deepEqual(options, ['', '8'])
   await input('address', 'writer@example.com')
   await input('display_name', 'Writer')
-  await input('reply_to', 'replies@example.com')
+  assert.equal(document.querySelector('[name="reply_to"]'), null)
   await input('signature_id', '8')
   await click('Save')
   assert.deepEqual(calls.find(({ method }) => method === 'POST'), {
     method: 'POST', pathname: '/api/identities/7',
-    body: { address: 'writer@example.com', display_name: 'Writer', reply_to: 'replies@example.com', signature_id: 8, is_default: false },
+    body: { address: 'writer@example.com', display_name: 'Writer', reply_to: null, signature_id: 8, is_default: false },
   })
   assert.match(row('writer@example.com').textContent, /Work signature/)
 })

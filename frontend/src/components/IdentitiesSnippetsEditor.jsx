@@ -166,7 +166,6 @@ function AccountEditor({ accountId }) {
                     <div className="ise-summary">
                       <strong>{record.display_name ? `${record.display_name} <${record.address}>` : record.address}</strong>
                       {record.is_default && <small>{t('Default sender')}</small>}
-                      {record.reply_to && <small>{t('Reply-to: {{address}}', { address: record.reply_to })}</small>}
                       {signature && <small>{t('Signature: {{name}}', { name: signature.name })}</small>}
                     </div>
                     {buttons('identity', record)}
@@ -186,11 +185,6 @@ function AccountEditor({ accountId }) {
                     {t('Display name')}
                     <input name="display_name" value={identity.display_name} maxLength={998}
                       onChange={(event) => updateDraft({ display_name: event.target.value })} />
-                  </label>
-                  <label>
-                    {t('Reply-to address')}
-                    <input type="email" name="reply_to" value={identity.reply_to ?? ''}
-                      onChange={(event) => updateDraft({ reply_to: event.target.value })} />
                   </label>
                   <label>
                     {t('Signature')}

@@ -473,6 +473,9 @@ function LoginPage() {
                 smtpServer: candidate.smtpServer,
                 smtpPort: candidate.smtpPort,
                 sslMode: candidate.sslMode,
+                smtpSslMode: String(candidate.smtpPort) === '465'
+                    ? 'SSL'
+                    : candidate.smtpSslMode || candidate.sslMode || 'STARTTLS',
             }
             return next
         })

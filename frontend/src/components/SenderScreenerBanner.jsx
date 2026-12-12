@@ -9,17 +9,18 @@ import './SenderScreenerBanner.css'
  * loaded, or the banner shows for people already in them.
  *
  * The decision is recorded locally. `onDecision(decision, address)` is where the
- * caller acts on it, for example by blocking the sender's mail.
+ * caller acts on it, for example by blocking the sender's mail. With `deferBlock`,
+ * a block is left for the caller to record once it has actually happened.
  */
-export default function SenderScreenerBanner({ accountId, sender, knownContacts, onDecision }) {
+export default function SenderScreenerBanner({ accountId, sender, knownContacts, onDecision, deferBlock = false }) {
   const address = normalizeSenderAddress(sender)
   if (!accountId || !address) return null
   // Keyed, so that an error never carries over to another sender.
   return <Screening key={`${accountId}:${address}`} accountId={accountId} address={address}
-    knownContacts={knownContacts} onDecision={onDecision} />
+    knownContacts={knownContacts} onDecision={onDecision} deferBlock={deferBlock} />
 }
 
-function Screening({ accountId, address, knownContacts, onDecision }) {
+function Screening({ accountId, address, knownContacts, onDecision, deferBlock }) {
   const { t } = useTranslation()
   const [failed, setFailed] = useState(false)
   // The decision lives in storage; this only re-renders after writing it.
@@ -28,6 +29,10 @@ function Screening({ accountId, address, knownContacts, onDecision }) {
   if (getSenderDecision(accountId, address, { knownContacts }) !== 'pending') return null
 
   const decide = (decision) => {
+    if (decision === 'blocked' && deferBlock) {
+      onDecision?.(decision, address)
+      return
+    }
     setSenderDecision(accountId, address, decision)
     // A full or unavailable storage is only logged by the writer, so read back.
     if (getSenderDecision(accountId, address) !== decision) {

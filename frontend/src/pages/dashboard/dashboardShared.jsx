@@ -3,7 +3,7 @@ import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 're
 import { useTranslation } from 'react-i18next'
 import { installIframeLinkInterceptor, sanitizeMailHtml } from '../../utils/externalLinks.js'
 import { getMailSanitizeOptions } from '../../utils/mailRenderOptions.js'
-import { apiUrl } from '../../utils/api'
+import { apiUrl, apiFetch } from '../../utils/api'
 import { dedupeMailboxes, mailQuery } from '../../utils/mailIdentity.js'
 import { readSnoozedMail } from '../../utils/snoozedMail.js'
 import { getNotificationSettings, isWithinQuietHours } from '../../utils/notificationSettings.js'
@@ -463,9 +463,9 @@ export function isMoveTargetMailbox(value) {
 export async function fetchMessageContent(accountId, mail, mailbox, canUseRemoteMail, signal) {
     const query = `${encodeURIComponent(mail.id)}?${mailQuery(mailbox, mail.uid_validity)}`
     const options = { cache: 'no-store', signal }
-    let response = await fetch(apiUrl(`/api/offline/${accountId}/local-content/${query}`), options)
+    let response = await apiFetch(`/api/offline/${accountId}/local-content/${query}`, options)
     if (!response.ok && canUseRemoteMail) {
-        response = await fetch(apiUrl(`/api/mail/${accountId}/content/${query}`), options)
+        response = await apiFetch(`/api/mail/${accountId}/content/${query}`, options)
     }
     return response.ok ? response.json() : null
 }

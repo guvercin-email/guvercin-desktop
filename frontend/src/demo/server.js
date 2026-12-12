@@ -787,6 +787,43 @@ route('POST', P('/api/calendar/:id/google-sync'), () =>
 route('POST', P('/api/calendar/:id/caldav-sync'), () =>
   json({ status: 'error', message: 'CalDAV sync is not available in the demo.' }, 400))
 
+// Per-account records behind the newer side panels. Kept in memory only.
+const collections = { identities: [], snippets: [], 'saved-searches': [], 'follow-ups': [], 'muted-threads': [] }
+const createRecord = (name, body) => {
+  const record = { ...body, id: newId(), created_at: new Date().toISOString() }
+  collections[name].push(record)
+  return record
+}
+const removeRecord = (name, matches) => {
+  collections[name] = collections[name].filter((record) => !matches(record))
+  return ok()
+}
+for (const name of ['identities', 'snippets', 'saved-searches']) {
+  route('GET', P(`/api/${name}/:id`), () => json(collections[name]))
+  route('POST', P(`/api/${name}/:id`), (_m, _p, body) => json(createRecord(name, body)))
+  route('PUT', P(`/api/${name}/:id/:recordId`), (_m, params, body) => {
+    const record = collections[name].find((entry) => String(entry.id) === params[1])
+    return record ? json(Object.assign(record, body)) : notFound()
+  })
+  route('DELETE', P(`/api/${name}/:id/:recordId`), (_m, params) =>
+    removeRecord(name, (entry) => String(entry.id) === params[1]))
+}
+route('GET', P('/api/follow-ups/:id'), () => json({ follow_ups: collections['follow-ups'] }))
+route('POST', P('/api/follow-ups/:id'), (_m, _p, body) => {
+  const record = collections['follow-ups'].find((entry) =>
+    (body?.id ? entry.id === body.id : entry.message_id === body?.message_id))
+  if (record) return json(Object.assign(record, body))
+  return body?.id ? notFound() : json(createRecord('follow-ups', { ...body, status: 'pending' }))
+})
+route('DELETE', P('/api/follow-ups/:id'), (_m, _p, _b, url) =>
+  removeRecord('follow-ups', (entry) => String(entry.id) === url.searchParams.get('id')))
+route('GET', P('/api/muted-threads/:id'), () => json({ muted_threads: collections['muted-threads'] }))
+route('POST', P('/api/muted-threads/:id'), (_m, _p, body) => json(createRecord('muted-threads', body)))
+route('DELETE', P('/api/muted-threads/:id'), (_m, _p, _b, url) =>
+  removeRecord('muted-threads', (entry) => entry.thread_key === url.searchParams.get('thread_key')))
+route('POST', P('/api/mail/list-unsubscribe'), () => ok())
+route('POST', P('/api/mail/:id/unsubscribe'), () => ok())
+
 // ── Dispatch ──
 
 async function handle(request, url) {
