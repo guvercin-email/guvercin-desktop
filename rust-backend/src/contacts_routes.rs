@@ -521,7 +521,7 @@ pub async fn list_contacts(
 
 /// Case folding that also makes I, ı, İ and i equal, so that a name is found
 /// whether or not it was typed with a Turkish keyboard.
-fn fold_for_search(text: &str) -> String {
+pub(crate) fn fold_for_search(text: &str) -> String {
     text.chars()
         .flat_map(|c| match c {
             'I' | 'İ' | 'ı' => 'i'.to_lowercase(),

@@ -494,6 +494,38 @@ async fn connect_plain(path: &Path) -> sqlx::Result<SqlitePool> {
         .await
 }
 
+pub(crate) async fn cache_mailbox_entries(
+    pool: &SqlitePool,
+    entries: &[crate::mail_models::MailboxEntry],
+) -> Result<(), sqlx::Error> {
+    if entries.is_empty() {
+        return Ok(());
+    }
+    let json = serde_json::to_string(entries).map_err(|error| sqlx::Error::Encode(Box::new(error)))?;
+    sqlx::query(
+        "INSERT INTO mailbox_capabilities_cache (capability_key, capability_value)
+         VALUES ('special_use', ?)
+         ON CONFLICT(capability_key) DO UPDATE SET capability_value = excluded.capability_value
+         WHERE capability_value IS NOT excluded.capability_value",
+    )
+    .bind(json)
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
+pub(crate) async fn cached_mailbox_entries(
+    connection: &mut sqlx::SqliteConnection,
+) -> Result<Vec<crate::mail_models::MailboxEntry>, sqlx::Error> {
+    let json: Option<String> = sqlx::query_scalar(
+        "SELECT capability_value FROM mailbox_capabilities_cache WHERE capability_key = 'special_use'",
+    )
+    .fetch_optional(connection)
+    .await?
+    .flatten();
+    Ok(json.and_then(|json| serde_json::from_str(&json).ok()).unwrap_or_default())
+}
+
 pub async fn get_user_db_pool(state: &AppState, account_id: i64) -> Result<SqlitePool, AppError> {
     let cell = {
         let mut pools = state.user_db_pools.lock().await;

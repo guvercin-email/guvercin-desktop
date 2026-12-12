@@ -35,6 +35,7 @@ mod snooze_routes;
 mod spam_filter;
 mod sync_reconcile;
 mod todo_routes;
+mod unified_routes;
 
 use axum::{
     extract::{DefaultBodyLimit, Request, State},
@@ -157,6 +158,7 @@ pub async fn run(
     let auth_router = Router::new()
         .route("/health", get(routes::health_check))
         .route("/api/auth/accounts", get(routes::get_accounts))
+        .route("/api/unified/list", get(unified_routes::list))
         .route("/api/auth/setup", post(routes::setup_account))
         .route(
             "/api/auth/mailboxes-preview",
