@@ -276,11 +276,11 @@ export default function DetachedComposeWindow({ initialLabel = '' } = {}) {
 
         if (!response.ok) {
             const errorBody = await response.json().catch(() => null)
-            throw new Error(errorBody?.error || errorBody?.message || `Failed to queue ${actionType}`)
+            throw new Error(errorBody?.error || errorBody?.message || t('Could not queue {{count}} message actions.', { count: 1 }))
         }
 
         return response.json().catch(() => null)
-    }, [accountId])
+    }, [accountId, t])
 
     const handleSendNow = useCallback(async (composed) => {
         if (dataRef.current?.linkedEditor) return false
@@ -301,11 +301,11 @@ export default function DetachedComposeWindow({ initialLabel = '' } = {}) {
                     if (context?.type === 'forward_many') {
                         const forwardCount = Number(context?.count) || 0
                         if (forwardCount <= 1) return true
-                        return confirmDialog(`Send ${forwardCount} separate forwards?`)
+                        return confirmDialog(t('Send {{count}} separate forwards?', { count: forwardCount }))
                     }
                     const count = Array.isArray(normalized?.bulkReplyTargets) ? normalized.bulkReplyTargets.length : 0
                     if (count <= 0) return true
-                    return confirmDialog(`Send ${count} separate replies?`)
+                    return confirmDialog(t('Send {{count}} separate replies?', { count }))
                 },
             })
             if (!ok) return false
@@ -318,13 +318,13 @@ export default function DetachedComposeWindow({ initialLabel = '' } = {}) {
             return true
         } catch (error) {
             console.error('Failed to queue send action:', error)
-            window.alert('Failed to send email: ' + (error?.message || 'Unknown error'))
+            window.alert(t('Failed to send email: {{detail}}', { detail: error?.message || t('Unknown error') }))
             return false
         } finally {
             sendInFlightRef.current = false
             setSending(false)
         }
-    }, [accountId, accountEmail, closeWindow, queueOfflineAction, recoveryKey])
+    }, [accountId, accountEmail, closeWindow, queueOfflineAction, recoveryKey, t])
 
     const handleSaveDraft = useCallback(async (composed) => {
         const payload = buildDraftSavePayload(composed, accountEmail)
@@ -349,7 +349,7 @@ export default function DetachedComposeWindow({ initialLabel = '' } = {}) {
             if (!hasBulkReplyTargets) {
                 const recipientCount = (normalized.toRecipients || []).length + (normalized.ccRecipients || []).length + (normalized.bccRecipients || []).length
                 if (recipientCount === 0) {
-                    window.alert('Please add at least one recipient.')
+                    window.alert(t('Please add at least one recipient.'))
                     return false
                 }
             }
@@ -375,10 +375,10 @@ export default function DetachedComposeWindow({ initialLabel = '' } = {}) {
             return true
         } catch (error) {
             console.error('Failed to schedule send:', error)
-            window.alert(error?.message || 'Failed to schedule send.')
+            window.alert(error?.message || t('Failed to schedule send.'))
             return false
         }
-    }, [clearPendingSend, data?.accountId, handleSendNow])
+    }, [t, clearPendingSend, data?.accountId, handleSendNow])
 
     const handleSend = useCallback((composed) => {
         startDelayedSend(composed)
@@ -425,11 +425,11 @@ export default function DetachedComposeWindow({ initialLabel = '' } = {}) {
             }
         } catch (error) {
             console.error('Failed to finish compose exit action:', error)
-            window.alert(error?.message || 'Failed to complete compose action.')
+            window.alert(error?.message || t('Failed to complete compose action.'))
         } finally {
             setActionBusy(false)
         }
-    }, [closeWindow, draft, handleSaveDraft, recoveryKey, startDelayedSend])
+    }, [t, closeWindow, draft, handleSaveDraft, recoveryKey, startDelayedSend])
 
     if (sent) {
         return (
@@ -437,7 +437,7 @@ export default function DetachedComposeWindow({ initialLabel = '' } = {}) {
                 <div className="db-section-area" style={{ display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                     <div className="db-empty-state">
                         <div className="db-empty-icon">✅</div>
-                        <div className="db-empty-text">Mail sent successfully!</div>
+                        <div className="db-empty-text">{t('Mail sent successfully!')}</div>
                     </div>
                 </div>
             </div>
@@ -450,7 +450,7 @@ export default function DetachedComposeWindow({ initialLabel = '' } = {}) {
                 <div className="db-section-area" style={{ display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
                     <div className="db-loading">
                         <div className="db-spinner" />
-                        Loading compose data...
+                        {t('Loading compose data...')}
                     </div>
                 </div>
             </div>
@@ -527,12 +527,12 @@ export default function DetachedComposeWindow({ initialLabel = '' } = {}) {
                         onMouseDown={(event) => event.stopPropagation()}
                         role="dialog"
                         aria-modal="true"
-                        aria-label="Leave message"
+                        aria-label={t('Leave message')}
                     >
                         <div className="db-compose-exit-panel__header">
-                            <div className="db-compose-exit-panel__title">Unsaved Changes</div>
+                            <div className="db-compose-exit-panel__title">{t('Unsaved Changes')}</div>
                         </div>
-                        <div className="db-compose-exit-panel__body">This message has unsaved changes. Do you want to save it to drafts or discard?</div>
+                        <div className="db-compose-exit-panel__body">{t('This message has unsaved changes. Do you want to save it to drafts or discard?')}</div>
                         <div className="db-compose-exit-panel__actions">
                             <button
                                 type="button"
@@ -540,7 +540,7 @@ export default function DetachedComposeWindow({ initialLabel = '' } = {}) {
                                 onClick={() => handleExitAction('send')}
                                 disabled={actionBusy}
                             >
-                                {actionBusy ? 'Working...' : 'Send'}
+                                {actionBusy ? t('Working...') : t('Send')}
                             </button>
                             <button
                                 type="button"
@@ -548,7 +548,7 @@ export default function DetachedComposeWindow({ initialLabel = '' } = {}) {
                                 onClick={() => handleExitAction('save')}
                                 disabled={actionBusy}
                             >
-                                {actionBusy ? 'Working...' : 'Save to Drafts'}
+                                {actionBusy ? t('Working...') : t('Save to Drafts')}
                             </button>
                             <button
                                 type="button"
@@ -556,7 +556,7 @@ export default function DetachedComposeWindow({ initialLabel = '' } = {}) {
                                 onClick={() => handleExitAction('discard')}
                                 disabled={actionBusy}
                             >
-                                Discard
+                                {t('Discard')}
                             </button>
                             <button
                                 type="button"
@@ -564,7 +564,7 @@ export default function DetachedComposeWindow({ initialLabel = '' } = {}) {
                                 onClick={() => handleExitAction('cancel')}
                                 disabled={actionBusy}
                             >
-                                Continue Editing
+                                {t('Continue Editing')}
                             </button>
                         </div>
                     </div>

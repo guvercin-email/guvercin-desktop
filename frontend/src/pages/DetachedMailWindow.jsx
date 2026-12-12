@@ -222,7 +222,7 @@ export default function DetachedMailWindow({ initialLabel = '' } = {}) {
   const preferOffline = !!data?.preferOffline
   const isImported = mail?.isImported === true
 
-  const subject = useMemo(() => mailContent?.subject || mail?.subject || '(No Subject)', [mailContent, mail])
+  const subject = useMemo(() => mailContent?.subject || mail?.subject || t('(No Subject)'), [mailContent, mail, t])
   const fromLine = useMemo(() => {
     if (!mail) return '-'
     if (mailContent?.from_name && mailContent?.from_address) {
@@ -339,7 +339,7 @@ export default function DetachedMailWindow({ initialLabel = '' } = {}) {
     let active = true
     const timeoutId = setTimeout(() => {
       if (!active) return
-      setError('Content loading timed out.')
+      setError(t('Content loading timed out.'))
       setLoading(false)
     }, 20000)
     setLoading(true)
@@ -356,7 +356,7 @@ export default function DetachedMailWindow({ initialLabel = '' } = {}) {
       const loadFromPath = async (path) => {
         const res = await apiFetch(path, { cache: 'no-store' })
         if (!res.ok) {
-          let message = 'Content could not be loaded'
+          let message = t('Content could not be loaded')
           try {
             const body = await res.json()
             if (typeof body?.error === 'string' && body.error.trim()) {
@@ -390,14 +390,14 @@ export default function DetachedMailWindow({ initialLabel = '' } = {}) {
       .catch((err) => {
         if (!active) return
         clearTimeout(timeoutId)
-        setError(err?.message || 'Unknown error')
+        setError(err?.message || t('Unknown error'))
         setLoading(false)
       })
     return () => {
       active = false
       clearTimeout(timeoutId)
     }
-  }, [accountId, mail, mailContent, mailbox, preferOffline])
+  }, [accountId, mail, mailContent, mailbox, preferOffline, t])
 
   useEffect(() => {
     if (!accountId) return
@@ -570,11 +570,11 @@ export default function DetachedMailWindow({ initialLabel = '' } = {}) {
       const fallback = buildHeaderFallback(mail, mailContent, (value) => value || '')
       setHeadersPanel((prev) => (
         prev.key === key
-          ? { ...prev, text: fallback, loading: false, error: fallback ? '' : (error?.message || 'Message source could not be loaded.') }
+          ? { ...prev, text: fallback, loading: false, error: fallback ? '' : (error?.message || t('Message source could not be loaded.')) }
           : prev
       ))
     }
-  }, [fetchMailRawBytes, mail, mailContent, mailbox])
+  }, [t, fetchMailRawBytes, mail, mailContent, mailbox])
 
   const closeHeadersPanel = useCallback(() => {
     setHeadersPanel((prev) => ({ ...prev, open: false, copied: false }))
@@ -624,12 +624,12 @@ export default function DetachedMailWindow({ initialLabel = '' } = {}) {
   }, [accountId, mail?.uid_validity, mailbox, preferOffline])
 
   const buildQuotedBody = () => {
-    const body = mailContent?.plain_body || '(No content)'
+    const body = mailContent?.plain_body || t('(No content)')
     return [
       '',
       '',
-      `From: ${fromLine}`,
-      `Subject: ${subject}`,
+      `${t('From:')} ${fromLine}`,
+      `${t('Subject:')} ${subject}`,
       '',
       body,
     ].join('\n')
@@ -666,7 +666,7 @@ export default function DetachedMailWindow({ initialLabel = '' } = {}) {
   const handleApplyLabels = async () => {
     if (isImported) return
     const current = Array.isArray(mail?.labels) ? mail.labels : []
-    const input = await promptDialog('Labels (comma separated)', current.join(', '))
+    const input = await promptDialog(t('Labels (comma separated)'), current.join(', '))
     if (!input) return
     const labels = [...current]
     for (const label of input.split(',').map((value) => value.trim()).filter(Boolean)) {
@@ -684,7 +684,7 @@ export default function DetachedMailWindow({ initialLabel = '' } = {}) {
   }
 
   const handleCreateFolderAndMove = async () => {
-    const name = await promptDialog('New folder name')
+    const name = await promptDialog(t('New folder name'))
     if (!name) return
     const mailboxName = applyMailboxNamespace(name, getMailboxNamespacePrefix(folders, ['Folders']))
     const created = await createMailbox(mailboxName)
@@ -696,9 +696,9 @@ export default function DetachedMailWindow({ initialLabel = '' } = {}) {
   if (!mail || !accountId) {
     return (
       <div className="startup-router">
-        <p>Email data not found for this window.</p>
+        <p>{t('Email data not found for this window.')}</p>
         <div className="startup-router__actions">
-          <button type="button" onClick={closeWindow}>Close</button>
+          <button type="button" onClick={closeWindow}>{t('Close')}</button>
         </div>
       </div>
     )
@@ -717,7 +717,7 @@ export default function DetachedMailWindow({ initialLabel = '' } = {}) {
           <img src="/img/logo/guvercin-righttext-background.svg" alt="guvercin" style={{ height: '100%', width: 'auto', display: 'block' }} />
         </button>
         <div style={{ marginLeft: 'auto', display: 'flex', gap: 8 }}>
-          <button className="db-icon-btn" title="Close" onClick={closeWindow}><img src="/img/icons/close.svg" className="svg-icon-inline" alt="close"/></button>
+          <button className="db-icon-btn" title={t('Close')} onClick={closeWindow}><img src="/img/icons/close.svg" className="svg-icon-inline" alt={t('close')}/></button>
         </div>
       </div>
 
@@ -728,32 +728,32 @@ export default function DetachedMailWindow({ initialLabel = '' } = {}) {
             <ul>
               <li>
                 <button className="db-submenu-main-btn" type="button" disabled={isImported} onClick={handleDelete}>
-                  <span className="db-submenu-main-btn__icon"><img src="/img/icons/recycle-bin.svg" className="svg-icon-inline" alt="Delete"/></span>
-                  <span className="db-submenu-main-btn__text">Delete</span>
+                  <span className="db-submenu-main-btn__icon"><img src="/img/icons/recycle-bin.svg" className="svg-icon-inline" alt={t('Delete')}/></span>
+                  <span className="db-submenu-main-btn__text">{t('Delete')}</span>
                 </button>
               </li>
               <li>
                 <button className="db-submenu-main-btn" type="button" disabled={isImported} onClick={() => handleMove('Trash')}>
-                  <span className="db-submenu-main-btn__icon"><img src="/img/icons/move-to-folder.svg" className="svg-icon-inline" alt="Move to Trash"/></span>
-                  <span className="db-submenu-main-btn__text">Move to Trash</span>
+                  <span className="db-submenu-main-btn__icon"><img src="/img/icons/move-to-folder.svg" className="svg-icon-inline" alt={t('Move to Trash')}/></span>
+                  <span className="db-submenu-main-btn__text">{t('Move to Trash')}</span>
                 </button>
               </li>
               <li>
                 <button className="db-submenu-main-btn" type="button" disabled={isImported} onClick={() => handleMove('Archive')}>
-                  <span className="db-submenu-main-btn__icon"><img src="/img/icons/archive.svg" className="svg-icon-inline" alt="Archive"/></span>
-                  <span className="db-submenu-main-btn__text">Archive</span>
+                  <span className="db-submenu-main-btn__icon"><img src="/img/icons/archive.svg" className="svg-icon-inline" alt={t('Archive')}/></span>
+                  <span className="db-submenu-main-btn__text">{t('Archive')}</span>
                 </button>
               </li>
               <li>
                 <button className="db-submenu-main-btn" type="button" disabled={isImported} onClick={handleReply}>
-                  <span className="db-submenu-main-btn__icon"><img src="/img/icons/reply.svg" className="svg-icon-inline" alt="Reply"/></span>
-                  <span className="db-submenu-main-btn__text">Reply</span>
+                  <span className="db-submenu-main-btn__icon"><img src="/img/icons/reply.svg" className="svg-icon-inline" alt={t('Reply')}/></span>
+                  <span className="db-submenu-main-btn__text">{t('Reply')}</span>
                 </button>
               </li>
               <li>
                 <button className="db-submenu-main-btn" type="button" disabled={isImported} onClick={handleForward}>
-                  <span className="db-submenu-main-btn__icon"><img src="/img/icons/forward.svg" className="svg-icon-inline" alt="Forward"/></span>
-                  <span className="db-submenu-main-btn__text">Forward</span>
+                  <span className="db-submenu-main-btn__icon"><img src="/img/icons/forward.svg" className="svg-icon-inline" alt={t('Forward')}/></span>
+                  <span className="db-submenu-main-btn__text">{t('Forward')}</span>
                 </button>
               </li>
 
@@ -764,8 +764,8 @@ export default function DetachedMailWindow({ initialLabel = '' } = {}) {
                   className={`db-submenu-main-btn ${isMoveMenuOpen ? 'submenu-open' : ''}`.trim()}
                   onClick={() => setIsMoveMenuOpen((prev) => !prev)}
                 >
-                  <span className="db-submenu-main-btn__icon"><img src="/img/icons/folder.svg" className="svg-icon-inline" alt="Move"/></span>
-                  <span className="db-submenu-main-btn__text">Move</span>
+                  <span className="db-submenu-main-btn__icon"><img src="/img/icons/folder.svg" className="svg-icon-inline" alt={t('Move')}/></span>
+                  <span className="db-submenu-main-btn__text">{t('Move')}</span>
                 </button>
                 {isMoveMenuOpen && (
                   <div 
@@ -780,7 +780,7 @@ export default function DetachedMailWindow({ initialLabel = '' } = {}) {
                     ))}
                     <div className="db-submenu-popover__divider" />
                     <button type="button" className="db-submenu-popover__item" onClick={handleCreateFolderAndMove}>
-                      + New Folder
+                      {t('+ New Folder')}
                     </button>
                   </div>
                 )}
@@ -788,22 +788,22 @@ export default function DetachedMailWindow({ initialLabel = '' } = {}) {
 
               <li>
                 <button className="db-submenu-main-btn" type="button" disabled={isImported} onClick={handleApplyLabels}>
-                  <span className="db-submenu-main-btn__icon"><img src="/img/icons/label.svg" className="svg-icon-inline" alt="Labels"/></span>
-                  <span className="db-submenu-main-btn__text">Labels</span>
+                  <span className="db-submenu-main-btn__icon"><img src="/img/icons/label.svg" className="svg-icon-inline" alt={t('Labels')}/></span>
+                  <span className="db-submenu-main-btn__text">{t('Labels')}</span>
                 </button>
               </li>
 
               <li>
                 <button className="db-submenu-main-btn" type="button" disabled={isImported} onClick={handleReadToggle}>
-                  <span className="db-submenu-main-btn__icon"><img src="/img/icons/read.svg" className="svg-icon-inline" alt="Read/Unread"/></span>
+                  <span className="db-submenu-main-btn__icon"><img src="/img/icons/read.svg" className="svg-icon-inline" alt={t('Read/Unread')}/></span>
                   <span className="db-submenu-main-btn__text">{readToggleLabel}</span>
                 </button>
               </li>
 
               <li>
                 <button className="db-submenu-main-btn" type="button" onClick={openHeadersPanel}>
-                  <span className="db-submenu-main-btn__icon"><img src="/img/icons/mail.svg" className="svg-icon-inline" alt="Source"/></span>
-                  <span className="db-submenu-main-btn__text">Source</span>
+                  <span className="db-submenu-main-btn__icon"><img src="/img/icons/mail.svg" className="svg-icon-inline" alt={t('Source')}/></span>
+                  <span className="db-submenu-main-btn__text">{t('Source')}</span>
                 </button>
               </li>
             </ul>
@@ -812,7 +812,7 @@ export default function DetachedMailWindow({ initialLabel = '' } = {}) {
           {loading ? (
             <div className="db-loading" style={{ paddingTop: 60 }}>
               <div className="db-spinner" />
-              Loading content...
+              {t('Loading content...')}
             </div>
           ) : error ? (
             <div className="db-empty-state">
@@ -836,25 +836,25 @@ export default function DetachedMailWindow({ initialLabel = '' } = {}) {
                   onClose={closeHeadersPanel}
                 />
               )}
-              <div className="db-mail-meta"><strong>From:</strong> {fromLine}</div>
+              <div className="db-mail-meta"><strong>{t('From:')}</strong> {fromLine}</div>
               <hr className="db-mail-divider" />
               {mailContent?.html_body ? (
                 <div className="db-mail-body-html">
                   <iframe
                     key={mail?.id}
                     ref={iframeRef}
-                    title="mail-content"
+                    title={t('Message content')}
                     sandbox="allow-same-origin"
                     srcDoc={sanitizeMailHtml(mailContent.html_body, getMailSanitizeOptions(accountId, t))}
                     onLoad={handleIframeLoad}
                   />
                 </div>
               ) : (
-                <div className="db-mail-body">{mailContent?.plain_body || '(No content)'}</div>
+                <div className="db-mail-body">{mailContent?.plain_body || t('(No content)')}</div>
               )}
               {mailContent?.attachments?.length > 0 && (
                 <div className="db-attachments">
-                  <div className="db-attachments__header">Attachments ({mailContent.attachments.length})</div>
+                  <div className="db-attachments__header">{t('Attachments ({{total}})', { total: mailContent.attachments.length })}</div>
                   <ul className="db-attachments__list">
                     {mailContent.attachments.map((at) => (
                       <li key={at.id} className="db-attachments__item">
@@ -870,14 +870,14 @@ export default function DetachedMailWindow({ initialLabel = '' } = {}) {
                             className="db-attachments__link"
                             onClick={() => downloadAttachmentFromBase64(at)}
                           >
-                            Download
+                            {t('Download')}
                           </button>
                         ) : (
                           <button type="button"
                             className="db-attachments__link"
                             onClick={() => downloadApiFile(attachmentHref(mailContent.id, at.id), at.filename).catch(console.error)}
                           >
-                            Download
+                            {t('Download')}
                           </button>
                         )}
                       </li>
