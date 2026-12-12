@@ -12,9 +12,11 @@ import { getUIPreferences } from '../utils/uiPreferences.js'
 import { copyTextToClipboard, getLinkClickBehavior, getUrlDomain, installIframeLinkInterceptor, openExternalUrl, sanitizeMailHtml, setDomainLinkBehavior, setLinkClickBehavior } from '../utils/externalLinks.js'
 import { dedupeMailboxes, mailKey, mailQuery, mailboxIdentity, queueMailActions, sameMail } from '../utils/mailIdentity.js'
 import { markAuthenticationComplete, saveWindowPreferences, shouldUseFullscreen } from '../utils/windowPreferences.js'
-import { getActiveComboMap, matchShortcut } from '../utils/keyboardShortcuts.js'
+import { formatCombo, getActiveComboMap, isMac, matchShortcut } from '../utils/keyboardShortcuts.js'
 import { subscribeNavigate } from '../utils/crossLinks.js'
 import { apiUrl } from '../utils/api'
+import CommandPalette from '../components/CommandPalette.jsx'
+import { setStoredThemePreference } from '../theme/themeManager.js'
 import { clearAccountSession } from '../utils/accountStorage.js'
 import { normalizeMailboxResponse } from '../utils/mailboxes'
 import { requestNewCompose } from '../utils/mailtoInbox.js'
@@ -78,6 +80,8 @@ const DashboardPage = () => {
                             : t('Messages are up to date.'))
 
     const [activeSection, setActiveSection] = useState('mail')
+    const [commandPaletteOpen, setCommandPaletteOpen] = useState(false)
+    const mailRefreshRef = useRef(null)
     const [quickReplyRequested, setQuickReplyRequested] = useState(false)
     // Shared search box for the non-mail workspaces (Contacts / Calendar / Todo).
     // The main navbar search drives this so it searches whatever page you're on.
@@ -436,7 +440,21 @@ const DashboardPage = () => {
 
     useEffect(() => {
         const onKeyDown = (event) => {
+            const primary = isMac ? event.metaKey : event.ctrlKey
+            if (!primary || event.altKey || event.shiftKey || event.key.toLowerCase() !== 'k') return
             if (event.defaultPrevented || settingsPageOpen || isAdvancedSearchOpen || externalLinkPromptUrl) return
+            // A modal dialog would cover the palette.
+            if (document.querySelector('dialog[open]')) return
+            event.preventDefault()
+            setCommandPaletteOpen((open) => !open)
+        }
+        window.addEventListener('keydown', onKeyDown)
+        return () => window.removeEventListener('keydown', onKeyDown)
+    }, [settingsPageOpen, isAdvancedSearchOpen, externalLinkPromptUrl])
+
+    useEffect(() => {
+        const onKeyDown = (event) => {
+            if (event.defaultPrevented || commandPaletteOpen || settingsPageOpen || isAdvancedSearchOpen || externalLinkPromptUrl) return
             const actionId = matchShortcut(event, globalShortcutComboMap)
             if (!actionId) return
             const action = globalShortcutActionsRef.current[actionId]
@@ -446,7 +464,7 @@ const DashboardPage = () => {
         }
         window.addEventListener('keydown', onKeyDown)
         return () => window.removeEventListener('keydown', onKeyDown)
-    }, [globalShortcutComboMap, settingsPageOpen, isAdvancedSearchOpen, externalLinkPromptUrl])
+    }, [globalShortcutComboMap, commandPaletteOpen, settingsPageOpen, isAdvancedSearchOpen, externalLinkPromptUrl])
 
     useEffect(() => {
         const syncToolbarStyle = () => {
@@ -2190,6 +2208,53 @@ const DashboardPage = () => {
                 </div>
     )
 
+    const toggleTheme = () => {
+        const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'
+        setStoredThemePreference('manual', next)
+        window.dispatchEvent(new Event('guvercin-theme-changed'))
+    }
+
+    const comboLabel = (actionId) => formatCombo(
+        Object.keys(globalShortcutComboMap).find((combo) => globalShortcutComboMap[combo] === actionId),
+    )
+
+    const commandActions = !commandPaletteOpen ? [] : [
+        {
+            id: 'compose',
+            label: t('New Mail'),
+            shortcut: comboLabel('compose_new'),
+            onSelect: () => {
+                setActiveSection('mail')
+                requestNewCompose()
+            },
+        },
+        {
+            id: 'search',
+            label: t('Search mail'),
+            shortcut: comboLabel('search'),
+            onSelect: () => globalShortcutActionsRef.current.search(),
+        },
+        ...[['mail', t('Mail')], ['calendar', t('Calendar')], ['contacts', t('Contacts')], ['todo', t('Todo')]]
+            .map(([key, label]) => ({ id: `section-${key}`, label, onSelect: () => setActiveSection(key) })),
+        ...folders.filter((folder) => !noselectMailboxes.includes(folder)).map((folder, index) => ({
+            id: `folder-${index}`,
+            label: folderDisplayName(t, folder, Object.keys(mailboxRoles).find((role) => mailboxRoles[role] === folder)),
+            category: t('Mailboxes'),
+            keywords: [folder],
+            onSelect: () => {
+                setActiveSection('mail')
+                handleSelectFolder(folder)
+            },
+        })),
+        { id: 'theme', label: t('Toggle theme'), onSelect: toggleTheme },
+        ...(activeSection === 'mail' ? [{
+            id: 'refresh',
+            label: t('Refresh / sync'),
+            shortcut: comboLabel('refresh'),
+            onSelect: () => { void mailRefreshRef.current?.() },
+        }] : []),
+    ]
+
     const dashboardContent = activeSection === 'mail' ? (
                             <MailSection
                                 quickReplyRequested={quickReplyRequested}
@@ -2198,7 +2263,13 @@ const DashboardPage = () => {
                                 injectedAppsBar={appsBarNode}
                                 appLayout={appLayout}
                                 onExternalLink={handleExternalLink}
-                                shortcutsBlocked={settingsPageOpen || isAdvancedSearchOpen || !!externalLinkPromptUrl}
+                                shortcutsBlocked={commandPaletteOpen || settingsPageOpen || isAdvancedSearchOpen || !!externalLinkPromptUrl}
+                                refreshRef={mailRefreshRef}
+                                onApplySavedSearch={(query) => {
+                                    const draft = { ...createDefaultAdvancedSearchDraft(), ...query }
+                                    setAdvancedSearchDraft(draft)
+                                    void executeAdvancedSearch({ draft })
+                                }}
                                 accountId={accountId}
                                 accountEmail={accountEmailLabel}
                                 activeSnoozes={activeSnoozes}
@@ -2307,6 +2378,11 @@ const DashboardPage = () => {
                 <div className="db-keyring-alert" role="alert">{keyringHelp}</div>
             )}
             <UpdateBanner />
+            <CommandPalette
+                isOpen={commandPaletteOpen}
+                onClose={() => setCommandPaletteOpen(false)}
+                actions={commandActions}
+            />
             {dashboardContent}
             {outboxOpen && (
                 <dialog ref={outboxDialogRef} className="db-compose-exit-panel" aria-label={t('Outbox')}

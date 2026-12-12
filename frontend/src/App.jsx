@@ -5,6 +5,7 @@ import { invoke } from '@tauri-apps/api/core'
 import LoginPage from './pages/LoginPage.jsx'
 import OfflineSetupPage from './pages/OfflineSetupPage.jsx'
 import NotAuthPage from './pages/NotAuthPage.jsx'
+import PromptModal from './components/PromptModal.jsx'
 import DashboardPage from './pages/DashboardPage.jsx'
 import AccountSelectionPage from './pages/AccountSelectionPage.jsx'
 
@@ -124,24 +125,13 @@ function App() {
     document.body.style.fontFamily = fontToUse
   }, [location, windowLabel, isMailWindow, isComposeWindow])
 
+  let content
   if (isMailWindow) {
-    return (
-      <Suspense fallback={null}>
-        <DetachedMailWindow initialLabel={windowLabel} />
-      </Suspense>
-    )
-  }
-
-  if (isComposeWindow) {
-    return (
-      <Suspense fallback={null}>
-        <DetachedComposeWindow initialLabel={windowLabel} />
-      </Suspense>
-    )
-  }
-
-  return (
-    <Suspense fallback={null}>
+    content = <DetachedMailWindow initialLabel={windowLabel} />
+  } else if (isComposeWindow) {
+    content = <DetachedComposeWindow initialLabel={windowLabel} />
+  } else {
+    content = (
       <Routes>
         <Route path="/" element={<StartupRouter />} />
         <Route path="/index.html" element={<Navigate to="/" replace />} />
@@ -155,7 +145,14 @@ function App() {
         <Route path="/account-settings" element={<AccountSettingsPage />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
-    </Suspense>
+    )
+  }
+
+  return (
+    <>
+      <Suspense fallback={null}>{content}</Suspense>
+      <PromptModal />
+    </>
   )
 }
 

@@ -26,10 +26,20 @@ import OfficeAttachmentPreview from '../../components/OfficeAttachmentPreview.js
 import CalendarInvitation from '../../components/CalendarInvitation.jsx'
 import Avatar from '../../components/Avatar.jsx'
 import { ComposeEditorProvider } from '../../context/ComposeEditorContext.jsx'
-import { CollapsedTab, EMPTY_OBJECT, LABEL_NAMESPACE_ROOTS, LayoutFrame, MAIL_FILTER_OPTIONS, MAIL_IDS_DRAG_MIME, MAIL_SORT_OPTIONS, MailDynamicLayout, MarkOpenThreadMessageRead, ROLE_SIDEBAR_PRIORITY, ResizableHtmlIframe, SubmenuBar, applyMailboxNamespace, attachmentUrl, createComposeSessionId, fetchMessageContent, folderDisplayName, folderInfo, formatBytes, getMailCategory, getMailLabels, getMailType, getMailboxNamespacePrefix, getSortDirectionLabel, isCurrentLabelMailbox, isLabelMailbox, isMailboxSectionRoot, isMoveTargetMailbox, isValidImapLabelKeyword, normalizeMailText, normalizeToolbarStyle, parseDraggedMailIds, requestWindowClose, resizeIframeToContent, stripLabelMailboxNamespace, systemHour12Preference, toggleMailLabelState } from './dashboardShared.jsx'
+import { CollapsedTab, buildAdvancedSearchPayload, EMPTY_OBJECT, LABEL_NAMESPACE_ROOTS, LayoutFrame, MAIL_FILTER_OPTIONS, MAIL_IDS_DRAG_MIME, MAIL_SORT_OPTIONS, MailDynamicLayout, MarkOpenThreadMessageRead, ROLE_SIDEBAR_PRIORITY, ResizableHtmlIframe, SubmenuBar, applyMailboxNamespace, attachmentUrl, createComposeSessionId, fetchMessageContent, folderDisplayName, folderInfo, formatBytes, getMailCategory, getMailLabels, getMailType, getMailboxNamespacePrefix, getSortDirectionLabel, isCurrentLabelMailbox, isLabelMailbox, isMailboxSectionRoot, isMoveTargetMailbox, isValidImapLabelKeyword, normalizeMailText, normalizeToolbarStyle, parseDraggedMailIds, requestWindowClose, resizeIframeToContent, stripLabelMailboxNamespace, systemHour12Preference, toggleMailLabelState } from './dashboardShared.jsx'
 import { buildExportBaseName, buildFallbackEmlContent, buildMailHtmlDocument, buildMailPlainText, buildSimplePdfBytes, buildVisualPdfBytesFromHtml, htmlToPlainText, printMailHtml, saveBlobWithPicker } from '../../utils/mailExport.js'
 import { uiLocale } from '../../utils/uiLocale.js'
 import { confirmDialog, promptDialog } from '../../utils/dialog.js'
+import MailAuthBanner from '../../components/MailAuthBanner.jsx'
+import ListUnsubscribeBanner from '../../components/ListUnsubscribeBanner.jsx'
+import SenderScreenerBanner from '../../components/SenderScreenerBanner.jsx'
+import FollowUpBanner from '../../components/FollowUpBanner.jsx'
+import SmartInboxTabs from '../../components/SmartInboxTabs.jsx'
+import SavedSearchesList from '../../components/SavedSearchesList.jsx'
+import { classifyMail } from '../../utils/smartInbox.js'
+import { mailToEvent, mailToTask } from '../../utils/mailToItem.js'
+import { normalizeSenderAddress } from '../../utils/senderScreener.js'
+import { fetchContacts } from '../../utils/contactsApi.js'
 
 export function MailSection({
     quickReplyRequested, setQuickReplyRequested,
@@ -68,6 +78,8 @@ export function MailSection({
     toolbarStyle,
     shortcutsBlocked,
     markAsReadDelaySeconds,
+    refreshRef,
+    onApplySavedSearch,
 }) {
     const { t } = useTranslation()
     const readingSettings = useMailReadingSettings()
@@ -279,7 +291,7 @@ export function MailSection({
         }
     }
 
-    const visibleMails = useMemo(() => {
+    const filteredMails = useMemo(() => {
         const copy = Array.isArray(mails) ? mails.slice() : []
         const accountEmailNormalized = normalizeMailText(accountEmail)
         const dateMs = (m) => {
@@ -334,6 +346,37 @@ export function MailSection({
         })
         return filtered
     }, [accountEmail, activeFilter, activeSnoozes, listMode, mails, selectedFolder, sortBy, sortDirection, spamLabels, spamModel])
+
+    const [smartCategory, setSmartCategory] = useState('all')
+    const showSmartTabs = listMode !== 'search' && (selectedFolder || 'INBOX').toUpperCase() === 'INBOX'
+    const activeCategory = showSmartTabs ? smartCategory : 'all'
+    const visibleMails = useMemo(
+        () => (activeCategory === 'all'
+            ? filteredMails
+            : filteredMails.filter((mail) => classifyMail(mail) === activeCategory)),
+        [activeCategory, filteredMails],
+    )
+    const selectSmartCategory = (category) => {
+        setSmartCategory(category)
+        setCurrentPage(1)
+        setSelectMode(false)
+        setSelectedMailIds(new Set())
+    }
+
+    // Known contacts skip the new-sender prompt, which waits until they load.
+    const [contactEmails, setContactEmails] = useState(null)
+    useEffect(() => {
+        if (!accountId) return undefined
+        let cancelled = false
+        fetchContacts(accountId)
+            .then((rows) => {
+                if (cancelled) return
+                const emails = rows.flatMap((row) => (row.card?.emails || []).map((entry) => entry.value))
+                setContactEmails({ accountId, emails })
+            })
+            .catch((error) => console.warn('Could not load contacts for sender screening:', error))
+        return () => { cancelled = true }
+    }, [accountId])
 
     const threadedEnabled = threadViewEnabled && listMode !== 'search'
     useEffect(() => {
@@ -2918,6 +2961,67 @@ export function MailSection({
         })
     }
 
+    const mailForItem = (mail, content) => ({
+        subject: content?.subject || mail.subject,
+        from: content?.from_address
+            ? `${content.from_name || ''} <${content.from_address}>`.trim()
+            : mail.address,
+        date: content?.date || mail.date,
+        messageId: content?.message_id || mail.message_id,
+        body: content?.plain_body,
+        htmlBody: content?.html_body,
+        snippet: mail.snippet,
+    })
+    const renderCreateItemButtons = (mail, content) => (
+        <>
+            <button
+                type="button"
+                className="db-mail-action-btn"
+                onClick={() => requestNewTask(mailToTask(mailForItem(mail, content), { t }))}
+                title={t('Create Task')}
+                aria-label={t('Create Task')}
+            >
+                <img alt="" src="/img/icons/todo.svg" className="svg-icon-inline" />
+            </button>
+            <button
+                type="button"
+                className="db-mail-action-btn"
+                onClick={() => {
+                    // Left out so the calendar picks its default.
+                    const prefill = mailToEvent(mailForItem(mail, content), { t })
+                    delete prefill.calendarId
+                    requestNewEvent(prefill)
+                }}
+                title={t('Create Event')}
+                aria-label={t('Create Event')}
+            >
+                <img alt="" src="/img/icons/calendar.svg" className="svg-icon-inline" />
+            </button>
+        </>
+    )
+    const renderMailSafetyBanners = (content) => (
+        <>
+            <MailAuthBanner authStatus={content?.auth_status} />
+            <ListUnsubscribeBanner key={content?.id} unsubscribe={content?.list_unsubscribe} />
+        </>
+    )
+    const renderScreenerBanner = () => {
+        if ((selectedFolder || 'INBOX').toUpperCase() !== 'INBOX') return null
+        if (contactEmails?.accountId !== accountId) return null
+        const sender = mailContent?.from_address || selectedMail.address
+        if (normalizeSenderAddress(sender) === normalizeSenderAddress(accountEmail)) return null
+        return (
+            <SenderScreenerBanner
+                accountId={accountId}
+                sender={sender}
+                knownContacts={contactEmails.emails}
+                onDecision={(decision) => {
+                    if (decision === 'blocked') setBlockSenderModal([selectedMail])
+                }}
+            />
+        )
+    }
+
     const handleMailItemMenuDelete = async () => {
         if (!mailItemMenu?.mail) return
         await deleteMailsOptimistic([mailKey(mailItemMenu.mail, selectedFolder)])
@@ -3242,6 +3346,11 @@ export function MailSection({
             setIsManualRefreshing(false)
         }
     }
+    useEffect(() => {
+        if (!refreshRef) return undefined
+        refreshRef.current = handleManualRefresh
+        return () => { refreshRef.current = null }
+    })
     const shortcutActionsRef = useRef({})
     shortcutActionsRef.current = {
         compose_new: () => { void handleNewMail() },
@@ -3778,6 +3887,7 @@ export function MailSection({
                             <div className="db-mail-content-header">
                                 <div className="db-mail-content-subject">{activeTabContent?.subject || activeTabMail?.subject || t('(No Subject)')}</div>
                                 <div className="db-mail-content-actions">
+                                    {activeTabMail && renderCreateItemButtons(activeTabMail, activeTabContent)}
                                     <button
                                         className="db-mail-action-btn"
                                         onClick={() => closeTab({ stopPropagation: () => { } }, activeTabId)}
@@ -3790,6 +3900,7 @@ export function MailSection({
                             {!!(activeTabContent?.cc || '').trim() && <div className="db-mail-meta"><strong>{t('CC:')}</strong> {activeTabContent.cc}</div>}
                             {!!(activeTabContent?.bcc || '').trim() && <div className="db-mail-meta"><strong>{t('BCC:')}</strong> {activeTabContent.bcc}</div>}
                             <div className="db-mail-meta"><strong>{t('Date:')}</strong> {formatMailDateLong(activeTabContent?.date || activeTabMail?.date)}</div>
+                            {renderMailSafetyBanners(activeTabContent)}
                             <hr className="db-mail-divider" />
                             {!activeTabContent ? (
                                 <div className="db-mail-body">
@@ -3892,6 +4003,16 @@ export function MailSection({
                     </div>
     )
 
+    const savedSearchesNode = (
+        <SavedSearchesList
+            accountId={accountId}
+            currentQuery={listMode === 'search' && activeSearch?.criteria
+                ? buildAdvancedSearchPayload(activeSearch.criteria)
+                : null}
+            onApply={onApplySavedSearch}
+        />
+    )
+
     const mailboxesBarNode = (
         <React.Fragment>
                     {!foldersHidden && (
@@ -3938,6 +4059,7 @@ export function MailSection({
                                             {folderTree.length > 0 && renderFolderSection(t('Folders'), folderTree)}
                                             {labelTree.length > 0 && renderFolderSection(t('Labels'), labelTree, folderTree.length > 0)}
                                         </ul>
+                                        {savedSearchesNode}
                                     </div>
                                 ) : !keyringBlocked && (
                                     <div className="db-empty-muted">
@@ -3989,6 +4111,7 @@ export function MailSection({
                                             {folderTree.length > 0 && renderFolderSection(t('Folders'), folderTree, false)}
                                         {labelTree.length > 0 && renderFolderSection(t('Labels'), labelTree, folderTree.length > 0)}
                                     </ul>
+                                    {savedSearchesNode}
                                 </div>
                             ) : !keyringBlocked && (
                                 <div className="db-empty-muted">
@@ -4331,6 +4454,9 @@ export function MailSection({
                                             {loadingMails ? t('Cancel search') : t('Clear search')}
                                         </button>
                                     </div>
+                                )}
+                                {showSmartTabs && (
+                                    <SmartInboxTabs mails={filteredMails} active={activeCategory} onSelect={selectSmartCategory} />
                                 )}
                                 {keyringBlocked ? null : !hasMailSource ? (
                                     <div className="db-empty-state">
@@ -4942,6 +5068,7 @@ export function MailSection({
 	                                                    : (mailContent?.subject || selectedMail.subject || t('(No Subject)'))}
 	                                            </div>
                                                 <div className="db-mail-content-actions">
+                                                    {renderCreateItemButtons(selectedMail, mailContent)}
                                                     <button
                                                         className="db-mail-action-btn"
                                                         onClick={() => openMailInTab(selectedMail, mailContent)}
@@ -4969,6 +5096,14 @@ export function MailSection({
                                                 </div>
 	                                        </div>
                                             {renderHeadersPanelFor(selectedMail, mailContent, selectedMail?.mailbox || selectedFolder || 'INBOX')}
+                                            {renderScreenerBanner()}
+                                            <FollowUpBanner
+                                                key={mailKey(selectedMail, selectedFolder)}
+                                                accountId={accountId}
+                                                activeMail={selectedMail}
+                                                threadKey={selectedThread ? String(selectedThread.id) : ''}
+                                            />
+                                            {renderMailSafetyBanners(mailContent)}
 	                                        {showThreadReader && selectedThread ? (
 	                                            <div className="db-thread-reader" aria-label={t('Conversation')}>
 	                                                {(selectedThread.mails || []).slice().reverse().map((m) => {
