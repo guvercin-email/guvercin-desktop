@@ -988,8 +988,7 @@ mod tests {
         let white = pixels
             .as_chunks::<4>()
             .0
-            .iter()
-            .any(|p| *p == [0xFF, 0xFF, 0xFF, 0xFF]);
+            .contains(&[0xFF, 0xFF, 0xFF, 0xFF]);
         assert!(white, "the count must be drawn on the badge");
     }
 
