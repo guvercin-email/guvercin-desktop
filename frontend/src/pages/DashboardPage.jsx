@@ -2168,24 +2168,63 @@ const DashboardPage = () => {
     }, [accountId, backendReachable])
 
     // Keep the OS unread badge (macOS dock / Linux launcher) and tray tooltip in
-    // sync with the INBOX unread count.
+    // sync with the total INBOX unread count across all configured accounts.
     useEffect(() => {
         const badgeMode = getNotificationSettings(accountId).badgeMode
         if (badgeMode === 'off') {
             setUnreadBadge(0)
-            return
+            return undefined
         }
+        const extractCount = (countsMap, field) => {
+            const counts = countsMap || {}
+            const inboxKey = Object.keys(counts).find((k) => k.toLowerCase() === 'inbox')
+            if (inboxKey) return Number(counts[inboxKey]?.[field]) || 0
+            let sum = 0
+            for (const v of Object.values(counts)) sum += Number(v?.[field]) || 0
+            return sum
+        }
+
         const field = badgeMode === 'total' ? 'total' : 'unread'
-        const counts = mailboxCounts || {}
-        const inboxKey = Object.keys(counts).find((k) => k.toLowerCase() === 'inbox')
-        let count = 0
-        if (inboxKey) {
-            count = Number(counts[inboxKey]?.[field]) || 0
-        } else {
-            for (const v of Object.values(counts)) count += Number(v?.[field]) || 0
+        const activeCount = extractCount(mailboxCounts, field)
+        setUnreadBadge(activeCount)
+
+        if (!backendReachable) return undefined
+        let cancelled = false
+        ;(async () => {
+            try {
+                const res = await apiFetch('/api/auth/accounts', { cache: 'no-store' })
+                if (!res.ok || cancelled) return
+                const data = await res.json()
+                const accounts = Array.isArray(data?.accounts) ? data.accounts : []
+                const otherAccounts = accounts.filter((acc) => String(acc?.account_id) !== String(accountId))
+                if (otherAccounts.length === 0 || cancelled) return
+
+                const results = await Promise.allSettled(
+                    otherAccounts.map(async (acc) => {
+                        const accMode = getNotificationSettings(acc.account_id).badgeMode
+                        if (accMode === 'off') return 0
+                        const accField = accMode === 'total' ? 'total' : 'unread'
+                        const countRes = await apiFetch(`/api/offline/${acc.account_id}/mailbox-counts`, { cache: 'no-store' })
+                        if (!countRes.ok) return 0
+                        const countData = await countRes.json()
+                        return extractCount(countData?.counts || countData, accField)
+                    }),
+                )
+                if (cancelled) return
+                const otherTotal = results.reduce(
+                    (sum, result) => sum + (result.status === 'fulfilled' ? result.value : 0),
+                    0,
+                )
+                setUnreadBadge(activeCount + otherTotal)
+            } catch (err) {
+                console.debug('[DashboardPage] Could not aggregate multi-account unread badge:', err)
+            }
+        })()
+
+        return () => {
+            cancelled = true
         }
-        setUnreadBadge(count)
-    }, [mailboxCounts, accountId])
+    }, [mailboxCounts, accountId, backendReachable])
 
     const exitSearchMode = useCallback(() => {
         searchRequestRef.current?.abort()

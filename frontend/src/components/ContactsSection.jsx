@@ -204,7 +204,7 @@ export default function ContactsSection({ accountId, toolbarStyle = 'icon_text_s
   useEffect(() => { refreshAllRef.current = refreshAll }, [refreshAll])
   useEffect(() => {
     if (!accountId) return undefined
-    const id = setInterval(() => { if (!document.hidden) refreshAllRef.current({ silent: true }) }, 5000)
+    const id = setInterval(() => { if (!document.hidden) refreshAllRef.current({ silent: true }) }, 30000)
     return () => clearInterval(id)
   }, [accountId])
 
