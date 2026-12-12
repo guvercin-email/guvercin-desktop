@@ -10,6 +10,8 @@ import React, {
 } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
+import RulesEditor from '../components/RulesEditor.jsx'
+import IdentitiesSnippetsEditor from '../components/IdentitiesSnippetsEditor.jsx'
 import MailReadingControls, { useMailReadingSettings } from '../components/MailReadingControls.jsx'
 import { useTheme } from '../context/ThemeContext.jsx'
 import { apiFetch } from '../utils/api'
@@ -148,6 +150,8 @@ const CATEGORIES = [
         label: 'Email',
         children: [
             { id: 'compose', label: 'Compose & Send', parentId: 'email' },
+            { id: 'identities_snippets', label: 'Identities & Snippets', parentId: 'email' },
+            { id: 'rules', label: 'Rules', parentId: 'email' },
             { id: 'notifications', label: 'Notifications', parentId: 'email' },
             { id: 'remote_images', label: 'Remote Images', parentId: 'email' },
             { id: 'read_behavior', label: 'Mark as Read', parentId: 'email' },
@@ -191,6 +195,8 @@ const PANEL_SEARCH_INDEX = {
     mail_reading: 'message reading zoom plain-text size font mesaj okuma yakınlaştırma yazı boyutu',
     thread_view: 'conversation thread view grouped messages discussion mail conversation grouped',
     compose: 'compose send signature html font size plain rich text format undo send delay autosave draft interval reply quote top bottom position cc myself self writing',
+    identities_snippets: 'sender identity identities snippets templates signatures reply-to default address',
+    rules: 'rules filters inbox condition action preview automation labels',
     notifications: 'notifications notify native desktop alert sound mute silent preview show hide privacy do not disturb dnd quiet hours vip senders badge count unread total dock tray',
     remote_images: 'remote images load block auto prompt privacy safety external tracking',
     read_behavior: 'mark read delay auto open email messages read unread',
@@ -4426,6 +4432,20 @@ function renderContent(selection, accountId, onClose, onRefreshAccount, searchQu
     return renderSinglePanel(selection, accountId, onClose, onRefreshAccount, searchQuery, appearance)
 }
 
+function RulesSettings({ accountId }) {
+    const { t } = useTranslation()
+    return (
+        <section className="sp-section">
+            {accountId ? <RulesEditor accountId={accountId} /> : (
+                <>
+                    <h2 className="sp-section__title">{t('Rules')}</h2>
+                    <p>{t('Select an account to manage its rules.')}</p>
+                </>
+            )}
+        </section>
+    )
+}
+
 function renderSinglePanel(id, accountId, onClose, onRefreshAccount, searchQuery = '', appearance) {
     const q = searchQuery.trim().toLowerCase()
     const {
@@ -4500,6 +4520,8 @@ function renderSinglePanel(id, accountId, onClose, onRefreshAccount, searchQuery
         case 'imap': return <ServerSettings accountId={accountId} type="imap" key={`imap-${accountId}`} searchQuery={q} />
         case 'smtp': return <ServerSettings accountId={accountId} type="smtp" key={`smtp-${accountId}`} searchQuery={q} />
         case 'compose': return <ComposeSettings accountId={accountId} key={`compose-${accountId}`} searchQuery={q} />
+        case 'rules': return <RulesSettings accountId={accountId} />
+        case 'identities_snippets': return <IdentitiesSnippetsEditor accountId={accountId} />
         case 'notifications': return <NotificationSettings accountId={accountId} key={`notifications-${accountId}`} searchQuery={q} />
         case 'remote_images': return <RemoteImagesSettings accountId={accountId} key={`remote-images-${accountId}`} searchQuery={q} />
         case 'read_behavior': return <ReadBehaviorSettings accountId={accountId} key={`read-behavior-${accountId}`} searchQuery={q} />
@@ -4668,11 +4690,10 @@ function SettingsPage(props) {
         if (e) e.revert()
     }, [])
 
-    // Get current account id from localStorage
     const accountId = useMemo(() => {
-        const id = localStorage.getItem('current_account_id')
-        return id ? Number(id) : null
-    }, [])
+        const id = Number(props.accountId ?? localStorage.getItem('current_account_id'))
+        return Number.isSafeInteger(id) && id > 0 ? id : null
+    }, [props.accountId])
 
     useEffect(() => {
         if (!accountId) {
