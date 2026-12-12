@@ -58,6 +58,13 @@ jobs:
             libssl-dev libayatana-appindicator3-dev librsvg2-dev pkg-config
       - run: npm ci
       - run: npm --prefix frontend ci
+      # The build step runs under bash, and Git Bash's perl lacks the modules
+      # OpenSSL's Configure needs (OpenSSL is vendored with SQLCipher). Point the
+      # build at the runner's Strawberry Perl instead.
+      - name: Use Strawberry Perl for OpenSSL
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: echo "PERL=C:\Strawberry\perl\bin\perl.exe" >> $env:GITHUB_ENV
       # app:build already points tauri at frontend/src-tauri/tauri.conf.json and
       # runs the frontend build first, so this is the same command used locally.
       - name: Build installers
