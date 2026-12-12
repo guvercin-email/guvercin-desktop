@@ -146,9 +146,9 @@ export default function TodoSection({ accountId, toolbarStyle = 'icon_text_small
       setCaldavAvailable(!!caldav.available)
       if (chosen) return
       if (access.gmail && access.granted) {
-        setTasksBackend(accountId, 'google').catch(() => {}); setBackend('google')
+        setTasksBackend(accountId, 'google').catch((err) => console.warn('[TodoSection] Backend preference update failed:', err)); setBackend('google')
       } else if (caldav.available) {
-        setTasksBackend(accountId, 'caldav').catch(() => {}); setBackend('caldav')
+        setTasksBackend(accountId, 'caldav').catch((err) => console.warn('[TodoSection] Backend preference update failed:', err)); setBackend('caldav')
       }
     })()
     return () => { alive = false }
@@ -209,7 +209,7 @@ export default function TodoSection({ accountId, toolbarStyle = 'icon_text_small
       await googleReconnect(accountId, (p) => {
         if (p === 'pending') pushToast(t('Complete sign-in in your browser, then return here…'), 'info')
       })
-      await setTasksBackend(accountId, 'google').catch(() => {})
+      await setTasksBackend(accountId, 'google').catch((err) => console.warn('[TodoSection] Backend preference update failed:', err))
       setBackend('google'); setGoogleGranted(true); setGoogleGmail(true)
       setCloudOpen(false)
       pushToast(t('Connected to Google Tasks.'), 'info')
@@ -224,7 +224,7 @@ export default function TodoSection({ accountId, toolbarStyle = 'icon_text_small
   const chooseCaldav = useCallback(() => { setCloudOpen(false); setCaldavOpen(true) }, [])
 
   const chooseLocal = useCallback(async () => {
-    await setTasksBackend(accountId, 'local').catch(() => {})
+    await setTasksBackend(accountId, 'local').catch((err) => console.warn('[TodoSection] Backend preference update failed:', err))
     setBackend('local'); setCloudOpen(false)
     pushToast(t('Tasks will stay on this device only.'), 'info')
   }, [accountId, pushToast, t])
@@ -680,11 +680,11 @@ export default function TodoSection({ accountId, toolbarStyle = 'icon_text_small
           onChanged={async (available) => {
             setCaldavAvailable(available)
             if (available) {
-              await setTasksBackend(accountId, 'caldav').catch(() => {})
+              await setTasksBackend(accountId, 'caldav').catch((err) => console.warn('[TodoSection] Backend preference update failed:', err))
               setBackend('caldav')
               setTimeout(() => runSyncRef.current(), 100)
             } else if (backend === 'caldav') {
-              await setTasksBackend(accountId, '').catch(() => {})
+              await setTasksBackend(accountId, '').catch((err) => console.warn('[TodoSection] Backend preference update failed:', err))
               setBackend('')
             }
           }}

@@ -207,9 +207,9 @@ export default function CalendarSection({ accountId, toolbarStyle = 'icon_text_s
       if (chosen) return // already decided — respect it
       // Unset: adopt whatever already works, else ask the user.
       if (access.granted) {
-        setCalendarBackend(accountId, 'google').catch(() => {}); setBackend('google')
+        setCalendarBackend(accountId, 'google').catch((err) => console.warn('[CalendarSection] Backend preference update failed:', err)); setBackend('google')
       } else if (caldav.available) {
-        setCalendarBackend(accountId, 'caldav').catch(() => {}); setBackend('caldav')
+        setCalendarBackend(accountId, 'caldav').catch((err) => console.warn('[CalendarSection] Backend preference update failed:', err)); setBackend('caldav')
       } else if (!onboardDecidedRef.current) {
         onboardDecidedRef.current = true
         setCloudOpen(true)
@@ -554,7 +554,7 @@ export default function CalendarSection({ accountId, toolbarStyle = 'icon_text_s
       await googleReconnect(accountId, (p) => {
         if (p === 'pending') pushToast(t('Complete sign-in in your browser, then return here…'), 'info')
       })
-      await setCalendarBackend(accountId, 'google').catch(() => {})
+      await setCalendarBackend(accountId, 'google').catch((err) => console.warn('[CalendarSection] Backend preference update failed:', err))
       setBackend('google'); setGoogleGranted(true); setGoogleGmail(true)
       setCloudOpen(false)
       pushToast(t('Connected to Google Calendar.'), 'info')
@@ -569,7 +569,7 @@ export default function CalendarSection({ accountId, toolbarStyle = 'icon_text_s
   const chooseCaldav = useCallback(() => { setCloudOpen(false); setCaldavOpen(true) }, [])
 
   const chooseLocal = useCallback(async () => {
-    await setCalendarBackend(accountId, 'local').catch(() => {})
+    await setCalendarBackend(accountId, 'local').catch((err) => console.warn('[CalendarSection] Backend preference update failed:', err))
     setBackend('local'); setCloudOpen(false)
     pushToast(t('Calendar will stay on this device only.'), 'info')
   }, [accountId, pushToast, t])
@@ -830,11 +830,11 @@ export default function CalendarSection({ accountId, toolbarStyle = 'icon_text_s
           onChanged={async (available) => {
             setCaldavAvailable(available)
             if (available) {
-              await setCalendarBackend(accountId, 'caldav').catch(() => {})
+              await setCalendarBackend(accountId, 'caldav').catch((err) => console.warn('[CalendarSection] Backend preference update failed:', err))
               setBackend('caldav')
               setTimeout(() => runSyncRef.current(), 100)
             } else if (backend === 'caldav') {
-              await setCalendarBackend(accountId, '').catch(() => {})
+              await setCalendarBackend(accountId, '').catch((err) => console.warn('[CalendarSection] Backend preference update failed:', err))
               setBackend('')
             }
           }}
@@ -940,7 +940,7 @@ function CalDavSettings({ t, accountId, onClose, onChanged, pushToast }) {
         setUsername(c.username || '')
         setHasPassword(!!c.hasPassword)
       })
-      .catch(() => {})
+      .catch((err) => console.warn('[CalendarSection] Backend preference update failed:', err))
       .finally(() => { if (alive) setLoading(false) })
     return () => { alive = false }
   }, [accountId])

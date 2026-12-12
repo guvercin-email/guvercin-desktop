@@ -63,18 +63,16 @@ import {
     findConflict,
 } from '../utils/keyboardShortcuts.js'
 
-/** GET /api/account/:id/settings uses camelCase (AccountSettingsResponse). */
-function parseSavedOrderFromSettings(setData, camelKey, snakeKey) {
-    const raw = setData?.[camelKey] ?? setData?.[snakeKey]
-    if (raw == null || raw === '') return []
-    try {
-        const parsed = JSON.parse(raw)
-        return Array.isArray(parsed) ? parsed : []
-    } catch {
-        return []
-    }
-}
-
+import {
+    blockedRuleToActionKey,
+    buildBlockedSenderActionPayload,
+    buildTreeNodes,
+    cloneOfflineBaseline,
+    normalizeFolderPath,
+    normalizeLabelPath,
+    offlineStateEquals,
+    parseSavedOrderFromSettings,
+} from '../utils/settingsHelpers.js'
 import './SettingsPage.css'
 import { invoke } from '@tauri-apps/api/core'
 
@@ -110,36 +108,6 @@ function useSettingsDraft(id, label, { isDirty, save, revert }) {
         })
         return () => ctx.unregister(id)
     }, [ctx, id, label, isDirty])
-}
-
-function setsEqual(a, b) {
-    if (a.size !== b.size) return false
-    for (const x of a) {
-        if (!b.has(x)) return false
-    }
-    return true
-}
-
-function cloneOfflineBaseline(src) {
-    return {
-        offlineEnabled: src.offlineEnabled,
-        selectedPrefixes: new Set(src.selectedPrefixes),
-        excludedExact: new Set(src.excludedExact),
-        policyMode: src.policyMode,
-        policyValue: src.policyValue,
-        cacheRawRfc822: src.cacheRawRfc822,
-    }
-}
-
-function offlineStateEquals(a, b) {
-    return (
-        a.offlineEnabled === b.offlineEnabled
-        && a.policyMode === b.policyMode
-        && String(a.policyValue) === String(b.policyValue)
-        && a.cacheRawRfc822 === b.cacheRawRfc822
-        && setsEqual(a.selectedPrefixes, b.selectedPrefixes)
-        && setsEqual(a.excludedExact, b.excludedExact)
-    )
 }
 
 /* ─── Static category tree ─────────────────────────────────────── */
@@ -343,7 +311,7 @@ function FontSettings({
                         setFonts(Array.from(uniqueFamilies).sort())
                     }
                 })
-                .catch(() => {})
+                .catch((err) => console.warn('[SettingsPage] Settings action failed:', err))
         }
         return () => {
             active = false
@@ -462,7 +430,7 @@ function FontSettings({
                 type="button"
                 className="sp-save-btn"
                 style={{ marginTop: 20 }}
-                onClick={() => saveFontDraft().catch(() => {})}
+                onClick={() => saveFontDraft().catch((err) => console.warn('[SettingsPage] Settings action failed:', err))}
                 disabled={saving || !fontDirty}
             >
                 {saving ? 'Saving…' : 'Save'}
@@ -709,7 +677,7 @@ function LayoutSettings({
                 type="button"
                 className="sp-save-btn"
                 style={{ marginTop: 20 }}
-                onClick={() => saveLayoutDraft().catch(() => {})}
+                onClick={() => saveLayoutDraft().catch((err) => console.warn('[SettingsPage] Settings action failed:', err))}
                 disabled={saving || !layoutDirty}
             >
                 {saving ? 'Saving…' : 'Save'}
@@ -851,7 +819,7 @@ function ToolbarSettings({
                 type="button"
                 className="sp-save-btn"
                 style={{ marginTop: 20 }}
-                onClick={() => saveToolbarDraft().catch(() => {})}
+                onClick={() => saveToolbarDraft().catch((err) => console.warn('[SettingsPage] Settings action failed:', err))}
                 disabled={saving || !toolbarStyleDirty}
             >
                 {saving ? 'Saving…' : 'Save'}
@@ -1070,7 +1038,7 @@ function ThemeSettings({
                 type="button"
                 className="sp-save-btn"
                 style={{ marginTop: 34 }}
-                onClick={() => saveThemeDraft().catch(() => {})}
+                onClick={() => saveThemeDraft().catch((err) => console.warn('[SettingsPage] Settings action failed:', err))}
                 disabled={saving || !themeDirty}
             >
                 {saving ? 'Saving…' : 'Save'}
@@ -1172,7 +1140,7 @@ function ServerSettings({ accountId, type, searchQuery = '' }) {
 
     const handleSave = (e) => {
         e.preventDefault()
-        void persistServerSettings().catch(() => {})
+        void persistServerSettings().catch((err) => console.warn('[SettingsPage] Settings action failed:', err))
     }
 
     const b = baselineRef.current
@@ -1293,47 +1261,6 @@ function ServerSettings({ accountId, type, searchQuery = '' }) {
 }
 
 /* ─── Offline settings panel ────────────────────────────────────── */
-function normalizeFolderPath(path) {
-    if (path.startsWith('Folders/')) return path.slice('Folders/'.length)
-    return path
-}
-function normalizeLabelPath(path) {
-    if (path.startsWith('Labels/')) return path.slice('Labels/'.length)
-    return path
-}
-function buildTreeNodes(paths, nodeType) {
-    const root = []
-    const insert = (parts) => {
-        let level = root
-        for (let i = 0; i < parts.length; i += 1) {
-            const part = parts[i]
-            const nodePath = parts.slice(0, i + 1).join('/')
-            const key = `${nodeType}:${nodePath}`
-            let node = level.find((n) => n.key === key)
-            if (!node) {
-                node = { key, name: part, nodeType, valuePath: nodePath, children: [], real: true }
-                level.push(node)
-            }
-            level = node.children
-        }
-    }
-    paths
-        .filter(Boolean)
-        .map((p) => p.trim())
-        .filter(Boolean)
-        .forEach((path) => {
-            const normalized = nodeType === 'folder' ? normalizeFolderPath(path) : normalizeLabelPath(path)
-            const parts = normalized.split('/').filter(Boolean)
-            if (parts.length) insert(parts)
-        })
-    const sortNodes = (nodes) => {
-        nodes.sort((a, b) => a.name.localeCompare(b.name))
-        nodes.forEach((n) => sortNodes(n.children))
-    }
-    sortNodes(root)
-    return root
-}
-
 function OfflineSettings({ accountId, searchQuery = '' }) {
     const [offlineEnabled, setOfflineEnabled] = useState(false)
     const [loading, setLoading] = useState(true)
@@ -1559,7 +1486,7 @@ function OfflineSettings({ accountId, searchQuery = '' }) {
     }, [accountId, offlineEnabled, selectedPrefixes, excludedExact, policyMode, policyValue, cacheRawRfc822])
 
     const handleSave = () => {
-        void persistOfflineSettings().catch(() => {})
+        void persistOfflineSettings().catch((err) => console.warn('[SettingsPage] Settings action failed:', err))
     }
 
     useSettingsDraft('offline', 'Offline', {
@@ -2083,7 +2010,7 @@ function EncryptionSettings({ searchQuery = '' }) {
     }, [])
 
     const handleSave = () => {
-        void persistEncryptionSettings().catch(() => {})
+        void persistEncryptionSettings().catch((err) => console.warn('[SettingsPage] Settings action failed:', err))
     }
 
     const bEnc = baselineEncRef.current
@@ -2197,32 +2124,6 @@ function EncryptionSettings({ searchQuery = '' }) {
 
 
 /* ─── Blocked Senders setting panel ─────────────────────────────────── */
-function blockedRuleToActionKey(rule) {
-    if (rule.action_type === 'delete') return 'Delete'
-    const f = (rule.target_folder || '').trim()
-    const tail = f.split('/').pop() || f
-    if (tail === 'Trash' || f === 'Trash') return 'Trash'
-    if (tail === 'Spam' || f === 'Spam') return 'Spam'
-    if (tail === 'Archive' || f === 'Archive') return 'Archive'
-    return 'Folder'
-}
-
-/** @returns {{ action_type: string, target_folder: string | null } | null} */
-function buildBlockedSenderActionPayload(actionKey, folderWhenFolderOption) {
-    let targetFolder = null
-    let actionEnum = 'move'
-    if (actionKey === 'Delete') actionEnum = 'delete'
-    else if (actionKey === 'Archive') targetFolder = 'Archive'
-    else if (actionKey === 'Spam') targetFolder = 'Spam'
-    else if (actionKey === 'Folder') {
-        if (!folderWhenFolderOption) return null
-        targetFolder = folderWhenFolderOption
-    } else {
-        targetFolder = 'Trash'
-    }
-    return { action_type: actionEnum, target_folder: targetFolder }
-}
-
 function BlockedSendersSettings({ accountId, searchQuery = '' }) {
     const [rules, setRules] = useState([])
     const [loading, setLoading] = useState(true)
@@ -2259,7 +2160,7 @@ function BlockedSendersSettings({ accountId, searchQuery = '' }) {
                 setFolders(f)
                 if (f.length > 0) setNewTargetFolder((prev) => prev || f[0])
             }
-        } catch (e) {}
+        } catch (e) { console.debug('[SettingsPage] Failed to parse settings value:', e) }
     }, [accountId])
 
     useEffect(() => {
@@ -2601,7 +2502,7 @@ function MailboxListCountDisplaySettings({ accountId, onRefreshAccount, searchQu
     }, [accountId, onRefreshAccount])
 
     const handleSave = () => {
-        void persistMailboxCountMode().catch(() => {})
+        void persistMailboxCountMode().catch((err) => console.warn('[SettingsPage] Settings action failed:', err))
     }
 
     const countDirty = !loading && baselineModeRef.current != null && mode !== baselineModeRef.current
@@ -2732,7 +2633,7 @@ function MailboxOrderSettings({ accountId, onRefreshAccount, searchQuery = '' })
     }, [accountId, onRefreshAccount])
 
     const handleSave = () => {
-        void persistMailboxOrder().catch(() => {})
+        void persistMailboxOrder().catch((err) => console.warn('[SettingsPage] Settings action failed:', err))
     }
 
     const orderDirty = !loading
@@ -2850,7 +2751,7 @@ function LabelOrderSettings({ accountId, onRefreshAccount, searchQuery = '' }) {
     }, [accountId, onRefreshAccount])
 
     const handleSave = () => {
-        void persistLabelOrder().catch(() => {})
+        void persistLabelOrder().catch((err) => console.warn('[SettingsPage] Settings action failed:', err))
     }
 
     const labelOrderDirty = !loading
@@ -3059,7 +2960,7 @@ function ComposeSettings({ accountId, searchQuery = '' }) {
                     {message.text}
                 </div>
             )}
-            <button type="button" className="sp-save-btn" style={{ marginTop: 20 }} onClick={() => void persist().catch(() => {})} disabled={saving || !dirty}>
+            <button type="button" className="sp-save-btn" style={{ marginTop: 20 }} onClick={() => void persist().catch((err) => console.warn('[SettingsPage] Settings action failed:', err))} disabled={saving || !dirty}>
                 {saving ? 'Saving…' : 'Save'}
             </button>
         </div>
@@ -3242,7 +3143,7 @@ function NotificationSettings({ accountId, searchQuery = '' }) {
                     {message.text}
                 </div>
             )}
-            <button type="button" className="sp-save-btn" style={{ marginTop: 20 }} onClick={() => void persist().catch(() => {})} disabled={saving || !dirty}>
+            <button type="button" className="sp-save-btn" style={{ marginTop: 20 }} onClick={() => void persist().catch((err) => console.warn('[SettingsPage] Settings action failed:', err))} disabled={saving || !dirty}>
                 {saving ? 'Saving…' : 'Save'}
             </button>
         </div>
@@ -3369,7 +3270,7 @@ function GeneralBehaviorSettings({ searchQuery = '' }) {
                     {message.text}
                 </div>
             )}
-            <button type="button" className="sp-save-btn" style={{ marginTop: 20 }} onClick={() => void persist().catch(() => {})} disabled={saving || !dirty}>
+            <button type="button" className="sp-save-btn" style={{ marginTop: 20 }} onClick={() => void persist().catch((err) => console.warn('[SettingsPage] Settings action failed:', err))} disabled={saving || !dirty}>
                 {saving ? 'Saving…' : 'Save'}
             </button>
         </div>
@@ -3443,7 +3344,7 @@ function LanguageSettings({ searchQuery = '' }) {
                     {message.text}
                 </div>
             )}
-            <button type="button" className="sp-save-btn" style={{ marginTop: 20 }} onClick={() => void persist().catch(() => {})} disabled={saving || !dirty}>
+            <button type="button" className="sp-save-btn" style={{ marginTop: 20 }} onClick={() => void persist().catch((err) => console.warn('[SettingsPage] Settings action failed:', err))} disabled={saving || !dirty}>
                 {saving ? 'Saving…' : 'Save'}
             </button>
         </div>
@@ -3543,7 +3444,7 @@ function SyncSettings({ searchQuery = '' }) {
                     {message.text}
                 </div>
             )}
-            <button type="button" className="sp-save-btn" style={{ marginTop: 20 }} onClick={() => void persist().catch(() => {})} disabled={saving || !dirty}>
+            <button type="button" className="sp-save-btn" style={{ marginTop: 20 }} onClick={() => void persist().catch((err) => console.warn('[SettingsPage] Settings action failed:', err))} disabled={saving || !dirty}>
                 {saving ? 'Saving…' : 'Save'}
             </button>
         </div>
@@ -3787,7 +3688,7 @@ function RemoteImagesSettings({ accountId, searchQuery = '' }) {
                     {message.text}
                 </div>
             )}
-            <button type="button" className="sp-save-btn" style={{ marginTop: 20 }} onClick={() => void persist().catch(() => {})} disabled={saving || !dirty}>
+            <button type="button" className="sp-save-btn" style={{ marginTop: 20 }} onClick={() => void persist().catch((err) => console.warn('[SettingsPage] Settings action failed:', err))} disabled={saving || !dirty}>
                 {saving ? 'Saving…' : 'Save'}
             </button>
         </div>
@@ -3873,7 +3774,7 @@ function SpamFilterSettings({ accountId, searchQuery }) {
             {accountId && saved === null && !error && <p role="status">{t('Loading…')}</p>}
             {error && <p className="sp-form-message sp-form-message--error" role="alert">{t(error)}</p>}
             <button type="button" className="sp-save-btn" style={{ marginTop: 20 }} disabled={saving || !dirty}
-                onClick={() => void persist().catch(() => {})}>{saving ? t('Saving…') : t('Save')}</button>
+                onClick={() => void persist().catch((err) => console.warn('[SettingsPage] Settings action failed:', err))}>{saving ? t('Saving…') : t('Save')}</button>
         </div>
     )
 }
@@ -3959,7 +3860,7 @@ function ReadBehaviorSettings({ accountId, searchQuery = '' }) {
                     {message.text}
                 </div>
             )}
-            <button type="button" className="sp-save-btn" style={{ marginTop: 20 }} onClick={() => void persist().catch(() => {})} disabled={saving || !dirty}>
+            <button type="button" className="sp-save-btn" style={{ marginTop: 20 }} onClick={() => void persist().catch((err) => console.warn('[SettingsPage] Settings action failed:', err))} disabled={saving || !dirty}>
                 {saving ? 'Saving…' : 'Save'}
             </button>
         </div>
@@ -4066,7 +3967,7 @@ function ListDisplaySettings({ accountId, searchQuery = '' }) {
                     {message.text}
                 </div>
             )}
-            <button type="button" className="sp-save-btn" style={{ marginTop: 20 }} onClick={() => void persist().catch(() => {})} disabled={saving || !dirty}>
+            <button type="button" className="sp-save-btn" style={{ marginTop: 20 }} onClick={() => void persist().catch((err) => console.warn('[SettingsPage] Settings action failed:', err))} disabled={saving || !dirty}>
                 {saving ? 'Saving…' : 'Save'}
             </button>
         </div>
@@ -4141,7 +4042,7 @@ function ThreadViewSettings({ accountId, searchQuery = '' }) {
                     {message.text}
                 </div>
             )}
-            <button type="button" className="sp-save-btn" style={{ marginTop: 20 }} onClick={() => void persist().catch(() => {})} disabled={saving || !dirty}>
+            <button type="button" className="sp-save-btn" style={{ marginTop: 20 }} onClick={() => void persist().catch((err) => console.warn('[SettingsPage] Settings action failed:', err))} disabled={saving || !dirty}>
                 {saving ? 'Saving…' : 'Save'}
             </button>
         </div>
@@ -4759,7 +4660,7 @@ function SettingsPage(props) {
 
             const l = localStorage.getItem('layout')
             let nextL = { top: ['main', 'tabs'], bottom: ['tools'], left: ['apps', 'mailboxes', 'maillist'], right: [] }
-            if (l) { try { nextL = JSON.parse(l) } catch (e) {} }
+            if (l) { try { nextL = JSON.parse(l) } catch (e) { console.debug('[SettingsPage] Failed to parse settings value:', e) } }
             layoutBaselineRef.current = nextL
             setLayoutDraft(nextL)
             setLayoutReady(true)
@@ -4786,7 +4687,7 @@ function SettingsPage(props) {
 
                 const rawLayout = data.layout
                 let nextLayout = { top: ['main', 'tabs'], bottom: ['tools'], left: ['apps', 'mailboxes', 'maillist'], right: [] }
-                if (rawLayout) { try { nextLayout = JSON.parse(rawLayout) } catch (e) {} }
+                if (rawLayout) { try { nextLayout = JSON.parse(rawLayout) } catch (e) { console.debug('[SettingsPage] Failed to parse settings value:', e) } }
                 layoutBaselineRef.current = nextLayout
                 setLayoutDraft(nextLayout)
                 setLayoutReady(true)
@@ -4807,7 +4708,7 @@ function SettingsPage(props) {
 
                 const l = localStorage.getItem('layout')
                 let nextL = { top: ['main', 'tabs'], bottom: ['tools'], left: ['apps', 'mailboxes', 'maillist'], right: [] }
-                if (l) { try { nextL = JSON.parse(l) } catch (e) {} }
+                if (l) { try { nextL = JSON.parse(l) } catch (e) { console.debug('[SettingsPage] Failed to parse settings value:', e) } }
                 layoutBaselineRef.current = nextL
                 setLayoutDraft(nextL)
                 setLayoutReady(true)

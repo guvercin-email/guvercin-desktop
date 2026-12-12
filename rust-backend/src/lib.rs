@@ -21,6 +21,8 @@ mod models;
 mod oauth;
 mod oauth_routes;
 mod offline_routes;
+mod offline_search_helpers;
+mod offline_send_helpers;
 mod routes;
 pub mod safe_fetch;
 mod search_expression;

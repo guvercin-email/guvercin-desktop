@@ -24,7 +24,7 @@ async function attachmentBytes(base64, href, signal) {
             chunks.push(value)
         }
     } finally {
-        await reader.cancel().catch(() => {})
+        await reader.cancel().catch((err) => console.debug('[OfficeAttachmentPreview] Reader cancel failed:', err))
     }
     const bytes = new Uint8Array(size)
     let offset = 0
