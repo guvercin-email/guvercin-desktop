@@ -5,7 +5,7 @@ edition = "2021"
 rust-version = "1.96"
 
 [dependencies]
-axum = "0.7"
+axum = "0.8"
 tokio = { version = "1.37", features = ["full"] }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
@@ -13,7 +13,7 @@ reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"
 tower-http = { version = "0.6", features = ["trace", "cors"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["fmt", "env-filter", "chrono"] }
-sqlx = { version = "0.7", default-features = false, features = ["runtime-tokio", "sqlite", "macros"] }
+sqlx = { version = "0.8.1", default-features = false, features = ["runtime-tokio", "sqlite", "macros"] }
 thiserror = "2.0"
 dotenvy = "0.15"
 native-tls = "0.2"
@@ -31,7 +31,7 @@ hkdf = "0.12"
 # SQLCipher is compiled from source. OpenSSL is vendored with it rather than
 # linked from the system: Windows runners ship no OpenSSL, so bundled-sqlcipher
 # alone panics with "Missing environment variable OPENSSL_DIR" there.
-libsqlite3-sys = { version = "0.27", features = ["bundled-sqlcipher-vendored-openssl"] }
+libsqlite3-sys = { version = "0.30.1", features = ["bundled-sqlcipher-vendored-openssl"] }
 rand = "0.8"
 zeroize = "1.7"
 lettre = { version = "0.11.19", features = ["tokio1-rustls-tls", "smtp-transport", "builder"], default-features = false }

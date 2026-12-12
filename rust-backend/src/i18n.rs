@@ -2,7 +2,8 @@ use std::sync::RwLock;
 
 static ACTIVE_LANG: RwLock<Option<String>> = RwLock::new(None);
 
-pub fn set_language(lang: &str) {
+#[cfg(test)]
+fn set_language(lang: &str) {
     let normalized = normalize_lang(lang);
     if let Ok(mut guard) = ACTIVE_LANG.write() {
         *guard = Some(normalized);
