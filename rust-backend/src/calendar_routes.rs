@@ -2213,6 +2213,39 @@ fn read_zone_observances(
     zones
 }
 
+/// Active iCalendar components, shared by the event and task readers.
+#[derive(Default)]
+pub(crate) struct IcsComponents(Vec<String>);
+
+impl IcsComponents {
+    pub(crate) fn begin(&mut self, component: &str, target: &str) -> bool {
+        self.0.push(component.trim().to_ascii_uppercase());
+        self.in_object(target)
+    }
+
+    pub(crate) fn end(&mut self, component: &str, target: &str) -> Option<bool> {
+        if !self.inside(&component.trim().to_ascii_uppercase()) {
+            return None;
+        }
+        let is_target = self.in_object(target);
+        self.0.pop();
+        Some(is_target)
+    }
+
+    pub(crate) fn in_object(&self, target: &str) -> bool {
+        self.inside(target)
+            && (self.0.len() == 1 || (self.0.len() == 2 && self.0[0] == "VCALENDAR"))
+    }
+
+    pub(crate) fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    fn inside(&self, component: &str) -> bool {
+        self.0.last().is_some_and(|current| current == component)
+    }
+}
+
 pub fn parse_ics(input: &str) -> Vec<EventCard> {
     let lines = ics_unfold(input);
     let observances = read_zone_observances(&lines);
@@ -2220,14 +2253,25 @@ pub fn parse_ics(input: &str) -> Vec<EventCard> {
     let mut cur: Option<EventCard> = None;
     let mut end_is_date = false;
 
+    let mut components = IcsComponents::default();
     for line in &lines {
-        let upper = line.to_uppercase();
-        if upper.starts_with("BEGIN:VEVENT") {
-            cur = Some(EventCard::default());
-            end_is_date = false;
+        let Some(prop) = parse_prop(line) else {
+            continue;
+        };
+        if prop.name == "BEGIN" {
+            if components.begin(&prop.value, "VEVENT") {
+                cur = Some(EventCard::default());
+                end_is_date = false;
+            }
             continue;
         }
-        if upper.starts_with("END:VEVENT") {
+        if prop.name == "END" {
+            let Some(event_ended) = components.end(&prop.value, "VEVENT") else {
+                return Vec::new();
+            };
+            if !event_ended {
+                continue;
+            }
             if let Some(mut card) = cur.take() {
                 if card.status.is_empty() {
                     card.status = "confirmed".to_string();
@@ -2251,8 +2295,7 @@ pub fn parse_ics(input: &str) -> Vec<EventCard> {
             }
             continue;
         }
-        let Some(card) = cur.as_mut() else { continue };
-        let Some(prop) = parse_prop(line) else {
+        let Some(card) = cur.as_mut().filter(|_| components.in_object("VEVENT")) else {
             continue;
         };
         let is_date_param = prop
@@ -2325,6 +2368,9 @@ pub fn parse_ics(input: &str) -> Vec<EventCard> {
             }
             _ => {}
         }
+    }
+    if !components.is_empty() {
+        return Vec::new();
     }
     cards
 }
