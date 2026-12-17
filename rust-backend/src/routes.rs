@@ -703,10 +703,38 @@ pub async fn update_account_settings(
     Json(payload): Json<UpdateAccountSettingsBody>,
 ) -> Result<impl IntoResponse, AppError> {
     let pool = &state.ensure_ready(false).await?.general_pool;
+    save_account_settings(pool, account_id, &payload).await?;
 
+    Ok((
+        StatusCode::OK,
+        Json(serde_json::json!({ "status": "success" })),
+    ))
+}
+
+/// The credential to store after a general settings save. Only accounts
+/// that sign in with a password may have it replaced here: for an OAuth
+/// account `auth_token` holds the refresh token, which a typed password must
+/// never overwrite.
+fn settings_auth_token(
+    provider_type: Option<&str>,
+    stored: Option<String>,
+    new_password: Option<&str>,
+) -> Option<String> {
+    let password_based = provider_type != Some(crate::oauth::PROVIDER_GMAIL);
+    match new_password.filter(|p| !p.is_empty()) {
+        Some(password) if password_based => Some(password.to_string()),
+        _ => stored,
+    }
+}
+
+async fn save_account_settings(
+    pool: &sqlx::SqlitePool,
+    account_id: i64,
+    payload: &UpdateAccountSettingsBody,
+) -> Result<(), AppError> {
     // Retrieve existing values
     let row = sqlx::query(
-        "SELECT imap_host, imap_port, smtp_host, smtp_port, ssl_mode, smtp_ssl_mode, auth_token FROM accounts WHERE account_id = ?",
+        "SELECT imap_host, imap_port, smtp_host, smtp_port, ssl_mode, smtp_ssl_mode, auth_token, provider_type FROM accounts WHERE account_id = ?",
     )
     .bind(account_id)
     .fetch_optional(pool)
@@ -755,22 +783,23 @@ pub async fn update_account_settings(
                 .flatten()
         })
         .unwrap_or_else(|| {
+            // Accounts saved before the split had one shared mode. Pin SMTP to
+            // the mode it used until now, so changing IMAP never changes SMTP.
+            let previous_shared_mode = row.try_get::<Option<String>, _>("ssl_mode").ok().flatten();
             crate::imap_client::resolve_smtp_ssl_mode(
                 None,
-                Some(&ssl_mode),
+                previous_shared_mode.as_deref(),
                 smtp_port.unwrap_or(465) as u16,
             )
         });
-    let password = payload
-        .password
-        .as_deref()
-        .filter(|s| !s.is_empty())
-        .map(str::to_string)
-        .or_else(|| {
-            row.try_get::<Option<String>, _>("auth_token")
-                .ok()
-                .flatten()
-        });
+    let provider_type: Option<String> = row.try_get("provider_type").ok().flatten();
+    let password = settings_auth_token(
+        provider_type.as_deref(),
+        row.try_get::<Option<String>, _>("auth_token")
+            .ok()
+            .flatten(),
+        payload.password.as_deref(),
+    );
 
     sqlx::query(
         r#"
@@ -791,10 +820,7 @@ pub async fn update_account_settings(
     .execute(pool)
     .await?;
 
-    Ok((
-        StatusCode::OK,
-        Json(serde_json::json!({ "status": "success" })),
-    ))
+    Ok(())
 }
 
 pub async fn delete_account(
@@ -912,5 +938,99 @@ mod account_cache_tests {
         assert!(read_account_cache(&state).await.unwrap().is_empty());
         pool.close().await;
         std::fs::remove_dir_all(dir).unwrap();
+    }
+}
+
+#[cfg(test)]
+mod account_settings_tests {
+    use super::*;
+
+    async fn pool_with(provider: &str, token: &str) -> sqlx::SqlitePool {
+        let pool = sqlx::sqlite::SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect("sqlite::memory:")
+            .await
+            .unwrap();
+        sqlx::query(
+            "CREATE TABLE accounts (account_id INTEGER PRIMARY KEY, imap_host TEXT, imap_port INTEGER,
+             smtp_host TEXT, smtp_port INTEGER, ssl_mode TEXT, smtp_ssl_mode TEXT, auth_token TEXT,
+             provider_type TEXT NOT NULL DEFAULT 'imap')",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO accounts VALUES (1, 'imap.example.test', 993, 'smtp.example.test', 465, 'SSL', 'SSL', ?, ?)",
+        )
+        .bind(token)
+        .bind(provider)
+        .execute(&pool)
+        .await
+        .unwrap();
+        pool
+    }
+
+    fn body(password: Option<&str>) -> UpdateAccountSettingsBody {
+        UpdateAccountSettingsBody {
+            imap_server: Some("imap.changed.test".into()),
+            imap_port: None,
+            smtp_server: None,
+            smtp_port: None,
+            password: password.map(str::to_string),
+            ssl_mode: None,
+            smtp_ssl_mode: None,
+        }
+    }
+
+    #[tokio::test]
+    async fn changing_the_imap_mode_never_changes_the_smtp_mode() {
+        let pool = pool_with("imap", "pw").await;
+        sqlx::query("UPDATE accounts SET ssl_mode = 'STARTTLS', smtp_ssl_mode = NULL")
+            .execute(&pool)
+            .await
+            .unwrap();
+        let mut imap_only = body(None);
+        imap_only.ssl_mode = Some("NONE".into());
+        save_account_settings(&pool, 1, &imap_only).await.unwrap();
+        let modes: (String, String) =
+            sqlx::query_as("SELECT ssl_mode, smtp_ssl_mode FROM accounts WHERE account_id = 1")
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(modes, ("NONE".into(), "STARTTLS".into()));
+    }
+
+    async fn stored(pool: &sqlx::SqlitePool) -> (String, String) {
+        sqlx::query_as("SELECT auth_token, imap_host FROM accounts WHERE account_id = 1")
+            .fetch_one(pool)
+            .await
+            .unwrap()
+    }
+
+    #[tokio::test]
+    async fn oauth_refresh_token_survives_a_settings_save_with_a_password() {
+        let pool = pool_with(crate::oauth::PROVIDER_GMAIL, "refresh-token").await;
+        save_account_settings(&pool, 1, &body(Some("typed-password")))
+            .await
+            .unwrap();
+        assert_eq!(
+            stored(&pool).await,
+            ("refresh-token".into(), "imap.changed.test".into())
+        );
+    }
+
+    #[tokio::test]
+    async fn password_accounts_can_still_change_their_password() {
+        let pool = pool_with("imap", "old").await;
+        save_account_settings(&pool, 1, &body(Some("new")))
+            .await
+            .unwrap();
+        assert_eq!(stored(&pool).await.0, "new");
+        save_account_settings(&pool, 1, &body(Some("")))
+            .await
+            .unwrap();
+        assert_eq!(stored(&pool).await.0, "new");
+        save_account_settings(&pool, 1, &body(None)).await.unwrap();
+        assert_eq!(stored(&pool).await.0, "new");
     }
 }

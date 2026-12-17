@@ -52,6 +52,24 @@ fn is_loopback_smtp_host(host: &str) -> bool {
         || host.parse::<IpAddr>().is_ok_and(|ip| ip.is_loopback())
 }
 
+/// XOAUTH2 sends a bearer token that grants mailbox access, so it is only
+/// offered over TLS whose certificate and hostname are verified: never in
+/// cleartext and never over the unverified TLS used for loopback servers.
+fn check_xoauth2_transport(
+    mode: crate::imap_client::SecurityMode,
+    host: &str,
+) -> Result<(), String> {
+    match mode {
+        crate::imap_client::SecurityMode::None => {
+            Err("XOAUTH2 requires SSL or STARTTLS; refusing to send the token in cleartext".into())
+        }
+        _ if is_loopback_smtp_host(host) => {
+            Err("XOAUTH2 requires a verified TLS certificate; refusing a loopback server".into())
+        }
+        _ => Ok(()),
+    }
+}
+
 fn build_local_tls_parameters() -> Result<TlsParameters, String> {
     TlsParameters::builder("localhost".to_string())
         .dangerous_accept_invalid_hostnames(true)
@@ -327,6 +345,9 @@ pub async fn send_mail_with_delivery_receipt(
     }
 
     let mode = crate::imap_client::parse_security_mode(ssl_mode)?;
+    if xoauth2 {
+        check_xoauth2_transport(mode, smtp_host)?;
+    }
     if matches!(
         mode,
         crate::imap_client::SecurityMode::Ssl | crate::imap_client::SecurityMode::StartTls
@@ -631,6 +652,52 @@ mod tests {
             );
             assert_eq!(server.await.unwrap(), expected_messages);
         }
+    }
+
+    #[tokio::test]
+    async fn xoauth2_is_never_sent_in_cleartext() {
+        use crate::imap_client::SecurityMode;
+        assert!(super::check_xoauth2_transport(SecurityMode::None, "smtp.gmail.com").is_err());
+        assert!(super::check_xoauth2_transport(SecurityMode::Ssl, "localhost").is_err());
+        assert!(super::check_xoauth2_transport(SecurityMode::Ssl, "smtp.gmail.com").is_ok());
+        assert!(super::check_xoauth2_transport(SecurityMode::StartTls, "smtp.gmail.com").is_ok());
+
+        // The server must not even be contacted.
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let result = super::send_mail(
+            super::SmtpServer {
+                host: "127.0.0.1",
+                port,
+                ssl_mode: "NONE",
+                email: "sender@example.test",
+                password: "access-token",
+                xoauth2: true,
+            },
+            OutgoingMessage {
+                from: "sender@example.test",
+                to: vec!["recipient@example.test".into()],
+                cc: vec![],
+                bcc: vec![],
+                subject: "Fixture",
+                format: OutgoingMailFormat::Plain,
+                html_body: "",
+                plain_body: "Fixture body",
+                attachments: &[],
+                raw_headers: &[],
+            },
+        )
+        .await;
+        assert!(result
+            .expect_err("cleartext XOAUTH2")
+            .message
+            .contains("cleartext"));
+        assert!(
+            tokio::time::timeout(std::time::Duration::from_millis(100), listener.accept())
+                .await
+                .is_err(),
+            "the SMTP server was contacted"
+        );
     }
 
     fn sample_attachment(disposition: OutgoingAttachmentDisposition) -> OutgoingAttachment {
