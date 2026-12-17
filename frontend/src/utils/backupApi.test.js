@@ -1,0 +1,81 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { exportBackup, inspectBackup, restoreBackup, snapshotBackupSettings } from './backupApi.js'
+
+function mockFetch(t, respond) {
+    const calls = []
+    t.mock.method(globalThis, 'fetch', async (url, options) => {
+        const path = new URL(url).pathname
+        calls.push([path, JSON.parse(options.body)])
+        assert.equal(options.method, 'POST')
+        assert.equal(options.cache, 'no-store')
+        assert.equal(new Headers(options.headers).get('Content-Type'), 'application/json')
+        return respond(path)
+    })
+    return calls
+}
+
+test('exports encrypted bytes and inspects the same backup file', async (t) => {
+    const summary = { account_count: 1, rules_count: 2, version: 1, created_at: '2026-12-17T00:00:00Z' }
+    const bytes = Uint8Array.from({ length: 0x6000 + 5 }, (_, i) => i % 256)
+    const backup_base64 = Buffer.from(bytes).toString('base64')
+    const filename = 'Guvercin.guvercin-backup'
+    const calls = mockFetch(t, path => Response.json(
+        path.endsWith('/export') ? { filename, backup_base64, summary } : summary,
+    ))
+    const snapshot = { theme: 'dark' }
+    const exported = await exportBackup('a passphrase', snapshot)
+    assert.equal(exported.filename, filename)
+    assert.deepEqual(exported.summary, summary)
+    assert.deepEqual(new Uint8Array(await exported.blob.arrayBuffer()), bytes)
+    assert.deepEqual(await inspectBackup('a passphrase', exported.blob), summary)
+    assert.deepEqual(calls, [
+        ['/api/backup/export', { passphrase: 'a passphrase', client_settings: snapshot }],
+        ['/api/backup/inspect', { passphrase: 'a passphrase', backup_base64 }],
+    ])
+})
+
+test('restores supported client settings using the destination account ID', async (t) => {
+    const values = new Map([
+        ['ui_preferences_7', '{"messageListDensity":"compact"}'],
+        ['general_settings_41', '{"language":"tr"}'],
+        ['oauth_token_41', 'existing-secret'],
+    ])
+    const previous = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
+    Object.defineProperty(globalThis, 'localStorage', {
+        configurable: true,
+        value: { getItem: key => values.get(key), setItem: (key, value) => values.set(key, value) },
+    })
+    t.after(() => {
+        if (previous) Object.defineProperty(globalThis, 'localStorage', previous)
+        else delete globalThis.localStorage
+    })
+
+    const email = 'user@example.test'
+    const client_settings = snapshotBackupSettings([{ account_id: 7, email_address: email }])
+    assert.equal(client_settings.account_preferences[0].ui.messageListDensity, 'compact')
+    client_settings.account_preferences[0].general = { autoCheckUpdates: false }
+    client_settings.account_preferences.push({ email: 'missing@example.test', ui: { messageListDensity: 'compact' } })
+    const result = {
+        restored_accounts: [{ account_id: 41, email }],
+        missing_accounts: ['missing@example.test'],
+        client_settings,
+    }
+    const calls = mockFetch(t, () => Response.json(result))
+    assert.deepEqual(await restoreBackup('phrase', new Uint8Array([0, 255])), result)
+    assert.deepEqual(calls, [['/api/backup/restore', { passphrase: 'phrase', backup_base64: 'AP8=' }]])
+    assert.equal(JSON.parse(values.get('ui_preferences_41')).messageListDensity, 'compact')
+    assert.equal(JSON.parse(values.get('general_settings_41')).language, 'tr')
+    assert.equal(JSON.parse(values.get('general_settings_41')).autoCheckUpdates, false)
+    assert.equal(values.get('oauth_token_41'), 'existing-secret')
+})
+
+test('reports backend errors and rejects oversized files before upload', async (t) => {
+    let response = () => Response.json({ message: 'Could not authenticate the backup.' }, { status: 400 })
+    const calls = mockFetch(t, () => response())
+    await assert.rejects(inspectBackup('wrong', 'AP8='), /authenticate/)
+    response = () => new Response('oops', { status: 500 })
+    await assert.rejects(exportBackup('phrase'), /\(500\)/)
+    await assert.rejects(restoreBackup('phrase', new Uint8Array(8 * 1024 * 1024 + 1)), /too large/)
+    assert.equal(calls.length, 2)
+})

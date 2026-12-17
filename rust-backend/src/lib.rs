@@ -1,5 +1,7 @@
 mod avatar;
 mod avatar_routes;
+mod backup;
+mod backup_routes;
 mod caldav_sync;
 mod caldav_tasks;
 mod calendar_routes;
@@ -417,6 +419,7 @@ pub async fn run(
             "/api/security/settings",
             get(security_routes::get_security_settings).put(security_routes::put_security_settings),
         )
+        .merge(backup_routes::routes())
         .with_state(db_state);
 
     let mail_router = Router::new()
