@@ -167,8 +167,8 @@ export const MAILS = [
       'Can you get me a revised copy by Thursday afternoon? I want a full day to sit with it before the review.',
     ],
     attachments: [
-      { filename: 'q3-roadmap-v4.pdf', content_type: 'application/pdf', size: 842_113 },
-      { filename: 'headcount-plan.xlsx', content_type: 'application/vnd.ms-excel', size: 61_004 },
+      { filename: 'q3-roadmap-v4.pdf', content_type: 'application/pdf', size: 670 },
+      { filename: 'headcount-plan.csv', content_type: 'text/csv', size: 53 },
     ],
   }),
   mail({
@@ -197,7 +197,7 @@ export const MAILS = [
       'Second pass attached. I tightened the optical sizing on the small variants and rebuilt the folder and label glyphs so they hold up at 16px.',
       'The dark-mode versions are in the same file on a separate page. Let me know if the contrast on the muted greys is too low for you.',
     ],
-    attachments: [{ filename: 'guvercin-icons-v2.zip', content_type: 'application/zip', size: 3_940_221 }],
+    attachments: [{ filename: 'guvercin-icons-v2.zip', content_type: 'application/zip', size: 262 }],
   }),
   mail({
     name: 'Deniz Aydın',
@@ -223,7 +223,7 @@ export const MAILS = [
       'Thanks for your payment. This receipt is for the design retainer covering the current billing period.',
       'Amount paid: <strong>$240.00</strong><br/>Payment method: Visa ending 4242<br/>Invoice: INV-2291',
     ],
-    attachments: [{ filename: 'receipt-INV-2291.pdf', content_type: 'application/pdf', size: 44_180 }],
+    attachments: [{ filename: 'receipt-INV-2291.pdf', content_type: 'application/pdf', size: 670 }],
   }),
   mail({
     name: 'Daniel Oyelaran',
@@ -261,7 +261,7 @@ export const MAILS = [
       'Countersigned copy attached for your records. Nothing changed from the version you sent on Monday.',
       'The engagement starts on the first of next month as discussed.',
     ],
-    attachments: [{ filename: 'engagement-countersigned.pdf', content_type: 'application/pdf', size: 318_772 }],
+    attachments: [{ filename: 'engagement-countersigned.pdf', content_type: 'application/pdf', size: 670 }],
   }),
   mail({
     name: 'Ada Lovelace Society',
@@ -309,8 +309,8 @@ export const MAILS = [
       'Full album is in the shared folder — attached a few favourites.',
     ],
     attachments: [
-      { filename: 'ferry-morning.jpg', content_type: 'image/jpeg', size: 2_204_882 },
-      { filename: 'harbour.jpg', content_type: 'image/jpeg', size: 1_884_009 },
+      { filename: 'ferry-morning.jpg', content_type: 'image/jpeg', size: 6952 },
+      { filename: 'harbour.jpg', content_type: 'image/jpeg', size: 6441 },
     ],
   }),
   mail({
@@ -394,7 +394,7 @@ export const MAILS = [
       'Draft attached. I have restructured it around the three migration phases rather than by team, which I think reads more honestly.',
       'Happy to walk through it before Friday if that is easier than comments.',
     ],
-    attachments: [{ filename: 'q3-roadmap-v3.pdf', content_type: 'application/pdf', size: 796_441 }],
+    attachments: [{ filename: 'q3-roadmap-v3.pdf', content_type: 'application/pdf', size: 670 }],
   }),
   mail({
     mailbox: 'Sent',
@@ -457,7 +457,7 @@ export const MAILS = [
     subject: 'Contract — final version',
     ageMs: 21 * DAY,
     paragraphs: ['Final version attached, no changes from the last round.'],
-    attachments: [{ filename: 'orbital-contract-final.pdf', content_type: 'application/pdf', size: 288_931 }],
+    attachments: [{ filename: 'orbital-contract-final.pdf', content_type: 'application/pdf', size: 670 }],
   }),
   mail({
     mailbox: 'Archive',
@@ -534,6 +534,11 @@ export const MAILS = [
 ]
 
 // Starred is a saved view over flagged mail rather than a real folder.
+const roadmapDraft = MAILS.find(({ preview }) => preview.subject === 'Q3 roadmap — draft for review')
+const roadmapReply = MAILS.find(({ preview }) => preview.subject === 'Re: Q3 roadmap — final review before Friday')
+roadmapReply.preview.in_reply_to = roadmapDraft.preview.message_id
+roadmapReply.preview.references = roadmapDraft.preview.message_id
+
 export const STARRED_MAILBOX = 'Starred'
 
 // ── Contacts ──
@@ -723,7 +728,7 @@ export const TASKS = [
     priority: 'medium',
   }),
   task({ listId: 3, title: 'Renew passport', due: dayOn(21), priority: 'high', starred: true }),
-  task({ listId: 3, title: 'Pick up dry cleaning', due: dayOn(1), priority: 'low' }),
+  task({ listId: 3, title: 'Pick up dry cleaning', due: dayOn(-2), priority: 'low' }),
   task({ listId: 3, title: 'Sort holiday photos', completed: true }),
   task({ listId: 1, title: 'Cancel the unused storage plan', priority: 'low' }),
   task({ listId: 1, title: 'Back up laptop before the refresh', due: dayOn(9), priority: 'medium' }),

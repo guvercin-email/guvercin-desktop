@@ -34,7 +34,12 @@ const icon = (name) => <img src={`/img/icons/${name}.svg`} className="svg-icon-i
 // ── date helpers ──
 const startOfDay = (d) => { const x = new Date(d); x.setHours(0, 0, 0, 0); return x }
 const addDays = (d, n) => { const x = new Date(d); x.setDate(x.getDate() + n); return x }
-const addMonths = (d, n) => { const x = new Date(d); x.setMonth(x.getMonth() + n); return x }
+function addMonths(date, amount) {
+  const next = new Date(date.getFullYear(), date.getMonth() + amount, 1)
+  const lastDay = new Date(next.getFullYear(), next.getMonth() + 1, 0).getDate()
+  next.setDate(Math.min(date.getDate(), lastDay))
+  return next
+}
 const sameDay = (a, b) => a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate()
 const isToday = (d) => sameDay(d, new Date())
 function startOfWeek(d, weekStart) {
@@ -295,8 +300,10 @@ export default function CalendarSection({ accountId, toolbarStyle = 'icon_text_s
 
   // ── Navigation ──
   const goToday = useCallback(() => setCursor(startOfDay(new Date())), [])
-  const goPrev = () => setCursor((c) => (view === 'month' ? addMonths(c, -1) : view === 'week' ? addDays(c, -7) : view === 'day' ? addDays(c, -1) : addDays(c, -45)))
-  const goNext = () => setCursor((c) => (view === 'month' ? addMonths(c, 1) : view === 'week' ? addDays(c, 7) : view === 'day' ? addDays(c, 1) : addDays(c, 45)))
+  const movePeriod = useCallback((direction) => {
+    const days = { week: 7, day: 1, agenda: 45 }
+    setCursor((date) => view === 'month' ? addMonths(date, direction) : addDays(date, direction * (days[view] || 45)))
+  }, [view])
 
   const rangeTitle = useMemo(() => {
     if (view === 'month') return cursor.toLocaleDateString(locale, { month: 'long', year: 'numeric' })
@@ -682,16 +689,25 @@ export default function CalendarSection({ accountId, toolbarStyle = 'icon_text_s
   useEffect(() => {
     if (!accountId) return
     const onKey = (event) => {
-      if (event.defaultPrevented || event.repeat || event.isComposing || event.altKey || event.ctrlKey || event.metaKey ||
-          event.key.toLowerCase() !== 't' || document.querySelector('[role="dialog"][aria-modal="true"]')) return
+      if (event.defaultPrevented || event.repeat || event.isComposing ||
+          event.altKey || event.ctrlKey || event.metaKey || event.shiftKey ||
+          document.querySelector('dialog[open], [role="dialog"][aria-modal="true"], [role="alertdialog"]')) return
       if (event.target instanceof HTMLElement &&
-          (event.target.isContentEditable || event.target.closest('input, textarea, select, [role="textbox"]'))) return
+          (event.target.isContentEditable || event.target.closest(
+            'input, textarea, select, [role="textbox"], [role="combobox"], [role="listbox"], [role="menu"], [role="tablist"], [role="slider"]',
+          ))) return
+
+      switch (event.key) {
+        case 'ArrowLeft': movePeriod(-1); break
+        case 'ArrowRight': movePeriod(1); break
+        case 't': goToday(); break
+        default: return
+      }
       event.preventDefault()
-      goToday()
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [accountId, goToday])
+  }, [accountId, goToday, movePeriod])
 
   if (!accountId) {
     return <div className="cal-root cal-empty-account"><p>{t('Select an account to use the calendar.')}</p></div>
@@ -741,9 +757,9 @@ export default function CalendarSection({ accountId, toolbarStyle = 'icon_text_s
       {/* ── Secondary navigation row ── */}
       <div className="cal-navbar">
         <div className="cal-nav-left">
-          <button className="cal-today-btn" aria-keyshortcuts="T" onClick={goToday}>{t('Today')}</button>
-          <button className="cal-nav-arrow" onClick={goPrev} title={t('Previous')}>‹</button>
-          <button className="cal-nav-arrow" onClick={goNext} title={t('Next')}>›</button>
+          <button className="cal-today-btn" aria-label={t('Today')} aria-keyshortcuts="T" onClick={goToday}>{t('Today')}</button>
+          <button className="cal-nav-arrow" onClick={() => movePeriod(-1)} aria-label={t('Previous')} aria-keyshortcuts="ArrowLeft" title={t('Previous')}>‹</button>
+          <button className="cal-nav-arrow" onClick={() => movePeriod(1)} aria-label={t('Next')} aria-keyshortcuts="ArrowRight" title={t('Next')}>›</button>
           <span className="cal-range-title">{rangeTitle}</span>
           {loading && <span className="cal-loading">•••</span>}
         </div>
@@ -1179,7 +1195,7 @@ function MonthView({ weekStart, cursor, events, locale, t, onDayClick, onEventCl
                     {!ev.card.allDay && <span className="cal-chip-dot" style={{ background: eventColor(ev) }} />}
                     {!ev.card.allDay && <span className="cal-chip-time">{eventStart(ev).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' })}</span>}
                     <span className="cal-chip-title">{ev.card.title || t('(untitled event)')}</span>
-                    {ev.isRecurring && <span className="cal-chip-recur">⟳</span>}
+                    {ev.isRecurring && <RecurringBadge label={t('Repeating event')} />}
                   </button>
                 ))}
                 {extra > 0 && (
@@ -1268,6 +1284,7 @@ function TimeGridView({ weekStart, days, cursor, events, locale, t, onSlotClick,
                 <button key={ev.instanceKey} className="cal-chip allday" {...dragProps(ev)} style={{ background: eventColor(ev), color: '#fff' }}
                   onClick={(e) => { e.stopPropagation(); onEventClick(ev) }} title={ev.card.title}>
                   <span className="cal-chip-title">{ev.card.title || t('(untitled event)')}</span>
+                {ev.isRecurring && <RecurringBadge label={t('Repeating event')} />}
                 </button>
               ))}
             </div>
@@ -1306,8 +1323,11 @@ function TimeGridView({ weekStart, days, cursor, events, locale, t, onSlotClick,
                   <button key={ev.instanceKey} className="cal-event" {...dragProps(ev)}
                     style={{ top, height: Math.max(height, 18), left: `${left}%`, width: `calc(${width}% - 3px)`, background: eventColor(ev) }}
                     onClick={(e2) => { e2.stopPropagation(); onEventClick(ev) }} title={ev.card.title}>
-                    <span className="cal-event-time">{s.toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' })}</span>
-                    <span className="cal-event-title">{ev.card.title || t('(untitled event)')} {ev.isRecurring ? '⟳' : ''}</span>
+                    <span className="cal-event-time">
+                      {s.toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' })}
+                      {ev.isRecurring && <RecurringBadge label={t('Repeating event')} />}
+                    </span>
+                    <span className="cal-event-title">{ev.card.title || t('(untitled event)')}</span>
                     {ev.card.location && <span className="cal-event-loc">{ev.card.location}</span>}
                   </button>
                 )
@@ -1319,6 +1339,10 @@ function TimeGridView({ weekStart, days, cursor, events, locale, t, onSlotClick,
       </div>
     </div>
   )
+}
+
+function RecurringBadge({ label }) {
+  return <span className="cal-chip-recur" role="img" aria-label={label} title={label}>⟳</span>
 }
 
 // Simple side-by-side layout for overlapping events within a single day column.
@@ -1387,7 +1411,10 @@ function AgendaView({ events, locale, t, onEventClick, onEmptyNew }) {
                   <span className="cal-agenda-time">
                     {ev.card.allDay ? t('All day') : eventStart(ev).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' })}
                   </span>
-                  <span className="cal-agenda-title">{ev.card.title || t('(untitled event)')} {ev.isRecurring ? '⟳' : ''}</span>
+                  <span className="cal-agenda-title">
+                    {ev.isRecurring && <RecurringBadge label={t('Repeating event')} />}
+                    {ev.card.title || t('(untitled event)')}
+                  </span>
                   {ev.card.location && <span className="cal-agenda-loc">{ev.card.location}</span>}
                 </button>
               ))}
