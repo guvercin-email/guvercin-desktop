@@ -44,6 +44,7 @@ pub mod smtp_send;
 mod snooze_routes;
 mod spam_filter;
 mod sync_reconcile;
+mod thread_routes;
 mod todo_routes;
 mod unified_routes;
 
@@ -603,6 +604,7 @@ fn api_router(db_state: Arc<AppState>, mail_state: Arc<MailAppState>, token: Arc
         .merge(identity_routes::routes())
         .merge(mbox_routes::routes())
         .merge(list_routes::routes())
+        .merge(thread_routes::routes())
         .with_state(mail_state);
 
     auth_router
