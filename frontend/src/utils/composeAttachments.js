@@ -1,0 +1,76 @@
+// Pure helpers for the composer's attachment tray: size accounting against
+// the common SMTP limit, human-readable sizes, drag detection and the
+// Cmd/Ctrl+Enter send shortcut. Kept free of React so node:test can cover them.
+
+// Most SMTP servers (Gmail, Outlook, iCloud) cap a message around 20–25 MiB,
+// and the send queue accepts 32 MiB JSON where base64 expands files by ~4/3.
+export const ATTACHMENT_LIMIT = 20 * 1024 * 1024
+
+// Decoded byte count of a draft attachment. Prefers the larger of the stated
+// size and what the base64 payload actually decodes to.
+export function attachmentSize(attachment) {
+    if (!attachment) return 0
+    const base64 = typeof attachment.base64 === 'string' ? attachment.base64 : ''
+    const padding = base64.endsWith('==') ? 2 : Number(base64.endsWith('='))
+    const decoded = base64 ? Math.floor(base64.length * 3 / 4) - padding : 0
+    const stated = Number(attachment.size) > 0 ? Number(attachment.size) : 0
+    return Math.max(stated, decoded, 0)
+}
+
+export function attachmentBytes(attachments = []) {
+    if (!Array.isArray(attachments)) return 0
+    return attachments.reduce((total, attachment) => total + attachmentSize(attachment), 0)
+}
+
+// Outcome of adding `incoming` bytes to `currentBytes`: whether it overflows
+// the limit and how full the tray would be (0–1+).
+export function checkAttachmentTotal(currentBytes, incomingBytes = 0, limit = ATTACHMENT_LIMIT) {
+    const total = Math.max(0, Number(currentBytes) || 0) + Math.max(0, Number(incomingBytes) || 0)
+    const ratio = limit > 0 ? total / limit : 0
+    return {
+        total,
+        limit,
+        ratio,
+        exceeds: total > limit,
+        nearLimit: total <= limit && ratio >= 0.8,
+    }
+}
+
+const UNITS = ['B', 'KB', 'MB', 'GB']
+
+// Binary units (1 KB = 1024 B), matching how mail clients report sizes.
+export function formatAttachmentSize(bytes, locale = 'en') {
+    const value = Math.max(0, Number(bytes) || 0)
+    let unit = 0
+    let scaled = value
+    while (scaled >= 1024 && unit < UNITS.length - 1) {
+        scaled /= 1024
+        unit += 1
+    }
+    const digits = unit === 0 || scaled >= 100 ? 0 : 1
+    let formatted
+    try {
+        formatted = new Intl.NumberFormat(locale, { maximumFractionDigits: digits }).format(scaled)
+    } catch {
+        formatted = scaled.toFixed(digits)
+    }
+    return `${formatted} ${UNITS[unit]}`
+}
+
+// True when a drag carries files from the OS (not text or an in-app item).
+export function dragHasFiles(dataTransfer) {
+    const types = dataTransfer?.types
+    if (!types) return false
+    if (typeof types.includes === 'function') return types.includes('Files')
+    if (typeof types.contains === 'function') return types.contains('Files')
+    return Array.from(types).includes('Files')
+}
+
+// Cmd+Enter on macOS, Ctrl+Enter elsewhere; either is accepted so external
+// keyboards and remote sessions behave. Ignores IME composition and repeats.
+export function isComposeSendShortcut(event) {
+    if (!event || event.key !== 'Enter') return false
+    if (event.isComposing || event.repeat) return false
+    if (event.altKey || event.shiftKey) return false
+    return Boolean(event.metaKey || event.ctrlKey)
+}

@@ -15,6 +15,15 @@ import {
     checkForgottenAttachment,
     checkSimilarRecipients,
 } from '../utils/preSendChecks.js'
+import { notifyWarning } from '../utils/notify.js'
+import {
+    ATTACHMENT_LIMIT,
+    attachmentBytes,
+    checkAttachmentTotal,
+    dragHasFiles,
+    formatAttachmentSize,
+    isComposeSendShortcut,
+} from '../utils/composeAttachments.js'
 import './ComposeView.css'
 
 // The rich editor pulls in ProseMirror; loading it on first compose keeps it
@@ -23,17 +32,7 @@ const ComposeEditor = lazy(() => import('./ComposeEditor.jsx'))
 // Load Monaco only when the source view renders.
 const ComposeSourceEditor = lazy(() => import('./ComposeSourceEditor.jsx'))
 
-// The queue accepts 32 MiB JSON. Base64 expands attachments by roughly 4/3.
-const ATTACHMENT_LIMIT = 20 * 1024 * 1024
 const PREVIEW_IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/avif'])
-
-function attachmentBytes(attachments = []) {
-    return attachments.reduce((total, attachment) => {
-        const base64 = attachment.base64 || ''
-        const padding = base64.endsWith('==') ? 2 : Number(base64.endsWith('='))
-        return total + Math.max(attachment.size || 0, Math.floor(base64.length * 3 / 4) - padding)
-    }, 0)
-}
 
 function expandSnippet(snippet, variables) {
     const html = expandSnippetVariables(snippet.html, variables, { html: true }).trim()
@@ -261,21 +260,28 @@ function ComposeAttachmentList({ attachments, totalBytes, onRemove }) {
     const { t, i18n } = useTranslation()
     const [previewId, setPreviewId] = useState(null)
     if (attachments.length === 0 && totalBytes === 0) return null
-    const used = new Intl.NumberFormat(i18n.language, { maximumFractionDigits: 1 }).format(totalBytes / (1024 * 1024))
+    const { exceeds, nearLimit, ratio } = checkAttachmentTotal(totalBytes)
+    const quotaState = exceeds ? 'over' : nearLimit ? 'near' : 'ok'
 
     return (
         <div className="cv-attachments">
             <div className="cv-attachments__header">
                 {t('Attachments')}
-                <span className="cv-attachments__quota" role="status">{used} / {ATTACHMENT_LIMIT / (1024 * 1024)} MiB</span>
+                <span className={`cv-attachments__quota cv-attachments__quota--${quotaState}`} role="status">
+                    {formatAttachmentSize(totalBytes, i18n.language)} / {formatAttachmentSize(ATTACHMENT_LIMIT, i18n.language)}
+                </span>
             </div>
+            <div className={`cv-attachments__meter cv-attachments__meter--${quotaState}`} aria-hidden="true">
+                <span style={{ width: `${Math.min(100, Math.round(ratio * 100))}%` }} />
+            </div>
+            {exceeds && <p className="cv-attachments__over" role="alert">{t('Attachments may total up to 20 MiB.')}</p>}
             <div className="cv-attachments__list">
                 {attachments.map((attachment) => (
                     <div key={attachment.id} className="cv-attachments__item">
                         <div className="cv-attachments__meta">
                             <div className="cv-attachments__name">{attachment.name}</div>
                             <div className="cv-attachments__details">
-                                {attachment.mimeType} · {attachment.size || 0} B
+                                {attachment.mimeType} · {formatAttachmentSize(attachment.size, i18n.language)}
                             </div>
                         </div>
                         {canPreviewAttachment(attachment) && (
@@ -628,8 +634,9 @@ export default function ComposeView({ draft, onDraftChange, onSend, onDiscard, a
             setError(t('Choose a future sending time.'))
             return
         }
-        if (totalAttachmentBytes > ATTACHMENT_LIMIT) {
+        if (checkAttachmentTotal(totalAttachmentBytes).exceeds) {
             setError(t('Attachments may total up to 20 MiB.'))
+            notifyWarning(t('Attachments may total up to 20 MiB.'))
             return
         }
         if (!isBulkReplyMode && recipientCount === 0) return
@@ -755,8 +762,10 @@ export default function ComposeView({ draft, onDraftChange, onSend, onDiscard, a
         const files = Array.from(fileList || [])
         if (files.length === 0) return
 
-        if (files.reduce((total, file) => total + file.size, totalAttachmentBytes) > ATTACHMENT_LIMIT) {
+        const incoming = files.reduce((total, file) => total + (file.size || 0), 0)
+        if (checkAttachmentTotal(totalAttachmentBytes, incoming).exceeds) {
             setError(t('Attachments may total up to 20 MiB.'))
+            notifyWarning(t('Attachments may total up to 20 MiB.'))
             return
         }
         setError('')
@@ -829,19 +838,80 @@ export default function ComposeView({ draft, onDraftChange, onSend, onDiscard, a
         })
     }, [draft?.attachments, patchDraft])
 
+    // Drag enter/leave fire for every child the pointer crosses; a depth
+    // counter keeps the overlay steady instead of flickering between them.
+    const dragDepthRef = useRef(0)
+    const [dragActive, setDragActive] = useState(false)
+    const resetDrag = useCallback(() => {
+        dragDepthRef.current = 0
+        setDragActive(false)
+    }, [])
+    const handleDragEnter = useCallback((event) => {
+        if (linkedEditor || !dragHasFiles(event.dataTransfer)) return
+        event.preventDefault()
+        dragDepthRef.current += 1
+        setDragActive(true)
+    }, [linkedEditor])
+    const handleDragOver = useCallback((event) => {
+        if (linkedEditor || !dragHasFiles(event.dataTransfer)) return
+        event.preventDefault()
+        event.dataTransfer.dropEffect = 'copy'
+    }, [linkedEditor])
+    const handleDragLeave = useCallback((event) => {
+        if (!dragHasFiles(event.dataTransfer)) return
+        dragDepthRef.current = Math.max(0, dragDepthRef.current - 1)
+        if (dragDepthRef.current === 0) setDragActive(false)
+    }, [])
+    const handleDrop = useCallback((event) => {
+        const files = event.dataTransfer?.files
+        resetDrag()
+        if (linkedEditor || !files?.length) return
+        event.preventDefault()
+        event.stopPropagation()
+        void handleFilesSelected(files, 'attachment')
+    }, [handleFilesSelected, linkedEditor, resetDrag])
+    // A drag cancelled outside the window (Esc, drop elsewhere) never sends
+    // dragleave to us, so clear the overlay on the window-level end events.
+    useEffect(() => {
+        if (!dragActive) return undefined
+        window.addEventListener('dragend', resetDrag)
+        window.addEventListener('drop', resetDrag)
+        return () => {
+            window.removeEventListener('dragend', resetDrag)
+            window.removeEventListener('drop', resetDrag)
+        }
+    }, [dragActive, resetDrag])
+
+    const sendDisabled = linkedEditor || sending || (!isBulkReplyMode && recipientCount === 0)
+    // Cmd/Ctrl+Enter sends from anywhere in the composer, through the same
+    // checks as the Send button. preventDefault stops the window-level
+    // shortcut handler from sending a second time without those checks.
+    const handleComposeKeyDown = useCallback((event) => {
+        if (!isComposeSendShortcut(event)) return
+        event.preventDefault()
+        event.stopPropagation()
+        if (sendDisabled) return
+        void handleSend()
+    }, [handleSend, sendDisabled])
+
     return (
-        <div className="compose-view"
-            onDragOver={(event) => {
-                if (!event.dataTransfer.types.includes('Files')) return
-                event.preventDefault()
-                event.dataTransfer.dropEffect = 'copy'
-            }}
-            onDrop={(event) => {
-                if (!event.dataTransfer.files.length) return
-                event.preventDefault()
-                event.stopPropagation()
-                void handleFilesSelected(event.dataTransfer.files, 'attachment')
-            }}>
+        <div className={`compose-view${dragActive ? ' compose-view--dragging' : ''}`}
+            onKeyDownCapture={handleComposeKeyDown}
+            onDragEnter={handleDragEnter}
+            onDragOver={handleDragOver}
+            onDragLeave={handleDragLeave}
+            onDrop={handleDrop}>
+            {dragActive && (
+                <div className="cv-dropzone" aria-hidden="true">
+                    <div className="cv-dropzone__panel">
+                        <ComposeIcon name="attachment" />
+                        <span className="cv-dropzone__title">{t('Drop files to attach')}</span>
+                        <span className="cv-dropzone__hint">
+                            {t('Up to {{limit}} in total', { limit: formatAttachmentSize(ATTACHMENT_LIMIT, i18n.language) })}
+                        </span>
+                    </div>
+                </div>
+            )}
             {error && (
                 <div className="cv-banner cv-banner--warning cv-error-banner">
                     <span role="alert">{error}</span>
@@ -1164,7 +1234,8 @@ export default function ComposeView({ draft, onDraftChange, onSend, onDiscard, a
                     type="button"
                     className="cv-send-btn"
                     onClick={handleSend}
-                    disabled={linkedEditor || sending || (!isBulkReplyMode && recipientCount === 0)}
+                    disabled={sendDisabled}
+                    aria-keyshortcuts="Meta+Enter Control+Enter"
                 >
                     {sending ? <><ComposeIcon name="clock" /> {t('Sending...')}</>
                         : isBulkReplyMode
