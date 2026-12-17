@@ -1,7 +1,13 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { JSDOM } from 'jsdom'
-import { openExternalUrl, sanitizeMailHtml, stripTrackingParams } from './externalLinks.js'
+import {
+  isAllowedAttachmentImagePath,
+  loadMailImages,
+  openExternalUrl,
+  sanitizeMailHtml,
+  stripTrackingParams,
+} from './externalLinks.js'
 
 function withDom(cb) {
   const win = new JSDOM('<!doctype html><html><body></body></html>').window
@@ -127,14 +133,114 @@ test('mail documents have a restrictive policy and no active navigation markup',
 
 test('cached inline attachments work with relative and legacy backend URLs while remote images are blocked', () => {
   withDom(() => {
-    const path = '/api/offline/1/local-content/42/attachments/0?mailbox=INBOX'
+    const path = '/api/offline/1/local-content/42/attachments/0?mailbox=INBOX&uid_validity=7'
     const html = `<img src="${path}"><img src="http://127.0.0.1:5000${path}">`
-    const out = new DOMParser().parseFromString(sanitizeMailHtml(html), 'text/html')
+    const out = new DOMParser().parseFromString(
+      sanitizeMailHtml(html, {
+        accountId: 1,
+        mailbox: 'INBOX',
+        uid: '42',
+        uidValidity: 7,
+        attachments: [{ id: 0 }],
+      }),
+      'text/html',
+    )
     assert.equal(out.images[1].getAttribute('data-guv-image'), path)
     assert.equal(out.images[0].getAttribute('data-guv-image'), path)
     assert.equal(out.images[0].getAttribute('src'), null)
     assert.equal(out.querySelector('[data-blocked-src]'), null)
   })
+})
+
+test('sanitizeMailHtml blocks cross-message attachment URLs while allowing same-message CID attachments', () => {
+  withDom(() => {
+    const scope = {
+      accountId: 1,
+      mailbox: 'Sent',
+      uid: '42',
+      uidValidity: 7,
+      attachments: [{ id: 0 }, { id: 1 }],
+      remoteImages: 'auto',
+    }
+    const sameOffline = '/api/offline/1/local-content/42/attachments/0?mailbox=Sent&uid_validity=7'
+    const sameOnline = '/api/mail/1/content/42/attachments/1?mailbox=Sent&uid_validity=7'
+    const blockedUrls = [
+      '/api/offline/1/local-content/999/attachments/0?mailbox=Sent&uid_validity=7',
+      '/api/offline/1/local-content/42/attachments/0?mailbox=INBOX&uid_validity=7',
+      '/api/offline/1/local-content/42/attachments/0?mailbox=Sent&uid_validity=8',
+      '/api/offline/1/local-content/42/attachments/0?mailbox=Sent',
+      '/api/offline/1/local-content/42/attachments/9?mailbox=Sent&uid_validity=7',
+      '/api/offline/2/local-content/42/attachments/0?mailbox=Sent&uid_validity=7',
+      'http://127.0.0.1:5000/api/offline/1/local-content/999/attachments/0?mailbox=Sent&uid_validity=7',
+      '/api/offline/1/inline-assets/other-message-asset',
+      '/api/offline/1/local-raw/42?mailbox=Sent&uid_validity=7',
+    ]
+    const html = [sameOffline, sameOnline, ...blockedUrls]
+      .map((url) => `<img src="${url}">`)
+      .join('')
+
+    const out = new DOMParser().parseFromString(sanitizeMailHtml(html, scope), 'text/html')
+    const imgs = Array.from(out.images)
+    assert.equal(imgs[0].getAttribute('data-guv-image'), sameOffline)
+    assert.equal(imgs[1].getAttribute('data-guv-image'), sameOnline)
+
+    for (let i = 2; i < imgs.length; i += 1) {
+      assert.equal(imgs[i].getAttribute('data-guv-image'), null, `should block ${blockedUrls[i - 2]}`)
+      assert.equal(imgs[i].getAttribute('src'), null, `should strip src for ${blockedUrls[i - 2]}`)
+      assert.equal(imgs[i].getAttribute('data-blocked-src'), null, `should not park ${blockedUrls[i - 2]}`)
+    }
+  })
+})
+
+test('sanitizeMailHtml fails closed on local attachment URLs when message scope is omitted', () => {
+  withDom(() => {
+    const path = '/api/offline/1/local-content/42/attachments/0?mailbox=INBOX&uid_validity=7'
+    const out = new DOMParser().parseFromString(
+      sanitizeMailHtml(`<img src="${path}">`, { accountId: 1 }),
+      'text/html',
+    )
+    assert.equal(out.images[0].getAttribute('data-guv-image'), null)
+    assert.equal(out.images[0].getAttribute('src'), null)
+  })
+})
+
+test('loadMailImages only fetches attachment URLs matching the open message scope', async () => {
+  const win = new JSDOM('<!doctype html><html><body></body></html>').window
+  const oldFetch = global.fetch
+  const oldFileReader = global.FileReader
+  const requested = []
+  global.fetch = async (url) => {
+    requested.push(String(url))
+    return { ok: false }
+  }
+  global.FileReader = win.FileReader
+  try {
+    const same = '/api/offline/1/local-content/42/attachments/0?mailbox=Sent&uid_validity=7'
+    const crossUid = '/api/offline/1/local-content/99/attachments/0?mailbox=Sent&uid_validity=7'
+    const crossMailbox = '/api/offline/1/local-content/42/attachments/0?mailbox=INBOX&uid_validity=7'
+    const rawEndpoint = '/api/offline/1/local-raw/42?mailbox=Sent&uid_validity=7'
+    win.document.body.innerHTML = [same, crossUid, crossMailbox, rawEndpoint]
+      .map((path) => `<img data-guv-image="${path}">`)
+      .join('')
+
+    await loadMailImages(win.document, {
+      accountId: 1,
+      mailbox: 'Sent',
+      uid: '42',
+      uidValidity: 7,
+      attachments: [{ id: 0 }],
+    })
+
+    assert.equal(requested.length, 1)
+    assert.ok(requested[0].endsWith(same))
+    assert.equal(isAllowedAttachmentImagePath(same, { accountId: 1, mailbox: 'Sent', uid: '42', uidValidity: 7, attachments: [{ id: 0 }] }), true)
+    assert.equal(isAllowedAttachmentImagePath(crossUid, { accountId: 1, mailbox: 'Sent', uid: '42', uidValidity: 7, attachments: [{ id: 0 }] }), false)
+  } finally {
+    if (oldFetch === undefined) delete global.fetch
+    else global.fetch = oldFetch
+    if (oldFileReader === undefined) delete global.FileReader
+    else global.FileReader = oldFileReader
+  }
 })
 
 test('stripTrackingParams removes every known tracking parameter', () => {

@@ -19,6 +19,47 @@ const fallbackNames = {
     flagged: ['flagged', 'starred', 'yildizli'],
 }
 const rowKey = (mail) => JSON.stringify([mail.accountId, mailKey(mail)])
+
+export function normalizeUnifiedMailRow(mail, fallback = {}) {
+    const accountId = mail?.accountId ?? mail?.account_id ?? fallback.accountId
+    const accountEmail = mail?.accountEmail ?? mail?.account_email ?? fallback.accountEmail ?? ''
+    const rawMailbox = (typeof mail?.mailbox === 'string' && mail.mailbox.trim())
+        ? mail.mailbox.trim()
+        : (typeof mail?.folder === 'string' && mail.folder.trim())
+            ? mail.folder.trim()
+            : (typeof fallback.mailbox === 'string' && fallback.mailbox.trim())
+                ? fallback.mailbox.trim()
+                : ''
+    const mailbox = rawMailbox ? mailboxIdentity(rawMailbox) : ''
+    const rawUid = mail?.id ?? mail?.uid
+    const id = rawUid != null ? String(rawUid).trim() : ''
+    const rawUidValidity = mail?.uid_validity ?? mail?.uidValidity ?? fallback.uid_validity ?? 0
+    const parsedUidValidity = Number(rawUidValidity)
+    const uid_validity = Number.isFinite(parsedUidValidity) && parsedUidValidity >= 0 ? parsedUidValidity : 0
+    return {
+        ...mail,
+        id,
+        uid: id,
+        accountId,
+        account_id: accountId,
+        accountEmail,
+        mailbox,
+        folder: mailbox,
+        uid_validity,
+    }
+}
+
+export function buildUnifiedActionRequest(mail, action, destination) {
+    const normalized = normalizeUnifiedMailRow(mail)
+    if (!normalized.mailbox || !normalized.id || !(normalized.uid_validity > 0)) return null
+    return {
+        action_type: destination ? 'move' : action,
+        target_uid: normalized.id,
+        target_folder: normalized.mailbox,
+        uid_validity: normalized.uid_validity,
+        payload: destination ? { destination } : {},
+    }
+}
 const actions = [
     ['mark_read', 'Mark as read'],
     ['mark_unread', 'Mark as unread'],
@@ -75,7 +116,11 @@ async function readAccountFallback(account, role, page, signal) {
             const chunk = result.mails || []
             readCount += chunk.length
             for (const mail of chunk) {
-                const row = { ...mail, accountId: id, accountEmail: account.email_address, mailbox: mailboxIdentity(mailbox) }
+                const row = normalizeUnifiedMailRow(mail, {
+                    accountId: id,
+                    accountEmail: account.email_address,
+                    mailbox,
+                })
                 if ((role !== 'flagged' || mail.flagged) && !snoozed.has(mailKey(row))) mails.push(row)
             }
             if (!chunk.length || readCount >= result.total_count) break
@@ -96,7 +141,7 @@ async function readUnified(role, query, page, signal) {
         if (cursor) params.set('cursor', cursor)
         const data = await request(`/api/unified/list?${params}`, { signal })
         if (!Array.isArray(data.mails)) throw new Error('Invalid unified list response')
-        rows.push(...data.mails)
+        rows.push(...data.mails.map((mail) => normalizeUnifiedMailRow(mail)))
         unavailable = Math.max(unavailable, data.unavailable || 0)
         remaining -= limit
         cursor = data.nextCursor
@@ -229,7 +274,7 @@ export default function UnifiedInbox({ onOpen, online, searchQuery = '' }) {
 
     const currentSnapshot = snapshot?.viewKey === viewKey ? snapshot : null
     const rows = currentSnapshot?.rows || []
-    const selectable = rows.filter((mail) => mail.uid_validity > 0)
+    const selectable = rows.filter((mail) => mail.uid_validity > 0 && Boolean(mail.mailbox))
     const selectedRows = selectable.filter((mail) => selected.has(rowKey(mail)))
     const allSelected = selectable.length > 0 && selectable.length === selectedRows.length
 
@@ -272,15 +317,13 @@ export default function UnifiedInbox({ onOpen, online, searchQuery = '' }) {
                 }
                 for (const mail of mails) {
                     const key = rowKey(mail)
+                    const actionBody = buildUnifiedActionRequest(mail, action, destination)
+                    if (!actionBody) continue
                     try {
                         await request(`/api/offline/${id}/actions`, {
                             method: 'POST',
                             headers: { 'Content-Type': 'application/json' },
-                            body: JSON.stringify({
-                                action_type: destination ? 'move' : action, target_uid: mail.id,
-                                target_folder: mail.mailbox, uid_validity: mail.uid_validity,
-                                payload: destination ? { destination } : {},
-                            }),
+                            body: JSON.stringify(actionBody),
                         })
                         applied.set(key, destination)
                     } catch { /* Keep the failed rows selected for retry. */ }
@@ -371,7 +414,7 @@ export default function UnifiedInbox({ onOpen, online, searchQuery = '' }) {
                                     else next.delete(key)
                                     setSelected(next)
                                 }} />
-                            <button type="button" onClick={() => onOpen(mail)}>
+                            <button type="button" onClick={() => onOpen(normalizeUnifiedMailRow(mail))}>
                                 <span>{mail.name || mail.address}</span>
                                 {mail.seen ? <span>{mail.subject || t('(no subject)')}</span> : <strong>{mail.subject || t('(no subject)')}</strong>}
                                 <small>{mail.flagged ? '★ ' : ''}{mail.accountEmail}</small>
