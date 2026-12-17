@@ -5,10 +5,7 @@
 //! deep the reader has scrolled. Rows inserted or removed between requests
 //! cannot shift later pages: no row is returned twice or skipped.
 
-use std::{
-    collections::HashSet,
-    sync::{Arc, Mutex, OnceLock},
-};
+use std::sync::Arc;
 
 use axum::{
     extract::{Path, Query, State},
@@ -104,25 +101,10 @@ pub async fn list_messages_handler(
     Query(query): Query<ListQuery>,
 ) -> Result<Json<ListPage>, AppError> {
     let pool = db::get_user_db_pool(&state._db, account_id).await?;
-    ensure_list_index(account_id, &pool).await?;
     Ok(Json(list_messages(&pool, &query).await?))
 }
 
-/// Creates the list index once per account database and process.
-async fn ensure_list_index(account_id: i64, pool: &SqlitePool) -> Result<(), AppError> {
-    static READY: OnceLock<Mutex<HashSet<i64>>> = OnceLock::new();
-    let ready = READY.get_or_init(Default::default);
-    if ready.lock().is_ok_and(|set| set.contains(&account_id)) {
-        return Ok(());
-    }
-    create_list_index(pool).await?;
-    if let Ok(mut set) = ready.lock() {
-        set.insert(account_id);
-    }
-    Ok(())
-}
-
-pub(crate) async fn create_list_index(pool: &SqlitePool) -> Result<(), AppError> {
+pub(crate) async fn create_list_index(pool: &SqlitePool) -> Result<(), sqlx::Error> {
     sqlx::query(LIST_INDEX_SQL).execute(pool).await?;
     Ok(())
 }
@@ -334,7 +316,6 @@ mod tests {
             .await
             .unwrap();
         db::init_user_db(&pool).await.unwrap();
-        create_list_index(&pool).await.unwrap();
         pool
     }
 
@@ -650,6 +631,25 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(page.rows.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn user_database_upgrade_installs_list_index_for_existing_messages() {
+        let pool = pool().await;
+        sqlx::query("DROP INDEX idx_messages_mailbox_date_uid")
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO local_mail_cache (uid, folder, subject) VALUES ('42', 'INBOX', 'Existing mail')")
+            .execute(&pool)
+            .await
+            .unwrap();
+
+        db::init_user_db(&pool).await.unwrap();
+
+        let page = list_messages(&pool, &ListQuery::default()).await.unwrap();
+        assert_eq!(page.rows.len(), 1);
+        assert_eq!(page.rows[0].preview.id, "42");
     }
 
     #[tokio::test]

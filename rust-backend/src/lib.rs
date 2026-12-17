@@ -162,7 +162,31 @@ pub async fn run(
         sync_locks: Default::default(),
     });
 
-    let token: Arc<str> = token.into();
+    let app = api_router(db_state, mail_state.clone(), token.into());
+
+    // Bind to port 0: the OS assigns a free ephemeral port automatically,
+    // which avoids conflicts with AirPlay (macOS 5000) or any other service.
+    let listener = TcpListener::bind(("127.0.0.1", port))
+        .await
+        .map_err(|e| crate::error::AppError::BadRequest(format!("Bind error: {e}")))?;
+    let bound_port = listener
+        .local_addr()
+        .map_err(|e| crate::error::AppError::BadRequest(format!("Local addr error: {e}")))?;
+    tracing::info!("Starting Axum server on {}", bound_port);
+
+    let port = bound_port.port();
+    let liveness_tx = liveness_channel().clone();
+    let _monitor_handle = spawn_monitored_tasks(
+        liveness_tx,
+        port,
+        async move { axum::serve(listener, app).await },
+        offline_routes::run_mail_workers(mail_state),
+    );
+
+    Ok(port)
+}
+
+fn api_router(db_state: Arc<AppState>, mail_state: Arc<MailAppState>, token: Arc<str>) -> Router {
     let cors = api_cors();
 
     let auth_router = Router::new()
@@ -417,10 +441,8 @@ pub async fn run(
                 .post(followup_routes::mute_thread)
                 .delete(followup_routes::unmute_thread),
         )
-        .route(
-            "/api/security/settings",
-            get(security_routes::get_security_settings).put(security_routes::put_security_settings),
-        )
+        .merge(calendar_routes::router())
+        .merge(security_routes::routes())
         .merge(backup_routes::routes())
         .with_state(db_state);
 
@@ -581,33 +603,12 @@ pub async fn run(
         .merge(identity_routes::routes())
         .merge(mbox_routes::routes())
         .merge(list_routes::routes())
-        .with_state(mail_state.clone());
+        .with_state(mail_state);
 
-    let app = auth_router
+    auth_router
         .merge(mail_router)
         .layer(middleware::from_fn_with_state(token, require_api_token))
-        .layer(cors);
-
-    // Bind to port 0: the OS assigns a free ephemeral port automatically,
-    // which avoids conflicts with AirPlay (macOS 5000) or any other service.
-    let listener = TcpListener::bind(("127.0.0.1", port))
-        .await
-        .map_err(|e| crate::error::AppError::BadRequest(format!("Bind error: {e}")))?;
-    let bound_port = listener
-        .local_addr()
-        .map_err(|e| crate::error::AppError::BadRequest(format!("Local addr error: {e}")))?;
-    tracing::info!("Starting Axum server on {}", bound_port);
-
-    let port = bound_port.port();
-    let liveness_tx = liveness_channel().clone();
-    let _monitor_handle = spawn_monitored_tasks(
-        liveness_tx,
-        port,
-        async move { axum::serve(listener, app).await },
-        offline_routes::run_mail_workers(mail_state),
-    );
-
-    Ok(port)
+        .layer(cors)
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -665,7 +666,7 @@ where
     S: std::future::Future<Output = std::io::Result<()>> + Send + 'static,
     W: std::future::Future<Output = ()> + Send + 'static,
 {
-    let _ = tx.send(BackendLiveness::Running { port });
+    tx.send_replace(BackendLiveness::Running { port });
     let mut worker_handle = tokio::spawn(worker_fut);
     let mut server_handle = tokio::spawn(server_fut);
 
@@ -715,13 +716,37 @@ where
                 }
             }
         };
-        let _ = tx.send(BackendLiveness::Exited { reason });
+        tx.send_replace(BackendLiveness::Exited { reason });
     })
 }
 
 #[cfg(test)]
 mod backend_liveness_tests {
     use super::*;
+
+    #[tokio::test]
+    async fn liveness_retains_transitions_without_subscribers() {
+        let (tx, rx) = tokio::sync::watch::channel(BackendLiveness::Starting);
+        drop(rx);
+        let tx = Arc::new(tx);
+        let (shutdown, server) = tokio::sync::oneshot::channel();
+        let monitor = spawn_monitored_tasks(
+            tx.clone(),
+            43209,
+            async move { server.await.unwrap() },
+            std::future::pending(),
+        );
+        assert_eq!(
+            *tx.subscribe().borrow(),
+            BackendLiveness::Running { port: 43209 }
+        );
+        shutdown.send(Ok(())).unwrap();
+        monitor.await.unwrap();
+        assert!(matches!(
+            *tx.subscribe().borrow(),
+            BackendLiveness::Exited { .. }
+        ));
+    }
 
     #[tokio::test]
     async fn liveness_reports_running_and_transitions_on_server_exit() {
@@ -798,6 +823,74 @@ mod api_access_tests {
     use super::*;
     use axum::body::Body;
     use tower::ServiceExt;
+
+    #[tokio::test]
+    async fn release_routes_are_mounted_behind_the_launch_token() {
+        let dir = std::env::temp_dir().join(format!("guvercin-router-{}", new_api_token()));
+        let db = Arc::new(AppState::initialize(Some(dir.clone())).await.unwrap());
+        let mail = Arc::new(MailAppState {
+            _db: db.clone(),
+            imap: Arc::new(ImapState::new()),
+            sync_locks: Default::default(),
+        });
+        let token = new_api_token();
+        let router = api_router(db, mail, token.clone().into());
+
+        for (method, uri) in [
+            (Method::POST, "/api/backup/export"),
+            (Method::POST, "/api/backup/inspect"),
+            (Method::POST, "/api/backup/restore"),
+            (Method::POST, "/api/folders/invalid/create"),
+            (Method::POST, "/api/folders/invalid/rename"),
+            (Method::POST, "/api/folders/invalid/delete"),
+            (Method::POST, "/api/folders/invalid/empty"),
+            (Method::POST, "/api/folders/invalid/subscribe"),
+            (Method::GET, "/api/v2/offline/invalid/messages"),
+            (Method::GET, "/api/calendar/invalid/reminders/due"),
+            (Method::POST, "/api/calendar/invalid/reminders/ack"),
+            (Method::GET, "/api/calendar/invalid/sync-health"),
+            (Method::GET, "/api/security/diagnostics"),
+        ] {
+            for authorization in [
+                None,
+                Some("Bearer wrong-token".to_owned()),
+                Some(format!("Bearer {token}")),
+            ] {
+                let mut request = Request::builder().method(method.clone()).uri(uri);
+                let allowed = authorization
+                    .as_deref()
+                    .is_some_and(|value| value.strip_prefix("Bearer ") == Some(token.as_str()));
+                if let Some(authorization) = authorization {
+                    request = request.header(header::AUTHORIZATION, authorization);
+                }
+                let response = router
+                    .clone()
+                    .oneshot(request.body(Body::empty()).unwrap())
+                    .await
+                    .unwrap();
+                if allowed {
+                    assert!(
+                        !matches!(
+                            response.status(),
+                            StatusCode::UNAUTHORIZED
+                                | StatusCode::NOT_FOUND
+                                | StatusCode::METHOD_NOT_ALLOWED
+                        ),
+                        "{method} {uri}: {}",
+                        response.status()
+                    );
+                } else {
+                    assert_eq!(
+                        response.status(),
+                        StatusCode::UNAUTHORIZED,
+                        "{method} {uri}"
+                    );
+                }
+            }
+        }
+        drop(router);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 
     #[tokio::test]
     async fn local_api_requires_the_launch_token_and_limits_cors() {

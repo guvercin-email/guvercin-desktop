@@ -270,7 +270,7 @@ fn draft_send_option_headers(options: &DraftSendOptions) -> Vec<(String, String)
 
 /// Reads the send options written by `draft_send_option_headers`; `None` when
 /// the draft carries none of them.
-fn draft_send_options_from_raw(raw: &[u8]) -> Option<DraftSendOptions> {
+pub(crate) fn draft_send_options_from_raw(raw: &[u8]) -> Option<DraftSendOptions> {
     let (headers, _) = mailparse::parse_headers(raw).ok()?;
     let flag = |name: &str| {
         headers
@@ -307,7 +307,7 @@ fn resolve_drafts_mailbox_name(mailboxes: &[String]) -> Option<String> {
     None
 }
 
-fn is_drafts_mailbox_name(mailbox: &str) -> bool {
+pub(crate) fn is_drafts_mailbox_name(mailbox: &str) -> bool {
     let lower = mailbox.trim().to_ascii_lowercase();
     lower == "drafts"
         || lower.ends_with("/drafts")
@@ -2060,12 +2060,14 @@ pub async fn post_offline_action(
             queue_bulk_forward(&pool, payload.payload.unwrap_or_default()).await?,
         ));
     }
-    let payload_json = payload
-        .payload
-        .as_ref()
-        .map(|p| p.to_string())
-        .unwrap_or_else(|| "{}".to_string());
-    let payload_value = payload.payload.clone().unwrap_or_else(|| json!({}));
+    // Explicit deletes from the UI are confirmed. Legacy rows may have
+    // been queued by an automatic rule and must use the recoverable path.
+    let payload_value = if payload.action_type == "delete" {
+        json!({ "permanent": true })
+    } else {
+        payload.payload.clone().unwrap_or_else(|| json!({}))
+    };
+    let payload_json = payload_value.to_string();
 
     if payload.action_type == "save_draft" {
         let send_options: DraftSendOptions = payload_value
@@ -2859,6 +2861,18 @@ async fn process_queue_once(
 
         let mut parsed: serde_json::Value =
             serde_json::from_str(&payload_json).unwrap_or_else(|_| json!({}));
+        let action_type = if is_legacy_delete(&action_type, &parsed) {
+            let imap = state.imap.clone();
+            let mailboxes = tokio::task::spawn_blocking(move || {
+                imap_session::list_mailboxes_detailed(&imap, account_id)
+            })
+            .await
+            .unwrap_or_default();
+            parsed = json!({ "destination": trash_mailbox(&mailboxes).unwrap_or(&target_folder) });
+            "move".to_owned()
+        } else {
+            action_type
+        };
         if matches!(action_type.as_str(), "send" | "forward") {
             let from_hint = match parsed.get("from").and_then(|value| value.as_str()) {
                 Some(from) => from.to_string(),
@@ -4453,6 +4467,8 @@ async fn sync_specific_uids(
     .fetch_all(pool)
     .await
     .unwrap_or_default();
+    let entries = db::cached_mailbox_entries(&mut *pool.acquire().await?).await?;
+    let trash = trash_mailbox(&entries);
 
     let mut done = 0i64;
 
@@ -4486,47 +4502,25 @@ async fn sync_specific_uids(
             ));
         }
         for (uid, mut mail) in aligned {
-            let mut is_blocked = false;
-            for rule in &blocked_rules {
-                if !mail.address.trim().eq_ignore_ascii_case(rule.sender.trim())
-                    || (rule.action_type == "move"
-                        && rule.target_folder.as_deref() == Some(mailbox))
-                {
-                    continue;
-                }
-                is_blocked = true;
-                let action = rule.action_type.clone();
-                let target_folder = rule.target_folder.clone().unwrap_or_default();
-                let action_payload = if action == "move" {
-                    json!({ "destination": target_folder })
-                } else {
-                    json!({})
-                };
-                sqlx::query(
-                    r#"
-                    INSERT INTO offline_sync_queue (action_type, target_uid, target_folder, payload_json, uid_validity)
-                    VALUES (?, ?, ?, ?, ?)
-                    "#,
-                )
-                .bind(&action)
-                .bind(uid.to_string())
-                .bind(mailbox)
-                .bind(action_payload.to_string())
-                .bind(mail.uid_validity)
-                .execute(pool)
-                .await?;
-                break;
-            }
-
-            if is_blocked {
-                done += 1;
-                continue;
-            }
+            let destination = blocked_rules
+                .iter()
+                .filter(|rule| mail.address.trim().eq_ignore_ascii_case(rule.sender.trim()))
+                .find_map(|rule| blocked_sender_destination(rule, mailbox, trash));
 
             let uid_str = uid.to_string();
             mail.id = uid_str.clone();
 
             cache_mail_preview(pool, mailbox, &mail).await?;
+            if let Some(destination) = destination {
+                queue_blocked_sender_move(
+                    &mut *pool.acquire().await?,
+                    &uid_str,
+                    mailbox,
+                    mail.uid_validity,
+                    destination,
+                )
+                .await?;
+            }
             cache_mail_body_if_missing(
                 pool,
                 imap_state,
@@ -4916,6 +4910,8 @@ async fn sync_single_mailbox(
     .fetch_all(pool)
     .await
     .unwrap_or_default();
+    let entries = db::cached_mailbox_entries(&mut *pool.acquire().await?).await?;
+    let trash = trash_mailbox(&entries);
 
     let ingest_rules = ingest_rules_for(pool, mailbox, last_synced_uid).await;
 
@@ -4962,43 +4958,10 @@ async fn sync_single_mailbox(
                 break 'outer;
             }
 
-            let mut is_blocked = false;
-            for rule in &blocked_rules {
-                if !mail.address.trim().eq_ignore_ascii_case(rule.sender.trim())
-                    || (rule.action_type == "move"
-                        && rule.target_folder.as_deref() == Some(mailbox))
-                {
-                    continue;
-                }
-                is_blocked = true;
-                let action = rule.action_type.clone();
-                let target_folder = rule.target_folder.clone().unwrap_or_default();
-                let action_payload = if action == "move" {
-                    json!({ "destination": target_folder })
-                } else {
-                    json!({})
-                };
-                sqlx::query(
-                    r#"
-                    INSERT INTO offline_sync_queue (action_type, target_uid, target_folder, payload_json, uid_validity)
-                    VALUES (?, ?, ?, ?, ?)
-                    "#,
-                )
-                .bind(&action)
-                .bind(uid.to_string())
-                .bind(mailbox)
-                .bind(action_payload.to_string())
-                .bind(mail.uid_validity)
-                .execute(pool)
-                .await?;
-                break;
-            }
-
-            if is_blocked {
-                max_uid_synced = bump_max_uid_synced(max_uid_synced, uid);
-                synced_count += 1;
-                continue;
-            }
+            let destination = blocked_rules
+                .iter()
+                .filter(|rule| mail.address.trim().eq_ignore_ascii_case(rule.sender.trim()))
+                .find_map(|rule| blocked_sender_destination(rule, mailbox, trash));
 
             max_uid_synced = bump_max_uid_synced(max_uid_synced, uid);
             let uid_str = uid.to_string();
@@ -5006,6 +4969,16 @@ async fn sync_single_mailbox(
             mail.id = uid_str.clone();
 
             cache_mail_preview(pool, mailbox, &mail).await?;
+            if let Some(destination) = destination {
+                queue_blocked_sender_move(
+                    &mut *pool.acquire().await?,
+                    &uid_str,
+                    mailbox,
+                    mail.uid_validity,
+                    destination,
+                )
+                .await?;
+            }
 
             cache_mail_body_if_missing(
                 pool,
@@ -5016,7 +4989,7 @@ async fn sync_single_mailbox(
                 policy.cache_raw_rfc822,
             )
             .await?;
-            if !ingest_rules.is_empty() {
+            if destination.is_none() && !ingest_rules.is_empty() {
                 // A failing rule must not hold back the rest of the sync.
                 if let Err(error) = execute_rules_on_cached_mail(
                     pool,
@@ -5126,6 +5099,78 @@ pub async fn get_blocked_senders(
     Ok(Json(records))
 }
 
+fn is_legacy_delete(action: &str, payload: &serde_json::Value) -> bool {
+    action == "delete" && payload.get("permanent").and_then(|value| value.as_bool()) != Some(true)
+}
+
+fn trash_mailbox(entries: &[crate::mail_models::MailboxEntry]) -> Option<&str> {
+    let selectable = || entries.iter().filter(|entry| entry.selectable);
+    selectable()
+        .find(|entry| entry.role.as_deref() == Some("trash"))
+        .or_else(|| {
+            selectable()
+                .filter(|entry| entry.role.is_none())
+                .find(|entry| {
+                    let leaf = entry.name.split(['/', '.']).next_back().unwrap_or_default();
+                    matches!(
+                        leaf.trim().to_lowercase().as_str(),
+                        "trash"
+                            | "bin"
+                            | "deleted"
+                            | "deleted items"
+                            | "deleted messages"
+                            | "çöp kutusu"
+                            | "cop kutusu"
+                    )
+                })
+        })
+        .map(|entry| entry.name.as_str())
+}
+
+fn blocked_sender_destination<'a>(
+    rule: &'a crate::models::BlockedSenderRecord,
+    mailbox: &str,
+    trash: Option<&'a str>,
+) -> Option<&'a str> {
+    let destination = match rule.action_type.as_str() {
+        "delete" => trash?,
+        "move" => rule.target_folder.as_deref()?.trim(),
+        _ => return None,
+    };
+    (!destination.is_empty()
+        && crate::mail_models::mailbox_identity(destination)
+            != crate::mail_models::mailbox_identity(mailbox))
+    .then_some(destination)
+}
+
+async fn queue_blocked_sender_move(
+    db: &mut sqlx::SqliteConnection,
+    uid: &str,
+    mailbox: &str,
+    uid_validity: Option<u32>,
+    destination: &str,
+) -> Result<(), sqlx::Error> {
+    let Some(uid_validity) = uid_validity.filter(|value| *value > 0) else {
+        return Ok(());
+    };
+    sqlx::query(
+        "INSERT INTO offline_sync_queue (action_type, target_uid, target_folder, payload_json, uid_validity)
+         SELECT 'move', ?1, ?2, ?3, ?4
+         WHERE NOT EXISTS (
+             SELECT 1 FROM offline_sync_queue
+             WHERE action_type = 'move' AND target_uid = ?1 AND target_folder = ?2
+               AND payload_json = ?3 AND uid_validity = ?4 AND status IN ('pending', 'processing', 'failed')
+         )",
+    )
+    .bind(uid)
+    .bind(mailbox)
+    .bind(json!({ "destination": destination }).to_string())
+    .bind(uid_validity)
+    .execute(db)
+    .await?;
+    Ok(())
+}
+
 pub async fn add_blocked_sender(
     State(state): State<Arc<MailAppState>>,
     Path(account_id): Path<i64>,
@@ -5167,44 +5212,20 @@ pub async fn add_blocked_sender(
         .fetch_all(&mut *tx)
         .await?;
 
+        let entries = db::cached_mailbox_entries(&mut tx).await?;
+        let trash = trash_mailbox(&entries);
         for row in rows {
-            let uid = row.try_get::<String, _>("uid").unwrap_or_default();
-            let folder = row.try_get::<String, _>("folder").unwrap_or_default();
-
-            let action = payload.action_type.clone();
-            let target_folder = payload.target_folder.clone().unwrap_or_default();
-
-            if action == "move" && target_folder == folder {
-                continue;
+            let folder = row.try_get::<String, _>("folder")?;
+            if let Some(destination) = blocked_sender_destination(&record, &folder, trash) {
+                queue_blocked_sender_move(
+                    &mut tx,
+                    &row.try_get::<String, _>("uid")?,
+                    &folder,
+                    row.try_get("uid_validity")?,
+                    destination,
+                )
+                .await?;
             }
-            let action_payload = if action == "move" {
-                json!({ "destination": target_folder })
-            } else {
-                json!({})
-            };
-
-            apply_local_action_side_effects(
-                &mut tx,
-                &action,
-                Some(&uid),
-                Some(&folder),
-                &action_payload,
-            )
-            .await?;
-
-            sqlx::query(
-                r#"
-                INSERT INTO offline_sync_queue (action_type, target_uid, target_folder, payload_json, uid_validity)
-                VALUES (?, ?, ?, ?, ?)
-                "#,
-            )
-            .bind(&action)
-            .bind(&uid)
-            .bind(&folder)
-            .bind(action_payload.to_string())
-            .bind(row.try_get::<Option<u32>, _>("uid_validity")?)
-            .execute(&mut *tx)
-            .await?;
         }
     }
 
@@ -5652,6 +5673,12 @@ pub(crate) async fn execute_rules_on_cached_mail(
         matches!(action, RuleAction::MoveToFolder { .. } | RuleAction::Delete)
     });
 
+    let entries = if actions.contains(&RuleAction::Delete) {
+        db::cached_mailbox_entries(&mut tx).await?
+    } else {
+        Vec::new()
+    };
+    let trash = trash_mailbox(&entries);
     let mut done: Vec<RuleAction> = Vec::new();
     for action in &actions {
         let (action_type, payload) = match action {
@@ -5670,7 +5697,12 @@ pub(crate) async fn execute_rules_on_cached_mail(
             {
                 ("move", json!({ "destination": folder.trim() }))
             }
-            RuleAction::Delete => ("delete", json!({})),
+            RuleAction::Delete => {
+                let Some(destination) = trash.filter(|destination| *destination != mailbox) else {
+                    continue;
+                };
+                ("move", json!({ "destination": destination }))
+            }
             _ => continue,
         };
         let payload_json = payload.to_string();
@@ -7454,6 +7486,120 @@ mod tests {
         assert_eq!(again, RuleExecution::default());
         assert_eq!(queued_steps(&pool).await.len(), 4);
         assert_eq!(activity_count(&pool).await, 1);
+    }
+
+    #[tokio::test]
+    async fn rule_delete_only_queues_a_move_to_known_trash() {
+        let pool = rules_pool().await;
+        add_rule(&pool, "Shop", "from:news@shop", r#"[{"type":"delete"}]"#).await;
+        let rules = ingest_rules_for(&pool, "INBOX", 7).await;
+        let run = |mailbox| {
+            execute_rules_on_cached_mail(&pool, 3, &rules, mailbox, "1", RULE_SOURCE_AUTOMATIC)
+        };
+        assert_eq!(
+            run("INBOX").await.unwrap(),
+            RuleExecution {
+                matched: true,
+                queued: 0
+            }
+        );
+        let entries = [crate::mail_models::MailboxEntry {
+            name: "[Provider]/Silinenler".into(),
+            role: Some("trash".into()),
+            selectable: true,
+        }];
+        db::cache_mailbox_entries(&pool, &entries).await.unwrap();
+        sqlx::query(
+            "UPDATE local_mail_cache SET folder = '[Provider]/Silinenler' WHERE folder = 'Archive'",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        assert_eq!(run("INBOX").await.unwrap().queued, 1);
+        assert_eq!(
+            execute_rules_on_cached_mail(
+                &pool,
+                3,
+                &rules,
+                "[Provider]/Silinenler",
+                "4",
+                RULE_SOURCE_MANUAL
+            )
+            .await
+            .unwrap(),
+            RuleExecution {
+                matched: true,
+                queued: 0
+            }
+        );
+        assert_eq!(
+            queued_steps(&pool).await,
+            vec![(
+                "move".into(),
+                "1".into(),
+                r#"{"destination":"[Provider]/Silinenler"}"#.into()
+            )]
+        );
+    }
+
+    #[tokio::test]
+    async fn blocked_sender_delete_preserves_mail_until_a_trash_move_succeeds() {
+        let pool = rules_pool().await;
+        let rule = crate::models::BlockedSenderRecord {
+            id: 1,
+            sender: "news@shop.example".into(),
+            action_type: "delete".into(),
+            target_folder: None,
+            created_at: String::new(),
+        };
+        let entries = [
+            crate::mail_models::MailboxEntry {
+                name: "Trash".into(),
+                role: None,
+                selectable: true,
+            },
+            crate::mail_models::MailboxEntry {
+                name: "Silinenler".into(),
+                role: Some("trash".into()),
+                selectable: true,
+            },
+        ];
+        let trash = trash_mailbox(&entries);
+        assert_eq!(trash, Some("Silinenler"));
+        assert_eq!(blocked_sender_destination(&rule, "INBOX", None), None);
+        assert_eq!(blocked_sender_destination(&rule, "Silinenler", trash), None);
+        let destination = blocked_sender_destination(&rule, "INBOX", trash).unwrap();
+        for _ in 0..2 {
+            queue_blocked_sender_move(
+                &mut pool.acquire().await.unwrap(),
+                "1",
+                "INBOX",
+                Some(7),
+                destination,
+            )
+            .await
+            .unwrap();
+        }
+        assert_eq!(
+            queued_steps(&pool).await,
+            vec![(
+                "move".into(),
+                "1".into(),
+                r#"{"destination":"Silinenler"}"#.into()
+            )]
+        );
+        assert!(mail_state(&pool)
+            .await
+            .iter()
+            .any(|row| row.0 == "1" && row.1 == "INBOX"));
+    }
+
+    #[test]
+    fn legacy_unconfirmed_queue_rows_cannot_take_the_permanent_delete_path() {
+        assert!(is_legacy_delete("delete", &json!({})));
+        assert!(is_legacy_delete("delete", &json!({"permanent": "true"})));
+        assert!(!is_legacy_delete("delete", &json!({"permanent": true})));
+        assert!(!is_legacy_delete("move", &json!({})));
     }
 
     #[tokio::test]

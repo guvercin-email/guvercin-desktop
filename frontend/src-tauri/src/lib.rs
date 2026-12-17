@@ -693,6 +693,41 @@ fn unique_compose_label(base: &str) -> String {
     format!("{base}-{millis}-{seq}")
 }
 
+impl ComposeWindowStore {
+    fn reserve(
+        &self,
+        mut label: String,
+        payload: String,
+        window_exists: impl Fn(&str) -> bool,
+    ) -> String {
+        if label.trim().is_empty() {
+            label = unique_compose_label("compose");
+        }
+        loop {
+            if !window_exists(&label) {
+                let mut payloads = self
+                    .0
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                if let std::collections::hash_map::Entry::Vacant(entry) =
+                    payloads.entry(label.clone())
+                {
+                    entry.insert(payload);
+                    return label;
+                }
+            }
+            label = unique_compose_label(&label);
+        }
+    }
+
+    fn remove(&self, label: &str) {
+        self.0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .remove(label);
+    }
+}
+
 /// Opens a detached compose window and returns the label it was opened under.
 ///
 /// Each call opens a new window with its own payload. When the requested label
@@ -707,32 +742,11 @@ async fn open_compose_window(
     label: String,
     compose_data_json: String,
 ) -> Result<String, String> {
-    let mut label = if label.trim().is_empty() {
-        unique_compose_label("compose")
-    } else {
-        label
-    };
-
-    if handle.get_webview_window(&label).is_some()
-        || handle
-            .state::<ComposeWindowStore>()
-            .0
-            .lock()
-            .unwrap()
-            .contains_key(&label)
-    {
-        let fresh = unique_compose_label(&label);
-        log::info!("win[{label}]: label already in use, opening the new draft as win[{fresh}]");
-        label = fresh;
-    }
-
+    let store = handle.state::<ComposeWindowStore>();
+    let label = store.reserve(label, compose_data_json, |label| {
+        handle.get_webview_window(label).is_some()
+    });
     log::info!("win[{label}]: opening compose window");
-
-    {
-        let store = handle.state::<ComposeWindowStore>();
-        let mut map = store.0.lock().unwrap();
-        map.insert(label.clone(), compose_data_json);
-    }
 
     let init_script = format!(
         "window.__GUV_DETACHED__ = {{ kind: 'compose', label: {} }};",
@@ -753,6 +767,13 @@ async fn open_compose_window(
     .build()
     .map_err(|e| e.to_string())
     .map(|window| {
+        let app = handle.clone();
+        let closed_label = label.clone();
+        window.on_window_event(move |event| {
+            if matches!(event, WindowEvent::Destroyed) {
+                app.state::<ComposeWindowStore>().remove(&closed_label);
+            }
+        });
         #[cfg(any(
             target_os = "linux",
             target_os = "dragonfly",
@@ -770,22 +791,19 @@ async fn open_compose_window(
         )))]
         let _ = window;
     })
-    .inspect_err(|_| {
-        handle
-            .state::<ComposeWindowStore>()
-            .0
-            .lock()
-            .unwrap()
-            .remove(&label);
-    })?;
+    .inspect_err(|_| store.remove(&label))?;
 
     Ok(label)
 }
 
 #[tauri::command]
 fn get_compose_window_data(label: String, store: State<'_, ComposeWindowStore>) -> Option<String> {
-    let map = store.0.lock().unwrap();
-    map.get(&label).cloned()
+    store
+        .0
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .get(&label)
+        .cloned()
 }
 
 #[tauri::command]
@@ -795,12 +813,6 @@ fn close_compose_window(handle: tauri::AppHandle, label: String) -> Result<(), S
     } else {
         label
     };
-    handle
-        .state::<ComposeWindowStore>()
-        .0
-        .lock()
-        .unwrap()
-        .remove(&label);
     match handle.get_webview_window(&label) {
         Some(window) => {
             log::info!("win[{label}]: closing compose window");
@@ -1026,15 +1038,26 @@ const EVENT_BACKEND_EXITED: &str = "backend://exited";
 
 impl BackendPort {
     fn set_ready(&self, port: u16, token: String) {
-        *self.0.lock().unwrap() = BackendConnection::Ready(port, token);
+        *self
+            .0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) =
+            BackendConnection::Ready(port, token);
     }
 
     fn set_failed(&self, reason: String) {
-        *self.0.lock().unwrap() = BackendConnection::Failed(reason);
+        *self
+            .0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = BackendConnection::Failed(reason);
     }
 
     fn connection_result(&self) -> Result<Option<(u16, String)>, String> {
-        match &*self.0.lock().unwrap() {
+        match &*self
+            .0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+        {
             BackendConnection::Starting => Ok(None),
             BackendConnection::Ready(port, token) => Ok(Some((*port, token.clone()))),
             BackendConnection::Failed(error) => Err(error.clone()),
@@ -1065,6 +1088,43 @@ where
 mod backend_liveness_tests {
     use super::*;
     use std::sync::Arc;
+
+    #[test]
+    fn compose_reservations_keep_separate_payloads_and_survive_poisoning() {
+        let store = ComposeWindowStore::default();
+        let _ = std::panic::catch_unwind(|| {
+            let _guard = store.0.lock().unwrap();
+            panic!("simulate an interrupted compose command");
+        });
+        let first = store.reserve("compose-1".into(), "draft one".into(), |_| false);
+        let second = store.reserve("compose-1".into(), "draft two".into(), |_| false);
+        assert_eq!(first, "compose-1");
+        assert_ne!(first, second);
+        {
+            let payloads = store.0.lock().unwrap_err().into_inner();
+            assert_eq!(payloads[&first], "draft one");
+            assert_eq!(payloads[&second], "draft two");
+        }
+        store.remove(&first);
+        assert_eq!(
+            store.reserve(first.clone(), "draft three".into(), |_| false),
+            first
+        );
+    }
+
+    #[test]
+    fn failed_backend_can_clear_a_poisoned_connection_and_recover() {
+        let state = BackendPort::default();
+        state.set_ready(45123, "stale".into());
+        let _ = std::panic::catch_unwind(|| {
+            let _guard = state.0.lock().unwrap();
+            panic!("simulate an interrupted backend command");
+        });
+        state.set_failed("backend exited".into());
+        assert_eq!(state.connection_result(), Err("backend exited".into()));
+        state.set_ready(45124, "fresh".into());
+        assert_eq!(state.connection_result(), Ok(Some((45124, "fresh".into()))));
+    }
 
     #[tokio::test]
     async fn backend_port_transitions_from_ready_to_failed_and_clears_stale_connection() {
@@ -1122,16 +1182,11 @@ mod backend_liveness_tests {
         });
         let mut notified = None;
 
-        let reason = track_backend_liveness(
-            &state,
-            45124,
-            "stale-token".to_string(),
-            &mut rx,
-            |err| {
+        let reason =
+            track_backend_liveness(&state, 45124, "stale-token".to_string(), &mut rx, |err| {
                 notified = Some(err.to_string());
-            },
-        )
-        .await;
+            })
+            .await;
 
         assert_eq!(reason, "early server crash");
         assert_eq!(
@@ -1162,8 +1217,8 @@ fn open_startup_logs(window: tauri::WebviewWindow) -> Result<(), String> {
 fn restart_after_startup_failure(window: tauri::WebviewWindow) -> Result<(), String> {
     if window.label() != MAIN_WINDOW_LABEL
         || matches!(
-            &*window.state::<BackendPort>().0.lock().unwrap(),
-            BackendConnection::Ready(..)
+            window.state::<BackendPort>().connection_result(),
+            Ok(Some(_))
         )
     {
         return Err("The backend is already running or this is not the main window.".to_string());
@@ -1791,6 +1846,22 @@ pub fn run() {
                   let _ = _app_handle.emit(EVENT_BACKEND_EXITED, reason);
                 })
                 .await;
+
+                // The webview can still be holding the old connection. Give
+                // the user a way to recover without discarding open drafts
+                // unless they choose to restart.
+                let restart = _app_handle.dialog()
+                  .message(rust_backend::i18n::tr("The mail service stopped. Restart guvercin to reconnect."))
+                  .title("guvercin")
+                  .kind(MessageDialogKind::Warning)
+                  .buttons(MessageDialogButtons::OkCancelCustom(
+                    rust_backend::i18n::tr("Restart"),
+                    rust_backend::i18n::tr("Cancel"),
+                  ))
+                  .blocking_show();
+                if restart {
+                  _app_handle.request_restart();
+                }
                 break;
               }
               Err(rust_backend::error::AppError::KeyringDenied(_)) => {
