@@ -1297,11 +1297,27 @@ pub async fn sync_contacts(
     )
     .await?;
 
-    // 2. Load local contacts.
+    Ok(Json(
+        reconcile_contacts(http, &token, &pool, &remote).await?,
+    ))
+}
+
+async fn reconcile_contacts(
+    http: &reqwest::Client,
+    token: &str,
+    pool: &SqlitePool,
+    remote: &[Person],
+) -> Result<Value, AppError> {
+    // People connection IDs belong to people/me/connections in this account.
+    // Include unassigned local contacts so they can be uploaded.
     let rows = sqlx::query(
-        "SELECT contact_id, card_json, uid, remote_id, etag, dirty, deleted, remote_updated_ms, local_updated_ms FROM contacts",
+        "SELECT contact_id, card_json, uid, remote_id, etag, dirty, deleted, remote_updated_ms, local_updated_ms FROM contacts
+         WHERE (remote_id IS NULL OR remote_id = ''
+                OR (remote_id GLOB 'people/?*' AND instr(substr(remote_id, 8), '/') = 0))
+           AND NULLIF(CASE WHEN json_valid(card_json)
+                           THEN json_extract(card_json, '$.addressBook') END, '') IS NULL",
     )
-    .fetch_all(&pool)
+    .fetch_all(pool)
     .await?;
     let locals: Vec<LocalRow> = rows
         .iter()
@@ -1340,7 +1356,7 @@ pub async fn sync_contacts(
     let (mut pulled, mut pushed, mut deleted_remote) = (0i64, 0i64, 0i64);
 
     // 3. Reconcile remote → local (contacts use etag-change as the remote signal).
-    for p in &remote {
+    for p in remote {
         let card = map_person(p);
         let idx = by_remote
             .get(&p.resource_name)
@@ -1350,7 +1366,7 @@ pub async fn sync_contacts(
         match idx {
             None => {
                 con::sync_write_contact(
-                    &pool,
+                    pool,
                     None,
                     &card,
                     &p.resource_name,
@@ -1368,8 +1384,8 @@ pub async fn sync_contacts(
                         "https://people.googleapis.com/v1/{}:deleteContact",
                         p.resource_name
                     );
-                    google_delete(http, &url, &token).await?;
-                    cal::sync_hard_delete(&pool, "contacts", "contact_id", local.id).await?;
+                    google_delete(http, &url, token).await?;
+                    cal::sync_hard_delete(pool, "contacts", "contact_id", local.id).await?;
                     deleted_remote += 1;
                 } else if local.state.dirty {
                     // Local wins; update remote using the freshly-fetched etag.
@@ -1377,9 +1393,9 @@ pub async fn sync_contacts(
                         let body = person_to_google(&lcard, p.etag.as_deref());
                         let url = format!("https://people.googleapis.com/v1/{}:updateContact?updatePersonFields={}&personFields={}", p.resource_name, PERSON_FIELDS, PERSON_FIELDS);
                         let resp: Value =
-                            google_send(http, Method::PATCH, &url, &token, Some(&body)).await?;
+                            google_send(http, Method::PATCH, &url, token, Some(&body)).await?;
                         cal::sync_mark_pushed(
-                            &pool,
+                            pool,
                             "contacts",
                             "contact_id",
                             local.id,
@@ -1393,7 +1409,7 @@ pub async fn sync_contacts(
                 } else if local.etag.as_deref() != p.etag.as_deref() {
                     // Remote changed and we have no local edits → pull.
                     con::sync_write_contact(
-                        &pool,
+                        pool,
                         Some(local.id),
                         &card,
                         &p.resource_name,
@@ -1415,18 +1431,18 @@ pub async fn sync_contacts(
         match reconcile_orphan(local.state, true) {
             OrphanAction::Noop => {}
             OrphanAction::DropLocal | OrphanAction::DeleteLocal => {
-                cal::sync_hard_delete(&pool, "contacts", "contact_id", local.id).await?;
+                cal::sync_hard_delete(pool, "contacts", "contact_id", local.id).await?;
             }
             OrphanAction::CreateRemote | OrphanAction::RecreateRemote => {
                 if let Ok(lcard) = serde_json::from_str::<con::ContactCard>(&local.card_json) {
                     let body = person_to_google(&lcard, None);
                     let url = format!("https://people.googleapis.com/v1/people:createContact?personFields={PERSON_FIELDS}");
                     let resp: Value =
-                        google_send(http, Method::POST, &url, &token, Some(&body)).await?;
+                        google_send(http, Method::POST, &url, token, Some(&body)).await?;
                     let rid = v_str(&resp, "resourceName");
                     if !rid.is_empty() {
                         cal::sync_mark_pushed(
-                            &pool,
+                            pool,
                             "contacts",
                             "contact_id",
                             local.id,
@@ -1442,9 +1458,7 @@ pub async fn sync_contacts(
         }
     }
 
-    Ok(Json(
-        json!({ "pulled": pulled, "pushed": pushed, "deletedRemote": deleted_remote }),
-    ))
+    Ok(json!({ "pulled": pulled, "pushed": pushed, "deletedRemote": deleted_remote }))
 }
 
 // ─────────────────────────── Tasks ───────────────────────────
@@ -2094,6 +2108,62 @@ pub async fn sync_tasks(
 mod tests {
     use super::*;
     use axum::{extract::Query, routing::get, Router};
+
+    #[tokio::test]
+    async fn google_contact_absence_only_reconciles_people_connections() {
+        let pool = sqlx::sqlite::SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect("sqlite::memory:")
+            .await
+            .unwrap();
+        db::init_user_db(&pool).await.unwrap();
+        sqlx::query(
+            r#"INSERT INTO contacts (uid, remote_id, card_json, dirty, deleted) VALUES
+            ('google', 'people/gone', '{}', 0, 0),
+            ('people/still-here', 'people/still-here', '{}', 0, 0),
+            ('carddav', 'https://dav.test/book/contact.vcf', '{}', 0, 0),
+            ('tombstone', 'https://dav.test/book/gone.vcf', '{}', 0, 1),
+            ('people/still-here', NULL, '{"addressBook":"https://dav.test/book/"}', 1, 1),
+            ('other-source', 'otherContacts/gone', '{}', 0, 0)"#,
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        let remote = [Person {
+            resource_name: "people/still-here".into(),
+            ..Default::default()
+        }];
+        reconcile_contacts(&reqwest::Client::new(), "", &pool, &remote)
+            .await
+            .unwrap();
+        let remaining: Vec<(String, Option<String>, i64)> =
+            sqlx::query_as("SELECT uid, remote_id, deleted FROM contacts ORDER BY contact_id")
+                .fetch_all(&pool)
+                .await
+                .unwrap();
+        assert_eq!(
+            remaining,
+            [
+                (
+                    "people/still-here".into(),
+                    Some("people/still-here".into()),
+                    0
+                ),
+                (
+                    "carddav".into(),
+                    Some("https://dav.test/book/contact.vcf".into()),
+                    0
+                ),
+                (
+                    "tombstone".into(),
+                    Some("https://dav.test/book/gone.vcf".into()),
+                    1
+                ),
+                ("people/still-here".into(), None, 1),
+                ("other-source".into(), Some("otherContacts/gone".into()), 0),
+            ]
+        );
+    }
 
     #[test]
     fn native_google_subtasks_keep_their_identity_and_sibling_order() {

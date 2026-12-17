@@ -161,22 +161,29 @@ pub fn card_to_vtodo(card: &todo::TaskCard) -> String {
 pub fn parse_vtodos(input: &str) -> Vec<todo::TaskCard> {
     let mut out: Vec<todo::TaskCard> = Vec::new();
     let mut current: Option<todo::TaskCard> = None;
+    let mut components = cal::IcsComponents::default();
     for line in cal::ics_unfold(input) {
-        let upper = line.trim().to_uppercase();
-        if upper == "BEGIN:VTODO" {
-            current = Some(todo::TaskCard::default());
+        let Some(prop) = cal::parse_prop(&line) else {
             continue;
-        }
-        if upper == "END:VTODO" {
-            if let Some(card) = current.take() {
-                out.push(card);
+        };
+        if prop.name == "BEGIN" {
+            if components.begin(&prop.value, "VTODO") {
+                current = Some(todo::TaskCard::default());
             }
             continue;
         }
-        let Some(card) = current.as_mut() else {
+        if prop.name == "END" {
+            let Some(todo_ended) = components.end(&prop.value, "VTODO") else {
+                return Vec::new();
+            };
+            if todo_ended {
+                if let Some(card) = current.take() {
+                    out.push(card);
+                }
+            }
             continue;
-        };
-        let Some(prop) = cal::parse_prop(&line) else {
+        }
+        let Some(card) = current.as_mut().filter(|_| components.in_object("VTODO")) else {
             continue;
         };
         let value = prop.value.trim().to_string();
@@ -226,6 +233,9 @@ pub fn parse_vtodos(input: &str) -> Vec<todo::TaskCard> {
             _ => {}
         }
     }
+    if !components.is_empty() {
+        return Vec::new();
+    }
     out.retain(|c| !c.title.trim().is_empty() || !c.notes.trim().is_empty());
     out
 }
@@ -245,19 +255,13 @@ fn new_uid() -> String {
 
 // ─────────────────────────── remote fetch ───────────────────────────
 
-struct RemoteTodo {
-    href: String,
-    etag: Option<String>,
-    ics: String,
-}
-
 /// Fetch every VTODO in a collection. Unlike events there is no time window —
 /// a to-do with no due date still matters, and lists stay small.
 async fn fetch_todos(
     http: &reqwest::Client,
     cfg: &DavConfig,
     collection: &Url,
-) -> Result<Vec<RemoteTodo>, AppError> {
+) -> Result<dav::CalendarReport, AppError> {
     const BODY: &str = r#"<?xml version="1.0" encoding="utf-8"?><c:calendar-query xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav"><d:prop><d:getetag/><c:calendar-data/></d:prop><c:filter><c:comp-filter name="VCALENDAR"><c:comp-filter name="VTODO"/></c:comp-filter></c:filter></c:calendar-query>"#;
     let resp = dav::dav_request(
         http,
@@ -270,29 +274,7 @@ async fn fetch_todos(
         Some(BODY.to_string()),
     )
     .await?;
-    if !dav::is_dav_success(resp.status) {
-        return Ok(Vec::new());
-    }
-    let mut out = Vec::new();
-    for r in dav::responses(&resp.body) {
-        let Some(href) = dav::elem_text(r, "href").filter(|s| !s.trim().is_empty()) else {
-            continue;
-        };
-        let ics = dav::elem_text(r, "calendar-data").unwrap_or_default();
-        if !ics.to_uppercase().contains("BEGIN:VTODO") {
-            continue;
-        }
-        let abs = collection
-            .join(&href)
-            .map(|u| u.to_string())
-            .unwrap_or(href);
-        out.push(RemoteTodo {
-            href: abs,
-            etag: dav::elem_text(r, "getetag"),
-            ics,
-        });
-    }
-    Ok(out)
+    dav::calendar_report(resp, collection)
 }
 
 // ─────────────────────────── local rows ───────────────────────────
@@ -366,17 +348,30 @@ async fn run_sync(
             "No task lists were found on that CalDAV server.".into(),
         ));
     }
-    let mut caldav_list_ids: HashSet<i64> = HashSet::new();
+    let mut verified_collections = HashSet::new();
     let mut col_by_local: HashMap<i64, Url> = HashMap::new();
-    let mut remote: Vec<(i64, RemoteTodo)> = Vec::new();
+    let mut remote = Vec::new();
     for col in &collections {
         let local_list =
             todo::ensure_named_list(pool, &format!("{} (CalDAV)", col.display_name)).await?;
         set_list_remote_id(pool, local_list, col.url.as_str()).await;
-        caldav_list_ids.insert(local_list);
         col_by_local.insert(local_list, col.url.clone());
-        for td in fetch_todos(http, cfg, &col.url).await? {
-            remote.push((local_list, td));
+        let report = fetch_todos(http, cfg, &col.url).await?;
+        let mut complete = report.complete;
+        for item in report.items {
+            if let Some(mut card) = parse_vtodos(&item.ics)
+                .into_iter()
+                .next()
+                .filter(|card| !card.uid.trim().is_empty())
+            {
+                card.list_id = Some(local_list);
+                remote.push((local_list, &col.url, item, card));
+            } else {
+                complete = false;
+            }
+        }
+        if complete {
+            verified_collections.insert((local_list, &col.url));
         }
     }
 
@@ -412,13 +407,13 @@ async fn run_sync(
         .collect();
 
     let mut by_remote: HashMap<String, usize> = HashMap::new();
-    let mut by_uid: HashMap<String, usize> = HashMap::new();
+    let mut by_uid: HashMap<(i64, &str), usize> = HashMap::new();
     for (i, l) in locals.iter().enumerate() {
         if let Some(rid) = l.remote_id.as_deref().filter(|s| !s.is_empty()) {
             by_remote.insert(rid.to_string(), i);
         }
         if !l.uid.is_empty() {
-            by_uid.entry(l.uid.clone()).or_insert(i);
+            by_uid.entry((l.list_id, &l.uid)).or_insert(i);
         }
     }
 
@@ -426,26 +421,27 @@ async fn run_sync(
     let (mut pulled, mut pushed, mut deleted_remote) = (0i64, 0i64, 0i64);
 
     // 3. Reconcile each remote to-do against local (ETag drives change detection).
-    for (local_list, td) in &remote {
-        let Some(mut card) = parse_vtodos(&td.ics).into_iter().next() else {
-            continue;
-        };
-        card.list_id = Some(*local_list);
-        let remote_etag = td.etag.as_deref();
+    for (local_list, collection, td, card) in &remote {
+        let remote_etag = Some(td.etag.as_str());
 
         let idx = by_remote
             .get(&td.href)
             .or_else(|| {
-                if card.uid.is_empty() {
-                    None
-                } else {
-                    by_uid.get(&card.uid)
-                }
+                by_uid.get(&(*local_list, card.uid.as_str())).filter(|&&i| {
+                    let local = &locals[i];
+                    !local.state.has_remote_id
+                        || (verified_collections.contains(&(*local_list, *collection))
+                            && local
+                                .remote_id
+                                .as_deref()
+                                .and_then(|id| Url::parse(id).ok())
+                                .is_some_and(|href| dav::calendar_member(collection, &href)))
+                })
             })
             .copied();
         match idx {
             None => {
-                todo::sync_write_task(pool, None, &card, &td.href, remote_etag, 0).await?;
+                todo::sync_write_task(pool, None, card, &td.href, remote_etag, 0).await?;
                 pulled += 1;
             }
             Some(i) => {
@@ -481,7 +477,7 @@ async fn run_sync(
                         pushed += 1;
                     }
                 } else if local.etag.as_deref() != remote_etag {
-                    todo::sync_write_task(pool, Some(local.id), &card, &td.href, remote_etag, 0)
+                    todo::sync_write_task(pool, Some(local.id), card, &td.href, remote_etag, 0)
                         .await?;
                     pulled += 1;
                 }
@@ -495,7 +491,15 @@ async fn run_sync(
         if seen.contains(&i) {
             continue;
         }
-        let is_caldav = caldav_list_ids.contains(&local.list_id);
+        let is_caldav = local
+            .remote_id
+            .as_deref()
+            .and_then(|id| Url::parse(id).ok())
+            .is_some_and(|href| {
+                verified_collections.iter().any(|(id, collection)| {
+                    *id == local.list_id && dav::calendar_member(collection, &href)
+                })
+            });
         match reconcile_orphan(local.state, is_caldav) {
             OrphanAction::Noop => {}
             OrphanAction::DropLocal => {
@@ -683,10 +687,12 @@ mod tests {
     struct Server {
         todos: std::collections::BTreeMap<String, (String, String)>,
         puts: usize,
+        reports: Option<(u16, String)>,
     }
     type Shared = Arc<Mutex<Server>>;
 
     const LIST: &str = "/cal/tasks/";
+    const EVENTS: &str = "/cal/events/";
 
     fn xml(body: String) -> Response {
         Response::builder()
@@ -718,7 +724,7 @@ mod tests {
                 </d:prop></d:propstat></d:response></d:multistatus>"#.into()),
             ("PROPFIND", "/cal/") => xml(format!(
                 r#"<d:multistatus xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav">
-                   <d:response><d:href>/cal/events/</d:href><d:propstat><d:prop>
+                   <d:response><d:href>{EVENTS}</d:href><d:propstat><d:prop>
                      <d:resourcetype><d:collection/><c:calendar/></d:resourcetype><d:displayname>Events</d:displayname>
                      <c:supported-calendar-component-set><c:comp name="VEVENT"/></c:supported-calendar-component-set>
                    </d:prop></d:propstat></d:response>
@@ -727,12 +733,17 @@ mod tests {
                      <c:supported-calendar-component-set><c:comp name="VTODO"/></c:supported-calendar-component-set>
                    </d:prop></d:propstat></d:response></d:multistatus>"#
             )),
+            ("REPORT", LIST | EVENTS) if srv.reports.is_some() => {
+                let (status, body) = srv.reports.as_ref().unwrap();
+                let component = if path == LIST { "VTODO" } else { "VEVENT" };
+                Response::builder().status(*status).body(axum::body::Body::from(body.replace("TEST_COMPONENT", component))).unwrap()
+            }
             ("REPORT", p) if p == LIST => {
                 let mut out = String::from(r#"<d:multistatus xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav">"#);
                 for (name, (ics, etag)) in &srv.todos {
                     out.push_str(&format!(
                         r#"<d:response><d:href>{LIST}{name}</d:href><d:propstat><d:prop><d:getetag>{etag}</d:getetag>
-                           <c:calendar-data>{}</c:calendar-data></d:prop></d:propstat></d:response>"#,
+                           <c:calendar-data>{}</c:calendar-data></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>"#,
                         ics.replace('&', "&amp;").replace('<', "&lt;")
                     ));
                 }
@@ -786,6 +797,138 @@ mod tests {
             sqlx::query(stmt).execute(&pool).await.unwrap();
         }
         pool
+    }
+
+    #[test]
+    fn valarm_fields_do_not_overwrite_event_or_todo_fields() {
+        let alarm = "BEGIN:VALARM\r\nACTION:DISPLAY\r\nTRIGGER:-PT5M\r\nSUMMARY:Alarm title\r\nDESCRIPTION:Alarm notes\r\nEND:VALARM\r\n";
+        let task = card();
+        let source = card_to_vtodo(&task).replace("END:VTODO", &format!("{alarm}END:VTODO"));
+        let parsed = parse_vtodos(&source).remove(0);
+        let roundtrip = parse_vtodos(&card_to_vtodo(&parsed)).remove(0);
+        assert_eq!((roundtrip.title, roundtrip.notes), (task.title, task.notes));
+
+        let source = format!(
+            "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:event\r\nDTSTART:20261217T150000Z\r\nSUMMARY:Parent title\r\nDESCRIPTION:Parent notes\r\n{alarm}END:VEVENT\r\nEND:VCALENDAR\r\n"
+        );
+        let parsed = cal::parse_ics(&source).remove(0);
+        let roundtrip = cal::parse_ics(&cal::build_ics_series(&parsed, &[])).remove(0);
+        assert_eq!(roundtrip.title, "Parent title");
+        assert_eq!(roundtrip.description, "Parent notes");
+    }
+
+    #[tokio::test]
+    async fn unverified_reports_preserve_local_tasks_and_events() {
+        let srv: Shared = Arc::new(Mutex::new(Server::default()));
+        let base = spawn(srv.clone()).await;
+        let cfg = DavConfig {
+            kind: dav::DavKind::CalDav,
+            url: base.clone(),
+            username: "u".into(),
+            password: "p".into(),
+        };
+        let http = dav::dav_client().unwrap();
+        let pool = SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect("sqlite::memory:")
+            .await
+            .unwrap();
+        db::init_user_db(&pool).await.unwrap();
+        let list = todo::ensure_named_list(&pool, "Errands (CalDAV)")
+            .await
+            .unwrap();
+        let calendar = cal::ensure_named_calendar(&pool, "Events (CalDAV)", "")
+            .await
+            .unwrap();
+        for uid in ["unreadable", "omitted"] {
+            sqlx::query(
+                "INSERT INTO tasks (list_id, uid, title, remote_id, dirty) VALUES (?, ?, ?, ?, 0)",
+            )
+            .bind(list)
+            .bind(uid)
+            .bind(uid)
+            .bind(format!("{}{LIST}{uid}.ics", base.trim_end_matches('/')))
+            .execute(&pool)
+            .await
+            .unwrap();
+            sqlx::query("INSERT INTO events (calendar_id, uid, title, remote_id, start_ms, dirty) VALUES (?, ?, ?, ?, ?, 0)")
+                .bind(calendar).bind(uid).bind(uid)
+                .bind(format!("{}{EVENTS}{uid}.ics", base.trim_end_matches('/')))
+                .bind(chrono::Utc::now().timestamp_millis())
+                .execute(&pool).await.unwrap();
+        }
+
+        let valid_item = r#"<d:response><d:href>present.ics</d:href><d:propstat><d:prop><d:getetag>etag</d:getetag><c:calendar-data><![CDATA[BEGIN:VCALENDAR
+BEGIN:TEST_COMPONENT
+UID:present
+SUMMARY:Read from REPORT
+DTSTART:20261217T150000Z
+END:TEST_COMPONENT
+END:VCALENDAR]]></c:calendar-data></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>"#;
+        let multistatus = |items: &str| {
+            format!(
+                r#"<d:multistatus xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav">{items}</d:multistatus>"#
+            )
+        };
+        let partial = multistatus(&format!(
+            r#"{valid_item}<d:response><d:href>unreadable.ics</d:href><d:propstat><d:prop><c:calendar-data/></d:prop><d:status>HTTP/1.1 500 Failed</d:status></d:propstat></d:response>"#
+        ));
+        for (status, body, expect_error) in [
+            (500, "", true),
+            (207, "", true),
+            (207, r#"<d:multistatus xmlns:d="DAV:"/>"#, false),
+            (207, r#"<d:multistatus xmlns:d="DAV:"><d:response>"#, true),
+            (
+                207,
+                r#"<d:multistatus xmlns:d="DAV:"><d:response><d:href>unreadable.ics</d:href><d:propstat><d:prop><calendar-data/></d:prop><d:status>HTTP/1.1 500 Failed</d:status></d:propstat></d:response></d:multistatus>"#,
+                false,
+            ),
+            (
+                207,
+                r#"<d:multistatus xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav"><d:response><d:href>unreadable.ics</d:href><d:propstat><d:prop><d:getetag>etag</d:getetag><c:calendar-data>Unreadable ICS</c:calendar-data></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response></d:multistatus>"#,
+                false,
+            ),
+        ] {
+            srv.lock().unwrap().reports = Some((status, body.into()));
+            assert_eq!(
+                run_sync(&http, &cfg, &pool).await.is_err(),
+                expect_error,
+                "{status}: {body}"
+            );
+            assert_eq!(
+                crate::caldav_sync::run_sync(&http, &cfg, &pool)
+                    .await
+                    .is_err(),
+                expect_error,
+                "{status}: {body}"
+            );
+            for table in ["tasks", "events"] {
+                let uids: Vec<String> =
+                    sqlx::query_scalar(&format!("SELECT uid FROM {table} ORDER BY uid"))
+                        .fetch_all(&pool)
+                        .await
+                        .unwrap();
+                assert_eq!(uids, ["omitted", "unreadable"], "{table}: {status}: {body}");
+            }
+        }
+        for (body, expected) in [
+            (partial, vec!["omitted", "present", "unreadable"]),
+            (multistatus(valid_item), vec!["present"]),
+        ] {
+            srv.lock().unwrap().reports = Some((207, body));
+            run_sync(&http, &cfg, &pool).await.unwrap();
+            crate::caldav_sync::run_sync(&http, &cfg, &pool)
+                .await
+                .unwrap();
+            for table in ["tasks", "events"] {
+                let uids: Vec<String> =
+                    sqlx::query_scalar(&format!("SELECT uid FROM {table} ORDER BY uid"))
+                        .fetch_all(&pool)
+                        .await
+                        .unwrap();
+                assert_eq!(uids, expected, "{table}");
+            }
+        }
     }
 
     #[tokio::test]

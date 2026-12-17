@@ -174,7 +174,9 @@ pub async fn dav_request(
             .get(header::ETAG)
             .and_then(|v| v.to_str().ok())
             .map(|s| s.to_string());
-        let text = resp.text().await.unwrap_or_default();
+        let text = resp.text().await.map_err(|e| {
+            AppError::BadRequest(format!("Could not read {} response: {e}", cfg.kind.label()))
+        })?;
         return Ok(DavResp {
             status,
             etag,
@@ -288,6 +290,187 @@ pub fn responses(xml: &str) -> Vec<&str> {
         i = end;
     }
     out
+}
+
+pub(crate) struct CalendarResource {
+    pub href: String,
+    pub etag: String,
+    pub ics: String,
+}
+
+pub(crate) struct CalendarReport {
+    pub items: Vec<CalendarResource>,
+    pub complete: bool,
+}
+
+/// Check the XML envelope and property statuses before relying on a REPORT.
+struct ReportElement<'a> {
+    name: &'a str,
+    text: String,
+    children: Vec<Self>,
+}
+
+impl<'a> ReportElement<'a> {
+    fn parse(input: &mut &'a str, depth: usize) -> Option<Self> {
+        if depth == 8 {
+            return None;
+        }
+        let (tag, rest) = input.strip_prefix('<')?.split_once('>')?;
+        let name = tag.split(|c: char| c.is_whitespace() || c == '/').next()?;
+        if name.is_empty()
+            || !name
+                .bytes()
+                .all(|c| c.is_ascii_alphanumeric() || b"_:-.".contains(&c))
+            || tag.contains('<')
+        {
+            return None;
+        }
+        *input = rest;
+        let mut node = Self {
+            name: local_name(name),
+            text: String::new(),
+            children: Vec::new(),
+        };
+        if tag.ends_with('/') {
+            return Some(node);
+        }
+        loop {
+            if let Some(close) = input.strip_prefix("</") {
+                let (closing_name, rest) = close.split_once('>')?;
+                if closing_name.trim_end() != name {
+                    return None;
+                }
+                *input = rest;
+                return Some(node);
+            }
+            if let Some(comment) = input.strip_prefix("<!--") {
+                *input = comment.split_once("-->")?.1;
+            } else if let Some(cdata) = input.strip_prefix("<![CDATA[") {
+                let (text, rest) = cdata.split_once("]]>")?;
+                node.text.push_str(text);
+                *input = rest;
+            } else if input.starts_with('<') {
+                node.children.push(Self::parse(input, depth + 1)?);
+            } else {
+                let end = input.find('<')?;
+                node.text.push_str(&xml_unescape(&input[..end]));
+                *input = &input[end..];
+            }
+        }
+    }
+
+    fn child(&self, name: &str) -> Option<&Self> {
+        let mut matches = self.children.iter().filter(|child| child.name == name);
+        let child = matches.next()?;
+        matches.next().is_none().then_some(child)
+    }
+
+    fn leaf(&self, name: &str) -> Option<&str> {
+        let child = self.child(name)?;
+        let text = child.text.trim();
+        (child.children.is_empty() && !text.is_empty()).then_some(text)
+    }
+
+    fn successful_status(&self) -> bool {
+        self.leaf("status").and_then(|status| {
+            let mut parts = status.split_whitespace();
+            parts.next()?.strip_prefix("HTTP/")?;
+            StatusCode::from_bytes(parts.next()?.as_bytes()).ok()
+        }) == Some(StatusCode::OK)
+    }
+}
+
+pub(crate) fn calendar_member(collection: &Url, href: &Url) -> bool {
+    let directory = collection.path().trim_end_matches('/');
+    href.origin() == collection.origin()
+        && href.username().is_empty()
+        && href.password().is_none()
+        && href.fragment().is_none()
+        && href
+            .path()
+            .rsplit_once('/')
+            .is_some_and(|(parent, name)| parent == directory && !name.is_empty())
+}
+
+fn calendar_resource(response: &ReportElement<'_>, collection: &Url) -> Option<CalendarResource> {
+    if !response.text.trim().is_empty()
+        || response.children.iter().any(|child| child.name == "error")
+        || (response.children.iter().any(|child| child.name == "status")
+            && !response.successful_status())
+    {
+        return None;
+    }
+    let href = collection.join(response.leaf("href")?).ok()?;
+    if !calendar_member(collection, &href) {
+        return None;
+    }
+    let mut ics = None;
+    let mut etag = None;
+    for stat in response
+        .children
+        .iter()
+        .filter(|child| child.name == "propstat")
+    {
+        if !stat.successful_status() || stat.children.iter().any(|child| child.name == "error") {
+            return None;
+        }
+        let properties = stat.child("prop")?;
+        if let Some(data) = properties.leaf("calendar-data") {
+            if ics.replace(data).is_some() {
+                return None;
+            }
+        }
+        if let Some(tag) = properties.leaf("getetag") {
+            if etag.replace(tag).is_some() {
+                return None;
+            }
+        }
+    }
+    Some(CalendarResource {
+        href: href.to_string(),
+        etag: etag?.to_owned(),
+        ics: ics?.to_owned(),
+    })
+}
+
+pub(crate) fn calendar_report(
+    response: DavResp,
+    collection: &Url,
+) -> Result<CalendarReport, AppError> {
+    let invalid = || {
+        AppError::BadRequest(format!(
+            "CalDAV could not read the collection REPORT (HTTP {})",
+            response.status.as_u16()
+        ))
+    };
+    if response.status != StatusCode::MULTI_STATUS {
+        return Err(invalid());
+    }
+    let mut xml = response.body.trim_start_matches('\u{feff}').trim_start();
+    if xml.starts_with("<?xml ") {
+        xml = xml.split_once("?>").ok_or_else(invalid)?.1.trim_start();
+    }
+    let root = ReportElement::parse(&mut xml, 0)
+        .filter(|root| {
+            root.name == "multistatus" && root.text.trim().is_empty() && xml.trim().is_empty()
+        })
+        .ok_or_else(invalid)?;
+    let mut items = Vec::new();
+    let mut hrefs = std::collections::HashSet::new();
+    let mut complete = true;
+    for child in root.children {
+        match child.name {
+            "response" => match calendar_resource(&child, collection) {
+                Some(item) if hrefs.insert(item.href.clone()) => items.push(item),
+                _ => complete = false,
+            },
+            "responsedescription" => (),
+            _ => complete = false,
+        }
+    }
+    // An empty listing alone is insufficient evidence to remove existing rows.
+    complete &= !items.is_empty();
+    Ok(CalendarReport { items, complete })
 }
 
 pub fn xml_unescape(s: &str) -> String {
