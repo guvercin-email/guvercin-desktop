@@ -638,6 +638,16 @@ pub async fn post_list_unsubscribe(Json(body): Json<ListUnsubscribeRequest>) -> 
     }
 }
 
+fn parse_opened_mail(uid: String, raw: &[u8], is_draft: bool) -> crate::mail_models::MailContent {
+    if is_draft {
+        let mut content = imap_session::parse_mail_content_with_attachment_data(uid, raw);
+        content.draft_send_options = crate::offline_routes::draft_send_options_from_raw(raw);
+        content
+    } else {
+        imap_session::parse_mail_content(uid, raw)
+    }
+}
+
 pub async fn get_mail_content(
     State(state): State<Arc<MailAppState>>,
     Path((account_id, uid)): Path<(i64, String)>,
@@ -663,18 +673,8 @@ pub async fn get_mail_content(
     .flatten();
 
     if let Some((raw_bytes, uid_validity)) = raw {
-        let is_drafts_mailbox = {
-            let lower = q.mailbox.trim().to_ascii_lowercase();
-            lower == "drafts"
-                || lower.ends_with("/drafts")
-                || lower.ends_with(".drafts")
-                || lower.contains("drafts")
-        };
-        let mut content = if is_drafts_mailbox {
-            imap_session::parse_mail_content_with_attachment_data(uid_for_response, &raw_bytes)
-        } else {
-            imap_session::parse_mail_content(uid_for_response, &raw_bytes)
-        };
+        let is_drafts_mailbox = crate::offline_routes::is_drafts_mailbox_name(&q.mailbox);
+        let mut content = parse_opened_mail(uid_for_response, &raw_bytes, is_drafts_mailbox);
         let local_html = if is_drafts_mailbox {
             content.html_body.clone()
         } else {
@@ -933,6 +933,22 @@ pub async fn disconnect_imap(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn opening_remote_draft_restores_schedule_and_receipts() {
+        let raw = b"Subject: Draft\r\nX-Guvercin-Scheduled-Send: 2030-01-02T03:04:05Z\r\nX-Guvercin-Read-Receipt: yes\r\nX-Guvercin-Delivery-Receipt: yes\r\n\r\nBody";
+        let options = parse_opened_mail("42".into(), raw, true)
+            .draft_send_options
+            .unwrap();
+        assert_eq!(
+            options.scheduled_send_at.as_deref(),
+            Some("2030-01-02T03:04:05Z")
+        );
+        assert!(options.request_read_receipt && options.request_delivery_receipt);
+        assert!(parse_opened_mail("42".into(), raw, false)
+            .draft_send_options
+            .is_none());
+    }
 
     #[test]
     fn parse_reply_seed_from_raw_includes_reply_to() {

@@ -38,7 +38,6 @@ pub mod reminders;
 
 /// Calendar routes owned by this module. Merge into the `Arc<AppState>` router
 /// with `.merge(calendar_routes::router())`.
-#[allow(dead_code)] // mounted from lib.rs at integration time
 pub(crate) fn router() -> axum::Router<Arc<AppState>> {
     reminders::routes()
 }

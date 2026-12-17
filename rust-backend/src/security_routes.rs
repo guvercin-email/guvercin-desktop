@@ -139,7 +139,6 @@ pub async fn put_security_settings(
     }
 }
 
-#[allow(dead_code)]
 pub fn routes() -> Router<Arc<AppState>> {
     Router::new()
         .route(
@@ -149,7 +148,6 @@ pub fn routes() -> Router<Arc<AppState>> {
         .route("/api/security/diagnostics", get(get_diagnostics))
 }
 
-#[allow(dead_code)]
 pub async fn get_diagnostics(
     State(state): State<Arc<AppState>>,
 ) -> Result<impl IntoResponse, AppError> {

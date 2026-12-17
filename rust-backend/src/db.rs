@@ -1502,6 +1502,8 @@ pub(crate) async fn init_user_db(pool: &SqlitePool) -> Result<(), sqlx::Error> {
     .execute(pool)
     .await?;
 
+    crate::list_routes::create_list_index(pool).await?;
+
     let mut search_tx = pool.begin_with("BEGIN IMMEDIATE").await?;
     let rebuild_search: bool = sqlx::query_scalar(
         "SELECT NOT EXISTS (SELECT 1 FROM sqlite_master WHERE name = 'local_mail_fts')
