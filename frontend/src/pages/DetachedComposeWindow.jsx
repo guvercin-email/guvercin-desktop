@@ -1,4 +1,5 @@
 import { confirmDialog } from '../utils/dialog.js'
+import { notify } from '../utils/notify.js'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { apiFetch } from '../utils/api'
@@ -345,7 +346,7 @@ export default function DetachedComposeWindow({ initialLabel = '' } = {}) {
             return true
         } catch (error) {
             console.error('Failed to queue send action:', error)
-            window.alert(t('Failed to send email: {{detail}}', { detail: error?.message || t('Unknown error') }))
+            notify.error(t('Failed to send email: {{detail}}', { detail: error?.message || t('Unknown error') }))
             return false
         } finally {
             sendInFlightRef.current = false
@@ -381,7 +382,7 @@ export default function DetachedComposeWindow({ initialLabel = '' } = {}) {
         if (dataRef.current?.linkedEditor) return false
         if (sendTimeoutRef.current || sendInFlightRef.current || sentRef.current) return false
         if (!accountId) {
-            window.alert(t('No account is selected for this message. Open guvercin and sign in, then try again.'))
+            notify.warning(t('No account is selected for this message. Open guvercin and sign in, then try again.'))
             return false
         }
         try {
@@ -390,7 +391,7 @@ export default function DetachedComposeWindow({ initialLabel = '' } = {}) {
             if (!hasBulkReplyTargets) {
                 const recipientCount = (normalized.toRecipients || []).length + (normalized.ccRecipients || []).length + (normalized.bccRecipients || []).length
                 if (recipientCount === 0) {
-                    window.alert(t('Please add at least one recipient.'))
+                    notify.warning(t('Please add at least one recipient.'))
                     return false
                 }
             }
@@ -416,7 +417,7 @@ export default function DetachedComposeWindow({ initialLabel = '' } = {}) {
             return true
         } catch (error) {
             console.error('Failed to schedule send:', error)
-            window.alert(error?.message || t('Failed to schedule send.'))
+            notify.error(error?.message || t('Failed to schedule send.'))
             return false
         }
     }, [t, accountId, clearPendingSend, data?.accountId, handleSendNow])
@@ -466,7 +467,7 @@ export default function DetachedComposeWindow({ initialLabel = '' } = {}) {
             }
         } catch (error) {
             console.error('Failed to finish compose exit action:', error)
-            window.alert(error?.message || t('Failed to complete compose action.'))
+            notify.error(error?.message || t('Failed to complete compose action.'))
         } finally {
             setActionBusy(false)
         }

@@ -31,6 +31,7 @@ import { CollapsedTab, buildAdvancedSearchPayload, EMPTY_OBJECT, LABEL_NAMESPACE
 import { buildExportBaseName, buildFallbackEmlContent, buildMailHtmlDocument, buildMailPlainText, buildSimplePdfBytes, buildVisualPdfBytesFromHtml, htmlToPlainText, printMailHtml, saveBlobWithPicker } from '../../utils/mailExport.js'
 import { uiLocale } from '../../utils/uiLocale.js'
 import { confirmDialog, promptDialog } from '../../utils/dialog.js'
+import { notify } from '../../utils/notify.js'
 import MailAuthBanner from '../../components/MailAuthBanner.jsx'
 import ListUnsubscribeBanner from '../../components/ListUnsubscribeBanner.jsx'
 import SenderScreenerBanner from '../../components/SenderScreenerBanner.jsx'
@@ -244,7 +245,7 @@ export function MailSection({
         }
         const until = new Date(snoozeDraft.date).getTime()
         if (!(until > Date.now())) {
-            window.alert(t('Choose a future snooze time.'))
+            notify.warning(t('Choose a future snooze time.'))
             return
         }
         if (!saveSnoozes([...activeSnoozes.filter((entry) => entry.key !== snoozeDraft.key),
@@ -291,7 +292,7 @@ export function MailSection({
             localStorage.setItem(spamStorageKey, JSON.stringify(next))
             setSpamFeedback({ key: spamStorageKey, examples: next })
         } catch {
-            window.alert(t('Could not save spam feedback.'))
+            notify.error(t('Could not save spam feedback.'))
         }
     }
 
@@ -839,7 +840,7 @@ export function MailSection({
             // payload; otherwise the draft stays where it is.
             const received = await ackListener.waitFor(windowLabel)
             if (!received) {
-                window.alert(t('The compose window did not open. Your draft was kept here.'))
+                notify.error(t('The compose window did not open. Your draft was kept here.'))
                 return false
             }
             if (sessionOrDraft?.id && inlineComposeSession?.id === sessionOrDraft.id) {
@@ -1013,7 +1014,7 @@ export function MailSection({
         if (isDraftMailbox) {
             const content = await loadMailContentForDraft(mail)
             if (!content) {
-                window.alert(t('Could not load the saved draft.'))
+                notify.error(t('Could not load the saved draft.'))
                 return
             }
             openInlineCompose({
@@ -1030,11 +1031,11 @@ export function MailSection({
         try {
             payload = parseComposeBody(draft, accountEmail)
         } catch (error) {
-            window.alert(error?.message || t('One or more recipient addresses are invalid.'))
+            notify.warning(error?.message || t('One or more recipient addresses are invalid.'))
             return false
         }
         if (payload.to.length + payload.cc.length + payload.bcc.length === 0) {
-            window.alert(t('Please add at least one recipient.'))
+            notify.warning(t('Please add at least one recipient.'))
             return false
         }
         const undoSeconds = draft.scheduledSendAt ? 0 : getComposeSettings(accountId).undoSendSeconds
@@ -1053,7 +1054,7 @@ export function MailSection({
                     try { localStorage.removeItem(`compose_recovery_${accountId || 'default'}_${target?.type === 'inline' ? 'inline' : 'tab'}`) } catch { /* ignore */ }
                     await onCommitted?.()
                 } catch (error) {
-                    window.alert(error?.message || t('Failed to send email.'))
+                    notify.error(error?.message || t('Failed to send email.'))
                     restoreComposeTarget(target, draft)
                 }
             })()
@@ -1165,7 +1166,7 @@ export function MailSection({
             }
         } catch (error) {
             console.error('Failed to finish compose exit action:', error)
-            window.alert(error?.message || t('Failed to complete compose action.'))
+            notify.error(error?.message || t('Failed to complete compose action.'))
         } finally {
             setComposeActionBusy(false)
         }
@@ -1357,7 +1358,7 @@ export function MailSection({
         } catch (error) {
             if (error?.name !== 'AbortError') {
                 console.error(`File action "${actionKey}" failed:`, error)
-                window.alert(error?.message || t('The file action failed.'))
+                notify.error(error?.message || t('The file action failed.'))
             }
         } finally {
             setFileActionLoading('')
@@ -1443,12 +1444,12 @@ export function MailSection({
             triggerBrowserDownload(fileName, mimeType, bytes)
         } catch (error) {
             console.error('Failed to download base64 attachment:', error)
-            window.alert(t('Failed to download attachment.'))
+            notify.error(t('Failed to download attachment.'))
         }
     }, [t, triggerBrowserDownload])
 
     const alertAttachmentDownloadFailed = useCallback(() => {
-        window.alert(t('Failed to download attachment.'))
+        notify.error(t('Failed to download attachment.'))
     }, [t])
 
     const handleOpenImportPicker = useCallback(() => {
@@ -1467,7 +1468,7 @@ export function MailSection({
         const nameLower = `${file.name || ''}`.toLowerCase()
         const kind = nameLower.endsWith('.eml') ? 'eml' : (nameLower.endsWith('.msg') ? 'msg' : '')
         if (!kind) {
-            window.alert(t('Please select a .eml or .msg file.'))
+            notify.warning(t('Please select a .eml or .msg file.'))
             return
         }
 
@@ -1499,7 +1500,7 @@ export function MailSection({
             console.error('Import preview failed:', error)
             const msg = error?.message || t('Import failed.')
             setImportError(msg)
-            window.alert(msg)
+            notify.error(msg)
         } finally {
             setImportLoading(false)
         }
@@ -1539,7 +1540,7 @@ export function MailSection({
         const labelKey = name.trim().replace(/^\/+|\/+$/g, '')
         if (!labelKey) return null
         if (!isValidImapLabelKeyword(labelKey)) {
-            window.alert(t('Label name contains characters not supported by IMAP keywords.'))
+            notify.warning(t('Label name contains characters not supported by IMAP keywords.'))
             return null
         }
         return labelKey
@@ -1549,7 +1550,7 @@ export function MailSection({
         const labelKey = (relativeName || '').trim().replace(/^\/+|\/+$/g, '')
         if (!labelKey) return null
         if (!isValidImapLabelKeyword(labelKey)) {
-            window.alert(t('Label name contains characters not supported by IMAP keywords.'))
+            notify.warning(t('Label name contains characters not supported by IMAP keywords.'))
             return null
         }
 
@@ -1573,7 +1574,7 @@ export function MailSection({
         if (prune) {
             setSelectedMailIds((prev) => new Set([...prev].filter((key) => !successful.has(key))))
         }
-        if (failed.length > 0) window.alert(t('Could not queue {{count}} message actions.', { count: failed.length }))
+        if (failed.length > 0) notify.error(t('Could not queue {{count}} message actions.', { count: failed.length }))
         return failed.length === 0
     }, [listMode, queueAction, selectedFolder, setMails, setSelectedMail, setTabs, t])
 
@@ -1945,7 +1946,7 @@ export function MailSection({
         if (isDraftMailbox) {
             const content = existingContent || await loadMailContentForDraft(mail)
             if (!content) {
-                window.alert(t('Could not load the saved draft.'))
+                notify.error(t('Could not load the saved draft.'))
                 return
             }
             openComposeInTab({
@@ -2050,7 +2051,7 @@ export function MailSection({
                 }
             } catch (error) {
                 console.error('Failed to open associated mail file:', error)
-                window.alert(t('Failed to open the mail file.'))
+                notify.error(t('Failed to open the mail file.'))
             }
         })
         return unsubscribe
@@ -2530,7 +2531,7 @@ export function MailSection({
             localStorage.setItem(mailboxDisplayKey, JSON.stringify(value))
             setMailboxDisplay({ key: mailboxDisplayKey, value })
         } catch {
-            window.alert(t('Could not save mailbox preferences.'))
+            notify.error(t('Could not save mailbox preferences.'))
         }
     }
     const folderIsInside = (path, parent) => path === parent || path.startsWith(`${parent}/`)
@@ -2797,7 +2798,7 @@ export function MailSection({
         else if (actionType === 'Archive') targetFolder = resolveFolderDestination('Archive')
         else if (actionType === 'Folder') {
             if (!blockSenderSelectedFolder) {
-                alert('Please select a folder')
+                notify.warning('Please select a folder')
                 return
             }
             targetFolder = blockSenderSelectedFolder
@@ -2836,7 +2837,7 @@ export function MailSection({
             setBlockSenderModal(null)
         } catch (error) {
             console.error('Failed to block sender:', error)
-            alert('Failed to block sender')
+            notify.error('Failed to block sender')
         }
     }
 
@@ -3076,7 +3077,7 @@ export function MailSection({
     quickReplyRef.current = () => {
         const target = selectedMail || mails.find((mail) => !mail.seen && (mail.mailbox || selectedFolder).toUpperCase() === 'INBOX')
         if (target) void composeReplyDraft([target], 'reply')
-        else window.alert(t('Select a message to reply to.'))
+        else notify.info(t('Select a message to reply to.'))
     }
     useEffect(() => {
         if (!quickReplyRequested) return
