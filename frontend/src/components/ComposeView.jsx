@@ -1095,6 +1095,10 @@ export default function ComposeView({ draft, onDraftChange, onSend, onDiscard, a
                            preview behaves like the rest of the app on every
                            platform instead of showing the webview's own menu. */
                         sandbox="allow-same-origin"
+                        /* The preview document carries a strict CSP (local,
+                           data: and blob: images only) and no-referrer meta;
+                           mirror the referrer policy on the frame itself. */
+                        referrerPolicy="no-referrer"
                         srcDoc={previewDocument}
                     />
                 ) : (

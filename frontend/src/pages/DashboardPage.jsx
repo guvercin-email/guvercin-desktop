@@ -7,7 +7,7 @@ import { useOfflineSync } from '../context/OfflineSyncContext.jsx'
 import { currentPlatform, dismissNotificationForMail, notifyMailSync, notifyNewMail, setUnreadBadge, subscribeNotificationOpen } from '../utils/notifications.js'
 import { getGeneralSettings } from '../utils/generalSettings.js'
 import { getNotificationSettings, isWithinQuietHours, shouldNotifyForMail } from '../utils/notificationSettings.js'
-import { buildDraftSavePayload, closeLinkedDraftEditors, normalizeComposeDraft } from '../utils/compose.js'
+import { buildDraftSavePayload, closeLinkedDraftEditors, normalizeComposeDraft, rememberDraftMessageContext } from '../utils/compose.js'
 import { getUIPreferences } from '../utils/uiPreferences.js'
 import { copyTextToClipboard, getLinkClickBehavior, getUrlDomain, installIframeLinkInterceptor, openExternalUrl, sanitizeMailHtml, setDomainLinkBehavior, setLinkClickBehavior } from '../utils/externalLinks.js'
 import { dedupeMailboxes, mailKey, mailQuery, mailboxIdentity, queueMailActions, sameMail } from '../utils/mailIdentity.js'
@@ -1639,6 +1639,14 @@ const DashboardPage = () => {
     const saveComposeDraft = useCallback(async (composed) => {
         const payload = buildDraftSavePayload(composed, email || accountEmailLabel)
         const response = await queueAction('save_draft', payload.draft_id, payload, composed.draftMailbox || 'Drafts', composed.draftUidValidity)
+        if (response?.draft_id) {
+            rememberDraftMessageContext({
+                accountId,
+                draftId: response.draft_id,
+                previousDraftId: payload.draft_id,
+                draft: composed,
+            })
+        }
         await loadFolders()
         if (mailboxRoles[selectedFolder] === 'drafts' || folderInfo(selectedFolder || '').label === 'Drafts') {
             await loadMailsFromCache(selectedFolder || 'Drafts', 1, perPage)
@@ -1648,7 +1656,7 @@ const DashboardPage = () => {
             draftMailbox: response.draft_mailbox,
             draftUidValidity: response.draft_uid_validity,
         } : null
-    }, [accountEmailLabel, email, loadFolders, loadMailsFromCache, mailboxRoles, perPage, queueAction, selectedFolder])
+    }, [accountEmailLabel, accountId, email, loadFolders, loadMailsFromCache, mailboxRoles, perPage, queueAction, selectedFolder])
 
     const openUnifiedMessage = async (mail) => {
         try {

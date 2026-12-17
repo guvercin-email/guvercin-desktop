@@ -2,6 +2,7 @@ use std::collections::HashMap;
 use std::fs;
 use std::io::{Read, Write};
 use std::path::{Component, Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
 
 use serde::{Deserialize, Serialize};
@@ -652,12 +653,15 @@ async fn open_attachment_compose(
 
     let compose_data = serde_json::json!({ "attachments": attachments });
 
+    // Every file-manager attach gets its own window: reusing a fixed label would
+    // focus an already open compose window and silently drop these files.
     let compose_result = open_compose_window(
         handle.clone(),
-        "compose-with-attachment".to_string(),
+        unique_compose_label("compose-attach"),
         compose_data.to_string(),
     )
-    .await;
+    .await
+    .map(|_| ());
 
     // The "Send with guvercin" flow is initiated from the file manager, not the
     // app, so the user wants just the compose window — hide the main window (only
@@ -672,23 +676,54 @@ async fn open_attachment_compose(
     compose_result
 }
 
+static COMPOSE_WINDOW_SEQ: AtomicU64 = AtomicU64::new(0);
+
+/// A window label no other compose window has used in this process.
+fn unique_compose_label(base: &str) -> String {
+    let millis = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis())
+        .unwrap_or(0);
+    let seq = COMPOSE_WINDOW_SEQ.fetch_add(1, Ordering::Relaxed);
+    let base = if base.trim().is_empty() {
+        "compose"
+    } else {
+        base
+    };
+    format!("{base}-{millis}-{seq}")
+}
+
+/// Opens a detached compose window and returns the label it was opened under.
+///
+/// Each call opens a new window with its own payload. When the requested label
+/// is already taken (a stale counter after a reload, a repeated request), a
+/// fresh label is used instead of focusing the existing window — focusing it
+/// would drop the new draft payload while the caller believes it was opened.
+/// Callers wait for the window's payload-receipt event on the returned label
+/// before discarding their own copy of the draft.
 #[tauri::command]
 async fn open_compose_window(
     handle: tauri::AppHandle,
     label: String,
     compose_data_json: String,
-) -> Result<(), String> {
-    let label = if label.trim().is_empty() {
-        "compose".to_string()
+) -> Result<String, String> {
+    let mut label = if label.trim().is_empty() {
+        unique_compose_label("compose")
     } else {
         label
     };
 
-    if let Some(window) = handle.get_webview_window(&label) {
-        log::info!("win[{label}]: compose window already open, showing and focusing it");
-        window.show().map_err(|e| e.to_string())?;
-        let _ = window.set_focus();
-        return Ok(());
+    if handle.get_webview_window(&label).is_some()
+        || handle
+            .state::<ComposeWindowStore>()
+            .0
+            .lock()
+            .unwrap()
+            .contains_key(&label)
+    {
+        let fresh = unique_compose_label(&label);
+        log::info!("win[{label}]: label already in use, opening the new draft as win[{fresh}]");
+        label = fresh;
     }
 
     log::info!("win[{label}]: opening compose window");
@@ -734,9 +769,17 @@ async fn open_compose_window(
             target_os = "openbsd"
         )))]
         let _ = window;
+    })
+    .inspect_err(|_| {
+        handle
+            .state::<ComposeWindowStore>()
+            .0
+            .lock()
+            .unwrap()
+            .remove(&label);
     })?;
 
-    Ok(())
+    Ok(label)
 }
 
 #[tauri::command]
@@ -752,6 +795,12 @@ fn close_compose_window(handle: tauri::AppHandle, label: String) -> Result<(), S
     } else {
         label
     };
+    handle
+        .state::<ComposeWindowStore>()
+        .0
+        .lock()
+        .unwrap()
+        .remove(&label);
     match handle.get_webview_window(&label) {
         Some(window) => {
             log::info!("win[{label}]: closing compose window");

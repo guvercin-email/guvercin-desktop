@@ -156,6 +156,12 @@ export function normalizeComposeDraft(draft = {}) {
       uid: normalizeUid(draft.replyContext.uid),
       ...normalizedValidity(draft.replyContext.uidValidity),
       mailbox: typeof draft.replyContext.mailbox === 'string' ? draft.replyContext.mailbox.trim() : '',
+      ...(typeof draft.replyContext.messageId === 'string' && draft.replyContext.messageId.trim()
+        ? { messageId: draft.replyContext.messageId.trim() }
+        : {}),
+      ...(typeof draft.replyContext.references === 'string' && draft.replyContext.references.trim()
+        ? { references: draft.replyContext.references.trim() }
+        : {}),
     }
     : null
 
@@ -304,6 +310,10 @@ export function buildDraftSavePayload(draft = {}, fromAddress = '') {
         content_id: attachment.contentId || null,
       })),
     draft_id: normalized.draftId || null,
+    // Reply/forward context rides along with the save request; the server's
+    // draft format does not carry it, so it is also kept locally per draft id
+    // (see rememberDraftMessageContext) and restored when the draft reopens.
+    ...(extractDraftMessageContext(normalized) ? { message_context: extractDraftMessageContext(normalized) } : {}),
     draft_send_options: {
       scheduled_send_at: normalized.scheduledSendAt || null,
       request_read_receipt: normalized.requestReadReceipt,
@@ -390,4 +400,194 @@ export function closeLinkedDraftEditors(accountId, syncId) {
   const channel = new BroadcastChannel(`guvercin-compose-${accountId}`)
   channel.postMessage({ type: 'close', syncId })
   channel.close()
+}
+
+// ---------------------------------------------------------------------------
+// Reply/forward context of saved drafts.
+//
+// A saved draft is an RFC 822 message in the Drafts mailbox; the server builds
+// it from the visible fields only, so reopening a reply loses In-Reply-To /
+// References and the answered-flag target, and a forward loses the original
+// message it forwards (its body and attachments are attached at send time from
+// the source uid). The context is stored locally keyed by the saved draft id
+// and merged back when the draft is opened again.
+// ---------------------------------------------------------------------------
+
+const DRAFT_CONTEXT_PREFIX = 'compose_draft_context_'
+const DRAFT_CONTEXT_MAX_ENTRIES = 300
+const DRAFT_CONTEXT_MAX_AGE_MS = 180 * 86400000
+
+export function extractDraftMessageContext(draft = {}) {
+  const normalized = normalizeComposeDraft(draft)
+  const context = {}
+  if (normalized.replyContext) context.replyContext = normalized.replyContext
+  if (normalized.extraHeaders.length > 0) context.extraHeaders = normalized.extraHeaders
+  if (normalized.forwardTargets.length > 0) {
+    context.forwardTargets = normalized.forwardTargets
+    context.forwardOptions = normalized.forwardOptions
+  }
+  if (normalized.bulkReplyTargets.length > 0) {
+    context.bulkReplyTargets = normalized.bulkReplyTargets
+    context.bulkReplyOptions = normalized.bulkReplyOptions
+  }
+  if (Object.keys(context).length === 0) return null
+  const kind = normalized.forwardTargets.length > 0
+    ? 'forward'
+    : (normalized.source === 'reply' || normalized.source === 'forward' ? normalized.source : 'reply')
+  return { kind, ...context }
+}
+
+export function applyDraftMessageContext(draft = {}, context = null) {
+  if (!context || typeof context !== 'object') return normalizeComposeDraft(draft)
+  const base = draft && typeof draft === 'object' ? draft : {}
+  return normalizeComposeDraft({
+    ...base,
+    replyContext: base.replyContext || context.replyContext || null,
+    extraHeaders: Array.isArray(base.extraHeaders) && base.extraHeaders.length > 0
+      ? base.extraHeaders
+      : context.extraHeaders,
+    forwardTargets: Array.isArray(base.forwardTargets) && base.forwardTargets.length > 0
+      ? base.forwardTargets
+      : context.forwardTargets,
+    forwardOptions: base.forwardOptions || context.forwardOptions,
+    bulkReplyTargets: Array.isArray(base.bulkReplyTargets) && base.bulkReplyTargets.length > 0
+      ? base.bulkReplyTargets
+      : context.bulkReplyTargets,
+    bulkReplyOptions: base.bulkReplyOptions || context.bulkReplyOptions,
+  })
+}
+
+function getDefaultStorage() {
+  try {
+    return typeof localStorage !== 'undefined' ? localStorage : null
+  } catch {
+    return null
+  }
+}
+
+function readDraftContextMap(storage, accountId) {
+  if (!storage || accountId === null || accountId === undefined || accountId === '') return null
+  try {
+    const parsed = JSON.parse(storage.getItem(`${DRAFT_CONTEXT_PREFIX}${accountId}`) || '{}')
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {}
+  } catch {
+    return {}
+  }
+}
+
+function writeDraftContextMap(storage, accountId, map, now) {
+  const entries = Object.entries(map)
+    .filter(([, entry]) => entry?.context && now - Number(entry.savedAt || 0) < DRAFT_CONTEXT_MAX_AGE_MS)
+    .sort((a, b) => Number(b[1].savedAt || 0) - Number(a[1].savedAt || 0))
+    .slice(0, DRAFT_CONTEXT_MAX_ENTRIES)
+  const key = `${DRAFT_CONTEXT_PREFIX}${accountId}`
+  if (entries.length === 0) storage.removeItem(key)
+  else storage.setItem(key, JSON.stringify(Object.fromEntries(entries)))
+}
+
+// Record the reply/forward context for a draft the server just saved under
+// `draftId`. A re-save gets a new id, so the entry of `previousDraftId` moves.
+export function rememberDraftMessageContext({
+  accountId,
+  draftId,
+  previousDraftId = null,
+  draft,
+  storage = getDefaultStorage(),
+  now = Date.now(),
+} = {}) {
+  const map = readDraftContextMap(storage, accountId)
+  const id = `${draftId || ''}`.trim()
+  if (!map || !id) return false
+  const context = extractDraftMessageContext(draft)
+  const previous = `${previousDraftId || ''}`.trim()
+  if (previous && previous !== id) delete map[previous]
+  if (context) map[id] = { savedAt: now, context }
+  else delete map[id]
+  try {
+    writeDraftContextMap(storage, accountId, map, now)
+    return true
+  } catch {
+    return false
+  }
+}
+
+export function recallDraftMessageContext({ accountId, draftId, storage = getDefaultStorage() } = {}) {
+  const map = readDraftContextMap(storage, accountId)
+  const id = `${draftId || ''}`.trim()
+  if (!map || !id) return null
+  const entry = map[id]
+  return entry?.context && typeof entry.context === 'object' ? entry.context : null
+}
+
+// ---------------------------------------------------------------------------
+// Detached compose windows: bind the sending account once, when the window
+// receives its payload. Later renders must never fall back to whatever account
+// the main window happens to have active at that moment.
+// ---------------------------------------------------------------------------
+
+export function bindDetachedComposeAccount(composeData, savedAccount = {}) {
+  const data = composeData && typeof composeData === 'object' ? composeData : {}
+  const hasId = data.accountId !== null && data.accountId !== undefined && `${data.accountId}` !== ''
+  const accountId = hasId
+    ? data.accountId
+    : (savedAccount?.id !== null && savedAccount?.id !== undefined && `${savedAccount.id}` !== '' ? savedAccount.id : null)
+  const accountEmail = `${data.accountEmail || ''}`.trim()
+    || (hasId ? '' : `${savedAccount?.email || ''}`.trim())
+  return {
+    ...data,
+    accountId,
+    accountEmail,
+    accountBound: accountId !== null,
+  }
+}
+
+export function detachedComposeRecoveryKey(accountId) {
+  return `compose_recovery_${accountId ?? 'default'}_detached`
+}
+
+// Emitted by a detached compose window once it has loaded and applied its
+// draft payload. The opener only lets go of its own copy of the draft after it.
+export const COMPOSE_WINDOW_ACK_EVENT = 'compose-window:payload-received'
+
+export function createComposeWindowLabel(random = () => (
+  typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+    ? crypto.randomUUID()
+    : `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`
+)) {
+  return `compose-${random()}`
+}
+
+// Starts listening for payload-receipt acks *before* the window is opened, so
+// a fast window cannot ack before anyone listens. `waitFor(label)` resolves
+// true once the window with that label confirmed, or false after the timeout.
+export async function listenForComposeWindowAck(listen, { timeoutMs = 15000 } = {}) {
+  const received = new Set()
+  const waiters = new Map()
+  const unlisten = await listen(COMPOSE_WINDOW_ACK_EVENT, (event) => {
+    const label = typeof event?.payload?.label === 'string' ? event.payload.label : ''
+    if (!label) return
+    received.add(label)
+    const resolve = waiters.get(label)
+    if (resolve) resolve(true)
+  })
+  const stop = () => {
+    if (typeof unlisten === 'function') unlisten()
+  }
+  return {
+    waitFor(label) {
+      if (received.has(label)) return Promise.resolve(true)
+      return new Promise((resolve) => {
+        const timer = setTimeout(() => {
+          waiters.delete(label)
+          resolve(false)
+        }, timeoutMs)
+        waiters.set(label, (value) => {
+          clearTimeout(timer)
+          waiters.delete(label)
+          resolve(value)
+        })
+      })
+    },
+    stop,
+  }
 }
