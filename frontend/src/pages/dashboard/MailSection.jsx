@@ -8,7 +8,7 @@ import { MAX_SPAM_EXAMPLES, buildSpamModel, isLikelySpam, spamFeatures } from '.
 import { apiFetch } from '../../utils/api'
 import { intersectVisibleSelection } from '../../utils/mailSafety.js'
 import { buildThreads } from '../../utils/threading.js'
-import { getComposeTitle, isComposeDraftDirty, isComposeDraftModified, normalizeComposeDraft, parseComposeBody, parseComposeRecipients } from '../../utils/compose.js'
+import { applyDraftMessageContext, createComposeWindowLabel, getComposeTitle, listenForComposeWindowAck, isComposeDraftDirty, isComposeDraftModified, normalizeComposeDraft, parseComposeBody, parseComposeRecipients, recallDraftMessageContext } from '../../utils/compose.js'
 import { invoke } from '@tauri-apps/api/core'
 import { requestNewCompose, subscribeMailto } from '../../utils/mailtoInbox.js'
 import { autoCcRecipients, buildNewMailFields, buildReplyPlainBody, getComposeSettings } from '../../utils/composeSettings.js'
@@ -641,7 +641,7 @@ export function MailSection({
         return null
     }, [accountId, canUseRemoteMail, selectedFolder])
 
-    const hydrateComposeDraftFromSavedMail = useCallback((mail, content) => createEmptyComposeDraft({
+    const hydrateComposeDraftFromSavedMail = useCallback((mail, content) => createEmptyComposeDraft(applyDraftMessageContext({
         draftId: content?.id || mail?.id,
         draftMailbox: mail?.mailbox || selectedFolder,
         draftUidValidity: mail?.uid_validity,
@@ -672,7 +672,8 @@ export function MailSection({
             : [],
         showCc: !!(content?.cc || '').trim(),
         showBcc: !!(content?.bcc || '').trim(),
-    }), [accountEmail, createEmptyComposeDraft, selectedFolder])
+    // Reply/forward context the server-side draft format cannot carry.
+    }, recallDraftMessageContext({ accountId, draftId: content?.id || mail?.id }))), [accountEmail, accountId, createEmptyComposeDraft, selectedFolder])
 
     const closeComposeTab = useCallback((tabId) => {
         setTabs((prev) => prev.filter((tab) => tab.id !== tabId))
@@ -785,9 +786,14 @@ export function MailSection({
 
     const openComposeWindow = useCallback(async (sessionOrDraft, fallbackSource = 'new', linkedEditor = false) => {
         if (!accountId) return false
+        let ackListener = null
+        let requestedLabel = ''
         try {
             nextComposeWindowId.current += 1
-            const label = `compose-${nextComposeWindowId.current}`
+            // Unique per window: a counter restarts with the page, and a reused
+            // label made Rust focus the old window and drop this draft.
+            const label = createComposeWindowLabel()
+            requestedLabel = label
             const source = sessionOrDraft?.source || fallbackSource
             const normalizedDraft = createEmptyComposeDraft(sessionOrDraft?.draft || sessionOrDraft)
             const syncId = linkedEditor ? normalizedDraft.syncId || crypto.randomUUID() : normalizedDraft.syncId
@@ -817,12 +823,22 @@ export function MailSection({
                 /* ignore storage quota error */
             }
 
-            await invoke('open_compose_window', {
+            const { listen } = await import('@tauri-apps/api/event')
+            ackListener = await listenForComposeWindowAck(listen)
+            const openedLabel = await invoke('open_compose_window', {
                 label,
                 composeDataJson,
             })
+            const windowLabel = typeof openedLabel === 'string' && openedLabel ? openedLabel : label
 
             if (linkedEditor) return true
+            // Only drop the source draft once the window confirms it holds the
+            // payload; otherwise the draft stays where it is.
+            const received = await ackListener.waitFor(windowLabel)
+            if (!received) {
+                window.alert(t('The compose window did not open. Your draft was kept here.'))
+                return false
+            }
             if (sessionOrDraft?.id && inlineComposeSession?.id === sessionOrDraft.id) {
                 setInlineComposeSession(null)
             } else if (sessionOrDraft?.id) {
@@ -838,8 +854,13 @@ export function MailSection({
         } catch (error) {
             console.error('Failed to open compose window:', error)
             return false
+        } finally {
+            ackListener?.stop()
+            if (requestedLabel) {
+                try { localStorage.removeItem(`compose_data_${requestedLabel}`) } catch { /* ignore */ }
+            }
         }
-    }, [accountEmail, accountId, closeComposeTab, createEmptyComposeDraft, inlineComposeSession, setInlineComposeSession, setMailContent, setSelectedMail, tabs, updateComposeTabDraft])
+    }, [accountEmail, accountId, closeComposeTab, createEmptyComposeDraft, inlineComposeSession, setInlineComposeSession, setMailContent, setSelectedMail, t, tabs, updateComposeTabDraft])
 
     const openInlineCompose = useCallback(async ({ source = 'new', draft = {} }, options = {}) => {
         const preserveExisting = options?.preserveExisting !== false
@@ -902,7 +923,9 @@ export function MailSection({
                 showCc: false,
                 showBcc: false,
             },
-        }, { preserveExisting: false })
+        // Keep any open inline draft: it moves to a compose tab instead of
+        // being replaced (and lost) by the imported message.
+        }, { preserveExisting: true })
     }, [accountEmail, openInlineCompose])
 
 
@@ -1947,17 +1970,52 @@ export function MailSection({
 
     const openImportedMailInTab = useCallback((mail, content) => {
         if (!mail || !content) return
+        // A mail file opened from the OS (or the import preview) must never
+        // discard the inline draft being written. An edited draft is written
+        // to recovery storage first and then moved, unchanged, into its own
+        // compose tab, so the latest edits survive and stay one click away.
+        const session = inlineComposeSession
+        const preservedDraftTabs = []
+        if (session) {
+            const hasMeaningfulChanges = session.baselineDraft
+                ? isComposeDraftModified(session.draft, session.baselineDraft)
+                : isComposeDraftDirty(session.draft)
+            if (hasMeaningfulChanges) {
+                if (accountId) {
+                    try {
+                        localStorage.setItem(
+                            `compose_recovery_${accountId}_inline`,
+                            JSON.stringify({ savedAt: Date.now(), draft: session.draft }),
+                        )
+                    } catch (error) {
+                        console.warn('Could not persist compose recovery copy:', error)
+                    }
+                }
+                nextTabId.current += 1
+                preservedDraftTabs.push({
+                    id: `tab-${nextTabId.current}`,
+                    kind: 'compose',
+                    source: session.source,
+                    baselineDraft: session.baselineDraft,
+                    draft: { ...session.draft, composeSurface: 'tab' },
+                })
+            }
+        }
         nextTabId.current += 1
         const tabId = `tab-${nextTabId.current}`
         const mailbox = mail?.mailbox || 'Imported'
-        setTabs((prev) => [...prev, { id: tabId, kind: 'mail', mail: { ...mail, mailbox }, mailbox }])
+        setTabs((prev) => [...prev, ...preservedDraftTabs, { id: tabId, kind: 'mail', mail: { ...mail, mailbox }, mailbox }])
         setTabContents((prev) => ({ ...prev, [tabId]: content }))
         setActiveTabId(tabId)
         setSelectedMail(null)
         setMailContent(null)
-        setInlineComposeSession(null)
+        if (session) setInlineComposeSession((current) => (current?.id === session.id ? null : current))
         setImportPreview(null)
-    }, [nextTabId, setActiveTabId, setInlineComposeSession, setMailContent, setSelectedMail, setTabContents, setTabs])
+    }, [accountId, inlineComposeSession, nextTabId, setActiveTabId, setInlineComposeSession, setMailContent, setSelectedMail, setTabContents, setTabs])
+    // The OS file-open subscription below reads the latest handler (and with it
+    // the latest inline draft) without resubscribing on every keystroke.
+    const openImportedMailInTabRef = useRef(openImportedMailInTab)
+    useEffect(() => { openImportedMailInTabRef.current = openImportedMailInTab }, [openImportedMailInTab])
 
     // Handle `.eml`/`.msg` files opened via OS file association. Reads the file
     // through the Rust `read_eml_file` command, runs it through the same import
@@ -1985,7 +2043,7 @@ export function MailSection({
                 }
                 const data = await res.json()
                 if (data?.mail && data?.content) {
-                    openImportedMailInTab(data.mail, data.content)
+                    openImportedMailInTabRef.current(data.mail, data.content)
                 }
             } catch (error) {
                 console.error('Failed to open associated mail file:', error)
@@ -1993,7 +2051,7 @@ export function MailSection({
             }
         })
         return unsubscribe
-    }, [accountId, openImportedMailInTab, t])
+    }, [accountId, t])
 
     const handleOpenActionMailInTab = async () => {
         if (!canOpenActionMail) return
@@ -2888,7 +2946,13 @@ export function MailSection({
             format: 'plain',
             htmlBody: '',
             extraHeaders: headers,
-            replyContext: { uid: mail.id, uidValidity: mail.uid_validity, mailbox: mail?.mailbox || selectedFolder || 'INBOX' },
+            replyContext: {
+                uid: mail.id,
+                uidValidity: mail.uid_validity,
+                mailbox: mail?.mailbox || selectedFolder || 'INBOX',
+                messageId: (seed?.message_id || '').trim(),
+                references: (seed?.references || '').trim(),
+            },
         }, 'reply')
     }
 

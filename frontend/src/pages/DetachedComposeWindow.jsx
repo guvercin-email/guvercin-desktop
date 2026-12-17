@@ -6,11 +6,15 @@ import ComposeMailContent from '../components/ComposeMailContent.jsx'
 import ComposeFormatTools from '../components/ComposeFormatTools.jsx'
 import { ComposeEditorProvider } from '../context/ComposeEditorContext.jsx'
 import {
+    COMPOSE_WINDOW_ACK_EVENT,
+    bindDetachedComposeAccount,
     buildDraftSavePayload,
+    detachedComposeRecoveryKey,
     isComposeDraftDirty,
     isComposeDraftModified,
     normalizeComposeDraft,
     closeLinkedDraftEditors,
+    rememberDraftMessageContext,
 } from '../utils/compose.js'
 import { queueComposeSend } from '../utils/composeSend.js'
 import { persistDraftRecovery } from '../utils/draftRecovery.js'
@@ -29,7 +33,9 @@ function safeParse(json) {
 // The context-menu ("Send with guvercin") attach flow opens this window with no
 // account context — the Rust side doesn't know which account is active. All
 // windows share the same origin, so the active account persisted in
-// localStorage by the main window is readable here.
+// localStorage by the main window is readable here. It is read exactly once,
+// when the payload loads, and bound to the draft (bindDetachedComposeAccount):
+// switching accounts in the main window later must not move this draft.
 function getSavedAccount() {
     let id = null
     let email = ''
@@ -74,7 +80,7 @@ export default function DetachedComposeWindow({ initialLabel = '' } = {}) {
     const draftRef = useRef(draft)
     const baselineDraftRef = useRef(baselineDraft)
     const sentRef = useRef(sent)
-    const recoveryKey = `compose_recovery_${data?.accountId || 'default'}_detached`
+    const recoveryKey = detachedComposeRecoveryKey(data?.accountId)
 
     useEffect(() => { dataRef.current = data }, [data])
     useEffect(() => { draftRef.current = draft }, [draft])
@@ -122,9 +128,9 @@ export default function DetachedComposeWindow({ initialLabel = '' } = {}) {
         }
     }, [])
 
-    const savedAccount = getSavedAccount()
-    const accountId = data?.accountId ?? savedAccount.id
-    const accountEmail = data?.accountEmail || savedAccount.email
+    // Bound at load time; never re-read from shared storage on re-render.
+    const accountId = data?.accountId ?? null
+    const accountEmail = data?.accountEmail || ''
 
     useEffect(() => {
         document.body.style.padding = '0'
@@ -163,10 +169,12 @@ export default function DetachedComposeWindow({ initialLabel = '' } = {}) {
         let active = true
         const load = async () => {
             let composeData = null
+            let fromPayload = false
             try {
                 const json = await invoke('get_compose_window_data', { label: windowLabel })
                 if (json) {
                     composeData = safeParse(json)
+                    fromPayload = Boolean(composeData)
                 }
             } catch {
                 /* IPC error fallback */
@@ -176,6 +184,7 @@ export default function DetachedComposeWindow({ initialLabel = '' } = {}) {
                 const stored = localStorage.getItem(`compose_data_${windowLabel}`)
                 if (stored) {
                     composeData = safeParse(stored)
+                    fromPayload = Boolean(composeData)
                 }
             }
 
@@ -192,7 +201,15 @@ export default function DetachedComposeWindow({ initialLabel = '' } = {}) {
             }
 
             if (active && composeData) {
-                setData(composeData)
+                setData(bindDetachedComposeAccount(composeData, getSavedAccount()))
+                if (fromPayload) {
+                    // Tell the opener the payload arrived, so it may let go of
+                    // its own copy of the draft.
+                    try {
+                        const { emit } = await import('@tauri-apps/api/event')
+                        await emit(COMPOSE_WINDOW_ACK_EVENT, { label: windowLabel })
+                    } catch { /* opener keeps its draft when no ack arrives */ }
+                }
             }
         }
         load()
@@ -233,7 +250,11 @@ export default function DetachedComposeWindow({ initialLabel = '' } = {}) {
         try {
             const stored = safeParse(localStorage.getItem(recoveryKey) || '')
             if (!stored?.draft || Date.now() - Number(stored.savedAt || 0) > 7 * 86400000) return
-            if (!isComposeDraftDirty(data.draft) && isComposeDraftDirty(stored.draft)) setDraft(normalizeComposeDraft(stored.draft))
+            // Files handed over by the file manager arrive as top-level
+            // attachments; such a window is never blank and must keep them.
+            const payloadHasContent = isComposeDraftDirty(data.draft)
+                || (Array.isArray(data.attachments) && data.attachments.length > 0)
+            if (!payloadHasContent && isComposeDraftDirty(stored.draft)) setDraft(normalizeComposeDraft(stored.draft))
         } catch { /* recovery is best effort */ }
     }, [data, recoveryKey, windowLabel])
 
@@ -265,7 +286,9 @@ export default function DetachedComposeWindow({ initialLabel = '' } = {}) {
     }, [windowLabel])
 
     const queueOfflineAction = useCallback(async (actionType, payload, targetUid = null, targetFolder = null, uidValidity) => {
-        if (!accountId) return null
+        if (!accountId) {
+            throw new Error(t('No account is selected for this message. Open guvercin and sign in, then try again.'))
+        }
         const response = await apiFetch(`/api/offline/${accountId}/actions`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -330,11 +353,21 @@ export default function DetachedComposeWindow({ initialLabel = '' } = {}) {
         }
     }, [accountId, accountEmail, closeWindow, queueOfflineAction, recoveryKey, t])
 
+    // Resolves only once the server confirmed the save (it answers with the
+    // saved draft id). Anything else throws, so callers keep the window open
+    // and the local recovery copy intact.
     const handleSaveDraft = useCallback(async (composed) => {
         const payload = buildDraftSavePayload(composed, accountEmail)
         const response = await queueOfflineAction('save_draft', payload, payload.draft_id, composed.draftMailbox || 'Drafts', composed.draftUidValidity)
-        return response?.draft_id || payload.draft_id || null
-    }, [accountEmail, queueOfflineAction])
+        const savedId = typeof response?.draft_id === 'string' || typeof response?.draft_id === 'number'
+            ? `${response.draft_id}`.trim()
+            : ''
+        if (!savedId) {
+            throw new Error(t('Failed to save draft.'))
+        }
+        rememberDraftMessageContext({ accountId, draftId: savedId, previousDraftId: payload.draft_id, draft: composed })
+        return savedId
+    }, [accountEmail, accountId, queueOfflineAction, t])
 
     const clearPendingSend = useCallback(() => {
         if (sendTimeoutRef.current) {
@@ -347,6 +380,10 @@ export default function DetachedComposeWindow({ initialLabel = '' } = {}) {
     const startDelayedSend = useCallback((composed) => {
         if (dataRef.current?.linkedEditor) return false
         if (sendTimeoutRef.current || sendInFlightRef.current || sentRef.current) return false
+        if (!accountId) {
+            window.alert(t('No account is selected for this message. Open guvercin and sign in, then try again.'))
+            return false
+        }
         try {
             const normalized = normalizeComposeDraft(composed)
             const hasBulkReplyTargets = Array.isArray(normalized?.bulkReplyTargets) && normalized.bulkReplyTargets.length > 0
@@ -382,7 +419,7 @@ export default function DetachedComposeWindow({ initialLabel = '' } = {}) {
             window.alert(error?.message || t('Failed to schedule send.'))
             return false
         }
-    }, [t, clearPendingSend, data?.accountId, handleSendNow])
+    }, [t, accountId, clearPendingSend, data?.accountId, handleSendNow])
 
     const handleSend = useCallback((composed) => {
         startDelayedSend(composed)

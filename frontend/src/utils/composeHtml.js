@@ -110,11 +110,36 @@ export function sanitizeComposeHtml(html, providedWindow) {
   })
 }
 
-export function buildComposePreviewDocument(html, providedWindow) {
+// Content-Security-Policy for the compose *preview* document only. The preview
+// renders untrusted HTML (pasted/quoted mail), so remote fetches — tracking
+// pixels, web fonts, CSS @import — are blocked unless the caller opts in to
+// remote images. The outgoing message HTML never carries this policy.
+export function buildComposePreviewCsp({ allowRemoteImages = false } = {}) {
+  const imgSources = ["'self'", 'data:', 'blob:', 'cid:']
+  if (allowRemoteImages) imgSources.push('https:', 'http:')
+  return [
+    "default-src 'none'",
+    `img-src ${imgSources.join(' ')}`,
+    "style-src 'unsafe-inline'",
+    'font-src data:',
+    'media-src data: blob:',
+    "script-src 'none'",
+    "object-src 'none'",
+    "frame-src 'none'",
+    "connect-src 'none'",
+    "base-uri 'none'",
+    "form-action 'none'",
+  ].join('; ')
+}
+
+export function buildComposePreviewDocument(html, providedWindow, options = {}) {
   const sanitized = sanitizeComposeHtml(html, providedWindow)
+  const csp = buildComposePreviewCsp(options)
   return `<!DOCTYPE html>
 <html>
 <head>
+  <meta http-equiv="Content-Security-Policy" content="${escapeHtml(csp)}">
+  <meta name="referrer" content="no-referrer">
   <meta charset="utf-8">
   <style>
     :root { color-scheme: light; }

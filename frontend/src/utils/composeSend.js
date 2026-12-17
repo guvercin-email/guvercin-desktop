@@ -146,6 +146,10 @@ export async function queueComposeSend({
 
   if (Array.isArray(normalized.extraHeaders) && normalized.extraHeaders.length > 0) {
     payload.headers = normalized.extraHeaders
+  } else if (normalized.replyContext?.messageId) {
+    // A reply reopened from a saved draft may only carry its reply context;
+    // rebuild the threading headers from it instead of sending unthreaded.
+    payload.headers = buildReplyHeaders(normalized.replyContext)
   }
   if (normalized.replyContext?.uid && normalized.replyContext?.mailbox) {
     payload.post_send = { mark_answered: { uid: normalized.replyContext.uid, mailbox: normalized.replyContext.mailbox } }

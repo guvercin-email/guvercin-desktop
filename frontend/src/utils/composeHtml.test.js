@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { JSDOM } from 'jsdom'
 import {
+  buildComposePreviewCsp,
   buildComposePreviewDocument,
   htmlToPlainText,
   sanitizeComposeHtml,
@@ -50,4 +51,37 @@ test('buildComposePreviewDocument wraps sanitized fragment in an html shell', ()
   assert.match(preview, /<!DOCTYPE html>/)
   assert.match(preview, /<p>Safe<\/p>/)
   assert.doesNotMatch(preview, /<script>/)
+})
+
+test('buildComposePreviewDocument injects a strict CSP and no-referrer meta first in <head>', () => {
+  const win = createWindow()
+  const preview = buildComposePreviewDocument('<p>Hi</p><img src="https://tracker.example/p.gif">', win)
+  const doc = new JSDOM(preview).window.document
+  const metas = Array.from(doc.head.querySelectorAll('meta'))
+  assert.equal(metas[0].getAttribute('http-equiv'), 'Content-Security-Policy')
+  const csp = metas[0].getAttribute('content')
+  assert.match(csp, /default-src 'none'/)
+  assert.match(csp, /img-src 'self' data: blob: cid:(;|$)/)
+  assert.doesNotMatch(csp, /https?:/)
+  assert.match(csp, /script-src 'none'/)
+  assert.match(csp, /connect-src 'none'/)
+  assert.match(csp, /base-uri 'none'/)
+  const referrer = doc.head.querySelector('meta[name="referrer"]')
+  assert.equal(referrer?.getAttribute('content'), 'no-referrer')
+})
+
+test('buildComposePreviewCsp only allows remote images when opted in', () => {
+  assert.doesNotMatch(buildComposePreviewCsp(), /https:/)
+  assert.match(buildComposePreviewCsp({ allowRemoteImages: true }), /img-src [^;]*https:/)
+  assert.doesNotMatch(buildComposePreviewCsp({ allowRemoteImages: true }), /style-src [^;]*https:/)
+})
+
+test('preview CSP is not part of the outgoing sanitized HTML', () => {
+  const win = createWindow()
+  const outgoing = sanitizeComposeHtml(
+    '<meta http-equiv="Content-Security-Policy" content="x"><p>Body</p><img src="https://example.com/a.png">',
+    win,
+  )
+  assert.doesNotMatch(outgoing, /Content-Security-Policy|referrer/i)
+  assert.match(outgoing, /src="https:\/\/example\.com\/a\.png"/)
 })
