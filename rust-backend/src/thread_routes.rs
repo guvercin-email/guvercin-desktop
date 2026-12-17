@@ -122,7 +122,7 @@ pub async fn thread_by_message_handler(
         .ok_or_else(|| AppError::BadRequest("uid is required".into()))?
         .to_string();
     let own_address = account_address(&state, account_id).await;
-    let pool = db::get_user_db_pool(&state._db, account_id).await?;
+    let pool = db::get_existing_user_db_pool(&state._db, account_id).await?;
     let thread = load_thread(&pool, &mailbox, &uid, own_address.as_deref()).await?;
     thread
         .map(Json)
@@ -607,7 +607,9 @@ impl Builder<'_> {
             if !linked.is_empty() && !linked.iter().any(|id| self.ids.contains(id)) {
                 let foreign = rows_mentioning(pool, &linked).await?;
                 if foreign.iter().any(|other| {
-                    other.row_id != row.row_id && !self.rows.contains_key(&other.row_id)
+                    other.row_id != row.row_id
+                        && !self.rows.contains_key(&other.row_id)
+                        && other.all_ids().iter().any(|id| linked.contains(id))
                 }) {
                     continue;
                 }
@@ -1251,6 +1253,23 @@ mod tests {
                 "team@x.org",
                 BASE + 3000,
             ),
+            // A substring match in a different message ID is not a reference.
+            (
+                "8",
+                "<unrelated-d1@x>",
+                "",
+                "Other topic",
+                "team@x.org",
+                BASE,
+            ),
+            (
+                "9",
+                "<f2@x>",
+                "<d1@x>",
+                "Weekly sync",
+                "team@x.org",
+                BASE + 4000,
+            ),
             // Empty subjects never use the fallback.
             ("6", "<e1@x>", "", "", "team@x.org", BASE + 4000),
             ("7", "<e2@x>", "", "Re:", "team@x.org", BASE + 5000),
@@ -1278,7 +1297,10 @@ mod tests {
             .await
             .unwrap()
             .unwrap();
-        assert_eq!(uids(&thread), vec![pair("INBOX", "1"), pair("INBOX", "2")]);
+        assert_eq!(
+            uids(&thread),
+            vec![pair("INBOX", "1"), pair("INBOX", "2"), pair("INBOX", "9")]
+        );
 
         let lunch = load_thread(&pool, "INBOX", "3", None)
             .await

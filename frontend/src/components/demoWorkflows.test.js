@@ -13,9 +13,11 @@ test('demo previews rules without changing mail and keeps workflow mutations in 
   installMockApi()
 
   async function api(path, method = 'GET', payload) {
+    const upload = payload instanceof Blob
     const response = await window.fetch(`${origin}/api/${path}`, {
       method,
-      body: payload === undefined ? undefined : JSON.stringify(payload),
+      headers: upload ? { 'Content-Type': 'application/octet-stream' } : undefined,
+      body: upload || payload === undefined ? payload : JSON.stringify(payload),
     })
     assert.ok(response.ok, `${method} ${path}: ${response.status}`)
     return response.status === 204 ? undefined : response.json()
@@ -53,4 +55,27 @@ test('demo previews rules without changing mail and keeps workflow mutations in 
   assert.equal((await api('waiting/1?status=waiting')).items.length, 1)
   await api(`waiting/1/${tracked.id}`, 'DELETE')
   assert.deepEqual((await api('waiting/1')).items, [])
+
+  await t.test('uploads EML and MBOX files and opens the imported mail', async () => {
+    const eml = new Blob(['From: Alice <alice@example.test>\r\nSubject: Imported EML\r\nMessage-ID: <import@demo>\r\n\r\nHello'])
+    assert.deepEqual(await api('offline/1/import/eml', 'POST', eml), {
+      imported: 1, skipped_duplicates: 0, failed: 0, mailbox: 'Imported', errors: [],
+    })
+    const { rows: [message] } = await api('v2/offline/1/messages?mailbox=Imported')
+    assert.equal(message.subject, 'Imported EML')
+    assert.equal((await api(`offline/1/local-content/${message.id}?mailbox=Imported`)).plain_body, 'Hello')
+    assert.ok((await api('offline/1/local-mailboxes')).mailboxes.includes('Imported'))
+
+    const archive = new Blob([
+      'From alice\n', eml, '\n\nFrom broken\nno header\n\n',
+      'From bob\nSubject: Imported MBOX\n\n>From the archive',
+    ])
+    assert.deepEqual(await api('offline/1/import/mbox?mailbox=Imported', 'POST', archive), {
+      imported: 1, skipped_duplicates: 1, failed: 1, mailbox: 'Imported',
+      errors: [{ record: 2, message: 'Invalid RFC 5322 message.' }],
+    })
+    const { rows } = await api('v2/offline/1/messages?mailbox=Imported')
+    const archived = rows.find(({ subject }) => subject === 'Imported MBOX')
+    assert.equal((await api(`offline/1/local-content/${archived.id}?mailbox=Imported`)).plain_body, 'From the archive')
+  })
 })

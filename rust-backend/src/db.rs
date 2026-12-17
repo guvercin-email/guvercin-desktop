@@ -740,6 +740,22 @@ pub(crate) async fn cached_mailbox_entries(
         .unwrap_or_default())
 }
 
+pub(crate) async fn get_existing_user_db_pool(
+    state: &AppState,
+    account_id: i64,
+) -> Result<SqlitePool, AppError> {
+    let general = state.require_general_pool().await?;
+    let exists: bool =
+        sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM accounts WHERE account_id = ?)")
+            .bind(account_id)
+            .fetch_one(&general)
+            .await?;
+    if !exists {
+        return Err(AppError::BadRequest(crate::i18n::tr("Account not found")));
+    }
+    get_user_db_pool(state, account_id).await
+}
+
 pub async fn get_user_db_pool(state: &AppState, account_id: i64) -> Result<SqlitePool, AppError> {
     let lifecycle = state.user_db_lifecycle(account_id).await;
     let mut entry = lifecycle.lock_owned().await;

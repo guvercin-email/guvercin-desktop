@@ -205,6 +205,83 @@ function registerReminders(add, { json, naiveMs, calendarInstances }) {
   })
 }
 
+function registerMailImport(add, { json }) {
+  for (const format of ['mbox', 'eml']) {
+    add('POST', `/api/offline/:id/import/${format}`, async (_method, [id], _body, url, request) => {
+      const requestedMailbox = url.searchParams.get('mailbox')?.trim() || 'Imported'
+      if (id !== String(store.accountId)) return json({ message: 'Account not found.' }, 400)
+      const characters = Array.from(requestedMailbox)
+      const hasControl = characters.some((char) => {
+        const code = char.codePointAt(0)
+        return code < 32 || (code >= 127 && code <= 159)
+      })
+      if (characters.length > 255 || hasControl) {
+        return json({ message: 'Invalid target mailbox name.' }, 400)
+      }
+      const file = await request.blob()
+      if (!file.size) return json({ message: 'The mail file is empty.' }, 400)
+      if (file.size > 50 * 1024 * 1024) return json({ message: 'The mail file exceeds 50 MiB.' }, 413)
+      const mailbox = requestedMailbox.toUpperCase() === 'INBOX' ? 'INBOX' : requestedMailbox
+      const summary = { imported: 0, skipped_duplicates: 0, failed: 0, mailbox, errors: [] }
+      const source = (await file.text()).replaceAll('\r\n', '\n')
+      const records = format === 'mbox' ? source.split(/^From [^\n]*\n/gm) : [source]
+      const preamble = format === 'mbox' ? records.shift() : ''
+      if (preamble?.trim() || !records.length) {
+        summary.failed++
+        summary.errors.push({ record: 1, message: 'Missing MBOX envelope.' })
+      }
+
+      const knownIds = new Set(store.mails.filter((mail) => mail.mailbox === mailbox)
+        .map(({ preview }) => preview.message_id).filter(Boolean))
+      for (const [index, record] of records.entries()) {
+        const separator = record.indexOf('\n\n')
+        const headerText = separator < 0 ? record.trimEnd() : record.slice(0, separator)
+        const lines = headerText.replace(/\n[ \t]+/g, ' ').split('\n')
+        if (lines.some((line) => !/^[!-9;-~]+:/.test(line))) {
+          summary.failed++
+          if (summary.errors.length < 25) summary.errors.push({
+            record: index + 1 + Number(Boolean(preamble?.trim())),
+            message: 'Invalid RFC 5322 message.',
+          })
+          continue
+        }
+        const headers = new Map(lines.map((line) => {
+          const colon = line.indexOf(':')
+          return [line.slice(0, colon).toLowerCase(), line.slice(colon + 1).trim()]
+        }))
+        const messageId = headers.get('message-id') || ''
+        if (messageId && knownIds.has(messageId)) {
+          summary.skipped_duplicates++
+          continue
+        }
+        if (messageId) knownIds.add(messageId)
+        const uid = `local-import-${newId()}`
+        const subject = headers.get('subject') || ''
+        const date = headers.get('date') || ''
+        const from = headers.get('from') || ''
+        const address = from.match(/<([^>]+)>/)?.[1] || from
+        const name = from === address ? '' : from.slice(0, from.indexOf('<')).trim()
+        const body = separator < 0 ? '' : record.slice(separator + 2)
+        const plainBody = format === 'mbox' ? body.replace(/^>(>*From )/gm, '$1') : body
+        const preview = {
+          id: uid, uid_validity: null, message_id: messageId, subject, date, name, address,
+          in_reply_to: headers.get('in-reply-to') || '', references: headers.get('references') || '',
+          recipient_to: headers.get('to') || '', seen: true, flagged: false, labels: [],
+          content_type: headers.get('content-type') || 'text/plain', size: record.length,
+        }
+        const content = {
+          id: uid, uid_validity: null, subject, date, from_name: name, from_address: address,
+          plain_body: plainBody, html_body: '', attachments: [],
+        }
+        store.mails.push({ mailbox, preview, content })
+        summary.imported++
+      }
+      if (summary.imported && !store.mailboxes.includes(mailbox)) store.mailboxes.push(mailbox)
+      return json(summary)
+    })
+  }
+}
+
 function registerMailViews(add, { json, notFound, findMail }) {
   const waiting = new Map()
   const viewWaiting = (item) => ({ ...item, status: effectiveStatus(item), days_waiting: daysWaiting(item) })
@@ -347,6 +424,7 @@ export function registerWorkflowRoutes(add, helpers) {
   registerFolders(add, helpers)
   registerReminders(add, helpers)
   registerMailViews(add, helpers)
+  registerMailImport(add, helpers)
   registerBackup(add, helpers)
   add('GET', '/api/security/diagnostics', () => helpers.json({
     schema_version: 1, generated_at: nowIso(), app_version: '0.5.0-demo',

@@ -194,16 +194,7 @@ async fn import(
     if body.is_empty() {
         return Err(AppError::BadRequest("The mail file is empty.".into()));
     }
-    let general = state._db.require_general_pool().await?;
-    let exists: bool =
-        sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM accounts WHERE account_id = ?)")
-            .bind(account_id)
-            .fetch_one(&general)
-            .await?;
-    if !exists {
-        return Err(AppError::BadRequest("Account not found.".into()));
-    }
-    let pool = db::get_user_db_pool(&state._db, account_id).await?;
+    let pool = db::get_existing_user_db_pool(&state._db, account_id).await?;
     let mailbox = mailbox_identity(mailbox);
     let summary = if is_mbox {
         let records = MboxReader::new(body.as_ref(), MboxFormat::MboxRd)
@@ -289,13 +280,41 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn local_uids_do_not_collide_with_server_uids_or_reuse_deleted_ids() {
+        let pool = pool().await;
+        let records = || std::iter::once(Ok(Bytes::from_static(EML)));
+        sqlx::query(
+            "INSERT INTO local_mail_cache (uid, folder) VALUES ('1', 'INBOX'), ('-2', 'INBOX')",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        import_records(&pool, "INBOX", records()).await.unwrap();
+        let uid = || {
+            sqlx::query_scalar::<_, String>(
+                "SELECT uid FROM local_mail_cache WHERE message_id = '<same@example.test>'",
+            )
+        };
+        let first = uid().fetch_one(&pool).await.unwrap();
+        sqlx::query("DELETE FROM local_mail_cache WHERE uid = ?")
+            .bind(&first)
+            .execute(&pool)
+            .await
+            .unwrap();
+        import_records(&pool, "INBOX", records()).await.unwrap();
+        let second = uid().fetch_one(&pool).await.unwrap();
+        assert_eq!(first, "local-import-3");
+        assert_eq!(second, "local-import-4");
+    }
+
+    #[tokio::test]
     async fn skips_existing_and_batch_duplicates_only_in_the_target_mailbox() {
         let pool = pool().await;
         sqlx::query("INSERT INTO local_mail_cache (uid, folder, message_id) VALUES ('1', 'INBOX', '<same@example.test>')")
             .execute(&pool)
             .await
             .unwrap();
-        let messages = || std::iter::repeat_n(Ok(Bytes::from_static(EML)), 2);
+        let messages = || [Ok(Bytes::from_static(EML)), Ok(Bytes::from_static(EML))].into_iter();
         let inbox = import_records(&pool, "INBOX", messages()).await.unwrap();
         assert_eq!((inbox.imported, inbox.skipped_duplicates), (0, 2));
         let other = import_records(&pool, "Archive", messages()).await.unwrap();

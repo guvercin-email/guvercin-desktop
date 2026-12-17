@@ -885,7 +885,7 @@ async function handle(request, url) {
   const path = url.pathname
 
   let body = null
-  if (method !== 'GET' && method !== 'HEAD') {
+  if (method !== 'GET' && method !== 'HEAD' && request.headers.get('Content-Type') !== 'application/octet-stream') {
     try {
       const raw = await request.clone().text()
       body = raw ? JSON.parse(raw) : null
@@ -901,7 +901,7 @@ async function handle(request, url) {
     if (!match) continue
     // Handlers see only the captures: params[0] is the account id, params[1]
     // the resource id.
-    return entry.handler(method, match.slice(1), body, url)
+    return entry.handler(method, match.slice(1), body, url, request)
   }
 
   return json({ status: 'error', message: `No mock route for ${method} ${path}` }, 404)
