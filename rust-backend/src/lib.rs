@@ -20,6 +20,7 @@ mod imap_client;
 mod imap_session;
 mod imap_utf7;
 mod keystore;
+mod list_routes;
 mod list_unsubscribe;
 pub mod mail_auth;
 mod mail_models;
@@ -577,6 +578,7 @@ pub async fn run(
         .merge(rules_engine::routes())
         .merge(identity_routes::routes())
         .merge(mbox_routes::routes())
+        .merge(list_routes::routes())
         .with_state(mail_state.clone());
 
     let app = auth_router
