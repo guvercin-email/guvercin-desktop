@@ -19,6 +19,7 @@ mod http_headers;
 pub mod i18n;
 mod identity_routes;
 mod imap_client;
+mod imap_idle;
 mod imap_session;
 mod imap_utf7;
 mod import_routes;

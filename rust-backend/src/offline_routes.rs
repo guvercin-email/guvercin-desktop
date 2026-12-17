@@ -19,6 +19,7 @@ use sqlx::{QueryBuilder, Row, Sqlite, SqlitePool};
 use crate::{
     db::{self, AppState},
     error::AppError,
+    imap_idle,
     imap_session::{self, ImapState},
     mail_models::{
         merge_mailbox_label_into_preview, AdvancedSearchRequest, AdvancedSearchResponse,
@@ -1807,10 +1808,20 @@ pub async fn put_mail_sync_settings(
     Ok(StatusCode::NO_CONTENT)
 }
 
+/// Offline status plus the account's INBOX IDLE push state. `idle` is absent
+/// while no IDLE supervisor runs, such as when background sync is off.
+#[derive(Serialize)]
+pub struct OfflineStatusWithIdle {
+    #[serde(flatten)]
+    status: OfflineStatusResponse,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    idle: Option<imap_idle::IdleStatusSnapshot>,
+}
+
 pub async fn get_offline_status(
     State(state): State<Arc<MailAppState>>,
     Path(account_id): Path<i64>,
-) -> Result<Json<OfflineStatusResponse>, AppError> {
+) -> Result<Json<OfflineStatusWithIdle>, AppError> {
     let pool = db::get_user_db_pool(&state._db, account_id).await?;
     let (queue_depth, has_due_actions): (i64, bool) = sqlx::query_as(
         "SELECT COUNT(*), COALESCE(MAX(status = 'processing' OR next_retry_at IS NULL
@@ -1880,7 +1891,7 @@ pub async fn get_offline_status(
         "offline".to_string()
     };
 
-    Ok(Json(OfflineStatusResponse {
+    let status = OfflineStatusResponse {
         network_online: true,
         backend_reachable: true,
         imap_reachable,
@@ -1892,6 +1903,10 @@ pub async fn get_offline_status(
         last_sync_at,
         last_error,
         transfer: get_transfer_snapshot(&state._db, account_id).await,
+    };
+    Ok(Json(OfflineStatusWithIdle {
+        status,
+        idle: imap_idle::idle_status(account_id),
     }))
 }
 
@@ -3960,6 +3975,9 @@ async fn run_account_worker(state: Arc<MailAppState>, account_id: i64) {
     let mut cycle = 0u32;
     let mut last_refresh = HashMap::new();
     let mut last_cache_sync: Option<std::time::Instant> = None;
+    // Push for INBOX. Dropping the handle, including when this worker is
+    // aborted for a deleted account, cancels the IDLE connection.
+    let mut inbox_idle: Option<imap_idle::IdleHandle> = None;
     let mut timer = tokio::time::interval(Duration::from_secs(10));
     timer.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     loop {
@@ -3991,6 +4009,11 @@ async fn run_account_worker(state: Arc<MailAppState>, account_id: i64) {
         let sync_minutes = state._db.mail_sync_minutes();
         if sync_minutes == 0 {
             last_cache_sync = None;
+        }
+        if sync_minutes == 0 {
+            // Signal only: awaiting here would hold the sync lock that an
+            // in-flight IDLE sync may be waiting for.
+            inbox_idle = None;
         }
         if sync_minutes == 0 && !folders.is_empty() {
             watchers.abort_all();
@@ -4057,8 +4080,8 @@ async fn run_account_worker(state: Arc<MailAppState>, account_id: i64) {
                     }
                 }
             }
-            // Keep a connection for INBOX and rotate the remaining slots on
-            // servers with many folders. The command session is separate.
+            // INBOX has its own IDLE supervisor; the other folders rotate
+            // through the remaining slots. The command session is separate.
             const IDLE_SLOTS: usize = 8;
             let has_inbox = folders.first().is_some_and(|mailbox| mailbox == "INBOX");
             let other_folders = &folders[usize::from(has_inbox)..];
@@ -4086,7 +4109,18 @@ async fn run_account_worker(state: Arc<MailAppState>, account_id: i64) {
                 }
             };
             let mut free_slots = IDLE_SLOTS.saturating_sub(active_count);
-            if has_inbox && free_slots > 0 && start_watch(&folders[0]) {
+            if has_inbox {
+                if inbox_idle
+                    .as_ref()
+                    .is_none_or(imap_idle::IdleHandle::is_finished)
+                {
+                    inbox_idle = Some(imap_idle::IdleHandle::spawn(
+                        account_id,
+                        Arc::new(InboxIdleBackend::new(state.clone(), account_id)),
+                        imap_idle::IdleConfig::default(),
+                        imap_idle::global_registry(),
+                    ));
+                }
                 free_slots = free_slots.saturating_sub(1);
             }
             for _ in 0..other_folders.len() {
@@ -4126,6 +4160,91 @@ async fn run_account_worker(state: Arc<MailAppState>, account_id: i64) {
                 }
             }
         }
+    }
+}
+
+/// INBOX push through RFC 2177 IDLE on a dedicated connection, syncing on
+/// the account's command connection when the server reports a change.
+struct InboxIdleBackend {
+    state: Arc<MailAppState>,
+    account_id: i64,
+    watcher: Arc<ImapState>,
+    known_exists: std::sync::Mutex<Option<u32>>,
+}
+
+impl InboxIdleBackend {
+    fn new(state: Arc<MailAppState>, account_id: i64) -> Self {
+        Self {
+            state,
+            account_id,
+            watcher: Arc::new(ImapState::new()),
+            known_exists: std::sync::Mutex::new(None),
+        }
+    }
+
+    async fn account_exists(&self) -> Result<bool, AppError> {
+        Ok(load_account_imap_settings(&self.state._db, self.account_id)
+            .await?
+            .is_some())
+    }
+}
+
+impl imap_idle::IdleBackend for InboxIdleBackend {
+    fn connect(&self) -> imap_idle::BoxFuture<'_, Result<(), imap_idle::ConnectError>> {
+        use imap_idle::ConnectError;
+        Box::pin(async move {
+            match self.account_exists().await {
+                Ok(true) => {}
+                Ok(false) => return Err(ConnectError::Fatal("Account does not exist".into())),
+                Err(error) => return Err(ConnectError::Transient(error.to_string())),
+            }
+            ensure_imap_connected(&self.state._db, &self.watcher, self.account_id)
+                .await
+                .map_err(|error| ConnectError::Transient(error.to_string()))
+        })
+    }
+
+    fn wait(&self, refresh: std::time::Duration) -> Result<imap_idle::IdleWait, String> {
+        let mut known_exists = self
+            .known_exists
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        imap_session::idle_wait(
+            &self.watcher,
+            self.account_id,
+            "INBOX",
+            refresh,
+            &mut known_exists,
+        )
+    }
+
+    fn interrupt(&self) {
+        imap_session::interrupt(&self.watcher, self.account_id);
+    }
+
+    fn disconnect(&self) {
+        imap_session::disconnect(&self.watcher, self.account_id);
+    }
+
+    fn sync(&self) -> imap_idle::BoxFuture<'_, Result<(), String>> {
+        Box::pin(async move {
+            let (state, account_id) = (&self.state, self.account_id);
+            let lock = state.account_sync_lock(account_id).await;
+            let _guard = lock.lock().await;
+            // Never reopen the database of an account deleted meanwhile.
+            if state._db.mail_sync_minutes() == 0
+                || !self.account_exists().await.map_err(|e| e.to_string())?
+            {
+                return Ok(());
+            }
+            ensure_imap_connected(&state._db, &state.imap, account_id)
+                .await
+                .map_err(|error| error.to_string())?;
+            refresh_mailbox(state, account_id, "INBOX", 250, true)
+                .await
+                .map(|_| ())
+                .map_err(|error| error.to_string())
+        })
     }
 }
 

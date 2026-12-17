@@ -43,13 +43,35 @@ type SharedSession = Arc<Mutex<ImapSession>>;
 
 pub struct ImapState {
     sessions: Mutex<HashMap<i64, SharedSession>>,
+    /// A clone of each session's TCP socket. Shutting it down from another
+    /// thread unblocks a read that holds the session lock, such as IDLE.
+    sockets: Mutex<HashMap<i64, TcpStream>>,
 }
 
 impl ImapState {
     pub fn new() -> Self {
         Self {
             sessions: Mutex::new(HashMap::new()),
+            sockets: Mutex::new(HashMap::new()),
         }
+    }
+
+    fn insert_session_with_socket(
+        &self,
+        account_id: i64,
+        session: ImapSession,
+        socket: Option<TcpStream>,
+    ) {
+        let mut sockets = self
+            .sockets
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        match socket {
+            Some(socket) => sockets.insert(account_id, socket),
+            None => sockets.remove(&account_id),
+        };
+        drop(sockets);
+        self.insert_session(account_id, session);
     }
 
     fn session(&self, account_id: i64) -> Option<SharedSession> {
@@ -212,6 +234,107 @@ impl imap::extensions::idle::SetReadTimeout for ImapTransport<native_tls::TlsStr
             .get_ref()
             .set_read_timeout(timeout.or(Some(std::time::Duration::from_secs(15))))
             .map_err(imap::Error::Io)
+    }
+}
+
+/// Result of one RFC 2177 IDLE round on a dedicated connection.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum IdleWait {
+    /// The server reported EXISTS, EXPUNGE, FETCH, RECENT or VANISHED, or the
+    /// message count changed since the previous round.
+    Changed,
+    /// The refresh interval elapsed without a change. The caller re-IDLEs.
+    TimedOut,
+    /// The server does not advertise IDLE. The caller stays on polling.
+    Unsupported,
+}
+
+/// Whether an unsolicited response received while idling means the mailbox
+/// content changed and an incremental sync is due.
+pub(crate) fn is_mailbox_change(response: &imap::types::UnsolicitedResponse) -> bool {
+    use imap::types::UnsolicitedResponse as R;
+    matches!(
+        response,
+        R::Exists(_) | R::Expunge(_) | R::Fetch { .. } | R::Recent(_) | R::Vanished { .. }
+    )
+}
+
+/// Run one IDLE round on `mailbox`: check CAPABILITY, EXAMINE, IDLE until a
+/// change or `refresh` elapses, then DONE. `known_exists` carries the message
+/// count across rounds so a change that arrived between rounds is not missed.
+///
+/// A blocked round is ended from another thread with [`interrupt`].
+pub(crate) fn idle_wait(
+    state: &Arc<ImapState>,
+    account_id: i64,
+    mailbox: &str,
+    refresh: std::time::Duration,
+    known_exists: &mut Option<u32>,
+) -> Result<IdleWait, String> {
+    use imap::extensions::idle::{SetReadTimeout, WaitOutcome};
+    use imap::types::UnsolicitedResponse;
+
+    fn wait<T: Read + Write + SetReadTimeout>(
+        session: &mut imap::Session<T>,
+        mailbox: &str,
+        refresh: std::time::Duration,
+        known_exists: &mut Option<u32>,
+    ) -> Result<IdleWait, String> {
+        let capabilities = session.capabilities().map_err(|error| error.to_string())?;
+        if !capabilities.has_str("IDLE") {
+            return Ok(IdleWait::Unsupported);
+        }
+        let selected = session
+            .examine(crate::imap_utf7::encode(mailbox))
+            .map_err(|error| error.to_string())?;
+        let previous = known_exists.replace(selected.exists);
+        if previous.is_some_and(|count| count != selected.exists) {
+            return Ok(IdleWait::Changed);
+        }
+        let mut closed = false;
+        let mut exists = selected.exists;
+        let outcome = session
+            .idle()
+            .timeout(refresh)
+            .keepalive(false)
+            .wait_while(|response| {
+                if let UnsolicitedResponse::Exists(count) = response {
+                    exists = count;
+                }
+                if matches!(response, UnsolicitedResponse::Bye { .. }) {
+                    closed = true;
+                    return false;
+                }
+                !is_mailbox_change(&response)
+            })
+            .map_err(|error| error.to_string())?;
+        *known_exists = Some(exists);
+        if closed {
+            return Err("IMAP server closed the IDLE connection".into());
+        }
+        Ok(match outcome {
+            WaitOutcome::MailboxChanged => IdleWait::Changed,
+            WaitOutcome::TimedOut => IdleWait::TimedOut,
+        })
+    }
+
+    let shared = state.session(account_id).ok_or("No IMAP session")?;
+    let mut session = shared.lock().map_err(|error| error.to_string())?;
+    match &mut *session {
+        ImapSession::Plain(session) => wait(session, mailbox, refresh, known_exists),
+        ImapSession::Tls(session) => wait(session, mailbox, refresh, known_exists),
+    }
+}
+
+/// Unblock any read in progress on the account's connection, such as an IDLE
+/// wait, by shutting its socket down. The session must then be discarded.
+pub(crate) fn interrupt(state: &Arc<ImapState>, account_id: i64) {
+    let sockets = state
+        .sockets
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if let Some(socket) = sockets.get(&account_id) {
+        let _ = socket.shutdown(std::net::Shutdown::Both);
     }
 }
 
@@ -791,7 +914,30 @@ pub(crate) fn connect_tls(
     tls: &TlsConnector,
     starttls: bool,
 ) -> Result<imap::Client<ImapTransport<native_tls::TlsStream<TcpStream>>>, String> {
+    connect_tls_over(connect_tcp(host, port)?, host, tls, starttls)
+}
+
+type TlsClient = imap::Client<ImapTransport<native_tls::TlsStream<TcpStream>>>;
+
+/// Like [`connect_tls`], also returning a clone of the TCP socket so the
+/// session can later be interrupted.
+fn connect_tls_with_socket(
+    host: &str,
+    port: u16,
+    tls: &TlsConnector,
+    starttls: bool,
+) -> Result<(TlsClient, Option<TcpStream>), String> {
     let stream = connect_tcp(host, port)?;
+    let socket = stream.try_clone().ok();
+    Ok((connect_tls_over(stream, host, tls, starttls)?, socket))
+}
+
+fn connect_tls_over(
+    stream: TcpStream,
+    host: &str,
+    tls: &TlsConnector,
+    starttls: bool,
+) -> Result<TlsClient, String> {
     if starttls {
         let mut client = imap::Client::new(stream);
         client.read_greeting().map_err(|e| e.to_string())?;
@@ -849,33 +995,34 @@ pub fn connect_and_login(
     let tls = TlsConnector::new().map_err(|e| format!("{e}"))?;
 
     let mode = crate::imap_client::parse_security_mode(ssl_mode)?;
-    let session = match mode {
+    let (session, socket) = match mode {
         crate::imap_client::SecurityMode::Ssl => {
-            let client = connect_tls(imap_host, imap_port, &tls, false)?;
+            let (client, socket) = connect_tls_with_socket(imap_host, imap_port, &tls, false)?;
             let s = client
                 .login(email, password)
                 .map_err(|(e, _)| format!("{e}"))?;
-            ImapSession::Tls(s)
+            (ImapSession::Tls(s), socket)
         }
         crate::imap_client::SecurityMode::StartTls => {
-            let client = connect_tls(imap_host, imap_port, &tls, true)?;
+            let (client, socket) = connect_tls_with_socket(imap_host, imap_port, &tls, true)?;
             let s = client
                 .login(email, password)
                 .map_err(|(e, _)| format!("{e}"))?;
-            ImapSession::Tls(s)
+            (ImapSession::Tls(s), socket)
         }
         crate::imap_client::SecurityMode::None => {
             let tcp = connect_tcp(imap_host, imap_port)?;
+            let socket = tcp.try_clone().ok();
             let mut client = imap::Client::new(ImapTransport::new(tcp));
             client.read_greeting().map_err(|e| format!("{e}"))?;
             let s = client
                 .login(email, password)
                 .map_err(|(e, _)| format!("{e}"))?;
-            ImapSession::Plain(s)
+            (ImapSession::Plain(s), socket)
         }
     };
 
-    state.insert_session(account_id, session);
+    state.insert_session_with_socket(account_id, session, socket);
     info!("IMAP session opened for account {account_id}");
     Ok(())
 }
@@ -899,27 +1046,27 @@ pub fn connect_and_login_xoauth2(
     };
 
     let mode = crate::imap_client::parse_security_mode(ssl_mode)?;
-    let session = match mode {
+    let (session, socket) = match mode {
         crate::imap_client::SecurityMode::StartTls => {
-            let client = connect_tls(imap_host, imap_port, &tls, true)?;
+            let (client, socket) = connect_tls_with_socket(imap_host, imap_port, &tls, true)?;
             let s = client
                 .authenticate("XOAUTH2", &auth)
                 .map_err(|(e, _)| format!("{e}"))?;
-            ImapSession::Tls(s)
+            (ImapSession::Tls(s), socket)
         }
         crate::imap_client::SecurityMode::Ssl => {
-            let client = connect_tls(imap_host, imap_port, &tls, false)?;
+            let (client, socket) = connect_tls_with_socket(imap_host, imap_port, &tls, false)?;
             let s = client
                 .authenticate("XOAUTH2", &auth)
                 .map_err(|(e, _)| format!("{e}"))?;
-            ImapSession::Tls(s)
+            (ImapSession::Tls(s), socket)
         }
         crate::imap_client::SecurityMode::None => {
             return Err("XOAUTH2 requires SSL or STARTTLS; NONE is not allowed.".to_string());
         }
     };
 
-    state.insert_session(account_id, session);
+    state.insert_session_with_socket(account_id, session, socket);
     info!("IMAP XOAUTH2 session opened for account {account_id}");
     Ok(())
 }
@@ -1480,6 +1627,11 @@ pub fn find_attachment_bytes(
 }
 
 pub fn disconnect(state: &Arc<ImapState>, account_id: i64) {
+    state
+        .sockets
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .remove(&account_id);
     let removed = state
         .sessions
         .lock()
@@ -1529,6 +1681,11 @@ pub fn is_connected(state: &Arc<ImapState>, account_id: i64) -> bool {
             .is_some_and(|current| Arc::ptr_eq(current, &shared))
         {
             sessions.remove(&account_id);
+            state
+                .sockets
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .remove(&account_id);
         }
         return false;
     }
