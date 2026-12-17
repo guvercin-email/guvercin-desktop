@@ -2,6 +2,22 @@
 
 All notable changes to Güvercin Desktop are documented in this file.
 
+## [0.5.0] - 2026-12-17
+
+### New Features
+- **Cross-Folder Conversation Threading (`ThreadConversationView`):** Groups INBOX, Sent, Archive, and custom-folder replies into one chronological thread via `Message-ID` / `In-Reply-To` / `References` graph traversal with localized (`Re:/Fwd:/Ynt:/İlt:`) subject fallback, excluding Trash/Spam unless anchored there.
+- **Attachments Hub (`AttachmentsHub`):** Account-wide non-inline attachment gallery/list with category filters (Images, Documents, Archives, Other), Turkish case-insensitive search with literal `%`/`_` escaping, authorized downloads, and jump-to-message navigation.
+- **Waiting For / Awaiting Reply Tracker (`WaitingForPanel`):** Tracks sent emails awaiting replies, auto-resolves when a matching reply arrives via `In-Reply-To`/`References`, and provides Overdue badges, Nudge follow-up, and Snooze controls.
+- **MBOX & EML Bulk Migration / Import (`MailImportModal`):** Launch-token-protected MBOX and `.eml` importer with 50 MiB batch cap, `>From ` unescaping, per-folder `Message-ID` deduplication, synthetic non-colliding local UIDs, Thunderbird/Apple Mail export guidance, and Settings + Sidebar wiring.
+- **Dark-Mode HTML Email Readability:** Automatic dark-theme adaptation for light-only HTML emails preserving images and sender-authored dark styles, with a per-message "View in light mode" toggle.
+
+### Performance, UX & Quality
+- **Virtualized Mail List & SQLite Tuning:** Windowed rendering for large mail folders (`mailListWindow.js`) preserving selection, drag-and-drop, and J/K scroll-into-view, paired with bounded SQLite `cache_size` (16 MiB), `temp_store = MEMORY`, `busy_timeout = 5000`, and WAL tuning.
+- **Deferred Source Editor:** Verified Monaco (`editor.api`) stays deferred off the startup bundle path and loads only on HTML Source mode.
+- **Compose, Print/PDF & Settings Polish:** Drag-and-drop attachment dropzone overlay, 20 MiB total attachment warning, `Cmd/Ctrl+Enter` send, clean `@media print` / PDF output expanding folded quotes and full headers, and expanded Settings search with `EmptyState`.
+- **Calendar, Contacts & Tasks UX Polish:** Calendar keyboard navigation (`ArrowLeft`/`ArrowRight`/`t`) and recurring badges, deterministic initial-avatar fallbacks and `EmptyState` in Contacts, overdue highlights and quick sort in Tasks.
+- **Browser Demo & i18n Parity:** Synced `frontend/src/demo` with all v0.4.0 and v0.5.0 workflows (`npm run build:demo`), completed **1,573/1,573 EN/TR** translation parity, and expanded automated test coverage to **340 Rust tests** and **386 frontend tests**.
+
 ## [0.4.0] - 2026-12-17
 
 ### Data Safety & Critical Bug Fixes
