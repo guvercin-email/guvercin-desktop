@@ -1,5 +1,6 @@
 import React, {
     useState,
+    useId,
     useMemo,
     useRef,
     useEffect,
@@ -14,7 +15,9 @@ import RulesEditor from '../components/RulesEditor.jsx'
 import IdentitiesSnippetsEditor from '../components/IdentitiesSnippetsEditor.jsx'
 import MailReadingControls, { useMailReadingSettings } from '../components/MailReadingControls.jsx'
 import { useTheme } from '../context/ThemeContext.jsx'
-import { apiFetch } from '../utils/api'
+import { apiFetch, downloadBlob, isNativeDownloadAvailable, saveNativeDownload } from '../utils/api'
+import { exportBackup, inspectBackup, restoreBackup, snapshotBackupSettings } from '../utils/backupApi.js'
+import { notify } from '../utils/notify.js'
 import { hydrateAccountSession, clearAccountData, clearAccountSession } from '../utils/accountStorage.js'
 import {
     normalizeMailboxResponse,
@@ -204,7 +207,7 @@ const PANEL_SEARCH_INDEX = {
     links: 'links link click open browser copy clipboard external url mailto tel',
     blocked: 'blocked senders block delete spam archive email addresses automatically moved',
     spam_filter: 'spam filter junk automatically move suspected spam otomatik şüpheli posta spam filtresi',
-    encryption: 'encryption encrypt stored data sqlite decrypt plaintext AES-256 SQLCipher XChaCha20',
+    encryption: 'encryption encrypt stored data sqlite decrypt plaintext AES-256 SQLCipher XChaCha20 encrypted profile backup export inspect restore guvercin-backup passphrase',
     uninstall: 'uninstall remove delete app application data local data wipe erase clean reset kaldır sil',
 }
 
@@ -1947,6 +1950,152 @@ function LinksSettings({ searchQuery = '' }) {
     )
 }
 
+function EncryptedBackupCard({ searchQuery }) {
+    const { t, i18n } = useTranslation()
+    const id = useId()
+    const [exportPassphrase, setExportPassphrase] = useState('')
+    const [confirmation, setConfirmation] = useState('')
+    const [file, setFile] = useState(null)
+    const [importPassphrase, setImportPassphrase] = useState('')
+    const [summary, setSummary] = useState(null)
+    const [busy, setBusy] = useState(false)
+
+    const handleExport = async (event) => {
+        event.preventDefault()
+        if (busy || !exportPassphrase || !confirmation) return
+        if (exportPassphrase !== confirmation) {
+            notify.warning(t('The backup passphrases do not match.'))
+            return
+        }
+
+        setBusy(true)
+        setExportPassphrase('')
+        setConfirmation('')
+        try {
+            const response = await apiFetch('/api/auth/accounts')
+            if (!response.ok) throw new Error(t('Unable to load accounts. Please try again.'))
+            const { accounts } = await response.json()
+            const { blob, filename } = await exportBackup(exportPassphrase, snapshotBackupSettings(accounts))
+            if (isNativeDownloadAvailable()) {
+                if (await saveNativeDownload(blob, filename) === 'saved') {
+                    notify.info(t('Encrypted backup saved.'))
+                }
+            } else {
+                downloadBlob(blob, filename)
+                notify.info(t('Encrypted backup download started.'))
+            }
+        } catch (error) {
+            notify.error(error, { t, fallback: 'Could not export the encrypted backup.' })
+        } finally {
+            setBusy(false)
+        }
+    }
+
+    const handleInspect = async (event) => {
+        event.preventDefault()
+        if (busy || !file || !importPassphrase) return
+
+        setBusy(true)
+        setSummary(null)
+        setImportPassphrase('')
+        try {
+            setSummary(await inspectBackup(importPassphrase, file))
+        } catch (error) {
+            notify.error(error, { t, fallback: 'Could not inspect the encrypted backup.' })
+        } finally {
+            setBusy(false)
+        }
+    }
+
+    const handleRestore = async () => {
+        if (busy || !file || !summary || !importPassphrase) return
+
+        setBusy(true)
+        setImportPassphrase('')
+        try {
+            const { restored_accounts, missing_accounts } = await restoreBackup(importPassphrase, file)
+            if (missing_accounts.length) {
+                notify.warning(t('Accounts restored: {{restored}}. Accounts skipped because they are not set up on this device: {{skipped}}.', {
+                    restored: restored_accounts.length,
+                    skipped: missing_accounts.length,
+                }))
+            } else {
+                notify.info(t('Backup restored. Accounts restored: {{count}}.', { count: restored_accounts.length }))
+            }
+            setSummary(null)
+        } catch (error) {
+            notify.error(error, { t, fallback: 'Could not restore the encrypted backup.' })
+        } finally {
+            setBusy(false)
+        }
+    }
+
+    return (
+        <section aria-labelledby={`${id}-title`} aria-busy={busy} style={{
+            marginTop: 24, padding: 16, border: '1px solid var(--c-border-1)', borderRadius: 12,
+        }}>
+            <h3 id={`${id}-title`} style={{ margin: 0 }}>
+                <HighlightMatch text={t('Encrypted Profile Backup (.guvercin-backup)')} query={searchQuery} />
+            </h3>
+            <p className="sp-section__desc">{t('Save profile settings to an encrypted file. Keep the passphrase to inspect or restore it later.')}</p>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 240px), 1fr))', gap: 20 }}>
+                <form className="sp-server-form" onSubmit={handleExport}>
+                    <div className="sp-form-field">
+                        <label htmlFor={`${id}-export`}>{t('New backup passphrase')}</label>
+                        <input id={`${id}-export`} type="password" autoComplete="new-password" required disabled={busy}
+                            value={exportPassphrase} onChange={(event) => setExportPassphrase(event.target.value)} />
+                    </div>
+                    <div className="sp-form-field">
+                        <label htmlFor={`${id}-confirm`}>{t('Confirm backup passphrase')}</label>
+                        <input id={`${id}-confirm`} type="password" autoComplete="new-password" required disabled={busy}
+                            value={confirmation} onChange={(event) => setConfirmation(event.target.value)} />
+                    </div>
+                    <button type="submit" className="sp-save-btn" disabled={busy}>{t('Export backup')}</button>
+                </form>
+                <form className="sp-server-form" onSubmit={handleInspect}>
+                    <div className="sp-form-field">
+                        <label htmlFor={`${id}-file`}>{t('Backup file')}</label>
+                        <input id={`${id}-file`} type="file" accept=".guvercin-backup" required disabled={busy}
+                            style={{ maxWidth: '100%' }} onChange={(event) => {
+                                setFile(event.target.files[0] ?? null)
+                                setSummary(null)
+                                setImportPassphrase('')
+                            }} />
+                    </div>
+                    <div className="sp-form-field">
+                        <label htmlFor={`${id}-import`}>{t('Backup passphrase')}</label>
+                        <input id={`${id}-import`} type="password" autoComplete="off" required disabled={busy}
+                            value={importPassphrase} onChange={(event) => setImportPassphrase(event.target.value)} />
+                    </div>
+                    <button type="submit" className="sp-save-btn" disabled={busy || !file}>{t('Inspect backup')}</button>
+                    {summary && (
+                        <div className="sp-form-message" style={{ border: '1px solid var(--c-border-1)' }}>
+                            <div role="status">
+                                <strong>{t('Backup preview')}</strong>
+                                <div>{t('Created {{date}} · Format version {{version}}', {
+                                    date: new Date(summary.created_at).toLocaleString(i18n.language),
+                                    version: summary.version,
+                                })}</div>
+                                <div>{t('Accounts: {{accounts}} · Rules: {{rules}} · Saved searches: {{searches}} · Identities: {{identities}} · Signatures: {{signatures}}', {
+                                    accounts: summary.account_count,
+                                    rules: summary.rules_count,
+                                    searches: summary.saved_searches_count,
+                                    identities: summary.identities_count,
+                                    signatures: summary.signatures_count,
+                                })}</div>
+                            </div>
+                            <p>{t('Restore merges backup data into matching accounts on this device. Enter the backup passphrase again to restore.')}</p>
+                            <button type="button" className="sp-save-btn" disabled={busy || !importPassphrase} onClick={handleRestore}>
+                                {t('Restore backup')}
+                            </button>
+                        </div>
+                    )}
+                </form>
+            </div>
+        </section>
+    )
+}
+
 /* ─── Encryption settings panel ─────────────────────────────────── */
 function EncryptionSettings({ searchQuery = '' }) {
     const { t } = useTranslation()
@@ -1988,6 +2137,7 @@ function EncryptionSettings({ searchQuery = '' }) {
                     </span>
                 </div>
             )}
+            <EncryptedBackupCard searchQuery={searchQuery} />
         </div>
     )
 }

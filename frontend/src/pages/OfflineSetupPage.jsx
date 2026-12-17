@@ -3,6 +3,7 @@ import { getTempAccountForm, clearTempAccountForm } from '../utils/setupSession'
 import { useNavigate } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { apiFetch } from '../utils/api'
+import { notify } from '../utils/notify.js'
 import { hydrateAccountSession } from '../utils/accountStorage.js'
 import { diagnoseConnectionError } from '../utils/providerAutoconfig.js'
 import LanguageSelector from '../components/LanguageSelector.jsx'
@@ -261,7 +262,7 @@ function OfflineSetupPage() {
 
 	    const formData = getTempAccountForm()
       if (!hasMinimumAccountForm(formData)) {
-        alert(t('Missing account setup data. Please go back to Login and try again.'))
+        notify.warning(t('Missing account setup data. Please go back to Login and try again.'))
         navigate('/login')
         return
       }
@@ -323,11 +324,11 @@ function OfflineSetupPage() {
 	      setFinalizing(false)
 	      console.error('Error finalizing account:', err)
         if (err instanceof TypeError) {
-          alert(t('Server could not be reached. The backend service (Flask) may not be running.'))
+          notify.error(t('Server could not be reached. The backend service (Flask) may not be running.'))
         } else if (err?.message) {
-          alert(err.message)
+          notify.error(err.message)
         } else {
-          alert(t('An error occurred during saving.'))
+          notify.error(t('An error occurred during saving.'))
         }
 	    }
 	  }

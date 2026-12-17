@@ -1,4 +1,5 @@
 import { apiFetch } from '../utils/api'
+import { notify } from '../utils/notify.js'
 import { setTempAccountForm } from '../utils/setupSession'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
@@ -46,11 +47,11 @@ function NotAuthPage() {
                 }
                 navigate('/font')
             } else {
-                alert(t('Error:') + ' ' + (json.message || t('Unknown error')))
+                notify.error(json.message || t('Unknown error'))
             }
         } catch (error) {
             console.error('Error creating account:', error)
-            alert(t('An error occurred while creating the account.'))
+            notify.error(t('An error occurred while creating the account.'))
         }
     }
 
