@@ -4,7 +4,9 @@ import { useNavigate } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { apiFetch } from '../utils/api'
 import { hydrateAccountSession } from '../utils/accountStorage.js'
+import { diagnoseConnectionError } from '../utils/providerAutoconfig.js'
 import LanguageSelector from '../components/LanguageSelector.jsx'
+import { SetupWizardStepper, ConnectionTestFeedback } from './setup/SetupWizardStepper.jsx'
 import './OfflineSetupPage.css'
 
 function normalizeFolderPath(path) {
@@ -70,7 +72,9 @@ function OfflineSetupPage() {
   const navigate = useNavigate()
 
   const [loading, setLoading] = useState(true)
+  const [finalizing, setFinalizing] = useState(false)
   const [error, setError] = useState('')
+  const [errorDiagnosis, setErrorDiagnosis] = useState(null)
   const [folders, setFolders] = useState([])
   const [labels, setLabels] = useState([])
 
@@ -87,8 +91,10 @@ function OfflineSetupPage() {
   const fetchMailboxPreview = useCallback(async () => {
     setLoading(true)
     setError('')
+    setErrorDiagnosis(null)
+    let formData = null
     try {
-      const formData = getTempAccountForm()
+      formData = getTempAccountForm()
       if (!hasMinimumAccountForm(formData)) {
         setError(t('Missing account setup data. Please go back to Login and try again.'))
         setFolders([])
@@ -110,7 +116,7 @@ function OfflineSetupPage() {
               imapServer: formData.imapServer || '',
               imapPort: formData.imapPort || '',
               password: formData.password || '',
-              sslMode: formData.sslMode || 'STARTTLS',
+              sslMode: formData.sslMode || 'SSL',
             }),
           })
       if (!response.ok) {
@@ -123,6 +129,8 @@ function OfflineSetupPage() {
       setFolders(fetchedFolders)
       setLabels(fetchedLabels)
     } catch (err) {
+      const diagnosis = diagnoseConnectionError(err, formData || {})
+      setErrorDiagnosis(diagnosis)
       if (err instanceof TypeError) {
         setError(t('Server could not be reached. The backend service (Flask) may not be running.'))
       } else {
@@ -263,6 +271,7 @@ function OfflineSetupPage() {
 	    const themeName = localStorage.getItem('temp_theme_name') || 'light'
 	    const theme = themeMode === 'manual' ? themeName : 'SYSTEM'
 
+    setFinalizing(true)
     try {
       const isGmail = formData.provider === 'gmail'
       const response = isGmail
@@ -311,6 +320,7 @@ function OfflineSetupPage() {
 
 	      navigate('/dashboard')
 	    } catch (err) {
+	      setFinalizing(false)
 	      console.error('Error finalizing account:', err)
         if (err instanceof TypeError) {
           alert(t('Server could not be reached. The backend service (Flask) may not be running.'))
@@ -376,13 +386,18 @@ function OfflineSetupPage() {
           </button>
           <h2 className="sticky-title">{t('Offline Setup')}</h2>
         </div>
+        <SetupWizardStepper currentStep={finalizing ? 5 : 4} compact />
         <p className="off-subtitle">{t('Choose folders and labels for offline usage')}</p>
 
         {loading ? (
           <div className="off-loading">{t('Loading mailboxes...')}</div>
         ) : error ? (
           <div className="off-error">
-            <p>{error}</p>
+            {errorDiagnosis ? (
+              <ConnectionTestFeedback status="error" diagnosis={errorDiagnosis} />
+            ) : (
+              <p>{error}</p>
+            )}
             <button type="button" onClick={fetchMailboxPreview}>{t('Try again')}</button>
           </div>
         ) : (
@@ -420,8 +435,8 @@ function OfflineSetupPage() {
           </label>
         </div>
 
-        <button type="button" className="continue-button" onClick={finalizeAndContinue} disabled={loading}>
-          {t('Continue')}
+        <button type="button" className="continue-button" onClick={finalizeAndContinue} disabled={loading || finalizing}>
+          {finalizing ? t('Finishing setup…') : t('Continue')}
         </button>
       </div>
     </div>
