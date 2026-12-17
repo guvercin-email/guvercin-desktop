@@ -31,6 +31,18 @@ use sqlx::{Row, SqlitePool};
 
 use crate::{db, db::AppState, error::AppError};
 
+/// Event/task reminders with persistent de-duplication, plus the background sync
+/// health summary. Lives beside the calendar so it can reuse occurrence expansion.
+#[path = "reminders.rs"]
+pub mod reminders;
+
+/// Calendar routes owned by this module. Merge into the `Arc<AppState>` router
+/// with `.merge(calendar_routes::router())`.
+#[allow(dead_code)] // mounted from lib.rs at integration time
+pub(crate) fn router() -> axum::Router<Arc<AppState>> {
+    reminders::routes()
+}
+
 // ─────────────────────────── Data model ───────────────────────────
 
 fn default_interval() -> i64 {
