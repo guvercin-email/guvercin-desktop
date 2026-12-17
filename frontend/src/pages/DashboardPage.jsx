@@ -34,6 +34,10 @@ import { confirmDialog, promptDialog } from '../utils/dialog.js'
 import { notify } from '../utils/notify.js'
 import { intersectVisibleSelection, partitionDeleteKeys } from '../utils/mailSafety.js'
 import OutboxPanel from '../components/OutboxPanel.jsx'
+import AttachmentsHub from '../components/AttachmentsHub.jsx'
+import WaitingForPanel from '../components/WaitingForPanel.jsx'
+import { createFocusTrap } from '../utils/focusTrap.js'
+import { groupWaiting, listWaiting } from '../utils/waitingApi.js'
 import ShortcutHelpModal from '../components/ShortcutHelpModal.jsx'
 import { listOutboxItems, summarizeOutboxCounts } from '../utils/outboxApi.js'
 import { createFolder, deleteFolder, emptyFolder, renameFolder } from '../utils/foldersApi.js'
@@ -120,6 +124,13 @@ const DashboardPage = () => {
     const [outboxOpen, setOutboxOpen] = useState(false)
     const [outboxCounts, setOutboxCounts] = useState(null)
     const outboxDialogRef = useRef(null)
+    const [attachmentsOpen, setAttachmentsOpen] = useState(false)
+    const attachmentsDialogRef = useRef(null)
+    const [waitingOpen, setWaitingOpen] = useState(false)
+    const [waitingCounts, setWaitingCounts] = useState(null)
+    const [waitingRefreshKey, setWaitingRefreshKey] = useState(0)
+    const [followUpRequest, setFollowUpRequest] = useState(null)
+    const waitingDialogRef = useRef(null)
     const [shortcutHelpOpen, setShortcutHelpOpen] = useState(false)
     const [email, setEmail] = useState('')
 
@@ -477,7 +488,7 @@ const DashboardPage = () => {
 
     useEffect(() => {
         const onKeyDown = (event) => {
-            if (event.defaultPrevented || commandPaletteOpen || settingsPageOpen || isAdvancedSearchOpen || externalLinkPromptUrl || shortcutHelpOpen || outboxOpen) return
+            if (event.defaultPrevented || commandPaletteOpen || settingsPageOpen || isAdvancedSearchOpen || externalLinkPromptUrl || shortcutHelpOpen || outboxOpen || attachmentsOpen || waitingOpen) return
             const actionId = matchShortcut(event, globalShortcutComboMap)
             if (!actionId) return
             const action = globalShortcutActionsRef.current[actionId]
@@ -487,7 +498,7 @@ const DashboardPage = () => {
         }
         window.addEventListener('keydown', onKeyDown)
         return () => window.removeEventListener('keydown', onKeyDown)
-    }, [globalShortcutComboMap, commandPaletteOpen, settingsPageOpen, isAdvancedSearchOpen, externalLinkPromptUrl, shortcutHelpOpen, outboxOpen])
+    }, [globalShortcutComboMap, commandPaletteOpen, settingsPageOpen, isAdvancedSearchOpen, externalLinkPromptUrl, shortcutHelpOpen, outboxOpen, attachmentsOpen, waitingOpen])
 
     useEffect(() => {
         const syncToolbarStyle = () => {
@@ -748,6 +759,68 @@ const DashboardPage = () => {
         setOutboxOpen(false)
         void refreshOutboxCounts()
     }, [refreshOutboxCounts])
+
+    // "Waiting for reply" badge: overdue + still-waiting sent messages.
+    const refreshWaitingCounts = useCallback(async (signal) => {
+        if (!accountId || !backendReachable) {
+            setWaitingCounts(null)
+            return
+        }
+        try {
+            const items = await listWaiting(accountId)
+            if (signal?.aborted) return
+            const { overdue, waiting } = groupWaiting(items)
+            setWaitingCounts({ accountId, overdue: overdue.length, waiting: waiting.length })
+        } catch (error) {
+            if (!signal?.aborted) console.warn('[WaitingFor] Failed to load waiting counts:', error)
+        }
+    }, [accountId, backendReachable])
+
+    useEffect(() => {
+        const controller = new AbortController()
+        void refreshWaitingCounts(controller.signal)
+        const timer = window.setInterval(() => void refreshWaitingCounts(controller.signal), 5 * 60_000)
+        return () => {
+            controller.abort()
+            window.clearInterval(timer)
+        }
+    }, [refreshWaitingCounts])
+
+    const activeWaitingCounts = waitingCounts?.accountId === accountId ? waitingCounts : null
+
+    const handleWaitingChanged = useCallback(() => {
+        setWaitingRefreshKey((key) => key + 1)
+        void refreshWaitingCounts()
+    }, [refreshWaitingCounts])
+
+    // Attachments and Waiting For dialogs: modal, with a focus trap that hands
+    // focus back to the sidebar button on close.
+    useEffect(() => {
+        const dialog = attachmentsDialogRef.current
+        if (!attachmentsOpen || !dialog) return undefined
+        if (!dialog.open) dialog.showModal()
+        const releaseFocus = createFocusTrap(dialog, { onEscape: () => setAttachmentsOpen(false) })
+        return () => {
+            releaseFocus()
+            if (dialog.open) dialog.close()
+        }
+    }, [attachmentsOpen])
+
+    useEffect(() => {
+        const dialog = waitingDialogRef.current
+        if (!waitingOpen || !dialog) return undefined
+        if (!dialog.open) dialog.showModal()
+        const releaseFocus = createFocusTrap(dialog, { onEscape: () => setWaitingOpen(false) })
+        return () => {
+            releaseFocus()
+            if (dialog.open) dialog.close()
+        }
+    }, [waitingOpen])
+
+    const closeWaiting = useCallback(() => {
+        setWaitingOpen(false)
+        void refreshWaitingCounts()
+    }, [refreshWaitingCounts])
 
     const handleReconnectImap = useCallback(async () => {
         if (!accountId || !backendReachable || !networkOnline || connecting) return
@@ -1134,6 +1207,20 @@ const DashboardPage = () => {
         }
         setSelectedFolder(nextFolder)
     }, [exitSearchMode, setSelectedMail])
+
+    // Switches to the message's mailbox and opens it in the reading pane.
+    const openMessageAt = useCallback(({ mailbox, uid, uidValidity }) => {
+        const targetMailbox = `${mailbox || ''}` || 'INBOX'
+        if (uid == null || uid === '') return
+        setActiveSection('mail')
+        handleSelectFolder(targetMailbox)
+        void openMailRef.current?.({
+            id: String(uid),
+            uid: String(uid),
+            mailbox: targetMailbox,
+            ...(uidValidity != null ? { uid_validity: uidValidity } : {}),
+        })
+    }, [handleSelectFolder])
 
     // Tray menu actions (New Mail / Settings) and mail-notification clicks.
     // Handled here in DashboardPage so they work from any section: "New Mail"
@@ -2544,9 +2631,16 @@ const DashboardPage = () => {
                                 injectedAppsBar={appsBarNode}
                                 appLayout={appLayout}
                                 onExternalLink={handleExternalLink}
-                                shortcutsBlocked={commandPaletteOpen || settingsPageOpen || isAdvancedSearchOpen || !!externalLinkPromptUrl || shortcutHelpOpen || outboxOpen}
+                                shortcutsBlocked={commandPaletteOpen || settingsPageOpen || isAdvancedSearchOpen || !!externalLinkPromptUrl || shortcutHelpOpen || outboxOpen || attachmentsOpen || waitingOpen}
                                 outboxCounts={activeOutboxCounts}
                                 onOpenOutbox={() => setOutboxOpen(true)}
+                                onOpenAttachments={() => setAttachmentsOpen(true)}
+                                waitingCounts={activeWaitingCounts}
+                                onOpenWaiting={() => setWaitingOpen(true)}
+                                onWaitingChanged={handleWaitingChanged}
+                                followUpRequest={followUpRequest}
+                                onFollowUpHandled={() => setFollowUpRequest(null)}
+                                onOpenMessageAt={openMessageAt}
                                 folderActions={folderActions}
                                 refreshRef={mailRefreshRef}
                                 onApplySavedSearch={(query) => {
@@ -2681,6 +2775,57 @@ const DashboardPage = () => {
                             if (accountId) void refreshStatus(accountId)
                         }}
                     />
+                </dialog>
+            )}
+            {attachmentsOpen && (
+                <dialog ref={attachmentsDialogRef} className="db-outbox-dialog db-sidebar-dialog db-sidebar-dialog--wide" aria-label={t('Attachments')}
+                    onCancel={(event) => { event.preventDefault(); setAttachmentsOpen(false) }}>
+                    <div className="db-sidebar-dialog__panel">
+                        <div className="db-sidebar-dialog__header">
+                            <h2 className="db-sidebar-dialog__title">{t('Attachments')}</h2>
+                            <button type="button" className="db-sidebar-dialog__close" onClick={() => setAttachmentsOpen(false)} aria-label={t('Close')} title={t('Close')}>
+                                <img alt="" src="/img/icons/close.svg" className="svg-icon-inline" />
+                            </button>
+                        </div>
+                        <div className="db-sidebar-dialog__body">
+                            <AttachmentsHub
+                                accountId={accountId}
+                                onOpenMessage={(attachment) => {
+                                    setAttachmentsOpen(false)
+                                    openMessageAt({ mailbox: attachment.mailbox, uid: attachment.uid, uidValidity: attachment.uid_validity })
+                                }}
+                            />
+                        </div>
+                    </div>
+                </dialog>
+            )}
+            {waitingOpen && (
+                <dialog ref={waitingDialogRef} className="db-outbox-dialog db-sidebar-dialog" aria-label={t('Waiting for reply')}
+                    onCancel={(event) => { event.preventDefault(); closeWaiting() }}>
+                    <div className="db-sidebar-dialog__panel">
+                        <div className="db-sidebar-dialog__header">
+                            <h2 className="db-sidebar-dialog__title">{t('Waiting for reply')}</h2>
+                            <button type="button" className="db-sidebar-dialog__close" onClick={closeWaiting} aria-label={t('Close')} title={t('Close')}>
+                                <img alt="" src="/img/icons/close.svg" className="svg-icon-inline" />
+                            </button>
+                        </div>
+                        <div className="db-sidebar-dialog__body">
+                            <WaitingForPanel
+                                accountId={accountId}
+                                refreshKey={waitingRefreshKey}
+                                onChanged={() => void refreshWaitingCounts()}
+                                onOpen={(item) => {
+                                    closeWaiting()
+                                    openMessageAt({ mailbox: item.mailbox, uid: item.uid })
+                                }}
+                                onNudge={(item) => {
+                                    closeWaiting()
+                                    setActiveSection('mail')
+                                    setFollowUpRequest({ requestedAt: Date.now(), item })
+                                }}
+                            />
+                        </div>
+                    </div>
                 </dialog>
             )}
             {shortcutHelpOpen && <ShortcutHelpModal onClose={() => setShortcutHelpOpen(false)} />}

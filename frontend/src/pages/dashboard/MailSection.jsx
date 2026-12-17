@@ -50,6 +50,9 @@ import { fetchContacts } from '../../utils/contactsApi.js'
 import { foldQuotesInDocument } from '../../utils/quoteDetect.js'
 import QuoteFold from '../../components/reader/QuoteFold.jsx'
 import ComposeInline from '../../components/ComposeInline.jsx'
+import ThreadConversationView from '../../components/ThreadConversationView.jsx'
+import { trackWaiting } from '../../utils/waitingApi.js'
+import { folderKind } from '../../utils/threadApi.js'
 
 // Own this iframe so the color toggle updates the live document, including
 // any remote images the user has already loaded and any expanded quotes.
@@ -181,6 +184,13 @@ export function MailSection({
     onApplySavedSearch,
     outboxCounts = null,
     onOpenOutbox,
+    onOpenAttachments,
+    waitingCounts = null,
+    onOpenWaiting,
+    onWaitingChanged,
+    followUpRequest = null,
+    onFollowUpHandled,
+    onOpenMessageAt,
     folderActions = null,
 }) {
     const { t } = useTranslation()
@@ -2815,6 +2825,62 @@ export function MailSection({
         </li>
     ) : null
 
+    // Attachments hub and Waiting For entries, shown under the Outbox.
+    const renderSidebarToolItem = ({ key, className = '', icon, label, title, onActivate, badge = null }) => (
+        <li key={key} className={`db-folder-item ${className}`.trim()}>
+            <div
+                className="db-folder-item-content"
+                role="button"
+                tabIndex={0}
+                onClick={onActivate}
+                onKeyDown={(event) => {
+                    if (event.key === 'Enter' || event.key === ' ') {
+                        event.preventDefault()
+                        onActivate()
+                    }
+                }}
+                title={title || label}
+            >
+                <div className="db-folder-item-main">
+                    <span className="db-folder-chevron-placeholder" />
+                    <span className="db-folder-icon"><img alt="" src={icon} className="svg-icon-inline" /></span>
+                    <span className="db-folder-text">{label}</span>
+                </div>
+                {badge}
+            </div>
+        </li>
+    )
+    const waitingOverdue = Number(waitingCounts?.overdue) || 0
+    const waitingTotal = waitingOverdue + (Number(waitingCounts?.waiting) || 0)
+    const mailToolsSidebarNode = (
+        <>
+            {onOpenAttachments && renderSidebarToolItem({
+                key: 'attachments',
+                className: 'db-folder-item--attachments',
+                icon: '/img/icons/note.svg',
+                label: t('Attachments'),
+                onActivate: onOpenAttachments,
+            })}
+            {onOpenWaiting && renderSidebarToolItem({
+                key: 'waiting',
+                className: 'db-folder-item--waiting',
+                icon: '/img/icons/clock.svg',
+                label: t('Waiting for reply'),
+                title: waitingCounts
+                    ? `${t('Overdue')}: ${waitingOverdue} · ${t('Waiting')}: ${waitingTotal - waitingOverdue}`
+                    : t('Waiting for reply'),
+                onActivate: onOpenWaiting,
+                badge: waitingTotal > 0 ? (
+                    <span className="db-folder-counts">
+                        <span className={`db-folder-count-pill ${waitingOverdue > 0 ? 'db-folder-count-pill--overdue' : 'db-folder-count-pill--unread'}`}>
+                            {waitingOverdue > 0 ? waitingOverdue : waitingTotal}
+                        </span>
+                    </span>
+                ) : null,
+            })}
+        </>
+    )
+
     const renderFolderItem = (node, depth = 0) => {
         const info = folderInfo(node.fullPath, mailboxRoles[node.fullPath])
         const isSelected = listMode !== 'search' && selectedFolder === node.fullPath
@@ -3264,6 +3330,65 @@ export function MailSection({
         setQuickReplyRequested(false)
         quickReplyRef.current?.()
     }, [quickReplyRequested, setQuickReplyRequested])
+
+    // Waiting For "Nudge": a follow-up reply to our own sent message, threaded
+    // under it and addressed to its original recipients.
+    const openFollowUpRef = useRef(null)
+    openFollowUpRef.current = async (item) => {
+        const mail = {
+            id: String(item.uid),
+            uid: String(item.uid),
+            mailbox: item.mailbox,
+            subject: item.subject || '',
+            recipient_to: item.recipients || '',
+        }
+        try {
+            const reply = await buildSingleReplyDraft(mail, 'reply')
+            const self = `${accountEmail || ''}`.trim().toLowerCase()
+            const recipients = dedupeEmails(parseComposeRecipients(item.recipients || ''))
+                .filter((addr) => addr.toLowerCase() !== self)
+            composeDraft({
+                ...reply.draft,
+                to: recipients.length > 0 ? recipients.join(', ') : reply.draft.to,
+                plainBody: buildReplyPlainBody(reply.quote, reply.prefs),
+            }, 'reply')
+        } catch (error) {
+            console.warn('[WaitingFor] Failed to open follow-up:', error)
+            notify.error(t('Could not open the follow-up reply.'))
+        }
+    }
+    const handledFollowUpRef = useRef(null)
+    useEffect(() => {
+        if (!followUpRequest?.item || handledFollowUpRef.current === followUpRequest) return
+        handledFollowUpRef.current = followUpRequest
+        onFollowUpHandled?.()
+        void openFollowUpRef.current?.(followUpRequest.item)
+    }, [followUpRequest, onFollowUpHandled])
+
+    const [trackingReplyKey, setTrackingReplyKey] = useState('')
+    const handleTrackReply = async (mail, content) => {
+        if (!mail || !accountId) return
+        const key = mailKey(mail, selectedFolder)
+        if (trackingReplyKey === key) return
+        setTrackingReplyKey(key)
+        try {
+            await trackWaiting(accountId, {
+                mailbox: mail.mailbox || selectedFolder || 'INBOX',
+                uid: mail.id,
+                subject: content?.subject || mail.subject || '',
+                recipients: mail.recipient_to || content?.to || '',
+            })
+            notify.success(t('Tracking replies to this message.'))
+            onWaitingChanged?.()
+        } catch (error) {
+            notify.error(error?.message || t('Could not track replies to this message.'))
+        } finally {
+            setTrackingReplyKey((current) => (current === key ? '' : current))
+        }
+    }
+
+    // Cross-folder conversation strip in the reading pane (INBOX + Sent + Archive...).
+    const [conversationOpen, setConversationOpen] = useState(false)
 
 
     const handleForwardAction = async () => {
@@ -4461,6 +4586,7 @@ export function MailSection({
                                             {renderMailboxDisplaySettings()}
                                             {folderTree.length > 0 && renderFolderSection(t('Folders'), folderTree)}
                                             {outboxSidebarNode}
+                                            {mailToolsSidebarNode}
                                             {labelTree.length > 0 && renderFolderSection(t('Labels'), labelTree, folderTree.length > 0)}
                                         </ul>
                                         {folderMenuNode}
@@ -4515,6 +4641,7 @@ export function MailSection({
                                         {renderMailboxDisplaySettings()}
                                             {folderTree.length > 0 && renderFolderSection(t('Folders'), folderTree, false)}
                                         {outboxSidebarNode}
+                                        {mailToolsSidebarNode}
                                         {labelTree.length > 0 && renderFolderSection(t('Labels'), labelTree, folderTree.length > 0)}
                                     </ul>
                                     {folderMenuNode}
@@ -5488,6 +5615,28 @@ export function MailSection({
                                                 <div className="db-mail-content-actions">
                                                     {renderCreateItemButtons(selectedMail, mailContent)}
                                                     <button
+                                                        type="button"
+                                                        className={`db-mail-action-btn db-mail-action-btn--text ${conversationOpen ? 'is-active' : ''}`}
+                                                        onClick={() => setConversationOpen((open) => !open)}
+                                                        aria-pressed={conversationOpen}
+                                                        title={t('Show the whole conversation across folders')}
+                                                    >
+                                                        <img alt="" src="/img/icons/all-mails.svg" className="svg-icon-inline" />
+                                                        {t('Conversation')}
+                                                    </button>
+                                                    {folderKind(selectedMail?.mailbox || selectedFolder || '', mailboxRoles) === 'sent' && (
+                                                        <button
+                                                            type="button"
+                                                            className="db-mail-action-btn db-mail-action-btn--text"
+                                                            onClick={() => { void handleTrackReply(selectedMail, mailContent) }}
+                                                            disabled={trackingReplyKey === mailKey(selectedMail, selectedFolder)}
+                                                            title={t('Remind me if nobody replies')}
+                                                        >
+                                                            <img alt="" src="/img/icons/clock.svg" className="svg-icon-inline" />
+                                                            {t('Track reply')}
+                                                        </button>
+                                                    )}
+                                                    <button
                                                         className="db-mail-action-btn"
                                                         onClick={() => openMailInTab(selectedMail, mailContent)}
                                                         title={t('Move to tab')}
@@ -5523,6 +5672,38 @@ export function MailSection({
                                                 threadKey=""
                                             />
                                             {renderMailSafetyBanners(mailContent)}
+                                            {conversationOpen && (
+                                                <section className="db-conversation-strip" aria-label={t('Conversation')}>
+                                                    <div className="db-conversation-strip__header">
+                                                        <span>{t('Conversation across folders')}</span>
+                                                        <button
+                                                            type="button"
+                                                            className="db-mail-action-btn"
+                                                            onClick={() => setConversationOpen(false)}
+                                                            title={t('Hide conversation')}
+                                                            aria-label={t('Hide conversation')}
+                                                        >
+                                                            <img alt="" src="/img/icons/close.svg" className="svg-icon-inline" />
+                                                        </button>
+                                                    </div>
+                                                    <div className="db-conversation-strip__body">
+                                                        <ThreadConversationView
+                                                            accountId={accountId}
+                                                            mailbox={selectedMail?.mailbox || selectedFolder || 'INBOX'}
+                                                            uid={selectedMail?.id}
+                                                            mailboxRoles={mailboxRoles}
+                                                            onOpenMessage={onOpenMessageAt ? (message) => {
+                                                                const current = selectedMail?.mailbox || selectedFolder || 'INBOX'
+                                                                if (message.mailbox === current && String(message.uid) === String(selectedMail?.id)) return
+                                                                onOpenMessageAt({ mailbox: message.mailbox, uid: message.uid, uidValidity: message.uidValidity })
+                                                            } : undefined}
+                                                            onReply={(message) => {
+                                                                void composeReplyDraft([{ id: message.uid, mailbox: message.mailbox, uid_validity: message.uidValidity ?? undefined, subject: message.subject }], 'reply')
+                                                            }}
+                                                        />
+                                                    </div>
+                                                </section>
+                                            )}
 	                                        {showThreadReader && selectedThread ? (
 	                                            <div className="db-thread-reader" aria-label={t('Conversation')}>
 	                                                {(selectedThread.mails || []).slice().reverse().map((m) => {
