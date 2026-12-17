@@ -1,6 +1,7 @@
 import { useId, useLayoutEffect, useRef, useSyncExternalStore } from 'react'
 import { useTranslation } from 'react-i18next'
 import { finishPrompt, getActivePrompt, subscribeToPrompts } from '../utils/dialog.js'
+import { createFocusTrap } from '../utils/focusTrap.js'
 import './PromptModal.css'
 
 export default function PromptModal() {
@@ -14,9 +15,18 @@ export default function PromptModal() {
     if (!prompt) return
     const dialog = dialogRef.current
     if (!dialog.open) dialog.showModal()
-    inputRef.current.focus()
-    inputRef.current.select()
-    return () => dialog.close()
+    const releaseTrap = createFocusTrap(dialog, {
+      onEscape: () => {
+        if (dialog.open) dialog.close()
+        finishPrompt(prompt.id, null)
+      },
+    })
+    inputRef.current?.focus()
+    inputRef.current?.select()
+    return () => {
+      releaseTrap()
+      if (dialog.open) dialog.close()
+    }
   }, [prompt])
 
   if (!prompt) return null
@@ -31,7 +41,11 @@ export default function PromptModal() {
       ref={dialogRef}
       className="prompt-modal"
       aria-labelledby={labelId}
-      onKeyDown={(event) => event.stopPropagation()}
+      onKeyDown={(event) => {
+        if (event.key !== 'Tab' && event.key !== 'Escape') {
+          event.stopPropagation()
+        }
+      }}
       onCancel={(event) => {
         event.preventDefault()
         finish(null)

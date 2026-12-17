@@ -17,6 +17,8 @@ import MailReadingControls, { useMailReadingSettings } from '../components/MailR
 import { useTheme } from '../context/ThemeContext.jsx'
 import { apiFetch, downloadBlob, isNativeDownloadAvailable, saveNativeDownload } from '../utils/api'
 import { exportBackup, inspectBackup, restoreBackup, snapshotBackupSettings } from '../utils/backupApi.js'
+import { exportDiagnosticsBundle } from '../utils/diagnosticsApi.js'
+import { createFocusTrap } from '../utils/focusTrap.js'
 import { notify } from '../utils/notify.js'
 import { hydrateAccountSession, clearAccountData, clearAccountSession } from '../utils/accountStorage.js'
 import {
@@ -80,6 +82,27 @@ import './SettingsPage.css'
 import { invoke } from '@tauri-apps/api/core'
 
 const SettingsDraftContext = createContext(null)
+const SettingsNestedModalContext = createContext(null)
+
+function useNestedFocusTrap(ref, active, onEscape) {
+    const nestedModalCtx = useContext(SettingsNestedModalContext)
+    const onEscapeRef = useRef(onEscape)
+    useEffect(() => {
+        onEscapeRef.current = onEscape
+    })
+
+    useEffect(() => {
+        if (!active || !ref.current) return undefined
+        nestedModalCtx?.enter()
+        const release = createFocusTrap(ref.current, {
+            onEscape: () => onEscapeRef.current?.(),
+        })
+        return () => {
+            release()
+            nestedModalCtx?.leave()
+        }
+    }, [active, ref, nestedModalCtx])
+}
 
 function useSettingsDraft(id, label, { isDirty, save, revert }) {
     const ctx = useContext(SettingsDraftContext)
@@ -207,7 +230,7 @@ const PANEL_SEARCH_INDEX = {
     links: 'links link click open browser copy clipboard external url mailto tel',
     blocked: 'blocked senders block delete spam archive email addresses automatically moved',
     spam_filter: 'spam filter junk automatically move suspected spam otomatik şüpheli posta spam filtresi',
-    encryption: 'encryption encrypt stored data sqlite decrypt plaintext AES-256 SQLCipher XChaCha20 encrypted profile backup export inspect restore guvercin-backup passphrase',
+    encryption: 'encryption encrypt stored data sqlite decrypt plaintext AES-256 SQLCipher XChaCha20 encrypted profile backup export inspect restore guvercin-backup passphrase local diagnostics troubleshooting report',
     uninstall: 'uninstall remove delete app application data local data wipe erase clean reset kaldır sil',
 }
 
@@ -2096,6 +2119,53 @@ function EncryptedBackupCard({ searchQuery }) {
     )
 }
 
+function LocalDiagnosticsCard({ searchQuery }) {
+    const { t } = useTranslation()
+    const id = useId()
+    const [busy, setBusy] = useState(false)
+
+    const handleExportDiagnostics = async () => {
+        if (busy) return
+        setBusy(true)
+        try {
+            const { status } = await exportDiagnosticsBundle()
+            if (status === 'saved') {
+                notify.success(t('Local diagnostics saved.'))
+            } else if (status === 'started') {
+                notify.success(t('Local diagnostics download started.'))
+            }
+        } catch (error) {
+            notify.error(error, { t, fallback: 'Could not export local diagnostics.' })
+        } finally {
+            setBusy(false)
+        }
+    }
+
+    return (
+        <section aria-labelledby={`${id}-title`} aria-busy={busy} style={{
+            marginTop: 24, padding: 16, border: '1px solid var(--c-border-1)', borderRadius: 12,
+        }}>
+            <h3 id={`${id}-title`} style={{ margin: 0 }}>
+                <HighlightMatch text={t('Local Diagnostics')} query={searchQuery} />
+            </h3>
+            <p className="sp-section__desc">
+                <HighlightMatch
+                    text={t('Export a redacted local diagnostics report for troubleshooting. Passwords, tokens, email addresses, and message contents are never included.')}
+                    query={searchQuery}
+                />
+            </p>
+            <button
+                type="button"
+                className="sp-save-btn"
+                onClick={handleExportDiagnostics}
+                disabled={busy}
+            >
+                {busy ? t('Exporting…') : t('Export Local Diagnostics')}
+            </button>
+        </section>
+    )
+}
+
 /* ─── Encryption settings panel ─────────────────────────────────── */
 function EncryptionSettings({ searchQuery = '' }) {
     const { t } = useTranslation()
@@ -2138,6 +2208,7 @@ function EncryptionSettings({ searchQuery = '' }) {
                 </div>
             )}
             <EncryptedBackupCard searchQuery={searchQuery} />
+            <LocalDiagnosticsCard searchQuery={searchQuery} />
         </div>
     )
 }
@@ -4094,6 +4165,7 @@ function AccountsSettings({ accountId, searchQuery = '' }) {
     const [deletePassword, setDeletePassword] = useState('')
     const [deleteError, setDeleteError] = useState('')
     const [isDeleting, setIsDeleting] = useState(false)
+    const deleteModalRef = useRef(null)
 
     const load = useCallback(async () => {
         setLoading(true)
@@ -4137,6 +4209,10 @@ function AccountsSettings({ accountId, searchQuery = '' }) {
         setDeletePassword('')
         setDeleteError('')
     }
+
+    useNestedFocusTrap(deleteModalRef, Boolean(deleteCandidate), () => {
+        if (!isDeleting) closeDelete()
+    })
 
     const confirmDelete = async (e) => {
         e.preventDefault()
@@ -4221,14 +4297,18 @@ function AccountsSettings({ accountId, searchQuery = '' }) {
             </div>
 
             {deleteCandidate && (
-                <div className="sp-account-modal-overlay" onClick={closeDelete}>
+                <div className="sp-account-modal-overlay" onClick={() => !isDeleting && closeDelete()}>
                     <form
+                        ref={deleteModalRef}
+                        role="dialog"
+                        aria-modal="true"
+                        aria-labelledby="sp-delete-account-title"
                         className="sp-confirm-box sp-confirm-box--warn sp-account-modal"
                         onClick={(e) => e.stopPropagation()}
                         onSubmit={confirmDelete}
                     >
                         <div className="sp-confirm-box__body">
-                            <h3 className="sp-confirm-box__title">{t('Delete account')}</h3>
+                            <h3 id="sp-delete-account-title" className="sp-confirm-box__title">{t('Delete account')}</h3>
                             <p className="sp-confirm-box__desc">
                                 {t('This permanently erases all local data for {{email}} from this computer. This action cannot be undone.', { email: deleteCandidate.email_address })}
                             </p>
@@ -4282,6 +4362,11 @@ function UninstallSettings({ searchQuery = '' }) {
     // What is left for the user to do when the app cannot remove itself: a
     // package-managed Linux install has to go through the package manager.
     const [remainingStep, setRemainingStep] = useState(null)
+    const uninstallModalRef = useRef(null)
+
+    useNestedFocusTrap(uninstallModalRef, showConfirm, () => {
+        if (!busy) setShowConfirm(false)
+    })
 
     const isTauri = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window
 
@@ -4351,11 +4436,15 @@ function UninstallSettings({ searchQuery = '' }) {
             {showConfirm && (
                 <div className="sp-account-modal-overlay" onClick={() => !busy && setShowConfirm(false)}>
                     <div
+                        ref={uninstallModalRef}
+                        role="dialog"
+                        aria-modal="true"
+                        aria-labelledby="sp-uninstall-title"
                         className="sp-confirm-box sp-confirm-box--warn sp-account-modal"
                         onClick={(e) => e.stopPropagation()}
                     >
                         <div className="sp-confirm-box__body">
-                            <h3 className="sp-confirm-box__title">{t('Uninstall guvercin')}</h3>
+                            <h3 id="sp-uninstall-title" className="sp-confirm-box__title">{t('Uninstall guvercin')}</h3>
                             <p className="sp-confirm-box__desc">
                                 {t('The application will be removed from this computer and guvercin will close.')}
                             </p>
@@ -4569,6 +4658,16 @@ function SettingsPage(props) {
     const [expanded, setExpanded] = useState({ accounts: false, general: false, appearance: false, email: false, security: false })
     const [selected, setSelected] = useState('appearance')
     const searchRef = useRef(null)
+    const settingsWrapRef = useRef(null)
+    const quitDialogRef = useRef(null)
+    const [nestedModalCount, setNestedModalCount] = useState(0)
+    const nestedModalContextValue = useMemo(
+        () => ({
+            enter: () => setNestedModalCount((c) => c + 1),
+            leave: () => setNestedModalCount((c) => Math.max(0, c - 1)),
+        }),
+        [],
+    )
 
     const draftsRef = useRef(new Map())
     const [draftTick, setDraftTick] = useState(0)
@@ -4796,6 +4895,29 @@ function SettingsPage(props) {
         [themeDraft, fontDraft, fontReady, layoutDraft, layoutReady, toolbarStyleDraft, toolbarStyleReady],
     )
 
+    const requestCloseRef = useRef(requestClose)
+    const dockSavingRef = useRef(dockSaving)
+    useEffect(() => {
+        requestCloseRef.current = requestClose
+        dockSavingRef.current = dockSaving
+    })
+
+    useEffect(() => {
+        if (quitOpen || nestedModalCount > 0 || !settingsWrapRef.current) return undefined
+        return createFocusTrap(settingsWrapRef.current, {
+            onEscape: () => requestCloseRef.current(),
+        })
+    }, [quitOpen, nestedModalCount])
+
+    useEffect(() => {
+        if (!quitOpen || !quitDialogRef.current) return undefined
+        return createFocusTrap(quitDialogRef.current, {
+            onEscape: () => {
+                if (!dockSavingRef.current) setQuitOpen(false)
+            },
+        })
+    }, [quitOpen])
+
     useEffect(() => {
         searchRef.current?.focus()
     }, [])
@@ -4824,16 +4946,6 @@ function SettingsPage(props) {
         setSelected(panelId)
     }, [])
 
-    useEffect(() => {
-        const handler = (e) => {
-            if (e.key !== 'Escape') return
-            e.preventDefault()
-            requestClose()
-        }
-        document.addEventListener('keydown', handler)
-        return () => document.removeEventListener('keydown', handler)
-    }, [requestClose])
-
     const toggleExpand = (id, e) => {
         e.stopPropagation()
         setExpanded((prev) => ({ ...prev, [id]: !prev[id] }))
@@ -4846,7 +4958,8 @@ function SettingsPage(props) {
 
     return (
         <div className="sp-backdrop" onClick={requestClose}>
-            <div className="sp-settings-wrap">
+            <div ref={settingsWrapRef} className="sp-settings-wrap" role="dialog" aria-modal="true" aria-label={t('Settings')}>
+            <SettingsNestedModalContext.Provider value={nestedModalContextValue}>
             <SettingsDraftContext.Provider value={draftContextValue}>
                 <div className="sp-modal" onClick={(e) => e.stopPropagation()}>
                     <div className="sp-modal__body">
@@ -4976,6 +5089,7 @@ function SettingsPage(props) {
                     </div>
                 </div>
             </SettingsDraftContext.Provider>
+            </SettingsNestedModalContext.Provider>
 
             {dirtyCount > 0 && (
                 <div className="sp-dock" role="region" aria-label={t('Unsaved settings')} onClick={(e) => e.stopPropagation()}>
@@ -5048,9 +5162,9 @@ function SettingsPage(props) {
                     role="dialog"
                     aria-modal="true"
                     aria-labelledby="sp-quit-title"
-                    onClick={() => setQuitOpen(false)}
+                    onClick={() => !dockSaving && setQuitOpen(false)}
                 >
-                    <div className="sp-quit-card" onClick={(e) => e.stopPropagation()}>
+                    <div ref={quitDialogRef} className="sp-quit-card" onClick={(e) => e.stopPropagation()}>
                         <p id="sp-quit-title" className="sp-quit-card__title">
                             {t('Unsaved changes')}
                         </p>
