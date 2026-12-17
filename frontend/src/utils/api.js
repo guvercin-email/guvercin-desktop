@@ -2,6 +2,10 @@ import { invoke } from '@tauri-apps/api/core'
 
 const _fallback = import.meta.env?.VITE_API_URL || 'http://127.0.0.1:5500';
 
+export function isNativeDownloadAvailable() {
+  return typeof window !== 'undefined' && Boolean(window.__TAURI_INTERNALS__);
+}
+
 // Start with the fallback; replaced as soon as the real port arrives.
 let _resolvedBase = _fallback;
 let apiToken = import.meta.env?.DEV ? import.meta.env.VITE_API_TOKEN || '' : '';
@@ -45,13 +49,76 @@ export async function apiFetch(path, options = {}) {
   return fetch(url.href, options);
 }
 
+export function sanitizeDownloadFilename(filename) {
+  const basename = String(filename ?? '').split(/[/\\]/).pop();
+  return basename
+    .replace(/[\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u202a-\u202e\u2066-\u206f]/g, '')
+    .replace(/[<>:"|?*]/g, '_')
+    .replace(/^[ .]+|[ .]+$/g, '') || 'attachment';
+}
+
+export async function saveNativeDownload(blob, filename) {
+  const bytes = Array.from(new Uint8Array(await blob.arrayBuffer()));
+  const result = await invoke('save_export_file', {
+    suggestedName: sanitizeDownloadFilename(filename),
+    bytes,
+  }).catch(error => {
+    throw error instanceof Error ? error : new Error(String(error));
+  });
+  if (result !== 'saved' && result !== 'cancelled') {
+    throw new Error('Unexpected native save result');
+  }
+  return result;
+}
+
+export function downloadBlob(blob, filename) {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = sanitizeDownloadFilename(filename);
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  return 'started';
+}
+
 export async function downloadApiFile(path, filename) {
   const response = await apiFetch(path);
   if (!response.ok) throw new Error(`Download failed (${response.status})`);
-  const url = URL.createObjectURL(await response.blob());
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = filename;
-  link.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  const blob = await response.blob();
+  return isNativeDownloadAvailable() ? saveNativeDownload(blob, filename) : downloadBlob(blob, filename);
+}
+
+// Existing attachment, calendar, and contact actions create Blob download
+// links in the main and detached views. Consume them before WebKit does.
+if (isNativeDownloadAvailable() && typeof document !== 'undefined') {
+  // Keep the source Blob available even when CSP blocks fetching its URL
+  // or the originating action revokes the URL while the picker is open.
+  const blobs = new Map();
+  const createObjectURL = window.URL.createObjectURL.bind(window.URL);
+  const revokeObjectURL = window.URL.revokeObjectURL.bind(window.URL);
+  window.URL.createObjectURL = object => {
+    const url = createObjectURL(object);
+    if (object instanceof Blob) blobs.set(url, object);
+    return url;
+  };
+  window.URL.revokeObjectURL = url => {
+    blobs.delete(String(url));
+    revokeObjectURL(url);
+  };
+
+  document.addEventListener('click', async event => {
+    const link = event.target?.closest?.('a[download]');
+    const blob = blobs.get(link?.href);
+    if (event.defaultPrevented || !blob) return;
+    event.preventDefault();
+
+    try {
+      await saveNativeDownload(blob, link.download);
+    } catch (error) {
+      console.error('Download failed:', error);
+      window.alert(error.message || 'Download failed.');
+    }
+  }, { capture: true });
 }

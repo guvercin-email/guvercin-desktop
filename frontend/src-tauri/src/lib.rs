@@ -762,16 +762,24 @@ fn close_compose_window(handle: tauri::AppHandle, label: String) -> Result<(), S
     Ok(())
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "snake_case")]
+enum ExportSaveResult {
+    Saved,
+    Cancelled,
+}
+
 #[tauri::command]
-async fn save_export_file_to_path(
+async fn save_export_file(
     window: tauri::WebviewWindow,
     suggested_name: String,
     bytes: Vec<u8>,
-) -> Result<bool, String> {
+) -> Result<ExportSaveResult, String> {
     let mut name = Path::new(&suggested_name).components();
     if !matches!(name.next(), Some(Component::Normal(_)))
         || name.next().is_some()
         || suggested_name.contains(['/', '\\', ':'])
+        || suggested_name.chars().any(char::is_control)
         || suggested_name.starts_with('.')
     {
         return Err("Invalid export filename".into());
@@ -786,7 +794,7 @@ async fn save_export_file_to_path(
             .set_file_name(suggested_name)
             .blocking_save_file()
         else {
-            return Ok(false);
+            return Ok(ExportSaveResult::Cancelled);
         };
         let path = selected.into_path().map_err(|error| error.to_string())?;
         validate_user_file_path(&path)?;
@@ -814,7 +822,7 @@ async fn save_export_file_to_path(
             .write_all(&bytes)
             .map_err(|error| error.to_string())?;
         export.persist(&target).map_err(|error| error.to_string())?;
-        Ok(true)
+        Ok(ExportSaveResult::Saved)
     })
     .await
     .map_err(|error| error.to_string())?
@@ -1665,7 +1673,7 @@ pub fn run() {
       attach_files_to_compose,
       get_compose_window_data,
       close_compose_window,
-      save_export_file_to_path,
+      save_export_file,
       get_link_click_behavior,
       set_link_click_behavior,
       get_domain_link_behavior,
@@ -1720,6 +1728,18 @@ pub fn run() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn export_save_result_uses_the_frontend_status_values() {
+        assert_eq!(
+            serde_json::to_value(ExportSaveResult::Saved).unwrap(),
+            "saved"
+        );
+        assert_eq!(
+            serde_json::to_value(ExportSaveResult::Cancelled).unwrap(),
+            "cancelled"
+        );
+    }
 
     #[tokio::test]
     async fn read_eml_file_accepts_small_messages_and_rejects_oversized_files() {

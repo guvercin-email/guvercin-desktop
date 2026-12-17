@@ -8,7 +8,30 @@ import {
   formatRfc5322Date,
   buildSimplePdfBytes,
   htmlToPlainText,
+  saveBlobWithPicker,
 } from './mailExport.js'
+
+test('native exports send a suggested name and bytes in one IPC call', async (t) => {
+  const invoke = t.mock.fn()
+  const showSaveFilePicker = t.mock.fn()
+  const originalWindow = globalThis.window
+  globalThis.window = { __TAURI_INTERNALS__: { invoke }, showSaveFilePicker }
+  t.after(() => { globalThis.window = originalWindow })
+
+  const blob = new Blob([Uint8Array.of(0, 128, 255)])
+  const options = { suggestedName: '../mail\u202e.eml' }
+  invoke.mock.mockImplementation(async () => 'saved')
+  assert.equal(await saveBlobWithPicker(blob, options), 'saved')
+  assert.deepEqual(invoke.mock.calls[0].arguments, [
+    'save_export_file', { suggestedName: 'mail.eml', bytes: [0, 128, 255] }, undefined,
+  ])
+  invoke.mock.mockImplementation(async () => 'cancelled')
+  assert.equal(await saveBlobWithPicker(blob, options), 'cancelled')
+  invoke.mock.mockImplementation(async () => { throw 'Disk is full' })
+  await assert.rejects(saveBlobWithPicker(blob, options), { message: 'Disk is full' })
+  assert.equal(invoke.mock.callCount(), 3)
+  assert.equal(showSaveFilePicker.mock.callCount(), 0)
+})
 
 test('buildExportBaseName joins a safe subject with the ISO date', () => {
   const name = buildExportBaseName({}, { subject: 'Q3: plan / "final"?', date: '2026-11-29T10:00:00Z' })

@@ -1,6 +1,6 @@
 // Turning a message into files: plain text, HTML, .eml fallback, PDF,
 // and printing. Used by the mail workspace's export and print actions.
-import { invoke } from '@tauri-apps/api/core'
+import { downloadBlob, isNativeDownloadAvailable, sanitizeDownloadFilename, saveNativeDownload } from './api.js'
 import { sanitizeMailHtml } from './externalLinks.js'
 
 function sanitizeFileName(value) {
@@ -372,58 +372,22 @@ export function buildSimplePdfBytes(text) {
 }
 
 export async function saveBlobWithPicker(blob, options) {
-    const { suggestedName, types } = options
-
-    try {
-        const { save } = await import('@tauri-apps/plugin-dialog')
-        const filters = Array.isArray(types)
-            ? types.map((entry) => ({
-                name: entry.description || 'File',
-                extensions: Object.values(entry.accept || {})
-                    .flat()
-                    .map((extension) => extension.replace(/^\./, '')),
-            })).filter((entry) => entry.extensions.length > 0)
-            : []
-        const selectedPath = await save({
-            title: 'Save File',
-            defaultPath: suggestedName,
-            filters,
-        })
-        if (!selectedPath) {
-            throw new DOMException('Save cancelled', 'AbortError')
-        }
-        const bytes = Array.from(new Uint8Array(await blob.arrayBuffer()))
-        await invoke('save_export_file_to_path', {
-            path: selectedPath,
-            bytes,
-        })
-        return
-    } catch (error) {
-        if (error?.name === 'AbortError') throw error
-        console.error('Native save dialog failed, falling back to browser download:', error)
-
-    }
+    if (isNativeDownloadAvailable()) return saveNativeDownload(blob, options.suggestedName)
+    const suggestedName = sanitizeDownloadFilename(options.suggestedName)
 
     if (typeof window.showSaveFilePicker === 'function') {
         try {
-            const handle = await window.showSaveFilePicker({ suggestedName, types })
+            const handle = await window.showSaveFilePicker({ suggestedName, types: options.types })
             const writable = await handle.createWritable()
             await writable.write(blob)
             await writable.close()
-            return
+            return 'saved'
         } catch (error) {
-            if (error?.name === 'AbortError') throw error
+            if (error?.name === 'AbortError') return 'cancelled'
         }
     }
 
-    const url = URL.createObjectURL(blob)
-    const link = document.createElement('a')
-    link.href = url
-    link.download = suggestedName
-    document.body.appendChild(link)
-    link.click()
-    link.remove()
-    window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+    return downloadBlob(blob, suggestedName)
 }
 
 export function printMailHtml(html) {

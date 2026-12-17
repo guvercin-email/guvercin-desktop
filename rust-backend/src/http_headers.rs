@@ -4,14 +4,28 @@
 use axum::http::HeaderValue;
 
 /// `Content-Disposition` for a download, with an ASCII `filename` for old
-/// clients and the exact name in `filename*` (RFC 6266, RFC 8187).
+/// clients and the sanitized Unicode name in `filename*` (RFC 6266, RFC 8187).
 pub fn attachment_disposition(filename: &str) -> String {
-    let name = filename.trim();
+    let basename = filename.rsplit(['/', '\\']).next().unwrap_or_default();
+    let sanitized: String = basename
+        .chars()
+        .filter(|c| {
+            !c.is_control()
+                && !matches!(
+                    c,
+                    '\u{061c}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{206f}'
+                )
+        })
+        .map(|c| match c {
+            '<' | '>' | ':' | '"' | '|' | '?' | '*' => '_',
+            _ => c,
+        })
+        .collect();
+    let name = sanitized.trim_matches([' ', '.']);
     let name = if name.is_empty() { "attachment" } else { name };
     let fallback: String = name
         .chars()
         .map(|c| match c {
-            '"' | '\\' => '_',
             c if c.is_ascii_graphic() || c == ' ' => c,
             _ => '_',
         })
@@ -74,7 +88,7 @@ mod tests {
     fn disposition_encodes_unicode_and_separators() {
         let value = attachment_disposition("Fatura; Şubat \"son\".pdf");
         assert!(value.starts_with("attachment; filename=\"Fatura; _ubat _son_.pdf\";"));
-        assert!(value.ends_with("filename*=UTF-8''Fatura%3B%20%C5%9Eubat%20%22son%22.pdf"));
+        assert!(value.ends_with("filename*=UTF-8''Fatura%3B%20%C5%9Eubat%20_son_.pdf"));
         assert!(HeaderValue::from_str(&value).is_ok());
     }
 
@@ -82,6 +96,21 @@ mod tests {
     fn disposition_survives_line_breaks_and_empty_names() {
         assert!(HeaderValue::from_str(&attachment_disposition("a\r\nSet-Cookie: x")).is_ok());
         assert!(attachment_disposition("  ").contains("filename=\"attachment\""));
+    }
+
+    #[test]
+    fn disposition_removes_path_and_bidi_controls_and_keeps_final_extension() {
+        let name = "../private\\..\\..rap\u{061c}\u{200e}\u{200f}\u{202a}\u{202b}\u{202c}\u{202d}\u{202e}\u{2066}\u{2067}\u{2068}\u{2069}or\u{0085}\r\n.tar.gz. ";
+        assert_eq!(
+            attachment_disposition(name),
+            "attachment; filename=\"rapor.tar.gz\"; filename*=UTF-8''rapor.tar.gz"
+        );
+        for name in ["../..", "C:\\folder\\", "\u{202e}\u{2069}\0"] {
+            assert_eq!(
+                attachment_disposition(name),
+                attachment_disposition("attachment")
+            );
+        }
     }
 
     #[test]
