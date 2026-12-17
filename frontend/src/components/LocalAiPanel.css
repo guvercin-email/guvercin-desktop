@@ -1,0 +1,61 @@
+.local-ai-reader {
+  display: grid;
+  justify-items: end;
+  gap: 8px;
+  margin-block: 8px 12px;
+}
+
+.local-ai-panel {
+  box-sizing: border-box;
+  width: 100%;
+  display: grid;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--c-border-2);
+  border-radius: 10px;
+  background: var(--c-surface-2);
+  color: var(--c-text-1);
+}
+
+.local-ai-panel p {
+  margin: 0;
+}
+
+.local-ai-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.local-ai-panel button,
+.local-ai-panel select {
+  font: inherit;
+  color: var(--c-text-1);
+  background: var(--c-surface-3);
+  border: 1px solid var(--c-border-2);
+  border-radius: 6px;
+  padding: 5px 9px;
+  justify-self: start;
+}
+
+.local-ai-panel button:not(:disabled):hover {
+  background: var(--c-primary-soft-hover);
+}
+
+.local-ai-panel :is(button, select):disabled {
+  opacity: 0.6;
+}
+
+.local-ai-result {
+  max-height: 18rem;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  padding-block-start: 8px;
+  border-top: 1px solid var(--c-border-1);
+}
+
+.local-ai-error {
+  color: var(--c-danger-text);
+}

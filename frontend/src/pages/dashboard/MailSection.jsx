@@ -1,6 +1,8 @@
 // The mail workspace: folder tree, message list, reading pane and the inline
 // composer. Split out of DashboardPage.jsx, which mounts it.
 import { useTranslation } from 'react-i18next'
+import LocalAiPanel from '../../components/LocalAiPanel.jsx'
+import { useLocalAiPreferences } from '../../utils/localAiApi.js'
 import MailReadingControls, { useMailReadingSettings } from '../../components/MailReadingControls.jsx'
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { mailKey, mailQuery, queueMailActions, sameMail } from '../../utils/mailIdentity.js'
@@ -196,6 +198,7 @@ export function MailSection({
     folderActions = null,
 }) {
     const { t } = useTranslation()
+    const localAi = useLocalAiPreferences()
     const readingSettings = useMailReadingSettings()
     const [darkReader, setDarkReader] = useState(false)
     useLayoutEffect(() => {
@@ -5813,6 +5816,15 @@ export function MailSection({
                                                     </button>
                                                 </div>
 	                                        </div>
+                                            {localAi.enabled && mailContent && (
+                                                <LocalAiPanel
+                                                    key={JSON.stringify([accountId, selectedMessageKey, localAi.endpoint_url, localAi.provider, localAi.model])}
+                                                    preferences={localAi}
+                                                    mail={selectedMail}
+                                                    content={mailContent}
+                                                    onInsertReply={(text) => handleQuickReplyPopOut(selectedMail, { mode: 'reply', text })}
+                                                />
+                                            )}
                                             {renderHeadersPanelFor(selectedMail, mailContent, selectedMail?.mailbox || selectedFolder || 'INBOX')}
                                             {renderScreenerBanner()}
                                             <FollowUpBanner

@@ -26,6 +26,7 @@ mod import_routes;
 mod keystore;
 mod list_routes;
 mod list_unsubscribe;
+mod local_ai_routes;
 pub mod mail_auth;
 mod mail_models;
 mod mail_routes;
@@ -453,6 +454,7 @@ fn api_router(db_state: Arc<AppState>, mail_state: Arc<MailAppState>, token: Arc
         .merge(backup_routes::routes())
         .merge(waiting_routes::routes())
         .merge(pgp_routes::routes())
+        .merge(local_ai_routes::routes())
         .with_state(db_state);
 
     let mail_router = Router::new()
@@ -879,6 +881,8 @@ mod api_access_tests {
             ),
             (Method::POST, "/api/pgp/invalid/encrypt"),
             (Method::POST, "/api/pgp/invalid/verify"),
+            (Method::POST, "/api/local-ai/models"),
+            (Method::POST, "/api/local-ai/assist"),
         ] {
             for authorization in [
                 None,

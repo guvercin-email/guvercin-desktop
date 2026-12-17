@@ -21,6 +21,8 @@ import { exportBackup, inspectBackup, restoreBackup, snapshotBackupSettings } fr
 import { exportDiagnosticsBundle } from '../utils/diagnosticsApi.js'
 import MailImportModal from '../components/MailImportModal.jsx'
 import PgpKeyManager from '../components/PgpKeyManager.jsx'
+import { LocalAiError } from '../components/LocalAiPanel.jsx'
+import { getLocalAiPreferences, loadLocalAiModels, saveLocalAiPreferences, useLocalAiPreferences } from '../utils/localAiApi.js'
 import { createFocusTrap } from '../utils/focusTrap.js'
 import { notify } from '../utils/notify.js'
 import { hydrateAccountSession, clearAccountData, clearAccountSession } from '../utils/accountStorage.js'
@@ -183,6 +185,7 @@ const CATEGORIES = [
             { id: 'remote_images', label: 'Remote Images', parentId: 'email' },
             { id: 'read_behavior', label: 'Mark as Read', parentId: 'email' },
             { id: 'offline', label: 'Offline', parentId: 'email' },
+            { id: 'local_ai', label: 'Local AI (Ollama — Offline Only)', parentId: 'email' },
             { id: 'imap', label: 'IMAP', parentId: 'email' },
             { id: 'smtp', label: 'SMTP', parentId: 'email' },
             { id: 'links', label: 'Links', parentId: 'email' },
@@ -228,6 +231,7 @@ const PANEL_SEARCH_INDEX = {
     remote_images: 'remote images load block auto prompt privacy safety external tracking',
     read_behavior: 'mark read delay auto open email messages read unread',
     offline: 'offline sync download folders labels cache attachments policy days count enable email caching',
+    local_ai: 'local ai ollama openai compatible offline localhost loopback model provider endpoint summarize action items draft reply yerel yapay zekâ çevrimdışı model sağlayıcı uç nokta özet yanıt taslağı',
     imap: 'imap incoming mail server port password ssl starttls encryption connection',
     smtp: 'smtp outgoing mail server port password ssl starttls',
     links: 'links link click open browser copy clipboard external url mailto tel',
@@ -4642,6 +4646,101 @@ function RulesSettings({ accountId }) {
     )
 }
 
+function LocalAiSettings({ searchQuery }) {
+    const { t } = useTranslation()
+    const { enabled, endpoint_url, provider, model } = useLocalAiPreferences()
+    const id = useId()
+    const [catalog, setCatalog] = useState(null)
+    const [pending, setPending] = useState(false)
+    const [error, setError] = useState('')
+    const requestRef = useRef(null)
+    useEffect(() => () => requestRef.current?.abort(), [])
+
+    const update = (changes) => {
+        setError('')
+        try {
+            saveLocalAiPreferences(changes)
+            return true
+        } catch {
+            setError('save_failed')
+            return false
+        }
+    }
+
+    const changeConnection = (changes) => {
+        requestRef.current?.abort()
+        setPending(false)
+        setCatalog(null)
+        update(changes)
+    }
+
+    const loadModels = async () => {
+        const request = new AbortController()
+        requestRef.current?.abort()
+        requestRef.current = request
+        setPending(true)
+        setError('')
+        try {
+            const models = await loadLocalAiModels({ signal: request.signal })
+            const current = getLocalAiPreferences()
+            if (request.signal.aborted || !current.enabled || current.endpoint_url !== endpoint_url || current.provider !== provider) return
+            if (current.model && !models.includes(current.model)) update({ model: '' })
+            setCatalog({ endpoint_url, provider, models })
+        } catch (failure) {
+            if (!request.signal.aborted) setError(failure.code || 'server_error')
+        } finally {
+            if (!request.signal.aborted) setPending(false)
+        }
+    }
+
+    const models = catalog?.endpoint_url === endpoint_url && catalog.provider === provider
+        ? catalog.models
+        : null
+    const options = models || (model ? [model] : [])
+
+    return (
+        <div className="sp-section">
+            <h2 className="sp-section__title"><HighlightMatch text={t('Local AI (Ollama — Offline Only)')} query={searchQuery} /></h2>
+            <p className="sp-section__desc">{t('Guvercin sends email text only to the local server you configure. Choose a model that runs on this device.')}</p>
+            <div className="sp-toggle-row">
+                <div className="sp-toggle-row__info">
+                    <span id={`${id}-enabled`} className="sp-toggle-row__label">{t('Enable Local AI')}</span>
+                </div>
+                <button type="button" role="switch" aria-checked={enabled} aria-labelledby={`${id}-enabled`}
+                    className={`sp-toggle ${enabled ? 'on' : ''}`} onClick={() => changeConnection({ enabled: !enabled })}>
+                    <span className="sp-toggle__knob" />
+                </button>
+            </div>
+            <div className="sp-form-field">
+                <label htmlFor={`${id}-endpoint`}>{t('Endpoint URL')}</label>
+                <input id={`${id}-endpoint`} className="sp-input" type="url" spellCheck={false}
+                    disabled={!enabled} value={endpoint_url} onChange={(event) => changeConnection({ endpoint_url: event.target.value })} />
+            </div>
+            <div className="sp-form-field">
+                <label htmlFor={`${id}-provider`}>{t('Provider')}</label>
+                <select id={`${id}-provider`} disabled={!enabled} value={provider} onChange={(event) => changeConnection({ provider: event.target.value })}>
+                    <option value="ollama">{t('Ollama')}</option>
+                    <option value="openai_compat">{t('OpenAI-compatible')}</option>
+                </select>
+            </div>
+            <div className="sp-form-field">
+                <button type="button" className="sp-btn sp-btn-primary" disabled={!enabled || pending || !endpoint_url.trim()} onClick={() => void loadModels()}>
+                    {pending ? t('Loading models…') : t('Test & Load Models')}
+                </button>
+                {models?.length === 0 && <p role="status">{t('The local server returned no models.')}</p>}
+                <LocalAiError code={error} />
+            </div>
+            <div className="sp-form-field">
+                <label htmlFor={`${id}-model`}>{t('Model')}</label>
+                <select id={`${id}-model`} disabled={!enabled || pending || !options.length} value={model} onChange={(event) => update({ model: event.target.value })}>
+                    <option value="">{t('Select a model')}</option>
+                    {options.map((name) => <option key={name} value={name}>{name}</option>)}
+                </select>
+            </div>
+        </div>
+    )
+}
+
 function renderSinglePanel(id, accountId, onClose, onRefreshAccount, searchQuery = '', appearance) {
     const q = searchQuery.trim().toLowerCase()
     const {
@@ -4721,6 +4820,7 @@ function renderSinglePanel(id, accountId, onClose, onRefreshAccount, searchQuery
         case 'remote_images': return <RemoteImagesSettings accountId={accountId} key={`remote-images-${accountId}`} searchQuery={q} />
         case 'read_behavior': return <ReadBehaviorSettings accountId={accountId} key={`read-behavior-${accountId}`} searchQuery={q} />
         case 'offline': return <OfflineSettings accountId={accountId} key={`offline-${accountId}`} searchQuery={q} />
+        case 'local_ai': return <LocalAiSettings searchQuery={q} />
         case 'links': return <LinksSettings key="links" searchQuery={q} />
         case 'blocked': return <BlockedSendersSettings accountId={accountId} key={`blocked-${accountId}`} searchQuery={q} />
         case 'spam_filter': return <SpamFilterSettings accountId={accountId} key={`spam-filter-${accountId}`} searchQuery={q} />
