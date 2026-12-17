@@ -1,4 +1,5 @@
 import { apiFetch } from '../utils/api'
+import { setTempAccountForm } from '../utils/setupSession'
 import { useState, useEffect, useCallback, useRef } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
@@ -555,7 +556,7 @@ function LoginPage() {
                         provider: 'gmail',
                         flowId,
                     }
-                    localStorage.setItem('temp_account_form', JSON.stringify(gmailForm))
+                    setTempAccountForm(gmailForm)
                     localStorage.setItem(
                         'temp_language',
                         localStorage.getItem('language') || 'en',
@@ -763,7 +764,7 @@ function LoginPage() {
                 throw json
             }
 
-            localStorage.setItem('temp_account_form', JSON.stringify(formData))
+            setTempAccountForm(formData)
             clearDraft()
 
             setTimeout(() => {
