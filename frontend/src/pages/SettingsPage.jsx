@@ -19,6 +19,7 @@ import { useTheme } from '../context/ThemeContext.jsx'
 import { apiFetch, downloadBlob, isNativeDownloadAvailable, saveNativeDownload } from '../utils/api'
 import { exportBackup, inspectBackup, restoreBackup, snapshotBackupSettings } from '../utils/backupApi.js'
 import { exportDiagnosticsBundle } from '../utils/diagnosticsApi.js'
+import MailImportModal from '../components/MailImportModal.jsx'
 import { createFocusTrap } from '../utils/focusTrap.js'
 import { notify } from '../utils/notify.js'
 import { hydrateAccountSession, clearAccountData, clearAccountSession } from '../utils/accountStorage.js'
@@ -231,7 +232,7 @@ const PANEL_SEARCH_INDEX = {
     links: 'links link click open browser copy clipboard external url mailto tel',
     blocked: 'blocked senders block delete spam archive email addresses automatically moved',
     spam_filter: 'spam filter junk automatically move suspected spam otomatik şüpheli posta spam filtresi',
-    encryption: 'security encryption encrypt encrypted stored data at rest sqlite decrypt plaintext AES-256 SQLCipher XChaCha20 encrypted backup encrypted profile backup export import inspect restore guvercin-backup passphrase password local diagnostics diagnostic bundle logs troubleshooting report redacted support güvenlik şifreleme yedek',
+    encryption: 'security encryption encrypt encrypted stored data at rest sqlite decrypt plaintext AES-256 SQLCipher XChaCha20 encrypted backup encrypted profile backup export import inspect restore guvercin-backup passphrase password import mail mbox eml thunderbird apple mail migrate messages e-posta içe aktar local diagnostics diagnostic bundle logs troubleshooting report redacted support güvenlik şifreleme yedek',
     uninstall: 'uninstall remove delete app application data local data wipe erase clean reset kaldır sil',
 }
 
@@ -2187,8 +2188,43 @@ function LocalDiagnosticsCard({ searchQuery }) {
     )
 }
 
+function MailImportCard({ accountId, searchQuery }) {
+    const { t } = useTranslation()
+    const id = useId()
+    const [open, setOpen] = useState(false)
+
+    return (
+        <section aria-labelledby={`${id}-title`} style={{
+            marginTop: 24, padding: 16, border: '1px solid var(--c-border-1)', borderRadius: 12,
+        }}>
+            <h3 id={`${id}-title`} style={{ margin: 0 }}>
+                <HighlightMatch text={t('Import MBOX / EML')} query={searchQuery} />
+            </h3>
+            <p className="sp-section__desc">
+                <HighlightMatch
+                    text={t('Import messages from an .mbox or .eml file, such as an export from Thunderbird or Apple Mail, into this account’s local mail cache.')}
+                    query={searchQuery}
+                />
+            </p>
+            <button
+                type="button"
+                className="sp-save-btn"
+                onClick={() => setOpen(true)}
+                disabled={!accountId}
+                aria-haspopup="dialog"
+            >
+                {t('Import Mail…')}
+            </button>
+            {!accountId && (
+                <p className="sp-section__desc">{t('Select an account to import mail into.')}</p>
+            )}
+            <MailImportModal open={open && Boolean(accountId)} accountId={accountId} onClose={() => setOpen(false)} />
+        </section>
+    )
+}
+
 /* ─── Encryption settings panel ─────────────────────────────────── */
-function EncryptionSettings({ searchQuery = '' }) {
+function EncryptionSettings({ accountId, searchQuery = '' }) {
     const { t } = useTranslation()
     const [dataEncrypted, setDataEncrypted] = useState(null)
     const [loading, setLoading] = useState(true)
@@ -2229,6 +2265,7 @@ function EncryptionSettings({ searchQuery = '' }) {
                 </div>
             )}
             <EncryptedBackupCard searchQuery={searchQuery} />
+            <MailImportCard accountId={accountId} searchQuery={searchQuery} />
             <LocalDiagnosticsCard searchQuery={searchQuery} />
         </div>
     )
@@ -4648,7 +4685,7 @@ function renderSinglePanel(id, accountId, onClose, onRefreshAccount, searchQuery
         case 'links': return <LinksSettings key="links" searchQuery={q} />
         case 'blocked': return <BlockedSendersSettings accountId={accountId} key={`blocked-${accountId}`} searchQuery={q} />
         case 'spam_filter': return <SpamFilterSettings accountId={accountId} key={`spam-filter-${accountId}`} searchQuery={q} />
-        case 'encryption': return <EncryptionSettings searchQuery={q} />
+        case 'encryption': return <EncryptionSettings accountId={accountId} searchQuery={q} />
         case 'uninstall': return <UninstallSettings key="uninstall" searchQuery={q} />
         case 'accounts_manage': return <AccountsSettings accountId={accountId} onClose={onClose} searchQuery={q} />
         default: return null
