@@ -343,6 +343,13 @@ mod tests {
     async fn real_router_protects_both_routes_and_imports_a_single_eml() {
         let token = crate::new_api_token();
         let dir = std::env::temp_dir().join(format!("guvercin-import-{token}"));
+        std::fs::create_dir_all(&dir).unwrap();
+        // Plaintext mode keeps the test away from the OS keychain on headless CI.
+        std::fs::write(
+            dir.join("security_settings.json"),
+            r#"{"data_encrypted":false}"#,
+        )
+        .unwrap();
         let db = Arc::new(db::AppState::initialize(Some(dir.clone())).await.unwrap());
         let general = db.require_general_pool().await.unwrap();
         sqlx::query("INSERT INTO accounts (account_id) VALUES (1)")

@@ -844,6 +844,13 @@ mod api_access_tests {
     #[tokio::test]
     async fn release_routes_are_mounted_behind_the_launch_token() {
         let dir = std::env::temp_dir().join(format!("guvercin-router-{}", new_api_token()));
+        std::fs::create_dir_all(&dir).unwrap();
+        // Plaintext mode keeps the test away from the OS keychain on headless CI.
+        std::fs::write(
+            dir.join("security_settings.json"),
+            r#"{"data_encrypted":false}"#,
+        )
+        .unwrap();
         let db = Arc::new(AppState::initialize(Some(dir.clone())).await.unwrap());
         let mail = Arc::new(MailAppState {
             _db: db.clone(),
