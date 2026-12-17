@@ -96,11 +96,18 @@ export async function deleteTask(accountId, id) {
   return jsonOrThrow(res)
 }
 
-export async function clearCompleted(accountId, list = null) {
+// IDs of the completed tasks in `records` (the exact set a confirmation dialog counts).
+export function completedTaskIds(records) {
+  return (records || []).filter((x) => x && x.card && x.card.completed).map((x) => x.id)
+}
+
+export async function clearCompleted(accountId, taskIds) {
+  const ids = Array.isArray(taskIds) ? taskIds : []
+  if (!ids.length) return { status: 'success', removed: 0 }
   const res = await apiFetch(`/api/tasks/${accountId}/clear-completed`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ list }),
+    body: JSON.stringify({ task_ids: ids }),
   })
   return jsonOrThrow(res)
 }

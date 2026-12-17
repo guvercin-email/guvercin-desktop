@@ -591,35 +591,48 @@ pub async fn delete_task(
 #[derive(Deserialize)]
 pub struct ClearBody {
     #[serde(default)]
-    pub list: Option<i64>,
+    pub task_ids: Vec<i64>,
 }
 
+/// Removes exactly the given completed tasks (one transaction). IDs that don't
+/// exist or aren't completed are ignored, so out-of-scope tasks are never touched.
 pub async fn clear_completed(
     State(state): State<Arc<AppState>>,
     Path(account_id): Path<i64>,
     Json(body): Json<ClearBody>,
 ) -> Result<Json<Value>, AppError> {
+    if body.task_ids.is_empty() {
+        return Err(AppError::BadRequest("task_ids must not be empty".into()));
+    }
     let pool = db::get_user_db_pool(&state, account_id).await?;
+    let removed = clear_completed_ids(&pool, &body.task_ids).await?;
+    Ok(Json(json!({ "status": "success", "removed": removed })))
+}
+
+async fn clear_completed_ids(pool: &SqlitePool, ids: &[i64]) -> Result<u64, sqlx::Error> {
     let now_ms = chrono::Utc::now().timestamp_millis();
-    let list_filter = body
-        .list
-        .map(|id| format!(" AND list_id = {id}"))
-        .unwrap_or_default();
-    // Linked tasks are tombstoned (so the deletion syncs); local-only ones are dropped.
-    let soft = sqlx::query(&format!(
-        "UPDATE tasks SET deleted = 1, dirty = 1, local_updated_ms = ? WHERE completed = 1 AND deleted = 0 AND remote_id IS NOT NULL AND remote_id <> ''{list_filter}"
-    ))
-    .bind(now_ms)
-    .execute(&pool)
-    .await?;
-    let hard = sqlx::query(&format!(
-        "DELETE FROM tasks WHERE completed = 1 AND (remote_id IS NULL OR remote_id = ''){list_filter}"
-    ))
-    .execute(&pool)
-    .await?;
-    Ok(Json(
-        json!({ "status": "success", "removed": soft.rows_affected() + hard.rows_affected() }),
-    ))
+    let mut tx = pool.begin().await?;
+    let mut removed = 0;
+    for id in ids {
+        // Linked tasks are tombstoned (so the deletion syncs); local-only ones are dropped.
+        removed += sqlx::query(
+            "UPDATE tasks SET deleted = 1, dirty = 1, local_updated_ms = ? WHERE task_id = ? AND completed = 1 AND deleted = 0 AND remote_id IS NOT NULL AND remote_id <> ''",
+        )
+        .bind(now_ms)
+        .bind(id)
+        .execute(&mut *tx)
+        .await?
+        .rows_affected();
+        removed += sqlx::query(
+            "DELETE FROM tasks WHERE task_id = ? AND completed = 1 AND (remote_id IS NULL OR remote_id = '')",
+        )
+        .bind(id)
+        .execute(&mut *tx)
+        .await?
+        .rows_affected();
+    }
+    tx.commit().await?;
+    Ok(removed)
 }
 
 // ─────────────────────────── List handlers ───────────────────────────
@@ -820,6 +833,117 @@ mod tests {
             assert_eq!(found.len(), expected, "{search}");
         }
         pool.close().await;
+        std::fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[tokio::test]
+    async fn clear_completed_only_removes_given_ids() {
+        let directory =
+            std::env::temp_dir().join(format!("guvercin-tasks-{}", rand::random::<u64>()));
+        std::fs::create_dir(&directory).unwrap();
+        std::fs::write(
+            directory.join("security_settings.json"),
+            r#"{"data_encrypted":false}"#,
+        )
+        .unwrap();
+        let state = Arc::new(AppState::initialize(Some(directory.clone())).await.unwrap());
+        let pool = db::get_user_db_pool(&state, 1).await.unwrap();
+        let other_pool = db::get_user_db_pool(&state, 2).await.unwrap();
+        ensure_default_list(&pool).await.unwrap();
+        ensure_default_list(&other_pool).await.unwrap();
+        let list = resolve_list_id(&pool, None).await.unwrap();
+        let other_list = resolve_list_id(&other_pool, None).await.unwrap();
+        for (uid, done) in [("a", true), ("b", true), ("c", true), ("d", false)] {
+            let card = TaskCard {
+                uid: uid.into(),
+                list_id: Some(list),
+                title: uid.into(),
+                completed: done,
+                ..Default::default()
+            };
+            upsert_task(&pool, None, &card).await.unwrap();
+        }
+        // Remote-linked completed tasks: "r_in" is cleared (tombstoned), "r_out" stays untouched.
+        for uid in ["r_in", "r_out"] {
+            let card = TaskCard {
+                uid: uid.into(),
+                list_id: Some(list),
+                title: uid.into(),
+                completed: true,
+                ..Default::default()
+            };
+            sync_write_task(&pool, None, &card, &format!("remote-{uid}"), None, 1_000)
+                .await
+                .unwrap();
+        }
+        // Completed task in another account with overlapping task_id must remain untouched.
+        upsert_task(
+            &other_pool,
+            None,
+            &TaskCard {
+                uid: "other-acct".into(),
+                list_id: Some(other_list),
+                title: "other".into(),
+                completed: true,
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+
+        let ids: Vec<(i64, String)> = sqlx::query_as("SELECT task_id, uid FROM tasks ORDER BY uid")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+        let id_of = |u: &str| ids.iter().find(|(_, x)| x == u).unwrap().0;
+        // "d" is not completed, "c" and "r_out" are out of scope; duplicate "a" must count once.
+        let Json(resp) = clear_completed(
+            State(state.clone()),
+            Path(1),
+            Json(ClearBody {
+                task_ids: vec![
+                    id_of("a"),
+                    id_of("a"),
+                    id_of("b"),
+                    id_of("d"),
+                    id_of("r_in"),
+                ],
+            }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(resp["status"], "success");
+        assert_eq!(resp["removed"], 3);
+
+        let visible: Vec<String> =
+            sqlx::query_scalar("SELECT uid FROM tasks WHERE deleted = 0 ORDER BY uid")
+                .fetch_all(&pool)
+                .await
+                .unwrap();
+        assert_eq!(visible, vec!["c", "d", "r_out"]);
+        let tombstoned: Vec<String> = sqlx::query_scalar(
+            "SELECT uid FROM tasks WHERE deleted = 1 AND dirty = 1 ORDER BY uid",
+        )
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+        assert_eq!(tombstoned, vec!["r_in"]);
+        let other_left: Vec<String> =
+            sqlx::query_scalar("SELECT uid FROM tasks WHERE deleted = 0 ORDER BY uid")
+                .fetch_all(&other_pool)
+                .await
+                .unwrap();
+        assert_eq!(other_left, vec!["other-acct"]);
+
+        let empty = clear_completed(
+            State(state.clone()),
+            Path(1),
+            Json(ClearBody { task_ids: vec![] }),
+        )
+        .await;
+        assert!(empty.is_err());
+        pool.close().await;
+        other_pool.close().await;
         std::fs::remove_dir_all(directory).unwrap();
     }
 }
