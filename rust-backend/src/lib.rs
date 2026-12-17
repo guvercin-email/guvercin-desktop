@@ -1,3 +1,4 @@
+mod attachments_routes;
 mod avatar;
 mod avatar_routes;
 mod backup;
@@ -541,6 +542,7 @@ fn api_router(db_state: Arc<AppState>, mail_state: Arc<MailAppState>, token: Arc
             "/api/offline/{account_id}/sync-mailbox",
             post(offline_routes::sync_mailbox),
         )
+        .route(attachments_routes::PATH, get(attachments_routes::list))
         .route(
             "/api/offline/{account_id}/local-list",
             get(offline_routes::get_local_mail_list),
