@@ -1,17 +1,27 @@
 import { apiFetch } from '../utils/api'
 import { setTempAccountForm } from '../utils/setupSession'
-import { useState, useEffect, useCallback, useRef } from 'react'
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { hydrateAccountSession } from '../utils/accountStorage.js'
 import { openExternalUrl, copyTextToClipboard } from '../utils/externalLinks.js'
+import {
+    buildAutoConfigCandidates,
+    detectProviderForEmail,
+    diagnoseConnectionError,
+    formatSecurityModeLabel,
+    getDefaultPortForSecurity,
+    getPortSecurityMismatchHint,
+    getRemotePlaintextWarning,
+    resolveSafeSecurityMode,
+} from '../utils/providerAutoconfig.js'
 import LanguageSelector from '../components/LanguageSelector.jsx'
+import {
+    SetupWizardStepper,
+    ProviderQuickFillBanner,
+    ConnectionTestFeedback,
+} from './setup/SetupWizardStepper.jsx'
 import './LoginPage.css'
-
-const isLocalServerHost = (host) => {
-    const h = String(host || '').trim().toLowerCase()
-    return h === 'localhost' || h === '127.0.0.1' || h === '::1' || h === '[::1]'
-}
 
 const DEFAULT_FORM_DATA = {
     email: '',
@@ -25,354 +35,8 @@ const DEFAULT_FORM_DATA = {
     smtpSslMode: 'STARTTLS',
 }
 
-const AUTOCONFIG_PROVIDERS = [
-    {
-        label: 'Proton Mail Bridge',
-        domains: ['proton.me', 'protonmail.com', 'pm.me', 'protonmail.ch'],
-        configs: [
-            {
-                label: 'Proton Bridge recommended',
-                imapServer: '127.0.0.1',
-                imapPort: '1143',
-                smtpServer: '127.0.0.1',
-                smtpPort: '1025',
-                sslMode: 'STARTTLS',
-                source: 'Proton Mail Bridge defaults',
-            },
-        ],
-    },
-    {
-        label: 'Gmail',
-        domains: ['gmail.com', 'googlemail.com'],
-        configs: [
-            {
-                label: 'Gmail recommended',
-                imapServer: 'imap.gmail.com',
-                imapPort: '993',
-                smtpServer: 'smtp.gmail.com',
-                smtpPort: '587',
-                sslMode: 'SSL',
-                source: 'Google defaults',
-            },
-            {
-                label: 'Gmail alternate',
-                imapServer: 'imap.gmail.com',
-                imapPort: '993',
-                smtpServer: 'smtp.gmail.com',
-                smtpPort: '465',
-                sslMode: 'SSL',
-                source: 'Google alternate SMTP port',
-            },
-        ],
-    },
-    {
-        label: 'Microsoft 365 / Outlook',
-        domains: ['outlook.com', 'hotmail.com', 'live.com', 'msn.com', 'office365.com'],
-        configs: [
-            {
-                label: 'Microsoft recommended',
-                imapServer: 'outlook.office365.com',
-                imapPort: '993',
-                smtpServer: 'smtp.office365.com',
-                smtpPort: '587',
-                sslMode: 'SSL',
-                source: 'Microsoft defaults',
-            },
-        ],
-    },
-    {
-        label: 'iCloud Mail',
-        domains: ['icloud.com', 'me.com', 'mac.com'],
-        configs: [
-            {
-                label: 'iCloud recommended',
-                imapServer: 'imap.mail.me.com',
-                imapPort: '993',
-                smtpServer: 'smtp.mail.me.com',
-                smtpPort: '587',
-                sslMode: 'SSL',
-                source: 'Apple defaults',
-            },
-        ],
-    },
-    {
-        label: 'Yahoo Mail',
-        domains: ['yahoo.com', 'ymail.com', 'rocketmail.com'],
-        configs: [
-            {
-                label: 'Yahoo recommended',
-                imapServer: 'imap.mail.yahoo.com',
-                imapPort: '993',
-                smtpServer: 'smtp.mail.yahoo.com',
-                smtpPort: '587',
-                sslMode: 'SSL',
-                source: 'Yahoo defaults',
-            },
-        ],
-    },
-    {
-        label: 'AOL Mail',
-        domains: ['aol.com'],
-        configs: [
-            {
-                label: 'AOL recommended',
-                imapServer: 'imap.aol.com',
-                imapPort: '993',
-                smtpServer: 'smtp.aol.com',
-                smtpPort: '587',
-                sslMode: 'SSL',
-                source: 'AOL defaults',
-            },
-        ],
-    },
-    {
-        label: 'GMX',
-        domains: ['gmx.com', 'gmx.de', 'gmx.net'],
-        configs: [
-            {
-                label: 'GMX recommended',
-                imapServer: 'imap.gmx.com',
-                imapPort: '993',
-                smtpServer: 'mail.gmx.com',
-                smtpPort: '587',
-                sslMode: 'SSL',
-                source: 'GMX defaults',
-            },
-        ],
-    },
-    {
-        label: 'WEB.DE',
-        domains: ['web.de'],
-        configs: [
-            {
-                label: 'WEB.DE recommended',
-                imapServer: 'imap.web.de',
-                imapPort: '993',
-                smtpServer: 'smtp.web.de',
-                smtpPort: '587',
-                sslMode: 'SSL',
-                source: 'WEB.DE defaults',
-            },
-        ],
-    },
-    {
-        label: 'Mail.ru',
-        domains: ['mail.ru', 'bk.ru', 'inbox.ru', 'list.ru'],
-        configs: [
-            {
-                label: 'Mail.ru recommended',
-                imapServer: 'imap.mail.ru',
-                imapPort: '993',
-                smtpServer: 'smtp.mail.ru',
-                smtpPort: '465',
-                sslMode: 'SSL',
-                source: 'Mail.ru defaults',
-            },
-        ],
-    },
-    {
-        label: 'Yandex',
-        domains: ['yandex.ru', 'yandex.com', 'yandex.kz', 'yandex.ua'],
-        configs: [
-            {
-                label: 'Yandex recommended',
-                imapServer: 'imap.yandex.com',
-                imapPort: '993',
-                smtpServer: 'smtp.yandex.com',
-                smtpPort: '465',
-                sslMode: 'SSL',
-                source: 'Yandex defaults',
-            },
-        ],
-    },
-    {
-        label: 'Zoho Mail',
-        domains: ['zoho.com', 'zohomail.com', 'zohomail.eu'],
-        configs: [
-            {
-                label: 'Zoho recommended',
-                imapServer: 'imap.zoho.com',
-                imapPort: '993',
-                smtpServer: 'smtp.zoho.com',
-                smtpPort: '587',
-                sslMode: 'SSL',
-                source: 'Zoho defaults',
-            },
-        ],
-    },
-    {
-        label: 'Fastmail',
-        domains: ['fastmail.com'],
-        configs: [
-            {
-                label: 'Fastmail recommended',
-                imapServer: 'imap.fastmail.com',
-                imapPort: '993',
-                smtpServer: 'smtp.fastmail.com',
-                smtpPort: '465',
-                sslMode: 'SSL',
-                source: 'Fastmail defaults',
-            },
-        ],
-    },
-    {
-        label: 'IONOS',
-        domains: ['ionos.com', '1and1.com', '1and1.co.uk'],
-        configs: [
-            {
-                label: 'IONOS recommended',
-                imapServer: 'imap.ionos.com',
-                imapPort: '993',
-                smtpServer: 'smtp.ionos.com',
-                smtpPort: '465',
-                sslMode: 'SSL',
-                source: 'IONOS defaults',
-            },
-        ],
-    },
-    {
-        label: 'Namecheap Private Email',
-        domains: ['privateemail.com'],
-        configs: [
-            {
-                label: 'Private Email recommended',
-                imapServer: 'mail.privateemail.com',
-                imapPort: '993',
-                smtpServer: 'mail.privateemail.com',
-                smtpPort: '465',
-                sslMode: 'SSL',
-                source: 'Namecheap defaults',
-            },
-        ],
-    },
-    {
-        label: 'Rackspace Email',
-        domains: ['emailsrvr.com', 'rackspace.com'],
-        configs: [
-            {
-                label: 'Rackspace recommended',
-                imapServer: 'secure.emailsrvr.com',
-                imapPort: '993',
-                smtpServer: 'secure.emailsrvr.com',
-                smtpPort: '465',
-                sslMode: 'SSL',
-                source: 'Rackspace defaults',
-            },
-        ],
-    },
-    {
-        label: 'Orange Mail',
-        domains: ['orange.fr', 'wanadoo.fr'],
-        configs: [
-            {
-                label: 'Orange recommended',
-                imapServer: 'imap.orange.fr',
-                imapPort: '993',
-                smtpServer: 'smtp.orange.fr',
-                smtpPort: '465',
-                sslMode: 'SSL',
-                source: 'Orange defaults',
-            },
-        ],
-    },
-    {
-        label: 'SFR Mail',
-        domains: ['sfr.fr'],
-        configs: [
-            {
-                label: 'SFR recommended',
-                imapServer: 'imap.sfr.fr',
-                imapPort: '993',
-                smtpServer: 'smtp.sfr.fr',
-                smtpPort: '465',
-                sslMode: 'SSL',
-                source: 'SFR defaults',
-            },
-        ],
-    },
-    {
-        label: 'KPN',
-        domains: ['kpnmail.nl'],
-        configs: [
-            {
-                label: 'KPN recommended',
-                imapServer: 'imap.kpnmail.nl',
-                imapPort: '993',
-                smtpServer: 'smtp.kpnmail.nl',
-                smtpPort: '465',
-                sslMode: 'SSL',
-                source: 'KPN defaults',
-            },
-        ],
-    },
-]
-
 function cloneFormData(data = {}) {
     return { ...DEFAULT_FORM_DATA, ...data }
-}
-
-function getEmailDomain(email) {
-    const trimmed = (email || '').trim().toLowerCase()
-    const atIndex = trimmed.lastIndexOf('@')
-    if (atIndex <= 0 || atIndex >= trimmed.length - 1) {
-        return ''
-    }
-    return trimmed.slice(atIndex + 1).replace(/\.+$/, '')
-}
-
-function matchesDomain(domain, patterns) {
-    return patterns.some((pattern) => domain === pattern || domain.endsWith(`.${pattern}`))
-}
-
-function buildCandidate(providerLabel, config, domain, suffix = '') {
-    const id = [
-        providerLabel,
-        config.imapServer,
-        config.imapPort,
-        config.smtpServer,
-        config.smtpPort,
-        config.sslMode,
-        suffix,
-    ]
-        .join('|')
-        .toLowerCase()
-
-    return {
-        id,
-        providerLabel,
-        label: config.label,
-        source: config.source,
-        domain,
-        imapServer: config.imapServer,
-        imapPort: config.imapPort,
-        smtpServer: config.smtpServer,
-        smtpPort: config.smtpPort,
-        sslMode: config.sslMode,
-    }
-}
-
-function buildAutoConfigCandidates(email) {
-    const domain = getEmailDomain(email)
-    if (!domain) {
-        return []
-    }
-
-    const matches = []
-    AUTOCONFIG_PROVIDERS.forEach((provider) => {
-        if (!matchesDomain(domain, provider.domains)) {
-            return
-        }
-
-        provider.configs.forEach((config) => {
-            matches.push(buildCandidate(provider.label, config, domain))
-        })
-    })
-
-    if (matches.length > 0) {
-        return matches
-    }
-
-    return []
 }
 
 function hasConnectionDetails(data) {
@@ -412,6 +76,11 @@ function LoginPage() {
     const [autoCandidates, setAutoCandidates] = useState([])
     const [activeAutoIndex, setActiveAutoIndex] = useState(0)
     const [passwordVisible, setPasswordVisible] = useState(false)
+    const [connectionTest, setConnectionTest] = useState({
+        status: 'idle',
+        diagnosis: null,
+        detail: '',
+    })
     const [googleBusy, setGoogleBusy] = useState(false)
     // The Google consent URL is shown to the user rather than opened for them,
     // so they can see where they are being sent before they go.
@@ -466,28 +135,54 @@ function LoginPage() {
             return
         }
 
-        setFormData((prev) => {
-            const next = {
-                ...prev,
-                imapServer: candidate.imapServer,
-                imapPort: candidate.imapPort,
-                smtpServer: candidate.smtpServer,
-                smtpPort: candidate.smtpPort,
-                sslMode: candidate.sslMode,
-                smtpSslMode: String(candidate.smtpPort) === '465'
-                    ? 'SSL'
-                    : candidate.smtpSslMode || candidate.sslMode || 'STARTTLS',
-            }
-            return next
-        })
+        setFormData((prev) => ({
+            ...prev,
+            imapServer: candidate.imapServer,
+            imapPort: candidate.imapPort,
+            smtpServer: candidate.smtpServer,
+            smtpPort: candidate.smtpPort,
+            sslMode: resolveSafeSecurityMode(
+                candidate.sslMode,
+                candidate.imapPort,
+                candidate.imapServer,
+            ),
+            smtpSslMode: resolveSafeSecurityMode(
+                candidate.smtpSslMode,
+                candidate.smtpPort,
+                candidate.smtpServer,
+            ),
+        }))
     }, [])
 
     const handleInputChange = (e) => {
         const { name, value } = e.target
+        setConnectionTest((prev) => (prev.status === 'idle' ? prev : { status: 'idle', diagnosis: null, detail: '' }))
         setFormData((prev) => {
-            return { ...prev, [name]: value }
+            const next = { ...prev, [name]: value }
+            if (name === 'sslMode' && !String(prev.imapPort || '').trim()) {
+                next.imapPort = getDefaultPortForSecurity('imap', value)
+            }
+            if (name === 'smtpSslMode' && !String(prev.smtpPort || '').trim()) {
+                next.smtpPort = getDefaultPortForSecurity('smtp', value)
+            }
+            return next
         })
     }
+
+    const handleQuickFillProvider = useCallback((candidate) => {
+        if (!candidate) return
+        setResponseMessage(null)
+        setConnectionTest({ status: 'idle', diagnosis: null, detail: '' })
+        applyCandidate(candidate)
+        if (screenMode !== 'manual') {
+            const candidates = buildAutoConfigCandidates(formData.email)
+            setAutoCandidates(candidates.length ? candidates : [candidate])
+            setActiveAutoIndex(0)
+            setScreenMode('auto')
+            setConfigMode('auto')
+            setPasswordVisible(false)
+        }
+    }, [applyCandidate, formData.email, screenMode])
 
     const handleRegisteredAccountOpen = (account) => {
         hydrateAccountSession(account)
@@ -553,6 +248,7 @@ function LoginPage() {
                         smtpPort: '465',
                         password: '',
                         sslMode: 'SSL',
+                        smtpSslMode: 'SSL',
                         provider: 'gmail',
                         flowId,
                     }
@@ -641,7 +337,8 @@ function LoginPage() {
                 smtpServer: '',
                 smtpPort: '',
                 password: '',
-                sslMode: 'STARTTLS',
+                sslMode: 'SSL',
+                smtpSslMode: 'STARTTLS',
             }))
             setScreenMode('manual')
             setConfigMode('manual')
@@ -657,7 +354,8 @@ function LoginPage() {
             smtpServer: '',
             smtpPort: '',
             password: '',
-            sslMode: 'STARTTLS',
+            sslMode: 'SSL',
+            smtpSslMode: 'STARTTLS',
         }))
         setScreenMode('auto')
         setConfigMode('auto')
@@ -712,6 +410,16 @@ function LoginPage() {
         setResponseMessage(null)
         setLoading(true)
 
+        const effectiveSmtpSslMode =
+            formData.smtpSslMode
+            || resolveSafeSecurityMode('', formData.smtpPort, formData.smtpServer)
+
+        setConnectionTest({
+            status: 'testing',
+            diagnosis: null,
+            detail: `IMAP ${formData.imapServer}:${formData.imapPort} (${formatSecurityModeLabel(formData.sslMode)}) · SMTP ${formData.smtpServer}:${formData.smtpPort} (${formatSecurityModeLabel(effectiveSmtpSslMode)})`,
+        })
+
         const urlParams = new URLSearchParams()
         urlParams.append('EMAIL_ADDRESS', formData.email)
         urlParams.append('DISPLAY_NAME', formData.displayName)
@@ -721,7 +429,7 @@ function LoginPage() {
         urlParams.append('SMTP_PORT', formData.smtpPort)
         urlParams.append('PASSWORD', formData.password)
         urlParams.append('SSL_MODE', formData.sslMode)
-        urlParams.append('SMTP_SSL_MODE', formData.smtpSslMode || (String(formData.smtpPort) === '465' ? 'SSL' : 'STARTTLS'))
+        urlParams.append('SMTP_SSL_MODE', effectiveSmtpSslMode)
 
         try {
             const response = await apiFetch('/api/auth/setup', {
@@ -738,6 +446,11 @@ function LoginPage() {
             try {
                 json = JSON.parse(responseText)
             } catch {
+                const diagnosis = diagnoseConnectionError(
+                    t('Authorization failed. The server returned an error page.'),
+                    formData,
+                )
+                setConnectionTest({ status: 'error', diagnosis, detail: '' })
                 navigate('/not_auth', {
                     state: {
                         formData,
@@ -749,14 +462,20 @@ function LoginPage() {
 
             if (!response.ok) {
                 if (response.status === 409 && json.status === 'already_exists') {
+                    setConnectionTest({ status: 'idle', diagnosis: null, detail: '' })
                     setResponseMessage({ type: 'already-exists', text: json.message })
                     return
                 }
                 if (response.status === 401 && json.status === 'failure') {
+                    const diagnosis = diagnoseConnectionError(json.message, formData)
+                    setConnectionTest({ status: 'error', diagnosis, detail: '' })
+                    const enrichedMessage = diagnosis.hint
+                        ? `${json.message || diagnosis.message} — ${diagnosis.hint}`
+                        : (json.message || diagnosis.message)
                     navigate('/not_auth', {
                         state: {
                             formData: json.formData || formData,
-                            errorMessage: json.message,
+                            errorMessage: enrichedMessage,
                         },
                     })
                     return
@@ -764,7 +483,12 @@ function LoginPage() {
                 throw json
             }
 
-            setTempAccountForm(formData)
+            setConnectionTest({
+                status: 'success',
+                diagnosis: null,
+                detail: t('IMAP and SMTP settings verified. Continuing to personalization…'),
+            })
+            setTempAccountForm({ ...formData, smtpSslMode: effectiveSmtpSslMode })
             clearDraft()
 
             setTimeout(() => {
@@ -774,26 +498,49 @@ function LoginPage() {
             console.error('Error Details:', error)
             setLoading(false)
 
-            let msg = t('An unknown error occurred. Please check the console logs.')
-
-            if (error instanceof TypeError) {
-                msg = t('The backend service may not be running.')
-            } else if (error.message) {
-                msg = error.message
-                if (msg.includes('record layer failure')) {
-                    msg += ' - ' + t('Server Name, Port, or SSL Mode might be incorrect.')
-                } else if (msg.includes('no such user')) {
-                    msg += ' - ' + t('Your Email Address or Password is incorrect.')
-                }
-            }
-
-            setResponseMessage({ type: 'error', text: msg })
+            const diagnosis = diagnoseConnectionError(error, formData)
+            setConnectionTest({ status: 'error', diagnosis, detail: '' })
+            setResponseMessage(null)
         }
     }
 
     const activeAutoCandidate = autoCandidates[activeAutoIndex] || null
     const autoPasswordPromptVisible = screenMode === 'auto' && configMode === 'auto' && passwordVisible
     const manualPasswordPromptVisible = screenMode === 'manual' && configMode === 'manual' && passwordVisible
+    const detectedProvider = useMemo(
+        () => detectProviderForEmail(formData.email),
+        [formData.email],
+    )
+    const presetAlreadyApplied = Boolean(
+        detectedProvider?.recommended
+        && formData.imapServer === detectedProvider.recommended.imapServer
+        && String(formData.imapPort) === String(detectedProvider.recommended.imapPort)
+        && formData.smtpServer === detectedProvider.recommended.smtpServer
+        && String(formData.smtpPort) === String(detectedProvider.recommended.smtpPort)
+        && formData.sslMode === detectedProvider.recommended.sslMode
+        && (formData.smtpSslMode || 'STARTTLS') === detectedProvider.recommended.smtpSslMode,
+    )
+    const imapNoneWarning = getRemotePlaintextWarning(formData.imapServer, formData.sslMode, 'IMAP')
+    const smtpNoneWarning = getRemotePlaintextWarning(
+        formData.smtpServer,
+        formData.smtpSslMode || 'STARTTLS',
+        'SMTP',
+    )
+    const imapPortHint = getPortSecurityMismatchHint(formData.imapPort, formData.sslMode, 'imap')
+    const smtpPortHint = getPortSecurityMismatchHint(
+        formData.smtpPort,
+        formData.smtpSslMode || 'STARTTLS',
+        'smtp',
+    )
+    const wizardStep = useMemo(() => {
+        if (passwordVisible || connectionTest.status === 'testing' || connectionTest.status === 'success') {
+            return 3
+        }
+        if (screenMode === 'manual' || (screenMode === 'auto' && activeAutoCandidate)) {
+            return 2
+        }
+        return 1
+    }, [passwordVisible, connectionTest.status, screenMode, activeAutoCandidate])
 
     return (
         <div className="login-page">
@@ -805,6 +552,8 @@ function LoginPage() {
                         ? t('Enter your name and email first, then choose how you want to continue.')
                         : t('We will help you find the mail server settings before asking for your password.')}
                 </p>
+
+                <SetupWizardStepper currentStep={wizardStep} />
 
                 {loading && (
                     <div className="loading-overlay">
@@ -843,6 +592,14 @@ function LoginPage() {
                                 </div>
                             </div>
                         </div>
+
+                        {detectedProvider && !(screenMode === 'auto' && activeAutoCandidate) && (
+                            <ProviderQuickFillBanner
+                                provider={detectedProvider}
+                                onApply={handleQuickFillProvider}
+                                applied={presetAlreadyApplied}
+                            />
+                        )}
 
                         {screenMode === 'landing' && (
                             <div className="login-page__landing-actions">
@@ -974,9 +731,14 @@ function LoginPage() {
                                                         </label>
                                                     ))}
                                                 </div>
-                                                {formData.sslMode === 'NONE' && formData.imapServer && !isLocalServerHost(formData.imapServer) && (
+                                                {imapNoneWarning && (
                                                     <div className="security-warning" role="alert" style={{ color: '#b45309', fontSize: '0.85em', marginTop: '4px' }}>
-                                                        {t('Warning: NONE sends your password and emails unencrypted over the network. Only use NONE for local servers.')}
+                                                        {t(imapNoneWarning.message)}
+                                                    </div>
+                                                )}
+                                                {!imapNoneWarning && imapPortHint && (
+                                                    <div className="security-warning" style={{ color: 'var(--c-text-2)', fontSize: '0.83em', marginTop: '4px' }}>
+                                                        {t(imapPortHint)}
                                                     </div>
                                                 )}
                                             </div>
@@ -997,9 +759,14 @@ function LoginPage() {
                                                         </label>
                                                     ))}
                                                 </div>
-                                                {(formData.smtpSslMode || 'STARTTLS') === 'NONE' && formData.smtpServer && !isLocalServerHost(formData.smtpServer) && (
+                                                {smtpNoneWarning && (
                                                     <div className="security-warning" role="alert" style={{ color: '#b45309', fontSize: '0.85em', marginTop: '4px' }}>
-                                                        {t('Warning: NONE sends your password and emails unencrypted over the network. Only use NONE for local servers.')}
+                                                        {t(smtpNoneWarning.message)}
+                                                    </div>
+                                                )}
+                                                {!smtpNoneWarning && smtpPortHint && (
+                                                    <div className="security-warning" style={{ color: 'var(--c-text-2)', fontSize: '0.83em', marginTop: '4px' }}>
+                                                        {t(smtpPortHint)}
                                                     </div>
                                                 )}
                                             </div>
@@ -1085,11 +852,20 @@ function LoginPage() {
                                         <span>{t('SMTP Port:')}</span>
                                         <strong>{activeAutoCandidate.smtpPort}</strong>
                                     </div>
-                                    <div className="config-preview-grid__full">
-                                        <span>{t('Connection Encryption Mode:')}</span>
-                                        <strong>{activeAutoCandidate.sslMode === 'SSL' ? 'SSL/TLS' : activeAutoCandidate.sslMode}</strong>
+                                    <div>
+                                        <span>{t('IMAP Encryption Mode:')}</span>
+                                        <strong>{formatSecurityModeLabel(activeAutoCandidate.sslMode)}</strong>
+                                    </div>
+                                    <div>
+                                        <span>{t('SMTP Encryption Mode:')}</span>
+                                        <strong>{formatSecurityModeLabel(activeAutoCandidate.smtpSslMode)}</strong>
                                     </div>
                                 </div>
+                                {activeAutoCandidate.appPasswordHint && (
+                                    <p className="config-preview-card__source">
+                                        {t(activeAutoCandidate.appPasswordHint)}
+                                    </p>
+                                )}
                                 <p className="config-preview-card__source">
                                     {t('Source:')} {activeAutoCandidate.source}
                                 </p>
@@ -1152,6 +928,12 @@ function LoginPage() {
                             )}
                         </div>
                     )}
+
+                    <ConnectionTestFeedback
+                        status={connectionTest.status}
+                        diagnosis={connectionTest.diagnosis}
+                        detail={connectionTest.detail}
+                    />
 
                     {responseMessage && (
                         <div className={`response-message ${responseMessage.type}-message`}>
