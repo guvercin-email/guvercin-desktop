@@ -3438,11 +3438,13 @@ async fn load_account_imap_settings(
 /// Process durable queues for all unlocked accounts, independent of the selected window.
 pub(crate) async fn run_mail_workers(state: Arc<MailAppState>) {
     use std::collections::{HashMap, HashSet};
-    let mut workers: HashMap<i64, tokio::task::JoinHandle<()>> = HashMap::new();
+    let mut tasks = tokio::task::JoinSet::new();
+    let mut workers: HashMap<i64, tokio::task::AbortHandle> = HashMap::new();
     let mut timer = tokio::time::interval(std::time::Duration::from_secs(10));
     timer.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     loop {
         timer.tick().await;
+        while tasks.try_join_next().is_some() {}
         let accounts = match state._db.ready_or_none().await {
             Some(db) => {
                 sqlx::query_scalar::<_, i64>("SELECT account_id FROM accounts")
@@ -3463,7 +3465,7 @@ pub(crate) async fn run_mail_workers(state: Arc<MailAppState>) {
         for id in active {
             workers
                 .entry(id)
-                .or_insert_with(|| tokio::spawn(run_account_worker(state.clone(), id)));
+                .or_insert_with(|| tasks.spawn(run_account_worker(state.clone(), id)));
         }
     }
 }
@@ -3494,6 +3496,12 @@ async fn run_account_worker(state: Arc<MailAppState>, account_id: i64) {
                 active_watches.remove(&mailbox);
             }
         }
+        let sync_minutes = state._db.mail_sync_minutes();
+        if sync_minutes == 0 {
+            if let Some(idle) = &inbox_idle {
+                idle.cancel();
+            }
+        }
         let Ok(pool) = db::get_user_db_pool(&state._db, account_id).await else {
             continue;
         };
@@ -3513,14 +3521,8 @@ async fn run_account_worker(state: Arc<MailAppState>, account_id: i64) {
                 tracing::warn!(account_id, %error, "Background send queue failed");
             }
         }
-        let sync_minutes = state._db.mail_sync_minutes();
         if sync_minutes == 0 {
             last_cache_sync = None;
-        }
-        if sync_minutes == 0 {
-            // Signal only: awaiting here would hold the sync lock that an
-            // in-flight IDLE sync may be waiting for.
-            inbox_idle = None;
         }
         if sync_minutes == 0 && !folders.is_empty() {
             watchers.abort_all();
@@ -3616,6 +3618,11 @@ async fn run_account_worker(state: Arc<MailAppState>, account_id: i64) {
                 }
             };
             let mut free_slots = IDLE_SLOTS.saturating_sub(active_count);
+            if !has_inbox {
+                if let Some(idle) = &inbox_idle {
+                    idle.cancel();
+                }
+            }
             if has_inbox {
                 if inbox_idle
                     .as_ref()
@@ -3733,11 +3740,20 @@ impl imap_idle::IdleBackend for InboxIdleBackend {
         imap_session::disconnect(&self.watcher, self.account_id);
     }
 
-    fn sync(&self) -> imap_idle::BoxFuture<'_, Result<(), String>> {
+    fn sync(
+        &self,
+        mut cancel: tokio::sync::watch::Receiver<bool>,
+    ) -> imap_idle::BoxFuture<'_, Result<(), String>> {
         Box::pin(async move {
             let (state, account_id) = (&self.state, self.account_id);
             let lock = state.account_sync_lock(account_id).await;
-            let _guard = lock.lock().await;
+            let _guard = tokio::select! {
+                () = imap_idle::cancelled(&mut cancel) => return Ok(()),
+                guard = lock.lock() => guard,
+            };
+            if imap_idle::is_cancelled(&cancel) {
+                return Ok(());
+            }
             // Never reopen the database of an account deleted meanwhile.
             if state._db.mail_sync_minutes() == 0
                 || !self.account_exists().await.map_err(|e| e.to_string())?
@@ -3755,10 +3771,25 @@ impl imap_idle::IdleBackend for InboxIdleBackend {
     }
 }
 
+struct FolderWatchConnection {
+    imap: Arc<ImapState>,
+    account_id: i64,
+}
+
+impl Drop for FolderWatchConnection {
+    fn drop(&mut self) {
+        // Aborting the async watcher does not stop its blocking socket read.
+        imap_session::interrupt(&self.imap, self.account_id);
+    }
+}
+
 async fn watch_mailbox(state: &Arc<MailAppState>, account_id: i64, mailbox: &str, rotate: bool) {
     // IDLE owns the socket while waiting. Keep it off the command connection.
-    let watcher = Arc::new(ImapState::new());
-    if ensure_imap_connected(&state._db, &watcher, account_id)
+    let watcher = FolderWatchConnection {
+        imap: Arc::new(ImapState::new()),
+        account_id,
+    };
+    if ensure_imap_connected(&state._db, &watcher.imap, account_id)
         .await
         .is_err()
     {
@@ -3767,7 +3798,7 @@ async fn watch_mailbox(state: &Arc<MailAppState>, account_id: i64, mailbox: &str
     let started = std::time::Instant::now();
     while !rotate || started.elapsed() < std::time::Duration::from_secs(90) {
         let result = tokio::task::spawn_blocking({
-            let watcher = watcher.clone();
+            let watcher = watcher.imap.clone();
             let mailbox = mailbox.to_owned();
             move || imap_session::wait_for_mailbox_change(&watcher, account_id, &mailbox)
         })
@@ -5656,6 +5687,45 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn dropping_folder_watcher_shuts_down_its_socket() {
+        use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+
+        let socket = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = socket.local_addr().unwrap().port();
+        let fixture = tokio::spawn(async move {
+            let (session, _) = socket.accept().await.unwrap();
+            let (reader, mut writer) = session.into_split();
+            let mut lines = BufReader::new(reader).lines();
+            writer.write_all(b"* OK test server\r\n").await.unwrap();
+            let login = lines.next_line().await.unwrap().unwrap();
+            let tag = login.split_whitespace().next().unwrap();
+            writer
+                .write_all(format!("{tag} OK logged in\r\n").as_bytes())
+                .await
+                .unwrap();
+            assert!(lines.next_line().await.unwrap().is_none());
+        });
+        let watcher = FolderWatchConnection {
+            imap: Arc::new(ImapState::new()),
+            account_id: 17,
+        };
+        let imap = watcher.imap.clone();
+        tokio::task::spawn_blocking(move || {
+            imap_session::connect_and_login(&imap, 17, "test", "test", "127.0.0.1", port, "NONE")
+                .unwrap();
+        })
+        .await
+        .unwrap();
+        let session_in_use = watcher.imap.clone();
+        drop(watcher);
+        tokio::time::timeout(std::time::Duration::from_secs(2), fixture)
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(imap_session::has_session(&session_in_use, 17));
+    }
+
+    #[tokio::test]
     async fn due_sends_run_for_an_account_without_an_active_imap_session() {
         use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 
@@ -5775,6 +5845,14 @@ mod tests {
         .await
         .expect("worker must confirm the due send and leave the future send pending");
         worker.abort();
+        assert!(worker.await.unwrap_err().is_cancelled());
+        tokio::time::timeout(std::time::Duration::from_secs(2), async {
+            while Arc::strong_count(&state) > 1 {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .expect("stopping the supervisor must release its account worker");
     }
 
     struct SendFixture {

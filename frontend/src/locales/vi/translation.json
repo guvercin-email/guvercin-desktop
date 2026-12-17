@@ -131,7 +131,7 @@
   "Clear search": "Clear search",
   "Clear filters": "Clear filters",
   "Search results": "Search results",
-  "Search results found": "Search results found",
+  "Search results found": "Tìm thấy {{count}} kết quả",
   "App menu": "App menu",
   "Mailboxes": "Mailboxes",
   "Mail list": "Mail list",

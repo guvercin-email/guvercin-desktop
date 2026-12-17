@@ -99,3 +99,26 @@ test('finds PGP, Backup, Ollama, and Diagnostics cards in Settings', async ({ pa
   await settings.getByRole('button', { name: 'Close settings' }).click()
   await expect(settings).toBeHidden()
 })
+
+test('loads PGP keys and uses the Local AI demo from Settings', async ({ page }) => {
+  const settings = await openSettings(page)
+  const search = settings.getByRole('textbox', { name: 'Search settings…' })
+  await search.fill('PGP')
+  const pgp = settings.getByRole('region', { name: 'OpenPGP Public Keys' })
+  await expect(pgp.getByText('Ada Lovelace', { exact: true })).toBeVisible()
+  await expect(pgp.getByText('GnuPG not installed', { exact: true })).toBeVisible()
+  await expect(pgp.getByRole('alert')).toHaveCount(0)
+
+  await search.fill('Ollama')
+  await settings.getByRole('switch', { name: 'Enable Local AI' }).click()
+  await settings.getByRole('button', { name: 'Test & Load Models' }).click()
+  const model = settings.getByLabel('Model', { exact: true })
+  await expect(model).toBeEnabled()
+  await model.selectOption('guvercin-demo')
+  await settings.getByRole('button', { name: 'Close settings' }).click()
+
+  await openRoadmapMessage(page)
+  await page.getByRole('button', { name: 'Local AI', exact: true }).click()
+  await page.getByRole('button', { name: 'Summarize', exact: true }).click()
+  await expect(page.getByText(/^Demo summary:/)).toBeVisible()
+})

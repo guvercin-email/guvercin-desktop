@@ -144,7 +144,11 @@ async fn read_response(request: RequestBuilder, is_assist: bool) -> Result<Value
     if is_assist && response.status() == reqwest::StatusCode::NOT_FOUND {
         return Err(LocalAiError::ModelUnavailable);
     }
-    if !response.status().is_success() {
+    if !response.status().is_success()
+        || response
+            .content_length()
+            .is_some_and(|length| length > MAX_RESPONSE_BYTES as u64)
+    {
         return Err(LocalAiError::ServerError);
     }
 
@@ -264,6 +268,7 @@ mod tests {
             "http://192.168.1.33:11434",
             "http://0.0.0.0:11434",
             "http://[::ffff:127.0.0.1]:11434",
+            "http://[::ffff:192.168.1.33]:11434",
             "http://127.0.0.2:11434",
             "http://127.1:11434",
             "http://2130706433:11434",
@@ -443,6 +448,44 @@ mod tests {
         assert!(!reached.load(Ordering::Relaxed));
         server.abort();
         target_server.abort();
+    }
+
+    #[tokio::test]
+    async fn rejects_oversized_responses_with_or_without_content_length() {
+        use axum::body::{Body, Bytes};
+
+        let (port, server) = mock_server(
+            Router::new()
+                .route(
+                    "/fixed",
+                    get(|| async { " ".repeat(MAX_RESPONSE_BYTES + 1) }),
+                )
+                .route(
+                    "/stream",
+                    get(|| async {
+                        let chunks = [
+                            Bytes::from(vec![b' '; MAX_RESPONSE_BYTES]),
+                            Bytes::from_static(b" "),
+                        ];
+                        Body::from_stream(futures_util::stream::iter(
+                            chunks.map(Ok::<_, std::io::Error>),
+                        ))
+                    }),
+                ),
+        )
+        .await;
+        let connection = Connection {
+            endpoint_url: format!("http://127.0.0.1:{port}"),
+            provider: Provider::Ollama,
+        };
+        for path in ["/fixed", "/stream"] {
+            let request = connection.request(reqwest::Method::GET, path).unwrap();
+            assert!(matches!(
+                read_response(request, false).await,
+                Err(LocalAiError::ServerError)
+            ));
+        }
+        server.abort();
     }
 
     #[tokio::test]

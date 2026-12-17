@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
 import test from 'node:test'
 import { installMockApi } from '../demo/server.js'
 
@@ -55,6 +56,21 @@ test('demo previews rules without changing mail and keeps workflow mutations in 
   assert.equal((await api('waiting/1?status=waiting')).items.length, 1)
   await api(`waiting/1/${tracked.id}`, 'DELETE')
   assert.deepEqual((await api('waiting/1')).items, [])
+
+  await t.test('keeps the demo PGP key collection in memory and reports unavailable GnuPG', async () => {
+    const { keys: [key] } = await api('pgp/1/keys')
+    assert.equal((await api('pgp/1/status')).key_count, 1)
+    assert.deepEqual(await api(`pgp/1/keys/${key.fingerprint}`, 'DELETE'), { status: 'ok' })
+    assert.deepEqual(await api('pgp/1/keys'), { keys: [] })
+    const armored_key = await readFile(new URL('../../../rust-backend/src/testdata/pgp/ada_public.asc', import.meta.url), 'utf8')
+    assert.equal((await api('pgp/1/keys/import', 'POST', { armored_key })).imported, 1)
+    assert.equal((await api('pgp/1/keys/import', 'POST', { armored_key })).updated, 1)
+    for (const operation of ['encrypt', 'verify']) {
+      const response = await window.fetch(`${origin}/api/pgp/1/${operation}`, { method: 'POST' })
+      assert.equal(response.status, 503)
+      assert.equal((await response.json()).status, 'gpg_unavailable')
+    }
+  })
 
   await t.test('uploads EML and MBOX files and opens the imported mail', async () => {
     const eml = new Blob(['From: Alice <alice@example.test>\r\nSubject: Imported EML\r\nMessage-ID: <import@demo>\r\n\r\nHello'])

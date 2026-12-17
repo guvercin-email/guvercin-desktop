@@ -93,14 +93,15 @@ impl ImapState {
 const UTF8_UID_SEARCH: &str = "UID SEARCH CHARSET UTF-8 ";
 
 /// The IMAP client accepts a complete SEARCH command but provides no API for
-/// synchronizing its literals. Hold only that generated command at the write
-/// boundary so each literal can wait for the server's continuation.
+/// synchronizing its literals. Buffer that generated command at the write
+/// boundary and prepare IDLE continuations for the library's IDLE handler.
 #[derive(Debug)]
 pub(crate) struct ImapTransport<T> {
     io: BufReader<T>,
     search: Vec<u8>,
     responses: VecDeque<u8>,
-    search_failed: bool,
+    exchange_failed: bool,
+    idle_starting: bool,
 }
 
 impl<T: Read + Write> ImapTransport<T> {
@@ -109,7 +110,42 @@ impl<T: Read + Write> ImapTransport<T> {
             io: BufReader::new(io),
             search: Vec::new(),
             responses: VecDeque::new(),
-            search_failed: false,
+            exchange_failed: false,
+            idle_starting: false,
+        }
+    }
+
+    fn read_idle_continuation(&mut self) -> io::Result<()> {
+        let mut line = Vec::new();
+        loop {
+            line.clear();
+            self.io.by_ref().take(65_536).read_until(b'\n', &mut line)?;
+            if !line.ends_with(b"\r\n") {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "Incomplete IMAP IDLE response",
+                ));
+            }
+            if line.starts_with(b"+") {
+                // The imap crate requires the continuation first. Preserve
+                // unsolicited changes that arrived before it for wait_while.
+                for byte in line.into_iter().rev() {
+                    self.responses.push_front(byte);
+                }
+                return Ok(());
+            }
+            if !line.starts_with(b"* ")
+                || line
+                    .get(2..6)
+                    .is_some_and(|status| status.eq_ignore_ascii_case(b"BYE "))
+                || self.responses.len() + line.len() > 1024 * 1024
+            {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "IMAP IDLE ended before its continuation",
+                ));
+            }
+            self.responses.extend(&line);
         }
     }
 
@@ -176,10 +212,10 @@ impl<T: Read> Read for ImapTransport<T> {
 
 impl<T: Read + Write> Write for ImapTransport<T> {
     fn write(&mut self, input: &[u8]) -> io::Result<usize> {
-        if self.search_failed {
+        if self.exchange_failed {
             return Err(io::Error::new(
                 io::ErrorKind::BrokenPipe,
-                "IMAP literal exchange was interrupted",
+                "IMAP exchange was interrupted",
             ));
         }
         let mut words = input.splitn(2, |byte| *byte == b' ');
@@ -187,10 +223,10 @@ impl<T: Read + Write> Write for ImapTransport<T> {
             .next()
             .and_then(|tag| tag.strip_prefix(b"a"))
             .is_some_and(|digits| !digits.is_empty() && digits.iter().all(u8::is_ascii_digit));
-        let utf8_search = tagged
-            && words
-                .next()
-                .is_some_and(|command| command.starts_with(UTF8_UID_SEARCH.as_bytes()));
+        let command = tagged.then(|| words.next()).flatten();
+        let utf8_search =
+            command.is_some_and(|command| command.starts_with(UTF8_UID_SEARCH.as_bytes()));
+        self.idle_starting |= command == Some(b"IDLE\r\n");
         if !self.search.is_empty() || utf8_search {
             self.search.extend_from_slice(input);
             Ok(input.len())
@@ -200,12 +236,20 @@ impl<T: Read + Write> Write for ImapTransport<T> {
     }
 
     fn flush(&mut self) -> io::Result<()> {
-        if self.search.is_empty() {
+        if std::mem::take(&mut self.idle_starting) {
+            let result = self
+                .io
+                .get_mut()
+                .flush()
+                .and_then(|()| self.read_idle_continuation());
+            self.exchange_failed = result.is_err();
+            result
+        } else if self.search.is_empty() {
             self.io.get_mut().flush()
         } else {
             let search = std::mem::take(&mut self.search);
             let result = self.flush_search(&search);
-            self.search_failed = result.is_err();
+            self.exchange_failed = result.is_err();
             result
         }
     }
@@ -257,6 +301,13 @@ pub(crate) fn is_mailbox_change(response: &imap::types::UnsolicitedResponse) -> 
         response,
         R::Exists(_) | R::Expunge(_) | R::Fetch { .. } | R::Recent(_) | R::Vanished { .. }
     )
+}
+
+// The upstream parser can panic on a malformed unsolicited response. Catch
+// that inside the session lock so cleanup can interrupt and discard the socket.
+fn guard_idle_parser<T>(read: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(read))
+        .unwrap_or_else(|_| Err("IMAP server sent an invalid IDLE response".into()))
 }
 
 /// Run one IDLE round on `mailbox`: check CAPABILITY, EXAMINE, IDLE until a
@@ -320,10 +371,14 @@ pub(crate) fn idle_wait(
 
     let shared = state.session(account_id).ok_or("No IMAP session")?;
     let mut session = shared.lock().map_err(|error| error.to_string())?;
-    match &mut *session {
+    let outcome = guard_idle_parser(|| match &mut *session {
         ImapSession::Plain(session) => wait(session, mailbox, refresh, known_exists),
         ImapSession::Tls(session) => wait(session, mailbox, refresh, known_exists),
+    });
+    if outcome.is_err() {
+        interrupt(state, account_id);
     }
+    outcome
 }
 
 /// Unblock any read in progress on the account's connection, such as an IDLE
@@ -367,10 +422,14 @@ pub(crate) fn wait_for_mailbox_change(
 
     let shared = state.session(account_id).ok_or("No IMAP session")?;
     let mut session = shared.lock().map_err(|error| error.to_string())?;
-    match &mut *session {
+    let outcome = guard_idle_parser(|| match &mut *session {
         ImapSession::Plain(session) => wait(session, mailbox),
         ImapSession::Tls(session) => wait(session, mailbox),
+    });
+    if outcome.is_err() {
+        interrupt(state, account_id);
     }
+    outcome
 }
 
 enum ImapSession {

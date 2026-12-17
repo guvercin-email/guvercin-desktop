@@ -141,6 +141,9 @@ impl Default for BackoffPolicy {
 impl BackoffPolicy {
     /// Delay before retry number `attempt` (0-based).
     pub fn delay(&self, attempt: u32) -> Duration {
+        if self.factor <= 1 || self.base.is_zero() {
+            return self.base.min(self.max);
+        }
         let mut delay = self.base;
         for _ in 0..attempt {
             if delay >= self.max {
@@ -233,7 +236,7 @@ pub(crate) trait IdleBackend: Send + Sync + 'static {
     /// Blocking: close the IDLE connection.
     fn disconnect(&self);
     /// Run an incremental INBOX sync.
-    fn sync(&self) -> BoxFuture<'_, Result<(), String>>;
+    fn sync(&self, cancel: watch::Receiver<bool>) -> BoxFuture<'_, Result<(), String>>;
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -281,11 +284,15 @@ impl IdleHandle {
         self.task.as_ref().is_none_or(JoinHandle::is_finished)
     }
 
-    /// Cancel and wait until the supervisor has cleaned up. Do not await this
-    /// while holding the account sync lock: an in-flight sync may need it.
+    /// Signal cancellation without waiting for an in-flight sync.
+    pub fn cancel(&self) {
+        let _ = self.cancel.send(true);
+    }
+
+    /// Wait for cleanup without holding the account sync lock.
     #[cfg(test)]
     pub async fn shutdown(mut self) {
-        let _ = self.cancel.send(true);
+        self.cancel();
         if let Some(task) = self.task.take() {
             let _ = task.await;
         }
@@ -294,16 +301,16 @@ impl IdleHandle {
 
 impl Drop for IdleHandle {
     fn drop(&mut self) {
-        let _ = self.cancel.send(true);
+        self.cancel();
     }
 }
 
-async fn cancelled(cancel: &mut watch::Receiver<bool>) {
+pub(crate) async fn cancelled(cancel: &mut watch::Receiver<bool>) {
     // A dropped sender also means cancel.
     let _ = cancel.wait_for(|cancelled| *cancelled).await;
 }
 
-fn is_cancelled(cancel: &watch::Receiver<bool>) -> bool {
+pub(crate) fn is_cancelled(cancel: &watch::Receiver<bool>) -> bool {
     *cancel.borrow() || cancel.has_changed().is_err()
 }
 
@@ -319,14 +326,21 @@ async fn run_sync_loop<B: IdleBackend>(
     account_id: i64,
     backend: Arc<B>,
     mut debouncer: Debouncer,
-    cancel: watch::Receiver<bool>,
+    mut cancel: watch::Receiver<bool>,
 ) {
-    while let Some(wakes) = debouncer.next().await {
+    loop {
+        let wakes = tokio::select! {
+            () = cancelled(&mut cancel) => break,
+            wakes = debouncer.next() => match wakes {
+                Some(wakes) => wakes,
+                None => break,
+            },
+        };
         if is_cancelled(&cancel) {
             break;
         }
         tracing::debug!(account_id, wakes, "IDLE change; syncing INBOX");
-        if let Err(error) = backend.sync().await {
+        if let Err(error) = backend.sync(cancel.clone()).await {
             tracing::debug!(account_id, %error, "IDLE-triggered INBOX sync failed");
         }
     }
@@ -429,6 +443,7 @@ pub(crate) async fn run_idle<B: IdleBackend>(
                 }
                 Err(error) => {
                     tracing::debug!(account_id, %error, "IDLE connection lost");
+                    backend.interrupt();
                     run_blocking(&backend, |backend| backend.disconnect()).await;
                     let delay = backoff.next_delay();
                     registry.update(account_id, |entry| {
@@ -486,7 +501,7 @@ mod tests {
             factor: 0,
             max: Duration::from_secs(60),
         };
-        assert_eq!(flat.delay(10), Duration::from_secs(7));
+        assert_eq!(flat.delay(u32::MAX), Duration::from_secs(7));
     }
 
     #[test]
@@ -517,6 +532,27 @@ mod tests {
         assert_eq!(debouncer.next().await, None);
     }
 
+    #[tokio::test]
+    async fn cancellation_skips_a_queued_debounce_delay() {
+        let (wake, wakes) = mpsc::channel(1);
+        let (cancel, cancelled) = watch::channel(false);
+        let mut debounce = Debouncer::new(wakes, Duration::from_secs(3600));
+        debounce.last_fire = Some(Instant::now());
+        wake.send(()).await.unwrap();
+        let sync = tokio::spawn(run_sync_loop(
+            1,
+            Arc::new(GoneAccount(AtomicUsize::new(0))),
+            debounce,
+            cancelled,
+        ));
+        tokio::task::yield_now().await;
+        cancel.send(true).unwrap();
+        tokio::time::timeout(Duration::from_secs(1), sync)
+            .await
+            .unwrap()
+            .unwrap();
+    }
+
     #[test]
     fn status_serializes_in_snake_case() {
         let registry = IdleStatusRegistry::default();
@@ -533,6 +569,9 @@ mod tests {
     enum OnIdle {
         /// Report one new message on the first IDLE, stay silent afterwards.
         ExistsOnce,
+        ExistsBeforeContinuation,
+        RejectedBeforeContinuation,
+        MalformedNotification,
         /// Never report anything.
         Silent,
     }
@@ -593,7 +632,18 @@ mod tests {
                     format!("{tag} BAD unknown command\r\n")
                 } else {
                     let round = idles.fetch_add(1, Ordering::SeqCst);
+                    if matches!(on_idle, OnIdle::RejectedBeforeContinuation) {
+                        let _ = write!(stream, "* 2 EXISTS\r\n{tag} OK idle ended\r\n");
+                        continue;
+                    }
+                    if matches!(on_idle, OnIdle::ExistsBeforeContinuation) {
+                        exists += 1;
+                        let _ = write!(stream, "* {exists} EXISTS\r\n");
+                    }
                     let _ = write!(stream, "+ idling\r\n");
+                    if matches!(on_idle, OnIdle::MalformedNotification) {
+                        let _ = write!(stream, "* invalid notification\r\n");
+                    }
                     if round == 0 && matches!(on_idle, OnIdle::ExistsOnce) {
                         std::thread::sleep(Duration::from_millis(50));
                         exists += 1;
@@ -677,7 +727,7 @@ mod tests {
             imap_session::disconnect(&self.imap, ACCOUNT);
         }
 
-        fn sync(&self) -> BoxFuture<'_, Result<(), String>> {
+        fn sync(&self, _: watch::Receiver<bool>) -> BoxFuture<'_, Result<(), String>> {
             Box::pin(async move {
                 let _ = self.synced.send(());
                 Ok(())
@@ -732,6 +782,41 @@ mod tests {
             imap_session::idle_wait(&imap, 7, "INBOX", Duration::from_millis(200), &mut known);
         assert_eq!(outcome, Ok(IdleWait::TimedOut));
         assert_eq!(server.idles.load(Ordering::SeqCst), 2);
+        imap_session::disconnect(&imap, 7);
+    }
+
+    #[test]
+    fn idle_handles_untagged_responses_before_the_continuation() {
+        for (behavior, expected) in [
+            (OnIdle::ExistsBeforeContinuation, Ok(IdleWait::Changed)),
+            (
+                OnIdle::RejectedBeforeContinuation,
+                Err("IMAP IDLE ended before its continuation".to_owned()),
+            ),
+        ] {
+            let server = mock_imap(true, behavior);
+            let imap = Arc::new(ImapState::new());
+            imap_session::connect_and_login(&imap, 7, "u", "p", "127.0.0.1", server.port, "NONE")
+                .unwrap();
+            let outcome =
+                imap_session::idle_wait(&imap, 7, "INBOX", Duration::from_millis(200), &mut None);
+            match expected {
+                Ok(change) => assert_eq!(outcome, Ok(change)),
+                Err(message) => assert!(outcome.unwrap_err().contains(&message)),
+            }
+            imap_session::disconnect(&imap, 7);
+        }
+    }
+
+    #[test]
+    fn idle_returns_an_error_for_a_malformed_notification() {
+        let server = mock_imap(true, OnIdle::MalformedNotification);
+        let imap = Arc::new(ImapState::new());
+        imap_session::connect_and_login(&imap, 7, "u", "p", "127.0.0.1", server.port, "NONE")
+            .unwrap();
+        assert!(
+            imap_session::idle_wait(&imap, 7, "INBOX", Duration::from_secs(1), &mut None).is_err()
+        );
         imap_session::disconnect(&imap, 7);
     }
 
@@ -904,7 +989,7 @@ mod tests {
         }
         fn interrupt(&self) {}
         fn disconnect(&self) {}
-        fn sync(&self) -> BoxFuture<'_, Result<(), String>> {
+        fn sync(&self, _: watch::Receiver<bool>) -> BoxFuture<'_, Result<(), String>> {
             unreachable!()
         }
     }

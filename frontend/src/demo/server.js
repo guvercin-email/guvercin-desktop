@@ -10,6 +10,7 @@
 
 import { store, newId } from './store.js'
 import { STARRED_MAILBOX } from './data.js'
+import { registerSecurityRoutes } from './security.js'
 import { registerWorkflowRoutes } from './workflows.js'
 
 const LATENCY_MS = 90
@@ -875,6 +876,10 @@ route('POST', P('/api/mail/:id/unsubscribe'), () => ok())
 
 registerWorkflowRoutes((method, template, handler) => route(method, P(template), handler), {
   json, notFound, findMail, mailsIn, applyAction, naiveMs, calendarInstances, collections,
+})
+
+registerSecurityRoutes((method, template, handler) => route(method, P(template), handler), {
+  accountId: store.account.account_id, json, notFound,
 })
 
 // ── Dispatch ──

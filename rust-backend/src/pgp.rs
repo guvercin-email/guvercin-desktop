@@ -37,6 +37,7 @@ const GPG_PROBE_TIMEOUT: Duration = Duration::from_secs(5);
 const TAG_SECRET_KEY: u8 = 5;
 const TAG_PUBLIC_KEY: u8 = 6;
 const TAG_SECRET_SUBKEY: u8 = 7;
+const TAG_PUBLIC_SUBKEY: u8 = 14;
 const TAG_USER_ID: u8 = 13;
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -147,7 +148,8 @@ pub fn dearmor(text: &str) -> Result<Armor, PgpError> {
     }
     if let Some(sum) = checksum {
         let sum = engine.decode(sum).map_err(|_| PgpError::Checksum)?;
-        let expected = u32::from_be_bytes([0, sum[0], sum[1], sum[2]]);
+        let [a, b, c] = <[u8; 3]>::try_from(sum).map_err(|_| PgpError::Checksum)?;
+        let expected = u32::from_be_bytes([0, a, b, c]);
         if expected != crc24(&data) {
             return Err(PgpError::Checksum);
         }
@@ -302,19 +304,50 @@ fn curve_name(oid: &[u8]) -> &'static str {
 /// algorithm octet of a v4 key packet.
 fn algorithm_label(algorithm: u8, material: &[u8]) -> Result<String, PgpError> {
     let short = PgpError::Malformed("the key material is truncated");
-    let bits = || -> Result<u16, PgpError> {
-        let mpi = material.get(..2).ok_or(short.clone())?;
-        Ok(u16::from_be_bytes([mpi[0], mpi[1]]))
+    let bits = |count| -> Result<u16, PgpError> {
+        let mut rest = material;
+        let mut first = None;
+        for _ in 0..count {
+            let (length, bytes) = rest.split_first_chunk::<2>().ok_or(short.clone())?;
+            let length = u16::from_be_bytes(*length);
+            first.get_or_insert(length);
+            rest = bytes
+                .get(usize::from(length).div_ceil(8)..)
+                .ok_or(short.clone())?;
+        }
+        if !rest.is_empty() {
+            return Err(PgpError::Malformed(
+                "unexpected data after the public key material",
+            ));
+        }
+        first.ok_or(short.clone())
     };
     let curve = || -> Result<&'static str, PgpError> {
-        let len = usize::from(*material.first().ok_or(short.clone())?);
-        let oid = material.get(1..1 + len).ok_or(short.clone())?;
+        let (&length, material) = material.split_first().ok_or(short.clone())?;
+        let (oid, material) = material
+            .split_at_checked(usize::from(length))
+            .ok_or(short.clone())?;
+        let (bits, material) = material.split_first_chunk::<2>().ok_or(short.clone())?;
+        let material = material
+            .get(usize::from(u16::from_be_bytes(*bits)).div_ceil(8)..)
+            .ok_or(short.clone())?;
+        let trailing = if algorithm == 18 {
+            let (&length, parameters) = material.split_first().ok_or(short.clone())?;
+            parameters.get(usize::from(length)..).ok_or(short.clone())?
+        } else {
+            material
+        };
+        if !trailing.is_empty() {
+            return Err(PgpError::Malformed(
+                "unexpected data after the public key material",
+            ));
+        }
         Ok(curve_name(oid))
     };
     Ok(match algorithm {
-        1..=3 => format!("RSA {}", bits()?),
-        16 | 20 => format!("ElGamal {}", bits()?),
-        17 => format!("DSA {}", bits()?),
+        1..=3 => format!("RSA {}", bits(2)?),
+        16 | 20 => format!("ElGamal {}", bits(3)?),
+        17 => format!("DSA {}", bits(4)?),
         18 => format!("ECDH ({})", curve()?),
         19 => format!("ECDSA ({})", curve()?),
         22 => format!("EdDSA ({})", curve()?),
@@ -407,11 +440,14 @@ pub fn parse_public_keys(text: &str) -> Result<Vec<PublicKey>, PgpError> {
     }
     // Judge the block by its header first: a clearsigned message or a
     // private key should be named as such, not reported as damaged armor.
-    let kind = text
+    let mut kinds = text
         .lines()
         .map(str::trim)
-        .find_map(|line| armor_kind(line, "-----BEGIN PGP "))
-        .ok_or(PgpError::NoArmor)?;
+        .filter_map(|line| armor_kind(line, "-----BEGIN PGP "));
+    let kind = kinds.next().ok_or(PgpError::NoArmor)?;
+    if kinds.any(|kind| matches!(kind, "PRIVATE KEY BLOCK" | "SECRET KEY BLOCK")) {
+        return Err(PgpError::PrivateKey);
+    }
     match kind {
         "PUBLIC KEY BLOCK" => {}
         "PRIVATE KEY BLOCK" | "SECRET KEY BLOCK" => return Err(PgpError::PrivateKey),
@@ -447,9 +483,19 @@ pub fn parse_public_keys(text: &str) -> Result<Vec<PublicKey>, PgpError> {
                 "the block does not start with a public key packet",
             ));
         };
-        if packet.tag == TAG_USER_ID {
-            key.user_ids
-                .push(parse_user_id(&String::from_utf8_lossy(packet.body)));
+        match packet.tag {
+            TAG_USER_ID => key
+                .user_ids
+                .push(parse_user_id(&String::from_utf8_lossy(packet.body))),
+            TAG_PUBLIC_SUBKEY => {
+                parse_key_packet(packet.body)?;
+            }
+            2 | TAG_PUBLIC_KEY | 12 | 17 => {}
+            _ => {
+                return Err(PgpError::Malformed(
+                    "unexpected packet in a public key block",
+                ))
+            }
         }
         raw.extend_from_slice(packet.raw);
     }
@@ -602,6 +648,9 @@ impl Gpg {
         status_fd: StatusFd,
     ) -> Result<GpgOutput, GpgError> {
         let mut command = tokio::process::Command::new(&self.program);
+        if matches!(home, GpgHome::Isolated(_)) {
+            command.arg("--no-options");
+        }
         command.args(["--batch", "--yes", "--no-tty"]);
         if let GpgHome::Isolated(dir) = home {
             command
@@ -616,6 +665,7 @@ impl Gpg {
                 StatusFd::Stderr => "2",
             })
             .args(args)
+            .arg("--")
             .env("LC_ALL", "C")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -630,17 +680,18 @@ impl Gpg {
             .stdin
             .take()
             .ok_or_else(|| GpgError::Spawn("stdin is unavailable".into()))?;
-        let input = input.to_vec();
-        // Feed stdin while the output is drained, so neither pipe can fill up.
-        let writer = tokio::spawn(async move {
-            let _ = stdin.write_all(&input).await;
-            let _ = stdin.shutdown().await;
-        });
-        let output = tokio::time::timeout(GPG_TIMEOUT, child.wait_with_output())
-            .await
-            .map_err(|_| GpgError::Timeout)?
-            .map_err(|error| GpgError::Spawn(error.to_string()))?;
-        let _ = writer.await;
+        // Drain output and write stdin together. The deadline covers both,
+        // and cancellation drops the writer and child in the same scope.
+        let output = tokio::time::timeout(GPG_TIMEOUT, async {
+            let (output, ()) = tokio::join!(child.wait_with_output(), async move {
+                let _ = stdin.write_all(input).await;
+                let _ = stdin.shutdown().await;
+            });
+            output
+        })
+        .await
+        .map_err(|_| GpgError::Timeout)?
+        .map_err(|error| GpgError::Spawn(error.to_string()))?;
 
         let stdout_text = String::from_utf8_lossy(&output.stdout);
         let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
@@ -691,11 +742,18 @@ impl Gpg {
         recipients: &[String],
         plaintext: &[u8],
     ) -> Result<String, GpgError> {
+        let recipients = recipients
+            .iter()
+            .map(|recipient| {
+                normalize_fingerprint(recipient)
+                    .ok_or_else(|| GpgError::InvalidRecipient(recipient.clone()))
+            })
+            .collect::<Result<Vec<_>, _>>()?;
         let home = IsolatedHome::create().map_err(|e| GpgError::Spawn(e.to_string()))?;
         self.import(home.path(), public_keys).await?;
         // Trust comes from the user having imported the key in Guvercin.
         let mut args = vec!["--trust-model", "always", "--armor", "--encrypt"];
-        for recipient in recipients {
+        for recipient in &recipients {
             args.extend(["--recipient", recipient.as_str()]);
         }
         let output = self
@@ -871,7 +929,10 @@ impl Verification {
                 "EXPKEYSIG" => SignatureStatus::ExpiredKey,
                 "REVKEYSIG" => SignatureStatus::RevokedKey,
                 "ERRSIG" => {
-                    let missing = status.iter().any(|l| l.starts_with("NO_PUBKEY"));
+                    let missing = status.iter().any(|line| {
+                        line.strip_prefix("NO_PUBKEY ")
+                            .is_some_and(|missing_id| Some(missing_id) == key_id.as_deref())
+                    });
                     if missing {
                         SignatureStatus::UnknownKey
                     } else {
@@ -880,7 +941,13 @@ impl Verification {
                 }
                 "VALIDSIG" => {
                     if let Some(fingerprint) = key_id.as_deref().and_then(normalize_fingerprint) {
-                        verification.fingerprint = Some(fingerprint);
+                        if verification
+                            .key_id
+                            .as_deref()
+                            .is_some_and(|id| fingerprint.ends_with(id))
+                        {
+                            verification.fingerprint = Some(fingerprint);
+                        }
                     }
                     continue;
                 }
@@ -893,13 +960,15 @@ impl Verification {
                     SignatureStatus::UnknownKey | SignatureStatus::Error => None,
                     _ => rest.map(|uid| clean_text(&uid)),
                 };
-                if matches!(result, SignatureStatus::UnknownKey | SignatureStatus::Error) {
-                    // ERRSIG: <keyid> <algo> <hash> <class> <time> <rc> <fpr>
-                    verification.fingerprint = line
-                        .split_whitespace()
-                        .nth(7)
-                        .and_then(normalize_fingerprint);
-                }
+                // ERRSIG: <keyid> <algo> <hash> <class> <time> <rc> <fpr>
+                verification.fingerprint =
+                    if matches!(result, SignatureStatus::UnknownKey | SignatureStatus::Error) {
+                        line.split_whitespace()
+                            .nth(7)
+                            .and_then(normalize_fingerprint)
+                    } else {
+                        None
+                    };
             }
         }
         verification
@@ -1068,11 +1137,63 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn rejects_short_decoded_checksums_and_truncated_rsa_material() {
+        for checksum in ["AA==", "AAA="] {
+            let armored = format!("-----BEGIN PGP PUBLIC KEY BLOCK-----\n\nYQ==\n={checksum}\n-----END PGP PUBLIC KEY BLOCK-----");
+            assert_eq!(parse_public_keys(&armored), Err(PgpError::Checksum));
+        }
+        let body = synthetic_rsa_body();
+        for length in 6..body.len() {
+            let data = packet(TAG_PUBLIC_KEY, &body[..length]);
+            assert!(matches!(
+                parse_public_keys(&armor("PUBLIC KEY BLOCK", &data)),
+                Err(PgpError::Malformed(_))
+            ));
+        }
+    }
+
+    #[test]
+    fn rejects_truncated_ec_points_and_non_certificate_packets() {
+        let mut data = dearmor(ADA_PUBLIC).unwrap().data;
+        let invalid_subkey = vec![4, 0, 0, 0, 0, 19, 1, 0x2b, 0, 8];
+        let extra = packet(TAG_PUBLIC_SUBKEY, &invalid_subkey);
+        let mut with_subkey = data.clone();
+        with_subkey.extend(extra);
+        assert!(matches!(
+            parse_public_keys(&armor("PUBLIC KEY BLOCK", &with_subkey)),
+            Err(PgpError::Malformed(_))
+        ));
+        data.extend(packet(8, &[]));
+        assert!(matches!(
+            parse_public_keys(&armor("PUBLIC KEY BLOCK", &data)),
+            Err(PgpError::Malformed(_))
+        ));
+    }
+
+    #[tokio::test]
+    async fn encrypt_validates_recipient_before_invoking_gpg() {
+        let gpg = Gpg {
+            program: "nonexistent-gpg-for-test".into(),
+            version: String::new(),
+        };
+        assert!(matches!(
+            gpg.encrypt(&[], &["invalid fingerprint".into()], b"message")
+                .await,
+            Err(GpgError::InvalidRecipient(_))
+        ));
+    }
+
+    #[test]
     fn rejects_private_keys() {
         assert_eq!(
             parse_public_keys(&synthetic_block("PRIVATE KEY BLOCK", TAG_SECRET_KEY)),
             Err(PgpError::PrivateKey)
         );
+        let mixed = format!(
+            "{ADA_PUBLIC}\n{}",
+            synthetic_block("PRIVATE KEY BLOCK", TAG_SECRET_KEY)
+        );
+        assert_eq!(parse_public_keys(&mixed), Err(PgpError::PrivateKey));
         // Secret packets are refused even under a public header.
         assert_eq!(
             parse_public_keys(&synthetic_block("PUBLIC KEY BLOCK", TAG_SECRET_KEY)),
@@ -1203,6 +1324,27 @@ pub(crate) mod tests {
             Some("2.5.22")
         );
         assert_eq!(parse_version("something else 1.0"), None);
+    }
+
+    #[test]
+    fn signature_metadata_belongs_to_the_selected_signature() {
+        let valid = format!("VALIDSIG {ADA_FINGERPRINT}");
+        let bad = "BADSIG 2222222222222222 Other signer".to_owned();
+        let good = "GOODSIG 2AD72CCA2C39F415 Ada".to_owned();
+        for status in [
+            vec![good.clone(), valid.clone(), bad.clone()],
+            vec![bad.clone(), good.clone(), valid.clone()],
+        ] {
+            let result = Verification::from_status(&status);
+            assert_eq!(result.result, SignatureStatus::Bad);
+            assert_eq!(result.key_id.as_deref(), Some("2222222222222222"));
+            assert_eq!(result.fingerprint, None);
+        }
+        let result = Verification::from_status(&[
+            "ERRSIG 1111111111111111".into(),
+            "NO_PUBKEY 2222222222222222".into(),
+        ]);
+        assert_eq!(result.result, SignatureStatus::Error);
     }
 
     #[test]

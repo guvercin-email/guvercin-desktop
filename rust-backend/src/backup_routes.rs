@@ -1,6 +1,9 @@
 //! Authenticated local API for encrypted profile backups.
 
-use std::{collections::HashMap, sync::Arc};
+use std::{
+    collections::{HashMap, HashSet},
+    sync::Arc,
+};
 
 use axum::{
     extract::{DefaultBodyLimit, State},
@@ -498,6 +501,7 @@ fn validate_cache(cache: &Cache) -> Result<(), BackupError> {
     if cache.len() != CACHE_TABLES.len() {
         return Err(BackupError::Manifest);
     }
+    let mut ids = HashSet::new();
     for table in CACHE_TABLES {
         let rows = cache.get(table.name).ok_or(BackupError::Manifest)?;
         let columns: Vec<_> = table.id.into_iter().chain(table.columns()).collect();
@@ -517,6 +521,21 @@ fn validate_cache(cache: &Cache) -> Result<(), BackupError> {
                 })
             {
                 return Err(BackupError::Manifest);
+            }
+            for &(column, parent) in table.parents {
+                if !row[column].is_null()
+                    && !row[column]
+                        .as_i64()
+                        .is_some_and(|id| ids.contains(&(parent, id)))
+                {
+                    return Err(BackupError::Manifest);
+                }
+            }
+            if let Some(column) = table.id {
+                let id = row[column].as_i64().ok_or(BackupError::Manifest)?;
+                if !ids.insert((table.name, id)) {
+                    return Err(BackupError::Manifest);
+                }
             }
         }
     }
@@ -779,6 +798,46 @@ mod tests {
         .await
         .unwrap();
         db::get_user_db_pool(state, id).await.unwrap()
+    }
+
+    #[tokio::test]
+    async fn full_backup_accepts_empty_account_cache_and_inspection_rejects_orphans() {
+        let dir = TestDir(std::env::temp_dir().join(format!(
+            "guvercin-empty-backup-{:016x}",
+            rand::random::<u64>()
+        )));
+        let state = dir.state("profile").await;
+        let pool = insert_account(&state, 5, "alice@example.test", "secret").await;
+        let app = app(state.clone());
+        let (status, exported) = call(
+            &app,
+            "export",
+            json!({
+                "passphrase": "empty cache", "mode": "full"
+            }),
+            true,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(exported["summary"]["message_count"], 0);
+        let request = json!({
+            "passphrase": "empty cache", "backup_base64": exported["backup_base64"]
+        });
+        assert_eq!(
+            call(&app, "inspect", request.clone(), true).await.0,
+            StatusCode::OK
+        );
+        assert_eq!(call(&app, "restore", request, true).await.0, StatusCode::OK);
+
+        let mut tx = pool.begin().await.unwrap();
+        let mut remaining = backup::MAX_UNCOMPRESSED_BYTES;
+        let mut cache = read_cache(&mut tx, &mut remaining)
+            .await
+            .unwrap_or_else(|_| panic!("empty cache must export"));
+        assert!(validate_cache(&cache).is_ok());
+        let members = cache.get_mut("contact_list_members").unwrap();
+        members.push(json!({ "list_id": 99, "contact_id": 99 }));
+        assert!(matches!(validate_cache(&cache), Err(BackupError::Manifest)));
     }
 
     #[tokio::test]

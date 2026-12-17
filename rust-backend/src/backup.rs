@@ -515,6 +515,14 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn rejects_decompression_past_the_output_cap_before_copying() {
+        let mut block = vec![0x1f, b'A', 1, 0];
+        write_length(&mut block, MAX_UNCOMPRESSED_BYTES - 4);
+        block.push(0);
+        assert!(matches!(decompress(&block), Err(BackupError::TooLarge)));
+    }
+
+    #[test]
     fn full_mode_rejects_encryption_keys_in_client_preferences() {
         for key in ["encryptionKey", "sqlcipher_key", "masterKey"] {
             let settings = json!({"preferences": [{ key: "example" }]});

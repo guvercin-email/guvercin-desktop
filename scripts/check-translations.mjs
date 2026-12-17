@@ -4,6 +4,7 @@
  *
  * - Validates every locale catalog under frontend/src/locales/<lang>/translation.json
  *   is a flat JSON object mapping keys to non-empty strings.
+ * - Checks interpolation placeholder names against English in every catalog.
  * - Enforces 0 extra keys across ALL locales compared to the English fallback catalog.
  * - Enforces strict 0-missing / 0-extra parity for primary maintained locales (en, tr).
  * - With --strict-all, also fails if any secondary locale has missing keys.
@@ -61,13 +62,31 @@ if (!english || Object.keys(english).length === 0) {
 const englishKeys = Object.keys(english)
 const englishKeySet = new Set(englishKeys)
 
+function placeholders(value) {
+  return [...new Set(Array.from(value.matchAll(/\{\{\s*-?\s*([^,{}]+)(?:,[^{}]*)?\}\}/g),
+    ([, name]) => name.trim()))].sort().join(', ')
+}
+
+const expectedPlaceholders = new Map(englishKeys
+  .filter((key) => typeof english[key] === 'string')
+  .map((key) => [key, placeholders(english[key])]))
+
 let fallbackLocales = 0
 let totalExtraKeys = 0
 
 for (const [locale, catalog] of catalogs) {
   const keys = Object.keys(catalog)
   const extra = keys.filter((k) => !englishKeySet.has(k))
-  const missing = englishKeys.filter((k) => !Object.hasOwn(catalog, k) || !catalog[k].trim())
+  const missing = englishKeys.filter((k) => !Object.hasOwn(catalog, k) || typeof catalog[k] !== 'string' || !catalog[k].trim())
+
+  for (const key of keys) {
+    const expected = expectedPlaceholders.get(key)
+    if (expected === undefined || typeof catalog[key] !== 'string') continue
+    const actual = placeholders(catalog[key])
+    if (actual !== expected) {
+      errors.push(`${locale}: placeholder mismatch in "${key}" (expected [${expected}], got [${actual}])`)
+    }
+  }
 
   if (extra.length > 0) {
     totalExtraKeys += extra.length
@@ -102,5 +121,5 @@ if (errors.length > 0) {
 
 console.log(
   `Translation parity OK: primary locales (${PRIMARY_LOCALES.join(', ')}) have ${englishKeys.length} keys (0 missing, 0 extra). ` +
-    `Checked ${catalogs.size} catalogs (${totalExtraKeys} extra keys, ${fallbackLocales} secondary locales using English fallback).`,
+    `Checked ${catalogs.size} catalogs (0 placeholder mismatches, ${totalExtraKeys} extra keys, ${fallbackLocales} secondary locales using English fallback).`,
 )
