@@ -1,3 +1,4 @@
+use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
@@ -5,9 +6,9 @@ use std::{collections::HashMap, sync::Arc};
 
 use sqlx::{
     sqlite::{SqliteConnectOptions, SqlitePoolOptions},
-    Connection, SqliteConnection, SqlitePool,
+    ConnectOptions, Connection, SqliteConnection, SqlitePool,
 };
-use tokio::sync::{Mutex, OnceCell, RwLock};
+use tokio::sync::{Mutex, RwLock};
 
 use crate::crypto::CryptoManager;
 use crate::error::AppError;
@@ -15,7 +16,15 @@ use crate::keystore::{self, KeyStoreError};
 use crate::models::TransferSnapshot;
 
 type WorkspaceSyncLocks = HashMap<(i64, &'static str), Arc<Mutex<()>>>;
-type UserDbPools = HashMap<i64, Arc<OnceCell<SqlitePool>>>;
+type UserDbPools = HashMap<i64, Arc<Mutex<UserDbLifecycle>>>;
+
+#[derive(Default)]
+enum UserDbLifecycle {
+    #[default]
+    Unopened,
+    Open(SqlitePool),
+    Deleted,
+}
 
 #[derive(Clone)]
 pub struct AppState {
@@ -25,8 +34,7 @@ pub struct AppState {
     pub transfer_progress: Arc<Mutex<HashMap<i64, TransferSnapshot>>>,
     mail_sync_minutes: Arc<AtomicU32>,
     user_db_pools: Arc<Mutex<UserDbPools>>,
-    /// Only locked while `user_db_pools` is held. Account ids are never reused.
-    deleted_accounts: Arc<Mutex<std::collections::HashSet<i64>>>,
+    pub(crate) account_cache_lock: Arc<Mutex<()>>,
     workspace_sync: Arc<Mutex<WorkspaceSyncLocks>>,
     inner: Arc<RwLock<Option<Arc<AppStateInner>>>>,
     // Prevent concurrent initialization which can cause duplicate keyring prompts
@@ -53,14 +61,6 @@ impl AppState {
             .map_err(|e| AppError::BadRequest(format!("Failed to create DB dir: {e}")))?;
         tracing::info!("Using databases directory: {:?}", databases_dir);
 
-        // Finish or undo any migration cut short, before judging what is on disk.
-        let databases = database_files(&databases_dir).await;
-        for path in &databases {
-            recover_interrupted_migration(path)
-                .await
-                .map_err(|e| AppError::BadRequest(format!("Failed to recover database: {e}")))?;
-        }
-
         // Read encryption setting from security_settings.json
         let security_file = databases_dir.join("security_settings.json");
         let mut encryption_enabled = match tokio::fs::read_to_string(&security_file).await {
@@ -75,17 +75,15 @@ impl AppState {
 
         // The settings file is not authenticated, so it must never be able to
         // decrypt existing data: any encrypted database keeps encryption on.
-        if !encryption_enabled {
-            for path in &databases {
-                if has_data(path).await && !is_plaintext_sqlite(path).await {
-                    tracing::warn!(
-                        "security_settings.json disables encryption but {:?} is encrypted; keeping encryption on",
-                        path
-                    );
-                    encryption_enabled = true;
-                    break;
-                }
-            }
+        if !encryption_enabled
+            && encrypted_database_exists(&databases_dir)
+                .await
+                .map_err(|e| AppError::db(e.into(), databases_dir.display().to_string()))?
+        {
+            tracing::warn!(
+                "security_settings.json disables encryption but encrypted databases exist"
+            );
+            encryption_enabled = true;
         }
         tracing::info!("Encryption enabled: {encryption_enabled}");
 
@@ -109,17 +107,19 @@ impl AppState {
             }))
         };
 
-        Ok(Self {
+        let state = Self {
             databases_dir,
             encryption_enabled,
             transfer_progress: Arc::new(Mutex::new(HashMap::new())),
             mail_sync_minutes: Arc::new(AtomicU32::new(5)),
             user_db_pools: Arc::new(Mutex::new(HashMap::new())),
-            deleted_accounts: Default::default(),
+            account_cache_lock: Default::default(),
             workspace_sync: Default::default(),
             inner: Arc::new(RwLock::new(inner)),
             init_lock: Arc::new(Mutex::new(())),
-        })
+        };
+        crate::routes::sanitize_account_cache(&state).await;
+        Ok(state)
     }
 
     pub(crate) fn mail_sync_minutes(&self) -> u32 {
@@ -171,33 +171,12 @@ impl AppState {
         let raw = match keystore::load_master_key().await {
             Ok(raw) => raw,
             Err(KeyStoreError::NotFound) => {
-                let general_db_path = self.databases_dir.join("general.db");
-                let existing = tokio::fs::metadata(&general_db_path)
-                    .await
-                    .is_ok_and(|metadata| metadata.len() > 0);
-                if existing && !is_plaintext_sqlite(&general_db_path).await {
-                    return Err(AppError::KeyringUnavailable(
-                        "The key for the existing encrypted databases is missing from the OS keychain.".into(),
-                    ));
-                }
-
-                if !create_if_missing {
-                    return Err(AppError::KeyringUnavailable(
-                        "Encryption key not initialized. Complete setup to create the key."
-                            .to_string(),
-                    ));
-                }
-                let crypto = match CryptoManager::create_and_store().await {
-                    Ok(crypto) => crypto,
-                    Err(KeyStoreError::Other(e)) => {
-                        return Err(AppError::KeyringUnavailable(e));
-                    }
-                    Err(KeyStoreError::NotFound) => {
-                        return Err(AppError::KeyringUnavailable(
-                            "Master key not found after creation attempt".to_string(),
-                        ));
-                    }
-                };
+                let crypto = create_missing_key(
+                    &self.databases_dir,
+                    create_if_missing,
+                    CryptoManager::create_and_store(),
+                )
+                .await?;
                 return self.init_with_crypto(Arc::new(crypto)).await;
             }
             Err(KeyStoreError::Other(e)) => {
@@ -212,18 +191,28 @@ impl AppState {
         self.init_with_crypto(crypto).await
     }
 
-    pub async fn load_account_cache(&self) -> Vec<crate::models::AccountSummary> {
-        let path = self.databases_dir.join("accounts_cache.json");
-        match tokio::fs::read_to_string(&path).await {
-            Ok(s) => serde_json::from_str(&s).unwrap_or_default(),
-            Err(_) => vec![],
+    pub(crate) async fn plaintext_databases(&self) -> std::io::Result<Vec<String>> {
+        let mut plaintext = Vec::new();
+        for path in database_files(&self.databases_dir).await? {
+            for file in std::iter::once(path.clone()).chain(recovery_candidates(&path)) {
+                if database_format(&file).await? == DatabaseFormat::Plaintext {
+                    if let Some(name) = path.file_name().and_then(|name| name.to_str()) {
+                        plaintext.push(name.to_owned());
+                    }
+                    break;
+                }
+            }
         }
+        Ok(plaintext)
     }
 
-    pub async fn save_account_cache(&self, accounts: &[crate::models::AccountSummary]) {
-        let path = self.databases_dir.join("accounts_cache.json");
-        let json = serde_json::to_string_pretty(accounts).unwrap_or_default();
-        let _ = tokio::fs::write(&path, json).await;
+    async fn user_db_lifecycle(&self, account_id: i64) -> Arc<Mutex<UserDbLifecycle>> {
+        self.user_db_pools
+            .lock()
+            .await
+            .entry(account_id)
+            .or_default()
+            .clone()
     }
 
     async fn init_with_crypto(
@@ -309,7 +298,7 @@ async fn connect_sqlite(
     let protocol = |e: anyhow::Error| sqlx::Error::Protocol(e.to_string());
     let key_hex = crypto.sqlcipher_key_hex().map_err(protocol)?;
 
-    recover_interrupted_migration(path).await?;
+    recover_interrupted_migration(path, Some((crypto, &key_hex))).await?;
     if has_data(path).await {
         if is_plaintext_sqlite(path).await {
             migrate_plaintext_to_sqlcipher(path, &key_hex).await?;
@@ -343,12 +332,20 @@ fn key_pragma(key_hex: &str) -> String {
     format!("\"x'{key_hex}'\"")
 }
 
-async fn open_with_key(path: &Path, key_hex: &str) -> sqlx::Result<SqliteConnection> {
-    let opts = SqliteConnectOptions::new()
+fn keyed_options(path: &Path, key_hex: &str) -> SqliteConnectOptions {
+    migration_options(path).pragma("key", key_pragma(key_hex))
+}
+
+fn migration_options(path: &Path) -> SqliteConnectOptions {
+    SqliteConnectOptions::new()
         .filename(path)
         .create_if_missing(false)
         .busy_timeout(Duration::from_secs(10))
-        .pragma("key", key_pragma(key_hex));
+        .disable_statement_logging()
+}
+
+async fn open_with_key(path: &Path, key_hex: &str) -> sqlx::Result<SqliteConnection> {
+    let opts = keyed_options(path, key_hex);
     let mut conn = SqliteConnection::connect_with(&opts).await?;
     sqlx::query("SELECT count(*) FROM sqlite_master")
         .fetch_one(&mut conn)
@@ -379,47 +376,206 @@ async fn has_data(path: &Path) -> bool {
     tokio::fs::metadata(path).await.is_ok_and(|m| m.len() > 0)
 }
 
-/// `general.db` and the per-account databases, including any that only survive
-/// as the backup of an interrupted migration.
-async fn database_files(dir: &Path) -> Vec<PathBuf> {
+const RECOVERY_EXTENSIONS: [&str; 3] = ["db.enc", "db.enc.bak", "db.bak"];
+
+fn recovery_candidates(path: &Path) -> impl Iterator<Item = PathBuf> + '_ {
+    RECOVERY_EXTENSIONS
+        .iter()
+        .map(|ext| path.with_extension(ext))
+}
+
+async fn database_files(dir: &Path) -> std::io::Result<Vec<PathBuf>> {
     let mut found = std::collections::BTreeSet::new();
-    let Ok(mut entries) = tokio::fs::read_dir(dir).await else {
-        return Vec::new();
-    };
-    while let Ok(Some(entry)) = entries.next_entry().await {
+    let mut entries = tokio::fs::read_dir(dir).await?;
+    while let Some(entry) = entries.next_entry().await? {
         let name = entry.file_name().to_string_lossy().into_owned();
         let Some((stem, rest)) = name.split_once('.') else {
             continue;
         };
         let is_ours = stem == "general" || stem.parse::<i64>().is_ok();
-        if is_ours && matches!(rest, "db" | "db.bak" | "db.enc.bak") {
+        if is_ours && (rest == "db" || RECOVERY_EXTENSIONS.contains(&rest)) {
             found.insert(dir.join(format!("{stem}.db")));
         }
     }
-    found.into_iter().collect()
+    Ok(found.into_iter().collect())
 }
 
-/// Older migrations moved the database aside before moving its replacement in.
-/// Without this an empty database would be created over that gap.
-async fn recover_interrupted_migration(path: &Path) -> std::io::Result<()> {
-    if has_data(path).await {
-        return Ok(());
-    }
-    // (backup, finished replacement) for encrypting and for decrypting.
-    for (backup, replacement) in [("db.bak", Some("db.enc")), ("db.enc.bak", None)] {
-        let backup = path.with_extension(backup);
-        if !has_data(&backup).await {
-            continue;
+#[derive(PartialEq, Eq)]
+enum DatabaseFormat {
+    Empty,
+    Plaintext,
+    PossiblyEncrypted,
+}
+
+async fn database_format(path: &Path) -> std::io::Result<DatabaseFormat> {
+    use tokio::io::AsyncReadExt;
+
+    let mut file = match tokio::fs::File::open(path).await {
+        Ok(file) => file,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            return Ok(DatabaseFormat::Empty);
         }
-        if let Some(replacement) = replacement.map(|ext| path.with_extension(ext)) {
-            if has_data(&replacement).await {
-                return tokio::fs::rename(replacement, path).await;
+        Err(error) => return Err(error),
+    };
+    if file.metadata().await?.len() == 0 {
+        return Ok(DatabaseFormat::Empty);
+    }
+    let mut header = [0_u8; 16];
+    match file.read_exact(&mut header).await {
+        Ok(_) if &header == b"SQLite format 3\0" => Ok(DatabaseFormat::Plaintext),
+        Ok(_) => Ok(DatabaseFormat::PossiblyEncrypted),
+        Err(error) if error.kind() == std::io::ErrorKind::UnexpectedEof => {
+            Ok(DatabaseFormat::PossiblyEncrypted)
+        }
+        Err(error) => Err(error),
+    }
+}
+
+async fn encrypted_database_exists(dir: &Path) -> std::io::Result<bool> {
+    for path in database_files(dir).await? {
+        for file in std::iter::once(path.clone()).chain(recovery_candidates(&path)) {
+            if database_format(&file).await? == DatabaseFormat::PossiblyEncrypted {
+                return Ok(true);
             }
         }
-        tokio::fs::copy(backup, path).await?;
-        break;
+    }
+    Ok(false)
+}
+
+async fn create_missing_key(
+    dir: &Path,
+    create_if_missing: bool,
+    create: impl Future<Output = Result<CryptoManager, KeyStoreError>>,
+) -> Result<CryptoManager, AppError> {
+    if encrypted_database_exists(dir).await.map_err(|e| {
+        AppError::KeyringUnavailable(format!(
+            "Cannot check for existing encrypted databases: {e}"
+        ))
+    })? {
+        return Err(AppError::KeyringUnavailable(
+            "The key for the existing encrypted databases is missing from the OS keychain.".into(),
+        ));
+    }
+
+    if !create_if_missing {
+        return Err(AppError::KeyringUnavailable(
+            "Encryption key not initialized. Complete setup to create the key.".into(),
+        ));
+    }
+
+    create.await.map_err(|error| {
+        AppError::KeyringUnavailable(match error {
+            KeyStoreError::Other(error) => error,
+            KeyStoreError::NotFound => "Master key not found after creation attempt".into(),
+        })
+    })
+}
+
+/// Older migrations could leave the target absent. Validate a private copy before
+/// publishing it so an interrupted copy never becomes the live database.
+async fn recover_interrupted_migration(
+    path: &Path,
+    keys: Option<(&CryptoManager, &str)>,
+) -> sqlx::Result<()> {
+    if database_format(path).await? != DatabaseFormat::Empty {
+        return Ok(());
+    }
+
+    let mut validation_error = None;
+    for candidate in recovery_candidates(path) {
+        let format = database_format(&candidate).await?;
+        if format == DatabaseFormat::Empty {
+            continue;
+        }
+        let temp = path.with_extension("db.recovering");
+        remove_if_exists(&temp).await?;
+        let mut options = tokio::fs::OpenOptions::new();
+        options.write(true).create_new(true);
+        #[cfg(unix)]
+        options.mode(0o600);
+        let mut staged = options.open(&temp).await?;
+        let mut source = tokio::fs::File::open(&candidate).await?;
+        tokio::io::copy(&mut source, &mut staged).await?;
+        staged.sync_all().await?;
+        drop(staged);
+
+        match validate_recovery(&temp, path, format, keys).await {
+            Ok(()) => {
+                for suffix in ["db-journal", "db-wal", "db-shm"] {
+                    remove_if_exists(&path.with_extension(suffix)).await?;
+                }
+                tokio::fs::rename(&temp, path).await?;
+                return Ok(());
+            }
+            Err(error) => {
+                remove_if_exists(&temp).await?;
+                validation_error = Some(error);
+            }
+        }
+    }
+    validation_error.map_or(Ok(()), Err)
+}
+
+async fn validate_recovery(
+    temp: &Path,
+    target: &Path,
+    format: DatabaseFormat,
+    keys: Option<(&CryptoManager, &str)>,
+) -> sqlx::Result<()> {
+    let mut conn = if format == DatabaseFormat::Plaintext {
+        SqliteConnection::connect_with(&migration_options(temp).immutable(true).read_only(true))
+            .await?
+    } else {
+        let (crypto, key) = keys.ok_or_else(|| {
+            sqlx::Error::Protocol("Recovery requires the database encryption key".into())
+        })?;
+        match open_recovery_with_key(temp, key).await {
+            Ok(conn) => conn,
+            Err(_) => {
+                let legacy = crypto
+                    .legacy_sqlcipher_key_hex_for_db(target)
+                    .map_err(|error| sqlx::Error::Protocol(error.to_string()))?;
+                open_recovery_with_key(temp, &legacy).await?
+            }
+        }
+    };
+    if format == DatabaseFormat::PossiblyEncrypted {
+        let errors: Vec<String> = sqlx::query_scalar("PRAGMA cipher_integrity_check")
+            .fetch_all(&mut conn)
+            .await?;
+        if !errors.is_empty() {
+            return Err(sqlx::Error::Protocol(
+                "SQLCipher recovery integrity check failed".into(),
+            ));
+        }
+    }
+    let results: Vec<String> = sqlx::query_scalar("PRAGMA integrity_check")
+        .fetch_all(&mut conn)
+        .await?;
+    conn.close().await?;
+    if results != ["ok"] {
+        return Err(sqlx::Error::Protocol(
+            "Database recovery integrity check failed".into(),
+        ));
     }
     Ok(())
+}
+
+async fn open_recovery_with_key(path: &Path, key: &str) -> sqlx::Result<SqliteConnection> {
+    let mut conn =
+        SqliteConnection::connect_with(&keyed_options(path, key).immutable(true).read_only(true))
+            .await?;
+    sqlx::query("SELECT count(*) FROM sqlite_master")
+        .fetch_one(&mut conn)
+        .await?;
+    Ok(conn)
+}
+
+pub(crate) async fn remove_if_exists(path: &Path) -> std::io::Result<()> {
+    match tokio::fs::remove_file(path).await {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        result => result,
+    }
 }
 
 async fn connect_sqlcipher(
@@ -427,11 +583,8 @@ async fn connect_sqlcipher(
     key_hex: &str,
     max_connections: u32,
 ) -> sqlx::Result<SqlitePool> {
-    let opts = SqliteConnectOptions::new()
-        .filename(path)
+    let opts = keyed_options(path, key_hex)
         .create_if_missing(true)
-        .busy_timeout(Duration::from_secs(10))
-        .pragma("key", format!("\"x'{}'\"", key_hex))
         .journal_mode(sqlx::sqlite::SqliteJournalMode::Wal)
         .synchronous(sqlx::sqlite::SqliteSynchronous::Normal);
 
@@ -462,13 +615,9 @@ async fn connect_sqlcipher(
 }
 
 async fn is_plaintext_sqlite(path: &Path) -> bool {
-    use tokio::io::AsyncReadExt;
-
-    let mut header = [0_u8; 16];
-    let Ok(mut file) = tokio::fs::File::open(path).await else {
-        return false;
-    };
-    file.read_exact(&mut header).await.is_ok() && &header == b"SQLite format 3\0"
+    database_format(path)
+        .await
+        .is_ok_and(|format| format == DatabaseFormat::Plaintext)
 }
 
 async fn migrate_plaintext_to_sqlcipher(path: &Path, key_hex: &str) -> sqlx::Result<()> {
@@ -479,9 +628,7 @@ async fn migrate_plaintext_to_sqlcipher(path: &Path, key_hex: &str) -> sqlx::Res
     tokio::fs::File::create(&tmp_path).await?;
 
     {
-        let opts = SqliteConnectOptions::new()
-            .filename(path)
-            .create_if_missing(false);
+        let opts = migration_options(path);
         let mut conn = SqliteConnection::connect_with(&opts).await?;
         // Folds any write-ahead log into the file, so none is left beside its replacement.
         sqlx::query("PRAGMA journal_mode = DELETE;")
@@ -519,6 +666,7 @@ async fn migrate_plaintext_to_sqlcipher(path: &Path, key_hex: &str) -> sqlx::Res
 
 /// Open a plain (unencrypted) SQLite pool.
 async fn connect_plain(path: &Path, max_connections: u32) -> sqlx::Result<SqlitePool> {
+    recover_interrupted_migration(path, None).await?;
     let opts = SqliteConnectOptions::new()
         .filename(path)
         .create_if_missing(true)
@@ -580,32 +728,73 @@ pub(crate) async fn cached_mailbox_entries(
 }
 
 pub async fn get_user_db_pool(state: &AppState, account_id: i64) -> Result<SqlitePool, AppError> {
-    let cell = {
-        let mut pools = state.user_db_pools.lock().await;
-        if state.deleted_accounts.lock().await.contains(&account_id) {
+    let lifecycle = state.user_db_lifecycle(account_id).await;
+    let mut entry = lifecycle.lock_owned().await;
+    match &*entry {
+        UserDbLifecycle::Open(pool) => return Ok(pool.clone()),
+        UserDbLifecycle::Deleted => {
             return Err(AppError::BadRequest(crate::i18n::tr("Account not found")));
         }
-        pools.entry(account_id).or_default().clone()
-    };
-    cell.get_or_try_init(|| open_user_db_pool(state, account_id))
-        .await
-        .cloned()
+        UserDbLifecycle::Unopened => {}
+    }
+
+    // Keep ownership of initialization through cancellation of the caller.
+    let state = state.clone();
+    tokio::spawn(async move {
+        let pool = open_user_db_pool(&state, account_id).await?;
+        *entry = UserDbLifecycle::Open(pool.clone());
+        Ok(pool)
+    })
+    .await
+    .map_err(|error| AppError::BadRequest(format!("Database initialization failed: {error}")))?
 }
 
-/// Close a deleted account's database and refuse to open it again, so that late
-/// requests or background workers cannot recreate its files.
-pub async fn close_user_db_pool(state: &AppState, account_id: i64) {
-    let cell = {
-        let mut pools = state.user_db_pools.lock().await;
-        state.deleted_accounts.lock().await.insert(account_id);
-        pools.remove(&account_id)
+#[cfg(test)]
+pub(crate) async fn close_user_db_pool(state: &AppState, account_id: i64) {
+    let lifecycle = state.user_db_lifecycle(account_id).await;
+    let previous = std::mem::replace(&mut *lifecycle.lock().await, UserDbLifecycle::Deleted);
+    if let UserDbLifecycle::Open(pool) = previous {
+        pool.close().await;
+    }
+}
+
+pub(crate) async fn delete_user_db(
+    state: &AppState,
+    general_pool: &SqlitePool,
+    account_id: i64,
+) -> Result<(), AppError> {
+    let lifecycle = state.user_db_lifecycle(account_id).await;
+    let pool = {
+        let mut entry = lifecycle.lock().await;
+        let deleted = sqlx::query("DELETE FROM accounts WHERE account_id = ?")
+            .bind(account_id)
+            .execute(general_pool)
+            .await?;
+        if deleted.rows_affected() == 0 {
+            return Err(AppError::BadRequest(crate::i18n::tr("Account not found")));
+        }
+        match std::mem::replace(&mut *entry, UserDbLifecycle::Deleted) {
+            UserDbLifecycle::Open(pool) => Some(pool),
+            _ => None,
+        }
     };
-    if let Some(cell) = cell {
-        // Waits for an open that is already in flight; never starts one.
-        if let Ok(pool) = cell.get_or_try_init(|| async { Err(()) }).await {
-            pool.close().await;
+    if let Some(pool) = pool {
+        pool.close().await;
+    }
+
+    let path = state.databases_dir.join(format!("{account_id}.db"));
+    for file in std::iter::once(path.clone())
+        .chain(recovery_candidates(&path))
+        .chain(
+            ["db-shm", "db-wal", "db-journal", "db.recovering"]
+                .map(|suffix| path.with_extension(suffix)),
+        )
+    {
+        if let Err(error) = remove_if_exists(&file).await {
+            tracing::error!(?file, %error, "Could not delete an account database file");
         }
     }
+    Ok(())
 }
 
 async fn open_user_db_pool(state: &AppState, account_id: i64) -> Result<SqlitePool, AppError> {
@@ -2296,13 +2485,161 @@ mod tests {
         // Stopped between the two renames of the earlier encrypt migration.
         write_marker(connect_plain(&backup, 1).await.unwrap()).await;
         std::fs::rename(&path, path.with_extension("db.enc")).unwrap();
-        assert_eq!(database_files(&dir.0).await, std::slice::from_ref(&path));
+        assert_eq!(
+            database_files(&dir.0).await.unwrap(),
+            std::slice::from_ref(&path)
+        );
         assert_marker(&path).await;
         assert!(!backup.exists());
 
         // Stopped between the two renames of the earlier decrypt migration.
         std::fs::rename(&path, path.with_extension("db.enc.bak")).unwrap();
         assert_marker(&path).await;
+    }
+
+    #[tokio::test]
+    async fn recovery_only_installs_a_valid_database() {
+        let dir = Scratch::new();
+        let path = dir.0.join("general.db");
+        let candidate = path.with_extension("db.enc.bak");
+        let crypto = synthetic_crypto();
+        let key = crypto.sqlcipher_key_hex().unwrap();
+        write_marker(connect_sqlcipher(&candidate, &key, 1).await.unwrap()).await;
+        let good = std::fs::read(&candidate).unwrap();
+        let corrupt = &good[..good.len() - 64];
+        std::fs::write(&candidate, corrupt).unwrap();
+        std::fs::File::create(&path).unwrap();
+        std::fs::write(path.with_extension("db.recovering"), b"interrupted copy").unwrap();
+
+        assert!(recover_interrupted_migration(&path, Some((&crypto, &key)))
+            .await
+            .is_err());
+        assert_eq!(std::fs::metadata(&path).unwrap().len(), 0);
+        assert_eq!(std::fs::read(&candidate).unwrap(), corrupt);
+        assert!(!path.with_extension("db.recovering").exists());
+
+        std::fs::write(&candidate, &good).unwrap();
+        assert!(
+            recover_interrupted_migration(&path, Some((&crypto, &"ab".repeat(32))))
+                .await
+                .is_err()
+        );
+        assert_eq!(std::fs::metadata(&path).unwrap().len(), 0);
+        recover_interrupted_migration(&path, Some((&crypto, &key)))
+            .await
+            .unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), good);
+        assert_marker(&path).await;
+    }
+
+    #[tokio::test]
+    async fn account_deletion_and_pool_init_share_the_lifecycle_lock() {
+        let dir = Scratch::new();
+        std::fs::write(
+            dir.0.join("security_settings.json"),
+            r#"{"data_encrypted":false}"#,
+        )
+        .unwrap();
+        let state = AppState::initialize(Some(dir.0.clone())).await.unwrap();
+        let general = state.require_general_pool().await.unwrap();
+        for (id, init_first) in [(1, true), (2, false)] {
+            sqlx::query("INSERT INTO accounts (account_id) VALUES (?)")
+                .bind(id)
+                .execute(&general)
+                .await
+                .unwrap();
+
+            let lifecycle = state.user_db_lifecycle(id).await;
+            let held = lifecycle.lock().await;
+            let mut open = std::pin::pin!(get_user_db_pool(&state, id));
+            let mut delete = std::pin::pin!(delete_user_db(&state, &general, id));
+            let mut context = std::task::Context::from_waker(std::task::Waker::noop());
+            if init_first {
+                assert!(open.as_mut().poll(&mut context).is_pending());
+                assert!(delete.as_mut().poll(&mut context).is_pending());
+            } else {
+                assert!(delete.as_mut().poll(&mut context).is_pending());
+                assert!(open.as_mut().poll(&mut context).is_pending());
+            }
+            drop(held);
+            let (opened, deleted) = tokio::join!(open, delete);
+            deleted.unwrap();
+            if init_first {
+                assert!(opened.unwrap().is_closed());
+            } else {
+                assert!(opened.is_err());
+            }
+            assert!(get_user_db_pool(&state, id).await.is_err());
+            assert!(!dir.0.join(format!("{id}.db")).exists());
+        }
+    }
+
+    #[test]
+    fn keyed_sqlx_options_disable_regular_and_slow_statement_logging() {
+        let path = Path::new("test.db");
+        for options in [
+            keyed_options(path, &"ab".repeat(32)),
+            migration_options(path),
+        ] {
+            // SQLx exposes its log settings through Debug, and the key here is synthetic.
+            let debug = format!("{options:?}");
+            assert!(debug.contains("statements_level: Off, slow_statements_level: Off"));
+        }
+    }
+
+    #[tokio::test]
+    async fn numbered_encrypted_databases_and_candidates_block_key_creation() {
+        let dir = Scratch::new();
+        std::fs::File::create(dir.0.join("general.db")).unwrap();
+        let path = dir.0.join("7.db");
+        let key = synthetic_crypto().sqlcipher_key_hex().unwrap();
+        write_marker(connect_sqlcipher(&path, &key, 1).await.unwrap()).await;
+        let mut previous = path;
+        for file in [
+            dir.0.join("7.db"),
+            dir.0.join("7.db.enc"),
+            dir.0.join("7.db.enc.bak"),
+            dir.0.join("7.db.bak"),
+        ] {
+            if previous != file {
+                std::fs::rename(&previous, &file).unwrap();
+            }
+            let result = create_missing_key(&dir.0, true, async {
+                panic!("must not create a new key for an existing encrypted database")
+            })
+            .await;
+            assert!(matches!(result, Err(AppError::KeyringUnavailable(_))));
+            previous = file;
+        }
+    }
+
+    #[tokio::test]
+    async fn unopened_plaintext_database_is_reported_until_migration() {
+        let dir = Scratch::new();
+        let path = dir.0.join("7.db");
+        write_marker(connect_plain(&path, 1).await.unwrap()).await;
+        let state = AppState::initialize(Some(dir.0.clone())).await.unwrap();
+        let status = |state| async {
+            let axum::Json(status) =
+                crate::security_routes::get_security_settings(axum::extract::State(state))
+                    .await
+                    .unwrap();
+            serde_json::to_value(status).unwrap()
+        };
+        let state = Arc::new(state);
+        let pending = status(state.clone()).await;
+        assert_eq!(pending["data_encrypted"], false);
+        assert_eq!(
+            pending["encryption_pending_databases"],
+            serde_json::json!(["7.db"])
+        );
+        assert_marker(&path).await;
+        let migrated = status(state).await;
+        assert_eq!(migrated["data_encrypted"], true);
+        assert_eq!(
+            migrated["encryption_pending_databases"],
+            serde_json::json!([])
+        );
     }
 
     #[tokio::test]

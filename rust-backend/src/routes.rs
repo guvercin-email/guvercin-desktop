@@ -27,12 +27,126 @@ pub async fn health_check() -> impl IntoResponse {
     (StatusCode::OK, "OK")
 }
 
+#[derive(serde::Serialize, serde::Deserialize)]
+struct CachedAccount {
+    #[serde(alias = "account_id")]
+    id: i64,
+    #[serde(alias = "email_address")]
+    email: Option<String>,
+    display_name: Option<String>,
+    #[serde(alias = "provider_type")]
+    provider: String,
+}
+
+impl From<&AccountSummary> for CachedAccount {
+    fn from(account: &AccountSummary) -> Self {
+        Self {
+            id: account.account_id,
+            email: account.email_address.clone(),
+            display_name: account.display_name.clone(),
+            provider: account.provider_type.clone(),
+        }
+    }
+}
+
+impl From<CachedAccount> for AccountSummary {
+    fn from(account: CachedAccount) -> Self {
+        Self {
+            account_id: account.id,
+            email_address: account.email,
+            display_name: account.display_name,
+            provider_type: account.provider,
+            imap_host: None,
+            imap_port: None,
+            smtp_host: None,
+            smtp_port: None,
+            sync_status: None,
+            last_sync_time: None,
+            language: None,
+            theme: None,
+            font: None,
+            layout: None,
+            ssl_mode: None,
+            smtp_ssl_mode: None,
+            mailbox_order: None,
+            label_order: None,
+            mailbox_count_display: None,
+            conversation_view: None,
+            thread_order: None,
+        }
+    }
+}
+
+fn account_cache_path(state: &AppState) -> std::path::PathBuf {
+    state.databases_dir.join("accounts_cache.json")
+}
+
+async fn read_account_cache(state: &AppState) -> std::io::Result<Vec<CachedAccount>> {
+    let bytes = tokio::fs::read(account_cache_path(state)).await?;
+    Ok(serde_json::from_slice(&bytes)?)
+}
+
+async fn write_account_cache(state: &AppState, accounts: &[CachedAccount]) -> std::io::Result<()> {
+    use tokio::io::AsyncWriteExt;
+
+    let bytes = serde_json::to_vec(accounts)?;
+    let temp = state.databases_dir.join(format!(
+        ".accounts_cache.{:016x}.tmp",
+        rand::random::<u64>()
+    ));
+    let mut options = tokio::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    options.mode(0o600);
+    let mut file = options.open(&temp).await?;
+    let result = async {
+        file.write_all(&bytes).await?;
+        file.sync_all().await?;
+        drop(file);
+        tokio::fs::rename(&temp, account_cache_path(state)).await
+    }
+    .await;
+    if result.is_err() {
+        let _ = crate::db::remove_if_exists(&temp).await;
+    }
+    result
+}
+
+// Startup also replaces caches written by older versions, which held full account details.
+pub(crate) async fn sanitize_account_cache(state: &AppState) {
+    update_existing_account_cache(state, None).await;
+}
+
+async fn update_existing_account_cache(state: &AppState, deleted: Option<i64>) {
+    let _guard = state.account_cache_lock.lock().await;
+    let result = match read_account_cache(state).await {
+        Ok(mut accounts) => {
+            accounts.retain(|account| Some(account.id) != deleted);
+            write_account_cache(state, &accounts).await
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return,
+        Err(error) => Err(error),
+    };
+    if let Err(error) = result {
+        tracing::warn!(%error, "Could not update the account cache");
+        if let Err(error) = crate::db::remove_if_exists(&account_cache_path(state)).await {
+            tracing::error!(%error, "Could not remove the stale account cache");
+        }
+    }
+}
+
 pub async fn get_accounts(
     State(state): State<Arc<AppState>>,
 ) -> Result<Json<AccountsResponse>, AppError> {
+    let _cache_guard = state.account_cache_lock.lock().await;
     let Some(inner) = state.ready_or_none().await else {
         // Backend is locked. Try to serve from cache.
-        let cached = state.load_account_cache().await;
+        let cached = read_account_cache(&state)
+            .await
+            .unwrap_or_default()
+            .into_iter()
+            .map(AccountSummary::from)
+            .collect();
         return Ok(Json(AccountsResponse { accounts: cached }));
     };
 
@@ -48,8 +162,10 @@ pub async fn get_accounts(
     .fetch_all(&inner.general_pool)
     .await?;
 
-    // Update cache
-    state.save_account_cache(&rows).await;
+    let cached: Vec<_> = rows.iter().map(CachedAccount::from).collect();
+    if let Err(error) = write_account_cache(&state, &cached).await {
+        tracing::warn!(%error, "Could not refresh the account cache");
+    }
 
     Ok(Json(AccountsResponse { accounts: rows }))
 }
@@ -681,21 +797,6 @@ pub async fn update_account_settings(
     ))
 }
 
-/// The pool must be closed first: Windows cannot delete an open file.
-async fn remove_account_database(state: &AppState, account_id: i64) {
-    crate::db::close_user_db_pool(state, account_id).await;
-    for suffix in ["db", "db-shm", "db-wal", "db.enc"] {
-        let path = state.databases_dir.join(format!("{account_id}.{suffix}"));
-        match tokio::fs::remove_file(&path).await {
-            Ok(()) => {}
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-            Err(error) => {
-                tracing::error!(?path, %error, "Could not delete an account database file")
-            }
-        }
-    }
-}
-
 pub async fn delete_account(
     State(state): State<Arc<AppState>>,
     axum::extract::Path(account_id): axum::extract::Path<i64>,
@@ -727,17 +828,89 @@ pub async fn delete_account(
         }
     }
 
-    crate::oauth::invalidate_account_token(account_id);
-
-    sqlx::query("DELETE FROM accounts WHERE account_id = ?")
-        .bind(account_id)
-        .execute(pool)
-        .await?;
-
-    remove_account_database(&state, account_id).await;
+    let pool = pool.clone();
+    // Finish closing the pool and removing its files even if the request is cancelled.
+    tokio::spawn(async move {
+        crate::oauth::invalidate_account_token(account_id);
+        crate::db::delete_user_db(&state, &pool, account_id).await?;
+        update_existing_account_cache(&state, Some(account_id)).await;
+        Ok::<_, AppError>(())
+    })
+    .await
+    .map_err(|error| AppError::BadRequest(format!("Account deletion failed: {error}")))??;
 
     Ok((
         StatusCode::OK,
         Json(serde_json::json!({ "status": "success", "message": "Account deleted." })),
     ))
+}
+
+#[cfg(test)]
+mod account_cache_tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn legacy_cache_is_replaced_with_private_display_fields_and_cleaned_on_deletion() {
+        let dir =
+            std::env::temp_dir().join(format!("guvercin-accounts-{:016x}", rand::random::<u64>()));
+        std::fs::create_dir(&dir).unwrap();
+        let path = dir.join("accounts_cache.json");
+        std::fs::write(
+            &path,
+            r#"[{
+            "account_id": 7, "email_address": "user@example.com", "display_name": "User",
+            "provider_type": "imap", "imap_host": "private.example.com", "imap_port": 993,
+            "sync_status": 1, "last_sync_time": "yesterday"
+        }]"#,
+        )
+        .unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
+        }
+        let state = Arc::new(AppState::initialize(Some(dir.clone())).await.unwrap());
+        let json: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        assert_eq!(
+            json,
+            json!([{"id": 7, "email": "user@example.com", "display_name": "User", "provider": "imap"}])
+        );
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(
+                std::fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+                0o600
+            );
+        }
+        let Json(locked) = get_accounts(State(state.clone())).await.unwrap();
+        assert_eq!(locked.accounts[0].account_id, 7);
+        assert!(locked.accounts[0].imap_host.is_none());
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+
+        std::fs::write(
+            dir.join("security_settings.json"),
+            r#"{"data_encrypted":false}"#,
+        )
+        .unwrap();
+        let state = Arc::new(AppState::initialize(Some(dir.clone())).await.unwrap());
+        let pool = state.require_general_pool().await.unwrap();
+        sqlx::query("INSERT INTO accounts (account_id) VALUES (7)")
+            .execute(&pool)
+            .await
+            .unwrap();
+        let response = delete_account(
+            State(state.clone()),
+            axum::extract::Path(7),
+            Json(DeleteAccountBody { password: None }),
+        )
+        .await
+        .unwrap()
+        .into_response();
+        assert_eq!(response.status(), StatusCode::OK);
+        assert!(read_account_cache(&state).await.unwrap().is_empty());
+        pool.close().await;
+        std::fs::remove_dir_all(dir).unwrap();
+    }
 }

@@ -14,7 +14,7 @@ use crate::{db::AppState, error::AppError};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SecuritySettings {
-    /// Always true (encryption is always on). Stored for UI parity.
+    /// Configured encryption mode.
     #[serde(default = "default_true")]
     pub data_encrypted: bool,
     /// Sender photos from third parties. Off unless the user turns it on,
@@ -60,11 +60,37 @@ async fn save_settings(state: &AppState, settings: &SecuritySettings) -> std::io
 
 /* ─── Handlers ───────────────────────────────────────────────────── */
 
-pub async fn get_security_settings(State(state): State<Arc<AppState>>) -> Json<SecuritySettings> {
-    let mut settings = load_settings(&state).await;
-    // Report the mode actually in force, not what the file asks for.
-    settings.data_encrypted = state.encryption_enabled;
-    Json(settings)
+#[derive(Serialize)]
+pub struct SecurityStatus {
+    #[serde(flatten)]
+    settings: SecuritySettings,
+    encryption_pending_databases: Vec<String>,
+}
+
+async fn security_status(
+    state: &AppState,
+    mut settings: SecuritySettings,
+) -> std::io::Result<SecurityStatus> {
+    let plaintext = state.plaintext_databases().await?;
+    settings.data_encrypted = state.encryption_enabled && plaintext.is_empty();
+    Ok(SecurityStatus {
+        settings,
+        encryption_pending_databases: if state.encryption_enabled {
+            plaintext
+        } else {
+            Vec::new()
+        },
+    })
+}
+
+pub async fn get_security_settings(
+    State(state): State<Arc<AppState>>,
+) -> Result<Json<SecurityStatus>, AppError> {
+    let settings = load_settings(&state).await;
+    security_status(&state, settings)
+        .await
+        .map(Json)
+        .map_err(|error| AppError::db(error.into(), state.databases_dir.display().to_string()))
 }
 
 #[derive(Debug, Deserialize)]
@@ -84,10 +110,16 @@ pub async fn put_security_settings(
         to_save.external_avatar_lookup = enabled;
     }
 
-    match save_settings(&state, &to_save).await {
-        Ok(_) => (
+    let result = async {
+        let status = security_status(&state, to_save.clone()).await?;
+        save_settings(&state, &to_save).await?;
+        Ok::<_, std::io::Error>(status)
+    }
+    .await;
+    match result {
+        Ok(status) => (
             StatusCode::OK,
-            Json(json!({ "status": "ok", "settings": to_save })),
+            Json(json!({ "status": "ok", "settings": status })),
         )
             .into_response(),
         Err(e) => (
