@@ -18,6 +18,7 @@ use sqlx::SqlitePool;
 use crate::{
     db::{self, AppState},
     error::AppError,
+    offline_routes::VISIBLE_CACHED_MAIL,
 };
 
 const DEFAULT_REMIND_DAYS: i64 = 3;
@@ -169,7 +170,7 @@ async fn ensure_table(pool: &SqlitePool) -> Result<(), AppError> {
 }
 
 async fn open(state: &AppState, account_id: i64) -> Result<SqlitePool, AppError> {
-    let pool = db::get_user_db_pool(state, account_id).await?;
+    let pool = db::get_existing_user_db_pool(state, account_id).await?;
     ensure_table(&pool).await?;
     Ok(pool)
 }
@@ -216,14 +217,17 @@ fn to_item(row: Row, now: DateTime<Utc>) -> WaitingItem {
     }
 }
 
-async fn fetch_row(pool: &SqlitePool, id: i64) -> Result<Option<Row>, AppError> {
+async fn fetch_row<'e>(
+    executor: impl sqlx::SqliteExecutor<'e>,
+    id: i64,
+) -> Result<Option<Row>, AppError> {
     Ok(sqlx::query_as::<_, Row>(
         "SELECT id, mailbox, uid, message_id, subject, recipients, sent_at, remind_after,
                 status, resolved_at
          FROM waiting_for WHERE id = ?",
     )
     .bind(id)
-    .fetch_optional(pool)
+    .fetch_optional(executor)
     .await?)
 }
 
@@ -253,6 +257,7 @@ async fn auto_resolve(pool: &SqlitePool, now: DateTime<Utc>) -> Result<(), AppEr
         if bare.is_empty() {
             continue;
         }
+        let bare = bare.to_ascii_lowercase();
         let bracketed = format!("<{bare}>");
         let after_ms = [row.sent_at.as_deref(), row.resolved_at.as_deref()]
             .into_iter()
@@ -261,17 +266,19 @@ async fn auto_resolve(pool: &SqlitePool, now: DateTime<Utc>) -> Result<(), AppEr
             .map(|at| at.timestamp_millis())
             .max()
             .unwrap_or(0);
-        let replied: bool = sqlx::query_scalar(
+        let replied: bool = sqlx::query_scalar(&format!(
             "SELECT EXISTS(
                 SELECT 1 FROM local_mail_cache
                 WHERE folder <> ?1
-                  AND (instr(COALESCE(in_reply_to, ''), ?2) > 0
-                       OR instr(COALESCE(references_value, ''), ?2) > 0
-                       OR TRIM(COALESCE(in_reply_to, '')) = ?3)
-                  AND (COALESCE(message_id, '') = '' OR TRIM(message_id, '<> ') <> ?3)
-                  AND (COALESCE(date_ms, 0) = 0 OR date_ms > ?4)
-            )",
-        )
+                  AND (instr(LOWER(COALESCE(in_reply_to, '')), ?2) > 0
+                       OR instr(LOWER(COALESCE(references_value, '')), ?2) > 0
+                       OR LOWER(TRIM(COALESCE(in_reply_to, ''))) = ?3
+                       OR LOWER(TRIM(COALESCE(references_value, ''))) = ?3)
+                  AND LOWER(TRIM(COALESCE(message_id, ''), '<> ')) <> ?3
+                  AND date_ms > ?4
+                  AND {VISIBLE_CACHED_MAIL}
+            )"
+        ))
         .bind(&row.mailbox)
         .bind(&bracketed)
         .bind(bare)
@@ -281,10 +288,14 @@ async fn auto_resolve(pool: &SqlitePool, now: DateTime<Utc>) -> Result<(), AppEr
         if replied {
             sqlx::query(
                 "UPDATE waiting_for SET status = 'resolved', resolved_at = ?
-                 WHERE id = ? AND status = 'waiting'",
+                 WHERE id = ? AND status = 'waiting' AND sent_at IS ?
+                   AND message_id IS ? AND resolved_at IS ?",
             )
             .bind(iso(now))
             .bind(row.id)
+            .bind(row.sent_at)
+            .bind(row.message_id)
+            .bind(row.resolved_at)
             .execute(pool)
             .await?;
         }
@@ -418,11 +429,11 @@ pub async fn update_waiting(
     };
 
     let pool = open(&state, account_id).await?;
-    let Some(existing) = fetch_row(&pool, id).await? else {
+    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
+    let Some(existing) = fetch_row(&mut *tx, id).await? else {
         return Ok(StatusCode::NOT_FOUND.into_response());
     };
 
-    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
     if let Some(remind_after) = remind_after {
         sqlx::query("UPDATE waiting_for SET remind_after = ? WHERE id = ?")
             .bind(iso(remind_after))
@@ -449,11 +460,10 @@ pub async fn update_waiting(
         }
         _ => {}
     }
-    tx.commit().await?;
-
-    let row = fetch_row(&pool, id)
+    let row = fetch_row(&mut *tx, id)
         .await?
         .ok_or_else(|| AppError::BadRequest("Waiting item disappeared.".into()))?;
+    tx.commit().await?;
     Ok(Json(to_item(row, now)).into_response())
 }
 
@@ -492,7 +502,13 @@ mod tests {
             r#"{"data_encrypted":false}"#,
         )
         .unwrap();
-        Arc::new(AppState::initialize(Some(directory)).await.unwrap())
+        let state = Arc::new(AppState::initialize(Some(directory)).await.unwrap());
+        let general = state.require_general_pool().await.unwrap();
+        sqlx::query("INSERT INTO accounts (account_id) VALUES (1)")
+            .execute(&general)
+            .await
+            .unwrap();
+        state
     }
 
     async fn json<T: serde::de::DeserializeOwned>(response: Response) -> T {
@@ -670,8 +686,12 @@ mod tests {
         cache_message(&state, "11", "INBOX", "<old@x>", "<ask@x>", "", 1_000).await;
         assert!(list(&state, Some(Status::Resolved)).await.is_empty());
 
+        // A reply with no date cannot establish that it arrived after sending.
+        cache_message(&state, "15", "Archive", "<undated@x>", "<other@x>", "", 0).await;
+        assert!(list(&state, Some(Status::Resolved)).await.is_empty());
+
         // A newer incoming reply via In-Reply-To resolves item 1 only.
-        cache_message(&state, "12", "INBOX", "<re@x>", "<ask@x>", "", after).await;
+        cache_message(&state, "12", "INBOX", "<re@x>", "<ASK@X>", "", after).await;
         // A reply naming item 3 only in References resolves it too.
         cache_message(
             &state,

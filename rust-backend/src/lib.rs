@@ -858,6 +858,14 @@ mod api_access_tests {
             (Method::POST, "/api/calendar/invalid/reminders/ack"),
             (Method::GET, "/api/calendar/invalid/sync-health"),
             (Method::GET, "/api/security/diagnostics"),
+            (Method::GET, "/api/offline/invalid/threads/by-message"),
+            (Method::GET, "/api/offline/invalid/attachments"),
+            (Method::GET, "/api/waiting/invalid"),
+            (Method::POST, "/api/waiting/invalid"),
+            (Method::PATCH, "/api/waiting/invalid/1"),
+            (Method::DELETE, "/api/waiting/invalid/1"),
+            (Method::POST, "/api/offline/invalid/import/mbox"),
+            (Method::POST, "/api/offline/invalid/import/eml"),
         ] {
             for authorization in [
                 None,
@@ -896,6 +904,48 @@ mod api_access_tests {
                 }
             }
         }
+        for (method, uri, body) in [
+            (
+                Method::GET,
+                "/api/offline/404/threads/by-message?mailbox=INBOX&uid=1",
+                "",
+            ),
+            (Method::GET, "/api/offline/404/attachments", ""),
+            (Method::GET, "/api/waiting/404", ""),
+            (
+                Method::POST,
+                "/api/waiting/404",
+                r#"{"mailbox":"Sent","uid":"1"}"#,
+            ),
+            (
+                Method::PATCH,
+                "/api/waiting/404/1",
+                r#"{"status":"resolved"}"#,
+            ),
+            (Method::DELETE, "/api/waiting/404/1", ""),
+            (Method::POST, "/api/offline/404/import/eml", "Subject: Mail"),
+            (
+                Method::POST,
+                "/api/offline/404/import/mbox",
+                "From user\nSubject: Mail",
+            ),
+        ] {
+            let response = router
+                .clone()
+                .oneshot(
+                    Request::builder()
+                        .method(method.clone())
+                        .uri(uri)
+                        .header(header::AUTHORIZATION, format!("Bearer {token}"))
+                        .header(header::CONTENT_TYPE, "application/json")
+                        .body(Body::from(body))
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
+            assert_eq!(response.status(), StatusCode::BAD_REQUEST, "{method} {uri}");
+        }
+        assert!(!dir.join("404.db").exists());
         drop(router);
         std::fs::remove_dir_all(dir).unwrap();
     }

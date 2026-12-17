@@ -9,7 +9,7 @@ use sqlx::SqlitePool;
 
 use crate::{
     db, error::AppError, imap_session, mail_routes::MailAppState,
-    offline_search_helpers::fold_for_search,
+    offline_routes::VISIBLE_CACHED_MAIL, offline_search_helpers::fold_for_search,
 };
 
 pub(crate) const PATH: &str = "/api/offline/{account_id}/attachments";
@@ -97,7 +97,7 @@ pub(crate) async fn list(
     Path(account_id): Path<i64>,
     Query(query): Query<AttachmentQuery>,
 ) -> Result<Json<AttachmentPage>, AppError> {
-    let pool = db::get_user_db_pool(&state._db, account_id).await?;
+    let pool = db::get_existing_user_db_pool(&state._db, account_id).await?;
     Ok(Json(list_cached(&pool, account_id, query).await?))
 }
 
@@ -112,15 +112,15 @@ async fn list_cached(
     let sender = fold_for_search(query.sender.as_deref().unwrap_or_default().trim());
     let mut snapshot = pool.begin().await?;
     let mailboxes = db::cached_mailbox_entries(&mut snapshot).await?;
-    let messages = sqlx::query_as::<_, CachedMessage>(
+    let messages = sqlx::query_as::<_, CachedMessage>(&format!(
         "SELECT id, folder AS mailbox, uid, uid_validity,
                 COALESCE(sender_name, '') AS sender_name,
                 COALESCE(sender_address, '') AS sender_address,
                 COALESCE(subject, '') AS subject, COALESCE(date_value, '') AS date
          FROM local_mail_cache
-         WHERE raw_rfc822 IS NOT NULL
-         ORDER BY date_ms DESC, id DESC",
-    )
+         WHERE raw_rfc822 IS NOT NULL AND {VISIBLE_CACHED_MAIL}
+         ORDER BY date_ms DESC, id DESC"
+    ))
     .fetch_all(&mut *snapshot)
     .await?;
 
@@ -439,6 +439,27 @@ mod tests {
                 expected
             );
         }
+    }
+
+    #[tokio::test]
+    async fn pending_deletion_hides_attachments_before_pagination() {
+        let pool = cache().await;
+        sqlx::query(
+            "INSERT INTO offline_sync_queue (action_type, target_folder, target_uid, uid_validity)
+             VALUES ('delete', 'INBOX', '5', 7)",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        let page = list_cached(&pool, 42, AttachmentQuery::default())
+            .await
+            .unwrap();
+        assert_eq!(page.attachments.len(), 5);
+        assert!(page
+            .attachments
+            .iter()
+            .all(|item| item.mailbox == "Archive"));
+        assert!(page.next_offset.is_none());
     }
 
     #[tokio::test]

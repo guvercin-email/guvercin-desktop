@@ -36,6 +36,7 @@ import { intersectVisibleSelection, partitionDeleteKeys } from '../utils/mailSaf
 import OutboxPanel from '../components/OutboxPanel.jsx'
 import AttachmentsHub from '../components/AttachmentsHub.jsx'
 import WaitingForPanel from '../components/WaitingForPanel.jsx'
+import MailImportModal from '../components/MailImportModal.jsx'
 import { createFocusTrap } from '../utils/focusTrap.js'
 import { groupWaiting, listWaiting } from '../utils/waitingApi.js'
 import ShortcutHelpModal from '../components/ShortcutHelpModal.jsx'
@@ -124,6 +125,7 @@ const DashboardPage = () => {
     const [outboxOpen, setOutboxOpen] = useState(false)
     const [outboxCounts, setOutboxCounts] = useState(null)
     const outboxDialogRef = useRef(null)
+    const [importMailOpen, setImportMailOpen] = useState(false)
     const [attachmentsOpen, setAttachmentsOpen] = useState(false)
     const attachmentsDialogRef = useRef(null)
     const [waitingOpen, setWaitingOpen] = useState(false)
@@ -669,12 +671,16 @@ const DashboardPage = () => {
     const loadFolders = useCallback(async () => {
         if (!accountId) return
         try {
+            let localMailboxes = []
+            let localLabels = []
             // First load from local cache (always available, no backendReachable required)
-            let localRes = await apiFetch(`/api/offline/${accountId}/local-mailboxes`, { cache: 'no-store' })
+            const localRes = await apiFetch(`/api/offline/${accountId}/local-mailboxes`, { cache: 'no-store' })
             if (localRes.ok) {
                 const data = await localRes.json()
                 if (accountIdRef.current !== accountId) return
                 const normalized = normalizeMailboxResponse(data)
+                localMailboxes = normalized.allMailboxes
+                localLabels = normalized.labels
                 setFolders(prev => (JSON.stringify(prev) === JSON.stringify(normalized.allMailboxes) ? prev : normalized.allMailboxes))
                 setLabels(prev => (JSON.stringify(prev) === JSON.stringify(normalized.labels) ? prev : normalized.labels))
                 // The offline cache usually lacks SPECIAL-USE metadata; only
@@ -692,8 +698,10 @@ const DashboardPage = () => {
                         const data = await remoteRes.json()
                         if (accountIdRef.current !== accountId) return
                         const normalized = normalizeMailboxResponse(data)
-                        setFolders(prev => (JSON.stringify(prev) === JSON.stringify(normalized.allMailboxes) ? prev : normalized.allMailboxes))
-                        setLabels(prev => (JSON.stringify(prev) === JSON.stringify(normalized.labels) ? prev : normalized.labels))
+                        const allMailboxes = dedupeMailboxes([...normalized.allMailboxes, ...localMailboxes])
+                        const allLabels = dedupeMailboxes([...normalized.labels, ...localLabels])
+                        setFolders(prev => (JSON.stringify(prev) === JSON.stringify(allMailboxes) ? prev : allMailboxes))
+                        setLabels(prev => (JSON.stringify(prev) === JSON.stringify(allLabels) ? prev : allLabels))
                         // The live IMAP response is authoritative for roles.
                         setMailboxRoles(prev => (JSON.stringify(prev) === JSON.stringify(normalized.roles) ? prev : normalized.roles))
                         setNoselectMailboxes(prev => (JSON.stringify(prev) === JSON.stringify(normalized.noselect) ? prev : normalized.noselect))
@@ -761,14 +769,17 @@ const DashboardPage = () => {
     }, [refreshOutboxCounts])
 
     // "Waiting for reply" badge: overdue + still-waiting sent messages.
+    const waitingCountsRequestRef = useRef(0)
     const refreshWaitingCounts = useCallback(async (signal) => {
+        if (accountIdRef.current !== accountId) return
+        const requestId = ++waitingCountsRequestRef.current
         if (!accountId || !backendReachable) {
             setWaitingCounts(null)
             return
         }
         try {
             const items = await listWaiting(accountId)
-            if (signal?.aborted) return
+            if (signal?.aborted || accountIdRef.current !== accountId || requestId !== waitingCountsRequestRef.current) return
             const { overdue, waiting } = groupWaiting(items)
             setWaitingCounts({ accountId, overdue: overdue.length, waiting: waiting.length })
         } catch (error) {
@@ -793,34 +804,39 @@ const DashboardPage = () => {
         void refreshWaitingCounts()
     }, [refreshWaitingCounts])
 
+    const closeWaiting = useCallback(() => {
+        setWaitingOpen(false)
+        void refreshWaitingCounts()
+    }, [refreshWaitingCounts])
+
     // Attachments and Waiting For dialogs: modal, with a focus trap that hands
     // focus back to the sidebar button on close.
     useEffect(() => {
         const dialog = attachmentsDialogRef.current
         if (!attachmentsOpen || !dialog) return undefined
+        const previousFocus = dialog.ownerDocument.activeElement
         if (!dialog.open) dialog.showModal()
         const releaseFocus = createFocusTrap(dialog, { onEscape: () => setAttachmentsOpen(false) })
         return () => {
             releaseFocus()
             if (dialog.open) dialog.close()
+            if (previousFocus?.isConnected) previousFocus.focus({ preventScroll: true })
         }
     }, [attachmentsOpen])
 
     useEffect(() => {
         const dialog = waitingDialogRef.current
         if (!waitingOpen || !dialog) return undefined
+        const previousFocus = dialog.ownerDocument.activeElement
         if (!dialog.open) dialog.showModal()
-        const releaseFocus = createFocusTrap(dialog, { onEscape: () => setWaitingOpen(false) })
+        const releaseFocus = createFocusTrap(dialog, { onEscape: closeWaiting })
         return () => {
             releaseFocus()
             if (dialog.open) dialog.close()
+            if (previousFocus?.isConnected) previousFocus.focus({ preventScroll: true })
         }
-    }, [waitingOpen])
+    }, [waitingOpen, closeWaiting])
 
-    const closeWaiting = useCallback(() => {
-        setWaitingOpen(false)
-        void refreshWaitingCounts()
-    }, [refreshWaitingCounts])
 
     const handleReconnectImap = useCallback(async () => {
         if (!accountId || !backendReachable || !networkOnline || connecting) return
@@ -2634,6 +2650,7 @@ const DashboardPage = () => {
                                 shortcutsBlocked={commandPaletteOpen || settingsPageOpen || isAdvancedSearchOpen || !!externalLinkPromptUrl || shortcutHelpOpen || outboxOpen || attachmentsOpen || waitingOpen}
                                 outboxCounts={activeOutboxCounts}
                                 onOpenOutbox={() => setOutboxOpen(true)}
+                                onImportMail={accountId && backendReachable ? () => setImportMailOpen(true) : undefined}
                                 onOpenAttachments={() => setAttachmentsOpen(true)}
                                 waitingCounts={activeWaitingCounts}
                                 onOpenWaiting={() => setWaitingOpen(true)}
@@ -2777,6 +2794,16 @@ const DashboardPage = () => {
                     />
                 </dialog>
             )}
+            <MailImportModal
+                open={importMailOpen && !!accountId}
+                accountId={accountId}
+                mailboxes={folders}
+                onClose={() => {
+                    setImportMailOpen(false)
+                    void loadFolders()
+                    void loadMailsFromCache(selectedFolderRef.current)
+                }}
+            />
             {attachmentsOpen && (
                 <dialog ref={attachmentsDialogRef} className="db-outbox-dialog db-sidebar-dialog db-sidebar-dialog--wide" aria-label={t('Attachments')}
                     onCancel={(event) => { event.preventDefault(); setAttachmentsOpen(false) }}>

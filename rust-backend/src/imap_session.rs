@@ -2140,15 +2140,23 @@ fn build_mail_content_with_options(
 
 fn collect_text_parts(part: &ParsedMail, plain: &mut Option<String>, html: &mut Option<String>) {
     if part.subparts.is_empty() {
-        let mimetype = part.ctype.mimetype.to_lowercase();
-        if mimetype == "text/plain" && plain.is_none() {
-            if let Ok(body) = part.get_body() {
-                *plain = Some(body);
+        let mimetype = part.ctype.mimetype.to_ascii_lowercase();
+        let target = match mimetype.as_str() {
+            "text/plain" => plain,
+            "text/html" => html,
+            _ => return,
+        };
+        if target.is_none() {
+            // Some exports contain UTF-8 bytes without declaring a charset.
+            // Preserve explicit encodings and the parser's legacy fallback.
+            *target = if part.ctype.params.contains_key("charset") {
+                None
+            } else {
+                part.get_body_raw()
+                    .ok()
+                    .and_then(|bytes| String::from_utf8(bytes).ok())
             }
-        } else if mimetype == "text/html" && html.is_none() {
-            if let Ok(body) = part.get_body() {
-                *html = Some(body);
-            }
+            .or_else(|| part.get_body().ok());
         }
     } else {
         for child in &part.subparts {
@@ -3178,6 +3186,17 @@ mod tests {
                 "IDLE".into(),
                 "DONE".into()
             ]
+        );
+    }
+
+    #[test]
+    fn text_decoding_preserves_explicit_and_legacy_charsets() {
+        let raw = b"Content-Type: text/plain; charset=iso-8859-1\r\nContent-Transfer-Encoding: quoted-printable\r\n\r\n=C3=A9";
+        assert_eq!(super::parse_mail_content("1".into(), raw).plain_body, "Ã©");
+        let raw = b"Content-Transfer-Encoding: quoted-printable\r\n\r\nCaf=E9";
+        assert_eq!(
+            super::parse_mail_content("1".into(), raw).plain_body,
+            "Café"
         );
     }
 

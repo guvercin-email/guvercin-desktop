@@ -185,6 +185,7 @@ export function MailSection({
     onApplySavedSearch,
     outboxCounts = null,
     onOpenOutbox,
+    onImportMail,
     onOpenAttachments,
     waitingCounts = null,
     onOpenWaiting,
@@ -1879,7 +1880,7 @@ export function MailSection({
     // threaded view render exactly as before.
     const [mailListNode, setMailListNode] = useState(null)
     const mailListWindowed = !threadedEnabled && shouldWindowMailList(pagedVisibleMails.length)
-    const mailListLayoutKey = `${selectedFolder}|${displayCols}`
+    const mailListLayoutKey = JSON.stringify([accountId, selectedFolder, displayCols])
     const [mailListViewport, setMailListViewport] = useState({ top: 0, height: 0 })
     const [mailRowMetrics, setMailRowMetrics] = useState({ key: '', height: 0, gap: 0, paddingTop: 0 })
     const mailRowHeight = mailRowMetrics.key === mailListLayoutKey ? mailRowMetrics.height : 0
@@ -1973,15 +1974,16 @@ export function MailSection({
         && selectedGlobalIndex < pageStart + pagedVisibleMails.length
         ? selectedGlobalIndex - pageStart
         : -1
-    const lastRevealedMailRef = useRef('')
+    const lastRevealedMailRef = useRef(null)
+    const selectedPagedMailKey = selectedPagedIndex < 0 ? '' : mailKey(pagedVisibleMails[selectedPagedIndex], selectedFolder)
     useLayoutEffect(() => {
-        if (!mailListWindowed || !mailListNode || selectedPagedIndex < 0) {
-            lastRevealedMailRef.current = ''
+        if (!mailListWindowed || !mailListNode || selectedPagedIndex < 0 || !mailRowHeight || !mailListViewport.height) {
+            lastRevealedMailRef.current = null
             return
         }
-        const revealKey = `${mailListLayoutKey}|${pageStart}|${selectedPagedIndex}`
-        if (lastRevealedMailRef.current === revealKey) return
-        lastRevealedMailRef.current = revealKey
+        const revealKey = JSON.stringify([mailListLayoutKey, pageStart, selectedPagedIndex, selectedPagedMailKey])
+        if (lastRevealedMailRef.current?.node === mailListNode && lastRevealedMailRef.current.key === revealKey) return
+        lastRevealedMailRef.current = { node: mailListNode, key: revealKey }
         const next = scrollTopForMailIndex({
             index: selectedPagedIndex,
             count: pagedVisibleMails.length,
@@ -1992,8 +1994,11 @@ export function MailSection({
             scrollTop: mailListNode.scrollTop,
             viewportHeight: mailListNode.clientHeight,
         })
-        if (next !== mailListNode.scrollTop) mailListNode.scrollTop = next
-    }, [displayCols, mailListLayoutKey, mailListNode, mailListWindowed, mailRowHeight, mailRowMetrics.gap, mailRowMetrics.paddingTop, pageStart, pagedVisibleMails.length, selectedPagedIndex])
+        if (next !== mailListNode.scrollTop) {
+            mailListNode.scrollTop = next
+            handleMailListScroll()
+        }
+    }, [displayCols, handleMailListScroll, mailListLayoutKey, mailListNode, mailListWindowed, mailRowHeight, mailRowMetrics.gap, mailRowMetrics.paddingTop, mailListViewport.height, pageStart, pagedVisibleMails.length, selectedPagedIndex, selectedPagedMailKey])
 
     const detachImportedMailToWindow = useCallback(async (mail, content) => {
         if (!accountId || !mail || !content) return
@@ -2979,6 +2984,12 @@ export function MailSection({
     const waitingTotal = waitingOverdue + (Number(waitingCounts?.waiting) || 0)
     const mailToolsSidebarNode = (
         <>
+            {onImportMail && renderSidebarToolItem({
+                key: 'import',
+                icon: '/img/icons/note.svg',
+                label: t('Import mail'),
+                onActivate: onImportMail,
+            })}
             {onOpenAttachments && renderSidebarToolItem({
                 key: 'attachments',
                 className: 'db-folder-item--attachments',
