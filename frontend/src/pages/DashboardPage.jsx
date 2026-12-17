@@ -32,6 +32,7 @@ import { MailSection } from './dashboard/MailSection.jsx'
 import './DashboardPage.css'
 import { uiLocale } from '../utils/uiLocale.js'
 import { confirmDialog } from '../utils/dialog.js'
+import { intersectVisibleSelection, partitionDeleteKeys } from '../utils/mailSafety.js'
 
 // The non-mail sections and the settings overlay are each mounted only when the
 // user opens them, so they are split out of the dashboard bundle.
@@ -1427,7 +1428,11 @@ const DashboardPage = () => {
         }
     }, [dismissActionNotice])
 
-    const removeMailsOptimistic = (keys, destination) => {
+    // `destination` moves to that folder. Without one, the action is a
+    // permanent (targeted UID EXPUNGE) delete and requires `permanent: true`,
+    // which callers only pass after an explicit user confirmation.
+    const removeMailsOptimistic = (keys, destination, { permanent = false } = {}) => {
+        if (!destination && !permanent) return
         const affected = new Set(keys.filter((key) => key && (!destination || JSON.parse(key)[0] !== destination)))
         if (affected.size === 0) return
         const sourceFolder = selectedFolder || 'INBOX'
@@ -1455,7 +1460,7 @@ const DashboardPage = () => {
         enqueueUndoableAction({
             label: destination
                 ? t('Moved {{count}} messages to {{folder}}', { count, folder: folderDisplayName(t, destination) })
-                : t('Deleted {{count}} messages', { count }),
+                : t('Permanently deleted {{count}} messages', { count }),
             apply: () => {
                 setMails((prev) => prev.filter((mail) => !affected.has(mailKey(mail, sourceFolder))))
                 if (selectedMail && affected.has(mailKey(selectedMail, sourceFolder))) {
@@ -1474,9 +1479,30 @@ const DashboardPage = () => {
         })
     }
 
-    const deleteMailsOptimistic = (keys) => removeMailsOptimistic(keys)
-    const moveMailsOptimistic = (keys, destination) => {
-        if (destination) removeMailsOptimistic(keys, destination)
+    // Normal Delete: move to Trash. Messages already in Trash/Spam (or on an
+    // account without a Trash folder) are only expunged after confirmation.
+    // `getVisibleKeys` lets bulk callers re-check, after the confirmation
+    // dialog, that the targets are still visible under the active filter.
+    const deleteMailsOptimistic = async (keys, { getVisibleKeys } = {}) => {
+        const restrict = (list) => (getVisibleKeys ? intersectVisibleSelection(list, getVisibleKeys()) : list)
+        const { moves, permanent } = partitionDeleteKeys(restrict(keys), {
+            folders,
+            roles: mailboxRoles,
+            fallbackMailbox: selectedFolder || 'INBOX',
+        })
+        for (const [destination, moveKeys] of moves) removeMailsOptimistic(moveKeys, destination)
+        if (permanent.length === 0) return
+        const confirmed = await confirmDialog(
+            t('Permanently delete {{count}} messages? This cannot be undone.', { count: permanent.length }),
+            t('Permanently delete'),
+        )
+        if (!confirmed) return
+        const confirmedKeys = restrict(permanent)
+        if (confirmedKeys.length > 0) removeMailsOptimistic(confirmedKeys, null, { permanent: true })
+    }
+    const moveMailsOptimistic = (keys, destination, { getVisibleKeys } = {}) => {
+        if (!destination) return
+        removeMailsOptimistic(getVisibleKeys ? intersectVisibleSelection(keys, getVisibleKeys()) : keys, destination)
     }
 
     const setMailsSeenState = useCallback(async (keys, seen, uidValidity) => {

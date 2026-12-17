@@ -5,6 +5,7 @@ import { installIframeLinkInterceptor, sanitizeMailHtml } from '../../utils/exte
 import { getMailSanitizeOptions } from '../../utils/mailRenderOptions.js'
 import { apiUrl, apiFetch } from '../../utils/api'
 import { dedupeMailboxes, mailQuery } from '../../utils/mailIdentity.js'
+import { attachmentPath, downloadAuthorizedFile } from '../../utils/mailSafety.js'
 import { readSnoozedMail } from '../../utils/snoozedMail.js'
 import { getNotificationSettings, isWithinQuietHours } from '../../utils/notificationSettings.js'
 import { notifyReminder } from '../../utils/notifications.js'
@@ -351,11 +352,24 @@ export function formatBytes(bytes) {
     return `${bytes.toFixed(1)} ${units[index]}`
 }
 
+// Absolute URL for components that fetch the attachment themselves through
+// apiFetch (previews, invitations). Never use it as a raw <a href>: the
+// backend requires an Authorization header that plain navigation lacks.
 export function attachmentUrl(accountId, uid, attachmentId, mailbox, online, uidValidity) {
-    const path = online
-        ? `/api/mail/${accountId}/content/${encodeURIComponent(uid)}/attachments/${attachmentId}`
-        : `/api/offline/${accountId}/local-content/${encodeURIComponent(uid)}/attachments/${attachmentId}`
-    return apiUrl(`${path}?${mailQuery(mailbox, uidValidity)}`)
+    return apiUrl(attachmentPath(accountId, uid, attachmentId, mailbox, online, uidValidity))
+}
+
+// Save an attachment through the authorized apiFetch, checking the HTTP
+// status first so an error body is never written to disk as the file.
+export async function downloadMailAttachment({ accountId, uid, attachmentId, mailbox, online, uidValidity, filename, signal, onError }) {
+    const path = attachmentPath(accountId, uid, attachmentId, mailbox, online, uidValidity)
+    try {
+        return await downloadAuthorizedFile(apiFetch, path, filename, { signal })
+    } catch (error) {
+        console.error('Failed to download attachment:', error)
+        onError?.(error)
+        return false
+    }
 }
 
 export function systemHour12Preference() {

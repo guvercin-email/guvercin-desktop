@@ -6,6 +6,7 @@ import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useSta
 import { mailKey, mailQuery, queueMailActions, sameMail } from '../../utils/mailIdentity.js'
 import { MAX_SPAM_EXAMPLES, buildSpamModel, isLikelySpam, spamFeatures } from '../../utils/spamModel.js'
 import { apiFetch } from '../../utils/api'
+import { intersectVisibleSelection } from '../../utils/mailSafety.js'
 import { buildThreads } from '../../utils/threading.js'
 import { getComposeTitle, isComposeDraftDirty, isComposeDraftModified, normalizeComposeDraft, parseComposeBody, parseComposeRecipients } from '../../utils/compose.js'
 import { invoke } from '@tauri-apps/api/core'
@@ -26,7 +27,7 @@ import OfficeAttachmentPreview from '../../components/OfficeAttachmentPreview.js
 import CalendarInvitation from '../../components/CalendarInvitation.jsx'
 import Avatar from '../../components/Avatar.jsx'
 import { ComposeEditorProvider } from '../../context/ComposeEditorContext.jsx'
-import { CollapsedTab, buildAdvancedSearchPayload, EMPTY_OBJECT, LABEL_NAMESPACE_ROOTS, LayoutFrame, MAIL_FILTER_OPTIONS, MAIL_IDS_DRAG_MIME, MAIL_SORT_OPTIONS, MailDynamicLayout, MarkOpenThreadMessageRead, ROLE_SIDEBAR_PRIORITY, ResizableHtmlIframe, SubmenuBar, applyMailboxNamespace, attachmentUrl, createComposeSessionId, fetchMessageContent, folderDisplayName, folderInfo, formatBytes, getMailCategory, getMailLabels, getMailType, getMailboxNamespacePrefix, getSortDirectionLabel, isCurrentLabelMailbox, isLabelMailbox, isMailboxSectionRoot, isMoveTargetMailbox, isValidImapLabelKeyword, normalizeMailText, normalizeToolbarStyle, parseDraggedMailIds, requestWindowClose, resizeIframeToContent, stripLabelMailboxNamespace, systemHour12Preference, toggleMailLabelState } from './dashboardShared.jsx'
+import { CollapsedTab, buildAdvancedSearchPayload, EMPTY_OBJECT, LABEL_NAMESPACE_ROOTS, LayoutFrame, MAIL_FILTER_OPTIONS, MAIL_IDS_DRAG_MIME, MAIL_SORT_OPTIONS, MailDynamicLayout, MarkOpenThreadMessageRead, ROLE_SIDEBAR_PRIORITY, ResizableHtmlIframe, SubmenuBar, applyMailboxNamespace, attachmentUrl, createComposeSessionId, downloadMailAttachment, fetchMessageContent, folderDisplayName, folderInfo, formatBytes, getMailCategory, getMailLabels, getMailType, getMailboxNamespacePrefix, getSortDirectionLabel, isCurrentLabelMailbox, isLabelMailbox, isMailboxSectionRoot, isMoveTargetMailbox, isValidImapLabelKeyword, normalizeMailText, normalizeToolbarStyle, parseDraggedMailIds, requestWindowClose, resizeIframeToContent, stripLabelMailboxNamespace, systemHour12Preference, toggleMailLabelState } from './dashboardShared.jsx'
 import { buildExportBaseName, buildFallbackEmlContent, buildMailHtmlDocument, buildMailPlainText, buildSimplePdfBytes, buildVisualPdfBytesFromHtml, htmlToPlainText, printMailHtml, saveBlobWithPicker } from '../../utils/mailExport.js'
 import { uiLocale } from '../../utils/uiLocale.js'
 import { confirmDialog, promptDialog } from '../../utils/dialog.js'
@@ -515,14 +516,26 @@ export function MailSection({
         })
         return out
     }, [pagedVisibleMails, pagedVisibleThreads, threadedEnabled])
+    // Bulk actions only ever target selected messages that are visible under
+    // the active filter/search/category; hidden selections are never mutated.
+    const visibleMailKeys = useMemo(
+        () => new Set(visibleMails.map((mail) => mailKey(mail, selectedFolder))),
+        [selectedFolder, visibleMails],
+    )
+    const visibleMailKeysRef = useRef(visibleMailKeys)
+    visibleMailKeysRef.current = visibleMailKeys
+    const getVisibleMailKeys = useCallback(() => visibleMailKeysRef.current, [])
+    const isBulkSelection = selectMode && selectedMailIds.size > 0
     const actionableMails = useMemo(() => {
-        if (selectMode && selectedMailIds.size > 0) {
-            return mails.filter((mail) => selectedMailIds.has(mailKey(mail, selectedFolder)))
+        if (isBulkSelection) {
+            const keys = new Set(intersectVisibleSelection(selectedMailIds, visibleMailKeys))
+            return visibleMails.filter((mail) => keys.has(mailKey(mail, selectedFolder)))
         }
         if (selectedMail) return [selectedMail]
         return []
-    }, [mails, selectMode, selectedFolder, selectedMailIds, selectedMail])
+    }, [isBulkSelection, selectedFolder, selectedMailIds, selectedMail, visibleMailKeys, visibleMails])
     const actionableMailIds = actionableMails.map((mail) => mailKey(mail, selectedFolder))
+    const bulkVisibilityGuard = isBulkSelection ? { getVisibleKeys: getVisibleMailKeys } : {}
     const hasAnyActionMail = actionableMails.length > 0
     const canForwardActionMail = hasAnyActionMail
     const canOpenActionMail = actionableMails.length === 1
@@ -1408,6 +1421,10 @@ export function MailSection({
         }
     }, [t, triggerBrowserDownload])
 
+    const alertAttachmentDownloadFailed = useCallback(() => {
+        window.alert(t('Failed to download attachment.'))
+    }, [t])
+
     const handleOpenImportPicker = useCallback(() => {
         setImportError('')
         if (!importFileInputRef.current) return
@@ -1661,7 +1678,7 @@ export function MailSection({
         const draggedId = mailKey(mail, selectedFolder)
         const ids = (
             selectedMailIds.size > 0 && selectedMailIds.has(draggedId)
-                ? Array.from(selectedMailIds)
+                ? intersectVisibleSelection(selectedMailIds, getVisibleMailKeys())
                 : [draggedId]
         )
 
@@ -1695,7 +1712,7 @@ export function MailSection({
 
         }
 
-    }, [createMailDragPreview, selectedFolder, selectedMailIds])
+    }, [createMailDragPreview, getVisibleMailKeys, selectedFolder, selectedMailIds])
 
     const handleMailDragEnd = useCallback(() => {
         isDraggingRef.current = false
@@ -2585,8 +2602,7 @@ export function MailSection({
 
                             setDragOverTarget(null)
 
-                            const validKeys = new Set(mails.map((mail) => mailKey(mail, selectedFolder)))
-                            const ids = parseDraggedMailIds(e.dataTransfer).filter((key) => validKeys.has(key))
+                            const ids = intersectVisibleSelection(parseDraggedMailIds(e.dataTransfer), getVisibleMailKeys())
                             if (ids.length === 0) return
 
                             const isExactSelectionSet = selectedMailIds.size > 0
@@ -2598,7 +2614,7 @@ export function MailSection({
                                 if (isDroppableLabel) {
                                     ok = await toggleLabelsOptimistic(ids, labelKey, true)
                                 } else if (isDroppableFolder) {
-                                    await moveMailsOptimistic(ids, node.fullPath)
+                                    await moveMailsOptimistic(ids, node.fullPath, { getVisibleKeys: getVisibleMailKeys })
                                 }
                             } catch {
                                 ok = false
@@ -2690,14 +2706,14 @@ export function MailSection({
 
     const handleDeleteAction = async () => {
         if (!hasAnyActionMail) return
-        await deleteMailsOptimistic(actionableMailIds)
+        await deleteMailsOptimistic(actionableMailIds, bulkVisibilityGuard)
         closeActionMenus()
         resetBulkSelection()
     }
 
     const handleMoveAction = async (destination) => {
         if (!hasAnyActionMail || !destination) return
-        await moveMailsOptimistic(actionableMailIds, destination)
+        await moveMailsOptimistic(actionableMailIds, destination, bulkVisibilityGuard)
         closeActionMenus()
         resetBulkSelection()
     }
@@ -3947,11 +3963,20 @@ export function MailSection({
                                                         {t('Download')}
                                                     </button>
                                                 ) : (
-                                                    <a
+                                                    <button
+                                                        type="button"
                                                         className="db-attachments__link"
-                                                        href={attachmentUrl(accountId, activeTabContent.id, at.id, activeTab.mailbox, canUseRemoteMail, activeTab.mail?.uid_validity)}
-                                                        download={at.filename}
-                                                    >{t('Download')}</a>
+                                                        onClick={() => downloadMailAttachment({
+                                                            accountId,
+                                                            uid: activeTabContent.id,
+                                                            attachmentId: at.id,
+                                                            mailbox: activeTab.mailbox,
+                                                            online: canUseRemoteMail,
+                                                            uidValidity: activeTab.mail?.uid_validity,
+                                                            filename: at.filename,
+                                                            onError: alertAttachmentDownloadFailed,
+                                                        })}
+                                                    >{t('Download')}</button>
                                                 )}
                                             </li>
                                         ))}
@@ -5214,13 +5239,24 @@ export function MailSection({
                                                                         </div>
                                                                         <OfficeAttachmentPreview name={at.filename} base64={at.data_base64} href={attachmentUrl(accountId, mailContent.id, at.id, selectedMail?.mailbox || selectedFolder || 'INBOX', canUseRemoteMail, selectedMail?.uid_validity)} />
                                                                         <CalendarInvitation attachment={at} href={attachmentUrl(accountId, mailContent.id, at.id, selectedMail?.mailbox || selectedFolder || 'INBOX', canUseRemoteMail, selectedMail?.uid_validity)} accountId={accountId} email={accountEmail} />
-                                                                        <a
+                                                                        <button
+                                                                            type="button"
                                                                             className="db-attachments__link"
-                                                                            href={attachmentUrl(accountId, mailContent.id, at.id, selectedMail?.mailbox || selectedFolder || 'INBOX', canUseRemoteMail, selectedMail?.uid_validity)}
-                                                                            download={at.filename}
+                                                                            onClick={() => (at.data_base64
+                                                                                ? downloadAttachmentFromBase64(at)
+                                                                                : downloadMailAttachment({
+                                                                                    accountId,
+                                                                                    uid: mailContent.id,
+                                                                                    attachmentId: at.id,
+                                                                                    mailbox: selectedMail?.mailbox || selectedFolder || 'INBOX',
+                                                                                    online: canUseRemoteMail,
+                                                                                    uidValidity: selectedMail?.uid_validity,
+                                                                                    filename: at.filename,
+                                                                                    onError: alertAttachmentDownloadFailed,
+                                                                                }))}
                                                                         >
                                                                             {t('Download')}
-                                                                        </a>
+                                                                        </button>
                                                                     </li>
                                                                 ))}
                                                             </ul>
