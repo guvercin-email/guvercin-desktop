@@ -31,12 +31,22 @@ async function mount(t, confirmed = true) {
     fetch: globalThis.fetch,
     IS_REACT_ACT_ENVIRONMENT: globalThis.IS_REACT_ACT_ENVIRONMENT,
   }
-  Object.assign(window, { confirm: () => confirmed })
+  const prompts = []
+  Object.assign(window, { confirm: (message) => { prompts.push(message); return confirmed } })
   Object.assign(globalThis, { window, document: window.document, IS_REACT_ACT_ENVIRONMENT: true })
   const calls = []
   globalThis.fetch = async (url, options) => {
     const { pathname } = new URL(url)
     calls.push([options.method, pathname, options.body && JSON.parse(options.body)])
+    if (pathname.endsWith('/rules/activity')) {
+      return Response.json([{ id: 1, rule_id: 1, rule_name: 'Rule 1', mail_uid: '4', mailbox: 'INBOX',
+        action_summary: 'star', source: 'automatic', subject: 'Morning news', applied_at: '2026-12-17 08:00:00' }])
+    }
+    if (pathname.endsWith('/rules/apply')) {
+      const { dry_run: dryRun } = JSON.parse(options.body)
+      return Response.json({ rule_id: 1, rule_name: 'Rule 1', mailbox: 'INBOX', dry_run: dryRun, scanned: 9,
+        matched: 2, applied: dryRun ? 0 : 2, samples: [{ uid: '3', subject: 'Big offer', sender_address: 'a@b.c' }] })
+    }
     if (pathname.endsWith('/preview')) {
       return Response.json({ scanned: 3, matches: [{ uid: '9', subject: 'Big offer', sender_address: 'a@b.c' }] })
     }
@@ -58,7 +68,7 @@ async function mount(t, confirmed = true) {
     input.dispatchEvent(new window.Event('input', { bubbles: true }))
   })
   const changes = () => calls.filter(([method]) => method !== 'GET')
-  return { window, calls, changes, $, click, type }
+  return { window, calls, changes, prompts, $, click, type }
 }
 
 test('lists rules and replaces a rule to toggle it', async (t) => {
@@ -107,4 +117,30 @@ test('a confirmed delete reaches the backend', async (t) => {
   const { changes, click } = await mount(t)
   await click('[data-do="delete"]')
   assert.deepEqual(changes()[0].slice(0, 2), ['DELETE', '/api/rules/7/1'])
+})
+
+test('shows recent rule activity', async (t) => {
+  const { window, calls } = await mount(t)
+  assert.ok(calls.some(([method, path]) => method === 'GET' && path === '/api/offline/7/rules/activity'))
+  const text = window.document.querySelector('.rules-activity').textContent
+  assert.match(text, /Rule 1.*Morning news/)
+  assert.match(text, /star · Automatic/)
+})
+
+test('applying to existing mail asks with the dry-run count first', async (t) => {
+  const { window, changes, prompts, click } = await mount(t)
+  await click('[data-do="apply"]')
+  const applies = changes().filter(([, path]) => path === '/api/offline/7/rules/apply')
+  assert.deepEqual(applies.map(([, , body]) => body.dry_run), [true, false])
+  assert.equal(applies[0][2].rule_id, 1)
+  assert.match(prompts[0], /Apply “Rule 1” to 2 existing inbox messages\?/)
+  assert.match(prompts[0], /Big offer/)
+  assert.match(window.document.body.textContent, /changed 2 of 2 matching messages/)
+})
+
+test('a refused apply only runs the dry run', async (t) => {
+  const { changes, prompts, click } = await mount(t, false)
+  await click('[data-do="apply"]')
+  assert.equal(prompts.length, 1)
+  assert.deepEqual(changes().map(([, , body]) => body.dry_run), [true])
 })

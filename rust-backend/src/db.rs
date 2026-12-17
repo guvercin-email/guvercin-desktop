@@ -1748,6 +1748,32 @@ pub(crate) async fn init_user_db(pool: &SqlitePool) -> Result<(), sqlx::Error> {
     .execute(pool)
     .await?;
 
+    // Every rule match, automatic (sync) or manual (apply to existing mail).
+    // Bounded by `RULE_ACTIVITY_RETENTION` rows per account when written.
+    sqlx::query(
+        r#"
+        CREATE TABLE IF NOT EXISTS rule_activity_log (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            account_id INTEGER NOT NULL,
+            rule_id INTEGER NOT NULL,
+            rule_name TEXT NOT NULL,
+            mail_uid TEXT NOT NULL,
+            mailbox TEXT NOT NULL,
+            action_summary TEXT NOT NULL,
+            source TEXT NOT NULL DEFAULT 'automatic',
+            subject TEXT NOT NULL DEFAULT '',
+            applied_at DATETIME DEFAULT CURRENT_TIMESTAMP
+        )
+        "#,
+    )
+    .execute(pool)
+    .await?;
+    sqlx::query(
+        "CREATE INDEX IF NOT EXISTS idx_rule_activity_account ON rule_activity_log(account_id, id)",
+    )
+    .execute(pool)
+    .await?;
+
     sqlx::query(
         r#"
         CREATE TABLE IF NOT EXISTS follow_ups (

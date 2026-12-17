@@ -75,3 +75,30 @@
   align-items: center;
   gap: 8px;
 }
+
+.rules-applied {
+  color: var(--c-text-2);
+}
+
+.rules-activity ul {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 240px;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.rules-activity li {
+  display: flex;
+  flex-direction: column;
+  padding: 4px 0;
+  border-bottom: 1px solid var(--c-border-1);
+  overflow-wrap: anywhere;
+}
+
+.rules-activity small {
+  color: var(--c-text-3);
+}

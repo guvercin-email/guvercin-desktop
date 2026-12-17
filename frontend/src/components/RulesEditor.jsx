@@ -11,6 +11,7 @@ const ACTIONS = [
   { type: 'star', label: 'Star' },
   { type: 'delete', label: 'Delete' },
 ]
+const ACTIVITY_LIMIT = 20
 const actionInfo = (type) => ACTIONS.find((action) => action.type === type)
 
 const emptyDraft = () => ({ name: '', expression: '', actions: [{ type: 'mark_read' }], stop_processing: false })
@@ -38,9 +39,12 @@ export default function RulesEditor({ accountId }) {
 function AccountRules({ accountId }) {
   const { t } = useTranslation()
   const base = `/api/rules/${accountId}`
+  const offlineBase = `/api/offline/${accountId}/rules`
   const [rules, setRules] = useState(null)
   const [draft, setDraft] = useState(emptyDraft)
   const [preview, setPreview] = useState(null)
+  const [applied, setApplied] = useState('')
+  const [activity, setActivity] = useState(null)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
 
@@ -49,8 +53,20 @@ function AccountRules({ accountId }) {
     request(base)
       .then((data) => { if (!cancelled) setRules(data) })
       .catch((failure) => { if (!cancelled) setError(failure.message) })
+    // The log is secondary: without it the rules stay usable.
+    request(`${offlineBase}/activity?limit=${ACTIVITY_LIMIT}`)
+      .then((data) => { if (!cancelled) setActivity(data) })
+      .catch(() => { if (!cancelled) setActivity([]) })
     return () => { cancelled = true }
-  }, [base])
+  }, [base, offlineBase])
+
+  const reloadActivity = async () => {
+    try {
+      setActivity(await request(`${offlineBase}/activity?limit=${ACTIVITY_LIMIT}`))
+    } catch {
+      // Keep what is shown.
+    }
+  }
 
   // One change at a time. The list is re-read afterwards, also on failure,
   // because a reorder can be applied only partly.
@@ -58,6 +74,7 @@ function AccountRules({ accountId }) {
     setBusy(true)
     setError('')
     setPreview(null)
+    setApplied('')
     try {
       await work()
     } catch (failure) {
@@ -99,10 +116,39 @@ function AccountRules({ accountId }) {
     await change(() => request(`${base}/${rule.id}`, 'DELETE'))
   }
 
+  // A dry run first, so that the confirmation names the exact number of
+  // messages; only then is the rule applied for real.
+  const applyToExisting = async (rule) => {
+    setBusy(true)
+    setError('')
+    setPreview(null)
+    setApplied('')
+    try {
+      const body = { rule_id: rule.id, mailbox: 'INBOX' }
+      const dry = await request(`${offlineBase}/apply`, 'POST', { ...body, dry_run: true })
+      if (!dry.matched) {
+        setApplied(t('No downloaded inbox messages match “{{name}}”.', { name: rule.name }))
+      } else {
+        const samples = dry.samples.map((sample) => `• ${sample.subject || t('(no subject)')}`).join('\n')
+        const question = t('Apply “{{name}}” to {{count}} existing inbox messages?', { name: rule.name, count: dry.matched })
+        if (await confirmDialog(samples ? `${question}\n\n${samples}` : question)) {
+          const result = await request(`${offlineBase}/apply`, 'POST', { ...body, dry_run: false })
+          setApplied(t('“{{name}}” changed {{applied}} of {{matched}} matching messages.',
+            { name: rule.name, applied: result.applied, matched: result.matched }))
+          await reloadActivity()
+        }
+      }
+    } catch (failure) {
+      setError(failure.message)
+    }
+    setBusy(false)
+  }
+
   const runPreview = async (rule, title) => {
     setBusy(true)
     setError('')
     setPreview(null)
+    setApplied('')
     try {
       const result = await request(`${base}/preview`, 'POST', { rule: ruleBody(rule) })
       setPreview({ ...result, title })
@@ -135,7 +181,7 @@ function AccountRules({ accountId }) {
   return (
     <section className="rules-editor">
       <h3>{t('Inbox rules')}</h3>
-      <p className="rules-hint">{t('Rules can be saved and previewed here. They are not applied to mail automatically yet.')}</p>
+      <p className="rules-hint">{t('Rules run automatically on new inbox mail as it is downloaded. Use “Apply to existing” for mail that is already here.')}</p>
       {error && <p className="rules-error" role="alert">{error}</p>}
 
       {!rules && !error && <p role="status">{t('Loading…')}</p>}
@@ -155,6 +201,7 @@ function AccountRules({ accountId }) {
             <button type="button" disabled={busy || index === rules.length - 1} onClick={() => void move(index, 1)}
               aria-label={t('Move {{name}} down', { name: rule.name })}>↓</button>
             <button type="button" disabled={busy} data-do="preview" onClick={() => void runPreview(rule, rule.name)}>{t('Preview')}</button>
+            <button type="button" disabled={busy} data-do="apply" onClick={() => void applyToExisting(rule)}>{t('Apply to existing')}</button>
             <button type="button" disabled={busy} data-do="delete" className="rules-danger" onClick={() => void remove(rule)}>{t('Delete')}</button>
           </li>
         ))}
@@ -199,6 +246,8 @@ function AccountRules({ accountId }) {
         </div>
       </form>
 
+      {applied && <p className="rules-applied" role="status">{applied}</p>}
+
       {preview && (
         <div className="rules-preview" role="status">
           <strong>{preview.title}: {t('{{matched}} of {{scanned}} inbox messages match.', { matched: preview.matches.length, scanned: preview.scanned })}</strong>
@@ -209,6 +258,26 @@ function AccountRules({ accountId }) {
           </ul>
         </div>
       )}
+
+      <div className="rules-activity">
+        <h4>{t('Recent rule activity')}</h4>
+        {!activity && <p role="status">{t('Loading…')}</p>}
+        {activity && !activity.length && <p className="rules-hint">{t('No rule has run yet.')}</p>}
+        {activity && activity.length > 0 && (
+          <ul>
+            {activity.map((entry) => (
+              <li key={entry.id}>
+                <span className="rules-activity-what">
+                  <strong>{entry.rule_name}</strong> · {entry.subject || t('(no subject)')}
+                </span>
+                <small>
+                  {entry.action_summary} · {entry.source === 'manual' ? t('Applied by hand') : t('Automatic')} · {entry.applied_at}
+                </small>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
     </section>
   )
 }
