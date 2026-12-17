@@ -12,6 +12,7 @@ import React, {
 import { useNavigate } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import RulesEditor from '../components/RulesEditor.jsx'
+import EmptyState from '../components/common/EmptyState.jsx'
 import IdentitiesSnippetsEditor from '../components/IdentitiesSnippetsEditor.jsx'
 import MailReadingControls, { useMailReadingSettings } from '../components/MailReadingControls.jsx'
 import { useTheme } from '../context/ThemeContext.jsx'
@@ -205,12 +206,12 @@ const CATEGORIES = [
 
 /** Searchable content per panel (titles, descriptions, labels, keywords). */
 const PANEL_SEARCH_INDEX = {
-    accounts_manage: 'account accounts manage switch add remove delete log out logout sign out session gmail imap google',
+    accounts_manage: 'account accounts manage switch add remove delete erase log out logout sign out session gmail imap google oauth hesap',
     general_behavior: 'behavior startup launch login tray close quit minimize window behavior app start',
     language: 'language lang locale translation translate dil türkçe english deutsch french español',
     sync: 'sync synchronize interval auto automatic refresh mail periodic background',
-    keyboard_shortcuts: 'keyboard shortcut hotkey custom keybinding input cmd ctrl alt shift',
-    theme: 'theme light dark system import appearance manual choose',
+    keyboard_shortcuts: 'keyboard shortcut shortcuts hotkey hotkeys custom keybinding keybindings key binding chord input cmd ctrl alt shift send enter kısayol',
+    theme: 'theme themes light dark system import imported theme file json custom appearance colors colours mode manual choose tema',
     font: 'font typeface typography family inter sans serif system appearance text readability',
     layout: 'layout drag drop sidebar toolbar tabs top bottom left right',
     toolbar: 'toolbar ribbon submenu icon text button style compact large vertical appearance',
@@ -218,9 +219,9 @@ const PANEL_SEARCH_INDEX = {
     list_display: 'message list density compact normal preview panel position right bottom conversation layout display',
     mail_reading: 'message reading zoom plain-text size font mesaj okuma yakınlaştırma yazı boyutu',
     thread_view: 'conversation thread view grouped messages discussion mail conversation grouped',
-    compose: 'compose send signature html font size plain rich text format undo send delay autosave draft interval reply quote top bottom position cc myself self writing',
-    identities_snippets: 'sender identity identities snippets templates signatures reply-to default address',
-    rules: 'rules filters inbox condition action preview automation labels',
+    compose: 'compose send signature signatures html font size plain rich text format undo send delay autosave draft interval reply quote top bottom position cc myself self writing attachment attachments',
+    identities_snippets: 'sender identity identities alias aliases from address snippets templates canned responses signature signatures reply-to default address imza',
+    rules: 'rule rules filter filters inbox condition conditions action actions preview dry run dry-run apply existing activity log automation automatic labels move kural',
     notifications: 'notifications notify native desktop alert sound mute silent preview show hide privacy do not disturb dnd quiet hours vip senders badge count unread total dock tray',
     remote_images: 'remote images load block auto prompt privacy safety external tracking',
     read_behavior: 'mark read delay auto open email messages read unread',
@@ -230,18 +231,28 @@ const PANEL_SEARCH_INDEX = {
     links: 'links link click open browser copy clipboard external url mailto tel',
     blocked: 'blocked senders block delete spam archive email addresses automatically moved',
     spam_filter: 'spam filter junk automatically move suspected spam otomatik şüpheli posta spam filtresi',
-    encryption: 'encryption encrypt stored data sqlite decrypt plaintext AES-256 SQLCipher XChaCha20 encrypted profile backup export inspect restore guvercin-backup passphrase local diagnostics troubleshooting report',
+    encryption: 'security encryption encrypt encrypted stored data at rest sqlite decrypt plaintext AES-256 SQLCipher XChaCha20 encrypted backup encrypted profile backup export import inspect restore guvercin-backup passphrase password local diagnostics diagnostic bundle logs troubleshooting report redacted support güvenlik şifreleme yedek',
     uninstall: 'uninstall remove delete app application data local data wipe erase clean reset kaldır sil',
 }
 
-function SearchResultsPage({ filteredCategories, searchQuery, onSelectPanel, onSelectCategory, accountId, onClose, onRefreshAccount, appearance }) {
+function SearchResultsPage({ filteredCategories, searchQuery, onSelectPanel, onSelectCategory, onClearSearch, accountId, onClose, onRefreshAccount, appearance }) {
     const { t } = useTranslation()
     const q = searchQuery.trim().toLowerCase()
     if (!q || filteredCategories.length === 0) {
         return (
             <div className="sp-section">
                 <h2 className="sp-search-results__main-title">{t('Search Results')}</h2>
-                <p className="sp-section__desc">{t('No results found.')}</p>
+                <EmptyState
+                    icon={(
+                        <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+                            <circle cx="11" cy="11" r="8" /><line x1="21" y1="21" x2="16.65" y2="16.65" />
+                        </svg>
+                    )}
+                    title={t('No results found.')}
+                    description={q ? t('No settings match “{{query}}”. Try another word, such as backup, rules, signature or theme.', { query: searchQuery.trim() }) : ''}
+                    actionLabel={q && onClearSearch ? t('Clear search') : ''}
+                    onAction={q ? onClearSearch : null}
+                />
             </div>
         )
     }
@@ -277,11 +288,21 @@ function SearchResultsPage({ filteredCategories, searchQuery, onSelectPanel, onS
     )
 }
 
-function panelMatchesSearch(panelId, query) {
+// Every word of the query has to appear somewhere in the text, so
+// "encrypted backup" or "backup restore" find the panel even though the
+// words are not adjacent in its index.
+function textMatchesSearch(text, query) {
+    const words = String(query || '').toLowerCase().split(/\s+/).filter(Boolean)
+    if (words.length === 0) return false
+    const haystack = String(text || '').toLowerCase()
+    return words.every((word) => haystack.includes(word))
+}
+
+function panelMatchesSearch(panelId, query, label = '') {
     if (!query) return false
     const index = PANEL_SEARCH_INDEX[panelId]
-    if (!index) return false
-    return index.toLowerCase().includes(query)
+    if (!index && !label) return false
+    return textMatchesSearch(`${label} ${index || ''}`, query)
 }
 
 function escapeRegex(s) {
@@ -4281,8 +4302,9 @@ function AccountsSettings({ accountId, searchQuery = '' }) {
                             </button>
                             <button
                                 type="button"
-                                className="sp-ghost-btn sp-account-delete"
+                                className="sp-ghost-btn sp-account-delete gv-danger-outline"
                                 onClick={() => openDelete(a)}
+                                aria-label={`${t('Delete account')}: ${a.email_address}`}
                             >
                                 {t('Delete')}
                             </button>
@@ -4303,13 +4325,14 @@ function AccountsSettings({ accountId, searchQuery = '' }) {
                         role="dialog"
                         aria-modal="true"
                         aria-labelledby="sp-delete-account-title"
+                        aria-describedby="sp-delete-account-desc"
                         className="sp-confirm-box sp-confirm-box--warn sp-account-modal"
                         onClick={(e) => e.stopPropagation()}
                         onSubmit={confirmDelete}
                     >
                         <div className="sp-confirm-box__body">
                             <h3 id="sp-delete-account-title" className="sp-confirm-box__title">{t('Delete account')}</h3>
-                            <p className="sp-confirm-box__desc">
+                            <p id="sp-delete-account-desc" className="sp-confirm-box__desc">
                                 {t('This permanently erases all local data for {{email}} from this computer. This action cannot be undone.', { email: deleteCandidate.email_address })}
                             </p>
                             {!isGmail(deleteCandidate) && (
@@ -4326,7 +4349,7 @@ function AccountsSettings({ accountId, searchQuery = '' }) {
                                 </div>
                             )}
                             {deleteError && (
-                                <div className="sp-form-message sp-form-message--error">{deleteError}</div>
+                                <div className="sp-form-message sp-form-message--error" role="alert">{deleteError}</div>
                             )}
                         </div>
                         <div className="sp-confirm-box__actions">
@@ -4642,12 +4665,10 @@ function SettingsPage(props) {
         if (!searchQuery) return CATEGORIES
         return CATEGORIES
             .map((cat) => {
-                const catMatches = t(cat.label).toLowerCase().includes(searchQuery)
-                const filteredChildren = cat.children.filter((ch) => {
-                    const labelMatches = t(ch.label).toLowerCase().includes(searchQuery)
-                    const contentMatches = panelMatchesSearch(ch.id, searchQuery)
-                    return labelMatches || contentMatches
-                })
+                const catMatches = textMatchesSearch(`${t(cat.label)} ${cat.label}`, searchQuery)
+                const filteredChildren = cat.children.filter((ch) => (
+                    panelMatchesSearch(ch.id, searchQuery, `${t(ch.label)} ${ch.label}`)
+                ))
                 if (catMatches || filteredChildren.length > 0) {
                     return { ...cat, children: catMatches ? cat.children : filteredChildren }
                 }
@@ -4990,6 +5011,7 @@ function SettingsPage(props) {
                             ref={searchRef}
                             type="text"
                             className="sp-search-input"
+                            aria-label={t('Search settings…')}
                             placeholder={t('Search settings…')}
                             value={search}
                             onChange={(e) => setSearch(e.target.value)}
@@ -5018,8 +5040,8 @@ function SettingsPage(props) {
                                 </div>
                             </div>
                         )}
-                        {filteredCategories.length === 0 && !searchQuery.trim() && (
-                            <div className="sp-tree__empty">{t('No results')}</div>
+                        {filteredCategories.length === 0 && searchQuery.trim() && (
+                            <div className="sp-tree__empty" role="status">{t('No results')}</div>
                         )}
                         {filteredCategories.map((cat) => (
                             <div key={cat.id} className="sp-tree__group">
@@ -5076,6 +5098,10 @@ function SettingsPage(props) {
                                 searchQuery={searchQuery}
                                 onSelectPanel={handleSelectPanelFromSearch}
                                 onSelectCategory={handleSelectParent}
+                                onClearSearch={() => {
+                                    setSearch('')
+                                    searchRef.current?.focus()
+                                }}
                                 accountId={accountId}
                                 onClose={requestClose}
                                 onRefreshAccount={onRefreshAccount}

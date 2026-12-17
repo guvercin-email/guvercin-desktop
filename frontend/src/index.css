@@ -292,3 +292,179 @@ body {
     scroll-behavior: auto !important;
   }
 }
+
+/* ─── Irreversible actions ────────────────────────────────────────
+   Danger buttons (delete account, uninstall, erase data) share one look:
+   solid red with white text (≥ 4.5:1 in both themes), a visible focus ring
+   and a disabled state that still reads as "dangerous but unavailable". */
+.gv-danger-btn,
+.sp-confirm-btn.sp-confirm-btn--danger {
+  background: var(--c-danger-solid, #c62828);
+  color: var(--c-danger-solid-text, #ffffff);
+  border: 1px solid var(--c-danger-solid, #c62828);
+}
+
+.gv-danger-btn:hover:not(:disabled),
+.sp-confirm-btn.sp-confirm-btn--danger:hover:not(:disabled) {
+  background: var(--c-danger-solid-hover, #a31515);
+  border-color: var(--c-danger-solid-hover, #a31515);
+}
+
+.gv-danger-btn:focus-visible,
+.sp-confirm-btn.sp-confirm-btn--danger:focus-visible {
+  outline: 2px solid var(--c-danger-solid, #c62828);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 4px var(--c-surface-2, #ffffff);
+}
+
+.gv-danger-btn:disabled,
+.sp-confirm-btn.sp-confirm-btn--danger:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+/* Outline variant for list-row actions that open a confirmation first. */
+.gv-danger-outline {
+  color: var(--c-danger-outline-text, #b71c1c);
+  border-color: currentColor;
+}
+
+.gv-danger-outline:hover:not(:disabled) {
+  background: var(--c-danger-solid, #c62828);
+  border-color: var(--c-danger-solid, #c62828);
+  color: var(--c-danger-solid-text, #ffffff);
+}
+
+:root[data-theme='dark'] .gv-danger-outline {
+  color: var(--c-danger-outline-text-dark, #ff8a80);
+}
+
+:root[data-theme='dark'] .gv-danger-outline:hover:not(:disabled) {
+  color: var(--c-danger-solid-text, #ffffff);
+}
+
+/* ─── Print / Save as PDF ─────────────────────────────────────────
+   Printing from the app window prints the message only: app chrome,
+   sidebars, toolbars, tabs and floating UI are hidden, colours are forced
+   to dark-on-white, and folded quotes open so the whole thread is on paper. */
+@media print {
+  @page {
+    margin: 16mm;
+  }
+
+  :root,
+  :root[data-theme='dark'] {
+    color-scheme: light;
+  }
+
+  html,
+  body,
+  #root {
+    height: auto !important;
+    min-width: 0 !important;
+    overflow: visible !important;
+    background: #ffffff !important;
+    color: #111111 !important;
+  }
+
+  .db-navbar,
+  .db-sidebar,
+  .db-sidebar-spacer,
+  .db-folder-panel,
+  .db-mail-list,
+  .db-center-panel,
+  .db-mail-toolbar,
+  .db-mail-content-actions,
+  .db-thread-reader-head-right,
+  .db-dock-tabs,
+  .db-collapsed-tab,
+  .db-resizer,
+  .db-panel-backdrop,
+  .db-advanced-search-panel,
+  .db-compose-exit-panel,
+  .gv-empty-state__actions,
+  [role='toolbar'],
+  [role='tablist'],
+  [role='navigation'],
+  .no-print {
+    display: none !important;
+  }
+
+  .db-main-container,
+  .db-content-area,
+  .db-right-panel,
+  .db-mail-content,
+  .db-thread-reader,
+  .db-thread-reader-body {
+    position: static !important;
+    inset: auto !important;
+    width: auto !important;
+    max-width: none !important;
+    height: auto !important;
+    max-height: none !important;
+    overflow: visible !important;
+    transform: none !important;
+    box-shadow: none !important;
+    border: 0 !important;
+    background: #ffffff !important;
+    color: #111111 !important;
+  }
+
+  .db-mail-content *,
+  .db-thread-reader * {
+    color: #111111 !important;
+    background-color: transparent !important;
+    text-shadow: none !important;
+  }
+
+  .db-mail-content-header,
+  .db-thread-reader-header {
+    break-inside: avoid;
+    page-break-inside: avoid;
+    border-bottom: 1px solid #c9c9c9 !important;
+  }
+
+  a[href] {
+    text-decoration: underline;
+  }
+
+  iframe {
+    width: 100% !important;
+    border: 0 !important;
+  }
+
+  /* Folded quote history: open it, hide the toggle chip. */
+  details.guv-quote-fold,
+  details.guv-signature-fold {
+    display: block !important;
+  }
+
+  details.guv-quote-fold > summary,
+  details.guv-signature-fold > summary,
+  .guv-quote-fold-plain button {
+    display: none !important;
+  }
+
+  details.guv-quote-fold::details-content,
+  details.guv-signature-fold::details-content {
+    content-visibility: visible;
+    display: contents;
+  }
+
+  .guv-quote-fold-plain__hidden,
+  .guv-quote-fold-plain__hidden[data-collapsed='true'] {
+    display: block !important;
+    max-height: none !important;
+    overflow: visible !important;
+    visibility: visible !important;
+  }
+
+  blockquote {
+    break-inside: auto;
+    border-left: 2px solid #c9c9c9 !important;
+  }
+
+  img {
+    max-width: 100% !important;
+  }
+}

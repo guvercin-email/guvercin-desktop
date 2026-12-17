@@ -10,12 +10,67 @@
 /* ─── ComposeView.css ─── */
 
 .compose-view {
+    position: relative;
     display: flex;
     flex-direction: column;
     height: 100%;
     min-height: 0;
     overflow: hidden;
     background: var(--c-surface-1, #fafafa);
+}
+
+/* Drop target overlay shown while files are dragged over the composer.
+   pointer-events: none keeps dragenter/dragleave on the real children so the
+   depth counter in ComposeView stays balanced and the overlay never flickers. */
+.cv-dropzone {
+    position: absolute;
+    inset: 8px;
+    z-index: 30;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border: 2px dashed var(--c-primary, #fecd01);
+    border-radius: 14px;
+    background: color-mix(in srgb, var(--c-surface-1, #fafafa) 82%, transparent);
+    pointer-events: none;
+    animation: cv-dropzone-in 120ms ease-out;
+}
+
+.cv-dropzone__panel {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    padding: 18px 26px;
+    border-radius: 12px;
+    background: var(--c-surface-2, #fffdf7);
+    border: 1px solid var(--c-border-1, rgba(93, 75, 38, 0.14));
+    color: var(--c-text-1, #2c2f33);
+    box-shadow: 0 8px 28px rgba(0, 0, 0, 0.12);
+}
+
+.cv-dropzone__panel svg {
+    width: 28px;
+    height: 28px;
+}
+
+.cv-dropzone__title {
+    font-size: 15px;
+    font-weight: 700;
+}
+
+.cv-dropzone__hint {
+    font-size: 12px;
+    color: var(--c-text-2, #555b63);
+}
+
+@keyframes cv-dropzone-in {
+    from { opacity: 0; }
+    to { opacity: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .cv-dropzone { animation: none; }
 }
 
 .cv-toolbar {
@@ -460,6 +515,46 @@
 .cv-attachments__quota {
     text-transform: none;
     letter-spacing: normal;
+    font-variant-numeric: tabular-nums;
+}
+
+.cv-attachments__quota--near {
+    color: var(--c-warning, #ff8f00);
+}
+
+.cv-attachments__quota--over {
+    color: var(--c-danger, #c62828);
+}
+
+.cv-attachments__meter {
+    height: 4px;
+    margin: 0 12px 8px;
+    border-radius: 999px;
+    background: var(--c-surface-3, #f7f0e3);
+    overflow: hidden;
+}
+
+.cv-attachments__meter > span {
+    display: block;
+    height: 100%;
+    border-radius: inherit;
+    background: var(--c-accent-2, #2596be);
+    transition: width 160ms ease;
+}
+
+.cv-attachments__meter--near > span {
+    background: var(--c-warning, #ff8f00);
+}
+
+.cv-attachments__meter--over > span {
+    background: var(--c-danger, #c62828);
+}
+
+.cv-attachments__over {
+    margin: 0 12px 8px;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--c-danger, #c62828);
 }
 
 .cv-attachments__list {

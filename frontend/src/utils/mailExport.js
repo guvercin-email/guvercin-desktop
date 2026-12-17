@@ -57,10 +57,29 @@ export function htmlToPlainText(html) {
     }
 }
 
+// Folded quotes and signatures (<details class="guv-quote-fold">, the plain
+// text QuoteFold sections) start collapsed on screen. Paper and PDF have no
+// toggle, so open every fold and drop the "show quoted text" chip.
+export function expandFoldedQuotes(doc) {
+    if (!doc?.querySelectorAll) return doc
+    doc.querySelectorAll('details').forEach((details) => {
+        details.setAttribute('open', '')
+        const folded = details.classList?.contains('guv-quote-fold') || details.classList?.contains('guv-signature-fold')
+        if (!folded) return
+        Array.from(details.children)
+            .filter((child) => child.tagName === 'SUMMARY')
+            .forEach((summary) => summary.remove())
+    })
+    doc.querySelectorAll('[data-collapsed="true"]').forEach((node) => node.setAttribute('data-collapsed', 'false'))
+    doc.querySelectorAll('.guv-quote-fold-plain [hidden]').forEach((node) => node.removeAttribute('hidden'))
+    return doc
+}
+
 function extractHtmlFragment(html) {
     if (!html) return ''
     try {
         const doc = new DOMParser().parseFromString(html, 'text/html')
+        expandFoldedQuotes(doc)
         doc.querySelectorAll('script, iframe, object, embed').forEach((node) => node.remove())
         doc.querySelectorAll('*').forEach((node) => {
             Array.from(node.attributes).forEach((attribute) => {
@@ -75,19 +94,37 @@ function extractHtmlFragment(html) {
     }
 }
 
+function attachmentNames(content) {
+    return (Array.isArray(content?.attachments) ? content.attachments : [])
+        .filter((attachment) => attachment && attachment.disposition !== 'inline')
+        .map((attachment) => attachment.filename || attachment.name || '')
+        .filter(Boolean)
+}
+
+// The header block every printed or exported message carries, in order.
+export function buildMailHeaderRows(mail, content, formatMailDateLong) {
+    const formatDate = typeof formatMailDateLong === 'function' ? formatMailDateLong : (value) => value || ''
+    const rows = [
+        ['Subject', content?.subject || mail?.subject || '(No Subject)'],
+        ['From', getMailSenderLabel(mail, content)],
+        ['To', mail?.recipient_to || content?.to || '-'],
+        ['CC', content?.cc || '-'],
+        ['BCC', content?.bcc || '-'],
+        ['Date', formatDate(content?.date || mail?.date) || '-'],
+    ]
+    const names = attachmentNames(content)
+    if (names.length) rows.push(['Attachments', names.join(', ')])
+    return rows
+}
+
 export function buildMailPlainText(mail, content, formatMailDateLong) {
     const lines = [
-        `Subject: ${content?.subject || mail?.subject || '(No Subject)'}`,
-        `From: ${getMailSenderLabel(mail, content)}`,
-        `To: ${mail?.recipient_to || '-'}`,
-        `CC: ${content?.cc || '-'}`,
-        `BCC: ${content?.bcc || '-'}`,
-        `Date: ${formatMailDateLong(content?.date || mail?.date) || '-'}`,
+        ...buildMailHeaderRows(mail, content, formatMailDateLong).map(([label, value]) => `${label}: ${value}`),
         '',
     ]
 
     const body = content?.plain_body || htmlToPlainText(content?.html_body) || '(No content)'
-    return `${lines.join('\n')}${body}`.trim()
+    return `${lines.join('\n')}\n${body}`.trim()
 }
 
 export function buildMailHtmlDocument(mail, content, formatMailDateLong) {
@@ -96,9 +133,14 @@ export function buildMailHtmlDocument(mail, content, formatMailDateLong) {
         ? extractHtmlFragment(content.html_body)
         : `<pre>${escapeHtml(content?.plain_body || '(No content)')}</pre>`
 
-    const style = typeof window !== 'undefined' ? window.getComputedStyle(document.documentElement) : null
-    const cssVar = (name) => (style?.getPropertyValue(name)?.trim() || '')
-    const scheme = (document?.documentElement?.dataset?.theme || '') === 'dark' ? 'dark' : 'light'
+    const root = typeof document !== 'undefined' ? document.documentElement : null
+    const style = root && typeof window !== 'undefined' && window.getComputedStyle ? window.getComputedStyle(root) : null
+    const cssVar = (name, fallback) => (style?.getPropertyValue(name)?.trim() || fallback)
+    const scheme = (root?.dataset?.theme || '') === 'dark' ? 'dark' : 'light'
+    const headerRows = buildMailHeaderRows(mail, content, formatMailDateLong)
+        .filter(([label]) => label !== 'Subject')
+        .map(([label, value]) => `<dt>${escapeHtml(label)}</dt><dd>${escapeHtml(value)}</dd>`)
+        .join('\n        ')
 
     return `<!doctype html>
 <html lang="en">
@@ -109,13 +151,13 @@ export function buildMailHtmlDocument(mail, content, formatMailDateLong) {
   <style>
     :root {
       color-scheme: ${scheme};
-      --bg: ${cssVar('--c-bg-alt')};
-      --card: ${cssVar('--c-surface-2')};
-      --line: ${cssVar('--c-border-1')};
-      --text: ${cssVar('--c-text-1')};
-      --muted: ${cssVar('--c-text-2')};
-      --accent: ${cssVar('--c-primary')};
-      --shadow: ${cssVar('--shadow-1')};
+      --bg: ${cssVar('--c-bg-alt', '#f4efe4')};
+      --card: ${cssVar('--c-surface-2', '#ffffff')};
+      --line: ${cssVar('--c-border-1', '#d9d4c7')};
+      --text: ${cssVar('--c-text-1', '#1f2328')};
+      --muted: ${cssVar('--c-text-2', '#555b63')};
+      --accent: ${cssVar('--c-primary', '#fecd01')};
+      --shadow: ${cssVar('--shadow-1', 'none')};
     }
     * { box-sizing: border-box; }
     body {
@@ -147,7 +189,7 @@ export function buildMailHtmlDocument(mail, content, formatMailDateLong) {
     }
     .mail-meta {
       display: grid;
-      grid-template-columns: 90px 1fr;
+      grid-template-columns: minmax(90px, max-content) 1fr;
       gap: 8px 14px;
       font-size: 14px;
       line-height: 1.5;
@@ -179,11 +221,43 @@ export function buildMailHtmlDocument(mail, content, formatMailDateLong) {
       max-width: 100%;
       height: auto;
     }
+    details > summary { cursor: pointer; }
+    @page { margin: 16mm; }
     @media print {
+      /* Paper is always light, whatever the app theme. */
+      :root {
+        color-scheme: light;
+        --bg: #ffffff;
+        --card: #ffffff;
+        --line: #c9c9c9;
+        --text: #111111;
+        --muted: #444444;
+        --shadow: none;
+      }
+      html, body {
+        background: #ffffff !important;
+        color: #111111 !important;
+        -webkit-print-color-adjust: exact;
+        print-color-adjust: exact;
+      }
       body {
         padding: 0;
-        background: var(--card);
       }
+      .mail-header {
+        break-inside: avoid;
+        page-break-inside: avoid;
+      }
+      .mail-body, .mail-body * {
+        color: #111111 !important;
+        background-color: transparent !important;
+      }
+      .mail-body a { text-decoration: underline; }
+      .mail-body pre { white-space: pre-wrap; }
+      details, details[open] { display: block; }
+      details > summary { display: none; }
+      details::details-content { content-visibility: visible; display: contents; }
+      .guv-quote-fold-plain__hidden { display: block !important; }
+      blockquote { break-inside: auto; }
       .mail-sheet {
         max-width: none;
         border: 0;
@@ -203,11 +277,7 @@ export function buildMailHtmlDocument(mail, content, formatMailDateLong) {
     <header class="mail-header">
       <h1 class="mail-subject">${escapeHtml(subject)}</h1>
       <dl class="mail-meta">
-        <dt>From</dt><dd>${escapeHtml(getMailSenderLabel(mail, content))}</dd>
-        <dt>To</dt><dd>${escapeHtml(mail?.recipient_to || '-')}</dd>
-        <dt>CC</dt><dd>${escapeHtml(content?.cc || '-')}</dd>
-        <dt>BCC</dt><dd>${escapeHtml(content?.bcc || '-')}</dd>
-        <dt>Date</dt><dd>${escapeHtml(formatMailDateLong(content?.date || mail?.date) || '-')}</dd>
+        ${headerRows}
       </dl>
     </header>
     <section class="mail-body">${bodyMarkup}</section>
