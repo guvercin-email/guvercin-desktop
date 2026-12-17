@@ -8,6 +8,7 @@ import { MAX_SPAM_EXAMPLES, buildSpamModel, isLikelySpam, spamFeatures } from '.
 import { apiFetch } from '../../utils/api'
 import { intersectVisibleSelection } from '../../utils/mailSafety.js'
 import { buildThreads } from '../../utils/threading.js'
+import { MAIL_LIST_ESTIMATED_ROW_HEIGHT, computeMailListWindow, nextMailRowHeight, scrollTopForMailIndex, shouldWindowMailList } from '../../utils/mailListWindow.js'
 import { applyDraftMessageContext, createComposeWindowLabel, getComposeTitle, listenForComposeWindowAck, isComposeDraftDirty, isComposeDraftModified, normalizeComposeDraft, parseComposeBody, parseComposeRecipients, recallDraftMessageContext } from '../../utils/compose.js'
 import { invoke } from '@tauri-apps/api/core'
 import { requestNewCompose, subscribeMailto } from '../../utils/mailtoInbox.js'
@@ -1869,6 +1870,130 @@ export function MailSection({
             dragPreviewRef.current = null
         }
     }, [])
+
+    // ─── Windowed rendering of large pages ────────────────────────────
+    // A page of more than MAIL_LIST_WINDOW_THRESHOLD flat mails renders only
+    // the rows on screen plus overscan; two spacers keep the scroll height and
+    // every row's position as in the full list. Rows share one measured height
+    // (the tallest seen, so label chips never clip). Smaller pages and the
+    // threaded view render exactly as before.
+    const [mailListNode, setMailListNode] = useState(null)
+    const mailListWindowed = !threadedEnabled && shouldWindowMailList(pagedVisibleMails.length)
+    const mailListLayoutKey = `${selectedFolder}|${displayCols}`
+    const [mailListViewport, setMailListViewport] = useState({ top: 0, height: 0 })
+    const [mailRowMetrics, setMailRowMetrics] = useState({ key: '', height: 0, gap: 0, paddingTop: 0 })
+    const mailRowHeight = mailRowMetrics.key === mailListLayoutKey ? mailRowMetrics.height : 0
+    const mailListFrameRef = useRef(0)
+
+    const readMailListViewport = useCallback(() => {
+        mailListFrameRef.current = 0
+        // Mid-drag the window holds still so the dragged row stays mounted
+        // and receives its dragend; the document listener catches up after.
+        if (!mailListNode || isDraggingRef.current) return
+        const top = mailListNode.scrollTop
+        const height = mailListNode.clientHeight
+        setMailListViewport((prev) => (prev.top === top && prev.height === height ? prev : { top, height }))
+    }, [mailListNode])
+    const handleMailListScroll = useCallback(() => {
+        if (!mailListFrameRef.current) mailListFrameRef.current = requestAnimationFrame(readMailListViewport)
+    }, [readMailListViewport])
+
+    useLayoutEffect(() => {
+        if (!mailListWindowed || !mailListNode) return undefined
+        readMailListViewport()
+        const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(handleMailListScroll) : null
+        observer?.observe(mailListNode)
+        document.addEventListener('dragend', handleMailListScroll)
+        return () => {
+            observer?.disconnect()
+            document.removeEventListener('dragend', handleMailListScroll)
+            if (mailListFrameRef.current) cancelAnimationFrame(mailListFrameRef.current)
+            mailListFrameRef.current = 0
+        }
+    }, [handleMailListScroll, mailListNode, mailListWindowed, readMailListViewport])
+
+    const mailListWindow = useMemo(() => {
+        if (!mailListWindowed) return null
+        return computeMailListWindow({
+            count: pagedVisibleMails.length,
+            cols: displayCols,
+            rowHeight: mailRowHeight || MAIL_LIST_ESTIMATED_ROW_HEIGHT,
+            gap: mailRowMetrics.gap,
+            paddingTop: mailRowMetrics.paddingTop,
+            scrollTop: mailListViewport.top,
+            viewportHeight: mailListViewport.height || window.innerHeight,
+        })
+    }, [displayCols, mailListViewport, mailListWindowed, mailRowHeight, mailRowMetrics.gap, mailRowMetrics.paddingTop, pagedVisibleMails.length])
+    const renderedMails = useMemo(
+        () => (mailListWindow ? pagedVisibleMails.slice(mailListWindow.start, mailListWindow.end) : pagedVisibleMails),
+        [mailListWindow, pagedVisibleMails],
+    )
+    // Measure whenever other rows render, before paint: a newly rendered
+    // taller row grows the shared height at once.
+    useLayoutEffect(() => {
+        if (!mailListWindowed || !mailListNode) return
+        const listStyle = window.getComputedStyle(mailListNode)
+        const gap = parseFloat(listStyle.rowGap) || 0
+        const paddingTop = parseFloat(listStyle.paddingTop) || 0
+        const rows = mailListNode.querySelectorAll(':scope > li.db-mail-item')
+        const measured = []
+        if (rows.length && displayCols > 1) {
+            // Grid cards have a fixed height from the stylesheet.
+            rows.forEach((row) => measured.push(row.offsetHeight))
+        } else if (rows.length) {
+            const rowStyle = window.getComputedStyle(rows[0])
+            const frame = ['paddingTop', 'paddingBottom', 'borderTopWidth', 'borderBottomWidth']
+                .reduce((sum, key) => sum + (parseFloat(rowStyle[key]) || 0), 0)
+            const minHeight = parseFloat(rowStyle.minHeight) || 0
+            rows.forEach((row) => {
+                // The content's own height: a forced row height cannot hide it.
+                let inner = 0
+                for (const child of row.children) inner = Math.max(inner, child.offsetHeight)
+                measured.push(Math.max(minHeight, inner + frame))
+            })
+        }
+        setMailRowMetrics((prev) => {
+            const height = nextMailRowHeight(prev.key === mailListLayoutKey ? prev.height : 0, measured)
+            if (prev.key === mailListLayoutKey && prev.height === height && prev.gap === gap && prev.paddingTop === paddingTop) {
+                return prev
+            }
+            return { key: mailListLayoutKey, height, gap, paddingTop }
+        })
+    }, [displayCols, mailListLayoutKey, mailListNode, mailListWindowed, renderedMails])
+
+    // Single-column rows only: grid cards are already fixed by the stylesheet.
+    const windowedRowStyle = useMemo(
+        () => (mailListWindowed && displayCols === 1 && mailRowHeight ? { height: mailRowHeight, flexShrink: 0 } : undefined),
+        [displayCols, mailListWindowed, mailRowHeight],
+    )
+
+    // J/K (and any other selection change) scrolls the selected row into view
+    // with the least movement; a row already on screen leaves the list alone.
+    const selectedPagedIndex = !threadedEnabled && selectedGlobalIndex >= pageStart
+        && selectedGlobalIndex < pageStart + pagedVisibleMails.length
+        ? selectedGlobalIndex - pageStart
+        : -1
+    const lastRevealedMailRef = useRef('')
+    useLayoutEffect(() => {
+        if (!mailListWindowed || !mailListNode || selectedPagedIndex < 0) {
+            lastRevealedMailRef.current = ''
+            return
+        }
+        const revealKey = `${mailListLayoutKey}|${pageStart}|${selectedPagedIndex}`
+        if (lastRevealedMailRef.current === revealKey) return
+        lastRevealedMailRef.current = revealKey
+        const next = scrollTopForMailIndex({
+            index: selectedPagedIndex,
+            count: pagedVisibleMails.length,
+            cols: displayCols,
+            rowHeight: mailRowHeight || MAIL_LIST_ESTIMATED_ROW_HEIGHT,
+            gap: mailRowMetrics.gap,
+            paddingTop: mailRowMetrics.paddingTop,
+            scrollTop: mailListNode.scrollTop,
+            viewportHeight: mailListNode.clientHeight,
+        })
+        if (next !== mailListNode.scrollTop) mailListNode.scrollTop = next
+    }, [displayCols, mailListLayoutKey, mailListNode, mailListWindowed, mailRowHeight, mailRowMetrics.gap, mailRowMetrics.paddingTop, pageStart, pagedVisibleMails.length, selectedPagedIndex])
 
     const detachImportedMailToWindow = useCallback(async (mail, content) => {
         if (!accountId || !mail || !content) return
@@ -5030,7 +5155,13 @@ export function MailSection({
                                     />
                                 ) : (
                                     <>
-                                        <ul className="db-mail-list" data-cols={displayCols}>
+                                        <ul
+                                            className="db-mail-list"
+                                            data-cols={displayCols}
+                                            data-windowed={mailListWindowed ? 'true' : undefined}
+                                            ref={setMailListNode}
+                                            onScroll={mailListWindowed ? handleMailListScroll : undefined}
+                                        >
                                             {threadedEnabled ? (
                                                 pagedVisibleThreads.map((thread) => {
                                                     const mailsInThread = Array.isArray(thread?.mails) ? thread.mails : []
@@ -5225,7 +5356,11 @@ export function MailSection({
                                                     )
                                                 })
                                             ) : (
-                                                pagedVisibleMails.map((mail) => {
+                                                <>
+                                                {mailListWindow?.spacerTop > 0 && (
+                                                    <li aria-hidden="true" className="db-mail-list-spacer" style={{ height: mailListWindow.spacerTop, flexShrink: 0, gridColumn: '1 / -1' }} />
+                                                )}
+                                                {renderedMails.map((mail) => {
                                                     const isChecked = selectedMailIds.has(mailKey(mail, selectedFolder))
                                                     const mailLabels = getMailLabels(mail)
                                                     const visibleMailLabels = mailLabels.slice(0, 2)
@@ -5235,6 +5370,7 @@ export function MailSection({
                                                         <li
                                                             key={mailKey(mail, selectedFolder)}
                                                             className={`db-mail-item ${mail.seen !== true ? 'unread' : ''} ${sameMail(selectedMail, mail, selectedFolder) ? 'selected' : ''} ${selectMode ? 'select-mode' : ''} ${isChecked ? 'checked' : ''}`}
+                                                            style={windowedRowStyle}
                                                             onClick={() => {
                                                                 if (isDraggingRef.current) return
                                                                 attemptOpenMail(mail)
@@ -5296,7 +5432,11 @@ export function MailSection({
 	                                                            </div>
 	                                                        </li>
 	                                                    )
-	                                                })
+	                                                })}
+                                                {mailListWindow?.spacerBottom > 0 && (
+                                                    <li aria-hidden="true" className="db-mail-list-spacer" style={{ height: mailListWindow.spacerBottom, flexShrink: 0, gridColumn: '1 / -1' }} />
+                                                )}
+                                                </>
 	                                            )}
                                         </ul>
                                         {mailItemMenuMail && (

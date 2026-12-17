@@ -578,6 +578,19 @@ pub(crate) async fn remove_if_exists(path: &Path) -> std::io::Result<()> {
     }
 }
 
+/// Per-connection tuning, run after `PRAGMA key` so SQLCipher pools see
+/// decrypted pages. Journal mode and `synchronous = NORMAL` come from the
+/// connect options. Static text, so nothing key-bearing reaches the logs.
+/// `cache_size` is negative KiB: 16 MiB a connection, so `USER_DB_CONNECTIONS`
+/// pooled connections bound an account to 64 MiB of page cache. A sync write
+/// can hold the WAL write lock for seconds on a large folder, hence the
+/// 10 s busy timeout the pools have always used (above the 5 s floor).
+const PERFORMANCE_PRAGMAS: [&str; 3] = [
+    "PRAGMA temp_store = MEMORY;",
+    "PRAGMA cache_size = -16384;",
+    "PRAGMA busy_timeout = 10000;",
+];
+
 async fn connect_sqlcipher(
     path: &Path,
     key_hex: &str,
@@ -604,9 +617,9 @@ async fn connect_sqlcipher(
                 }
 
                 sqlx::query("PRAGMA foreign_keys = ON;").execute(&mut *conn).await?;
-                sqlx::query("PRAGMA busy_timeout = 10000;")
-                    .execute(&mut *conn)
-                    .await?;
+                for pragma in PERFORMANCE_PRAGMAS {
+                    sqlx::query(pragma).execute(&mut *conn).await?;
+                }
                 Ok(())
             })
         })
@@ -682,9 +695,9 @@ async fn connect_plain(path: &Path, max_connections: u32) -> sqlx::Result<Sqlite
                 sqlx::query("PRAGMA foreign_keys = ON;")
                     .execute(&mut *conn)
                     .await?;
-                sqlx::query("PRAGMA busy_timeout = 10000;")
-                    .execute(&mut *conn)
-                    .await?;
+                for pragma in PERFORMANCE_PRAGMAS {
+                    sqlx::query(pragma).execute(&mut *conn).await?;
+                }
                 Ok(())
             })
         })
@@ -2495,6 +2508,57 @@ mod tests {
             .execute(&pool)
             .await
             .unwrap();
+        pool.close().await;
+    }
+
+    const PAGE_CACHE_KIB: i64 = 16 * 1024;
+    const BUSY_TIMEOUT_MS: i64 = 10_000;
+
+    async fn assert_tuned(pool: &SqlitePool) {
+        // Every pooled connection is tuned, not only the first one handed out.
+        let mut held = Vec::new();
+        for _ in 0..pool.options().get_max_connections() {
+            held.push(pool.acquire().await.unwrap());
+        }
+        for conn in &mut held {
+            let pragma = |name: &str| format!("PRAGMA {name};");
+            let mut read = async |name: &str| -> i64 {
+                sqlx::query_scalar(&pragma(name))
+                    .fetch_one(&mut **conn)
+                    .await
+                    .unwrap()
+            };
+            assert_eq!(read("temp_store").await, 2, "temp_store = MEMORY");
+            assert_eq!(read("cache_size").await, -PAGE_CACHE_KIB);
+            assert_eq!(read("busy_timeout").await, BUSY_TIMEOUT_MS);
+            assert!(read("busy_timeout").await >= 5_000);
+            assert_eq!(read("synchronous").await, 1, "synchronous = NORMAL");
+            assert_eq!(read("foreign_keys").await, 1);
+            let journal: String = sqlx::query_scalar("PRAGMA journal_mode;")
+                .fetch_one(&mut **conn)
+                .await
+                .unwrap();
+            assert_eq!(journal, "wal");
+        }
+    }
+
+    #[tokio::test]
+    async fn account_databases_open_with_tuned_pragmas() {
+        let scratch = Scratch::new();
+
+        let encrypted = scratch.0.join("1.db");
+        let pool = connect_sqlite(&encrypted, &synthetic_crypto(), USER_DB_CONNECTIONS)
+            .await
+            .unwrap();
+        init_user_db(&pool).await.unwrap();
+        assert_tuned(&pool).await;
+        pool.close().await;
+        assert!(!is_plaintext_sqlite(&encrypted).await);
+
+        let plain = scratch.0.join("2.db");
+        let pool = connect_plain(&plain, USER_DB_CONNECTIONS).await.unwrap();
+        init_user_db(&pool).await.unwrap();
+        assert_tuned(&pool).await;
         pool.close().await;
     }
 
