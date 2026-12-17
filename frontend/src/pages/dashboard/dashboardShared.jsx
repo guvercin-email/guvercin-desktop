@@ -9,6 +9,7 @@ import { attachmentPath, downloadAuthorizedFile } from '../../utils/mailSafety.j
 import { readSnoozedMail } from '../../utils/snoozedMail.js'
 import { getNotificationSettings, isWithinQuietHours } from '../../utils/notificationSettings.js'
 import { notifyReminder } from '../../utils/notifications.js'
+import { notify } from '../../utils/notify.js'
 import { uiLocale } from '../../utils/uiLocale.js'
 
 export const EMPTY_OBJECT = Object.freeze({})
@@ -669,7 +670,7 @@ export function useSnoozedMail(accountId, t) {
             setSnoozeClock({ key: snoozeKey, now: Date.now() })
             return true
         } catch {
-            window.alert(t('Could not save the snooze.'))
+            notify.error(t('Could not save the snooze.'))
             return false
         }
     }
