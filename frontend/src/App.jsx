@@ -6,6 +6,8 @@ import LoginPage from './pages/LoginPage.jsx'
 import OfflineSetupPage from './pages/OfflineSetupPage.jsx'
 import NotAuthPage from './pages/NotAuthPage.jsx'
 import PromptModal from './components/PromptModal.jsx'
+import ErrorBoundary from './components/ErrorBoundary.jsx'
+import NotifyHost from './components/NotifyHost.jsx'
 import DashboardPage from './pages/DashboardPage.jsx'
 import AccountSelectionPage from './pages/AccountSelectionPage.jsx'
 
@@ -149,10 +151,11 @@ function App() {
   }
 
   return (
-    <>
+    <ErrorBoundary>
       <Suspense fallback={null}>{content}</Suspense>
       <PromptModal />
-    </>
+      <NotifyHost />
+    </ErrorBoundary>
   )
 }
 

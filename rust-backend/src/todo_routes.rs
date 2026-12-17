@@ -765,10 +765,10 @@ pub async fn delete_list(
     Path((account_id, list_id)): Path<(i64, i64)>,
 ) -> Result<Json<Value>, AppError> {
     let pool = db::get_user_db_pool(&state, account_id).await?;
+    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
     let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM task_lists")
-        .fetch_one(&pool)
-        .await
-        .unwrap_or(0);
+        .fetch_one(&mut *tx)
+        .await?;
     if count <= 1 {
         return Err(AppError::BadRequest(
             "You can't delete your only list.".into(),
@@ -776,23 +776,24 @@ pub async fn delete_list(
     }
     sqlx::query("DELETE FROM tasks WHERE list_id = ?")
         .bind(list_id)
-        .execute(&pool)
+        .execute(&mut *tx)
         .await?;
     sqlx::query("DELETE FROM task_lists WHERE list_id = ?")
         .bind(list_id)
-        .execute(&pool)
+        .execute(&mut *tx)
         .await?;
     let has_default: Option<i64> =
         sqlx::query_scalar("SELECT list_id FROM task_lists WHERE is_default = 1 LIMIT 1")
-            .fetch_optional(&pool)
+            .fetch_optional(&mut *tx)
             .await?;
     if has_default.is_none() {
-        let _ = sqlx::query(
+        sqlx::query(
             "UPDATE task_lists SET is_default = 1 WHERE list_id = (SELECT list_id FROM task_lists ORDER BY list_id ASC LIMIT 1)",
         )
-        .execute(&pool)
-        .await;
+        .execute(&mut *tx)
+        .await?;
     }
+    tx.commit().await?;
     Ok(Json(json!({ "status": "success" })))
 }
 
@@ -944,6 +945,112 @@ mod tests {
         assert!(empty.is_err());
         pool.close().await;
         other_pool.close().await;
+        std::fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[tokio::test]
+    async fn delete_list_cannot_remove_last_list_even_concurrently() {
+        let directory =
+            std::env::temp_dir().join(format!("guvercin-tasks-{}", rand::random::<u64>()));
+        std::fs::create_dir(&directory).unwrap();
+        std::fs::write(
+            directory.join("security_settings.json"),
+            r#"{"data_encrypted":false}"#,
+        )
+        .unwrap();
+        let state = Arc::new(AppState::initialize(Some(directory.clone())).await.unwrap());
+        let pool = db::get_user_db_pool(&state, 1).await.unwrap();
+        let default_list = ensure_default_list(&pool).await.unwrap();
+
+        // Deleting the only list must be rejected and leave it intact.
+        let err = delete_list(State(state.clone()), Path((1, default_list)))
+            .await
+            .unwrap_err();
+        assert!(matches!(err, AppError::BadRequest(_)));
+        let remaining: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM task_lists")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(remaining, 1);
+
+        // Add a second list and attach one task to each list.
+        let Json(second) = create_list(
+            State(state.clone()),
+            Path(1),
+            Json(ListBody {
+                name: Some("Work".into()),
+                color: Some("#27ae60".into()),
+            }),
+        )
+        .await
+        .unwrap();
+        let second_list = second.list_id;
+
+        upsert_task(
+            &pool,
+            None,
+            &TaskCard {
+                uid: "task-default".into(),
+                list_id: Some(default_list),
+                title: "Keep or delete A".into(),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+        upsert_task(
+            &pool,
+            None,
+            &TaskCard {
+                uid: "task-second".into(),
+                list_id: Some(second_list),
+                title: "Keep or delete B".into(),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+
+        // Concurrently deleting both lists must serialize via BEGIN IMMEDIATE so
+        // exactly one succeeds, one fails with BadRequest, and the survivor is default.
+        let (res_a, res_b) = tokio::join!(
+            delete_list(State(state.clone()), Path((1, default_list))),
+            delete_list(State(state.clone()), Path((1, second_list))),
+        );
+        let outcomes = [res_a.is_ok(), res_b.is_ok()];
+        assert_eq!(
+            outcomes.iter().filter(|&&ok| ok).count(),
+            1,
+            "exactly one concurrent delete_list must succeed"
+        );
+        for err in [res_a, res_b].into_iter().filter_map(Result::err) {
+            assert!(matches!(err, AppError::BadRequest(_)));
+        }
+
+        let survivors: Vec<(i64, i64)> =
+            sqlx::query_as("SELECT list_id, is_default FROM task_lists")
+                .fetch_all(&pool)
+                .await
+                .unwrap();
+        assert_eq!(survivors.len(), 1);
+        let (survivor_id, is_default) = survivors[0];
+        assert_eq!(is_default, 1, "surviving list must be marked default");
+
+        let surviving_tasks: Vec<(i64, String)> =
+            sqlx::query_as("SELECT list_id, uid FROM tasks WHERE deleted = 0")
+                .fetch_all(&pool)
+                .await
+                .unwrap();
+        assert_eq!(surviving_tasks.len(), 1);
+        assert_eq!(surviving_tasks[0].0, survivor_id);
+
+        // Deleting the last surviving list afterwards must also fail.
+        let final_err = delete_list(State(state.clone()), Path((1, survivor_id)))
+            .await
+            .unwrap_err();
+        assert!(matches!(final_err, AppError::BadRequest(_)));
+
+        pool.close().await;
         std::fs::remove_dir_all(directory).unwrap();
     }
 }
