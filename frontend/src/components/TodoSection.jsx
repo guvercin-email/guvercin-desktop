@@ -10,7 +10,7 @@ import { useOfflineSync } from '../context/OfflineSyncContext.jsx'
 import { notifyReminder } from '../utils/notifications.js'
 import { getNotificationSettings, isWithinQuietHours } from '../utils/notificationSettings.js'
 import {
-  caldavGetConfig, caldavSetConfig, caldavStatus, caldavSyncTasks, clearCompleted,
+  caldavGetConfig, caldavSetConfig, caldavStatus, caldavSyncTasks, clearCompleted, completedTaskIds,
   createTask, createTaskList, deleteTask, deleteTaskList, emptyTask, fetchTaskLists,
   fetchTasks, getTasksBackend, googleSyncTasks, googleTasksAccess, normalizeTask,
   reorderTask, setTasksBackend, updateTask, updateTaskList,
@@ -297,7 +297,7 @@ export default function TodoSection({ accountId, toolbarStyle = 'icon_text_small
   const draggedTask = useRef(null)
   const canReorder = manualOrder && view.kind === 'list' && !search
   const active = useMemo(() => filtered.filter((x) => !x.card.completed), [filtered])
-  const completed = filtered.filter((x) => x.card.completed)
+  const completed = useMemo(() => filtered.filter((x) => x.card.completed), [filtered])
 
   const buckets = useMemo(() => {
     if (canReorder) {
@@ -415,17 +415,18 @@ export default function TodoSection({ accountId, toolbarStyle = 'icon_text_small
   }, [accountId, reloadLists, reload, syncSoon, pushToast])
 
   const handleClearCompleted = useCallback(async () => {
-    if (!completed.length) return
+    const taskIds = completedTaskIds(completed)
+    if (!taskIds.length) return
     if (!await confirmDialog(t('Remove all completed tasks here?'))) return
     try {
-      await clearCompleted(accountId, view.kind === 'list' ? view.listId : null)
+      await clearCompleted(accountId, taskIds)
       await refreshAll()
       syncSoon()
       pushToast(t('Completed tasks removed'))
     } catch (e) {
       pushToast(e.message || 'Failed', 'error')
     }
-  }, [accountId, completed.length, view, refreshAll, syncSoon, pushToast, t])
+  }, [accountId, completed, refreshAll, syncSoon, pushToast, t])
 
   // ── List management ──
   const submitCreateList = useCallback(async (name) => {
