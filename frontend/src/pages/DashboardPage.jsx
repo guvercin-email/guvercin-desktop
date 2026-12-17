@@ -32,6 +32,7 @@ import { MailSection } from './dashboard/MailSection.jsx'
 import './DashboardPage.css'
 import { uiLocale } from '../utils/uiLocale.js'
 import { confirmDialog } from '../utils/dialog.js'
+import { notify } from '../utils/notify.js'
 import { intersectVisibleSelection, partitionDeleteKeys } from '../utils/mailSafety.js'
 
 // The non-mail sections and the settings overlay are each mounted only when the
@@ -683,7 +684,7 @@ const DashboardPage = () => {
                 : current)
             await refreshStatus(accountId)
         } catch (error) {
-            window.alert(error.message)
+            notify.error(error.message)
         }
     }
 
@@ -694,7 +695,7 @@ const DashboardPage = () => {
             if (accountIdRef.current !== accountId) return
             await flushQueue(accountId)
         } catch (error) {
-            window.alert(error.message)
+            notify.error(error.message)
         }
     }
 
@@ -1473,7 +1474,7 @@ const DashboardPage = () => {
                 const failed = await queueMailActions([...affected], queueAction, destination ? 'move' : 'delete', destination ? { destination } : {})
                 if (failed.length > 0) {
                     restoreRows(failed)
-                    window.alert(t('Could not queue {{count}} message actions.', { count: failed.length }))
+                    notify.error(t('Could not queue {{count}} message actions.', { count: failed.length }))
                 }
             },
         })
@@ -1522,7 +1523,7 @@ const DashboardPage = () => {
                 if (mailbox === 'INBOX') dismissNotificationForMail(uid)
             }
         }
-        if (failed.length > 0) window.alert(t('Could not queue {{count}} message actions.', { count: failed.length }))
+        if (failed.length > 0) notify.error(t('Could not queue {{count}} message actions.', { count: failed.length }))
     }, [accountId, queueAction, selectedFolder, setSelectedMail, t])
 
     const setMailStar = useCallback(async (mail, flagged) => {
@@ -1530,7 +1531,7 @@ const DashboardPage = () => {
         const failed = await queueMailActions([key], queueAction, flagged ? 'star' : 'unstar')
         if (accountIdRef.current !== accountId) return
         if (failed.length) {
-            window.alert(t('Could not queue {{count}} message actions.', { count: failed.length }))
+            notify.error(t('Could not queue {{count}} message actions.', { count: failed.length }))
             return
         }
         const update = (candidate) => mailKey(candidate, selectedFolder) === key
@@ -1631,7 +1632,7 @@ const DashboardPage = () => {
             return ok
         } catch (error) {
             console.error('Failed to queue send action:', error)
-            window.alert(error?.message || t('Failed to send email.'))
+            notify.error(error?.message || t('Failed to send email.'))
             return false
         }
     }
@@ -1672,7 +1673,7 @@ const DashboardPage = () => {
                 }),
             })
         } catch (error) {
-            window.alert(error.message || t('Could not open the message.'))
+            notify.error(error.message || t('Could not open the message.'))
         }
     }
 

@@ -1,4 +1,5 @@
 import { confirmDialog, promptDialog } from '../utils/dialog.js'
+import { notify } from '../utils/notify.js'
 import { planMailDelete, resolveTrashMailbox } from '../utils/mailSafety.js'
 import CalendarInvitation from '../components/CalendarInvitation.jsx'
 import OfficeAttachmentPreview from '../components/OfficeAttachmentPreview.jsx'
@@ -333,7 +334,7 @@ export default function DetachedMailWindow({ initialLabel = '' } = {}) {
     } catch {
       // Keep the current message visible if the action could not be queued.
     }
-    if (showError) window.alert(t('Could not queue {{count}} message actions.', { count: 1 }))
+    if (showError) notify.error(t('Could not queue {{count}} message actions.', { count: 1 }))
     return false
   }, [mailIdentity, t])
 
@@ -546,7 +547,7 @@ export default function DetachedMailWindow({ initialLabel = '' } = {}) {
           composeDataJson: JSON.stringify({ accountId, accountEmail: data.accountEmail, source, draft }),
         })
       } catch (error) {
-        window.alert(error.message || t('Could not open the message.'))
+        notify.error(error.message || t('Could not open the message.'))
       }
       return
     }
@@ -941,7 +942,7 @@ export default function DetachedMailWindow({ initialLabel = '' } = {}) {
                             className="db-attachments__link"
                             onClick={() => downloadApiFile(attachmentHref(mailContent.id, at.id), at.filename).catch((error) => {
                               console.error('Failed to download attachment:', error)
-                              window.alert(t('Failed to download attachment.'))
+                              notify.error(t('Failed to download attachment.'))
                             })}
                           >
                             {t('Download')}
