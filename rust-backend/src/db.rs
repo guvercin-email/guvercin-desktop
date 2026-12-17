@@ -1176,10 +1176,24 @@ pub(crate) async fn init_user_db(pool: &SqlitePool) -> Result<(), sqlx::Error> {
     .execute(pool)
     .await?;
 
-    sqlx::query(
+    // A rule is identified by (node_path, node_type, rule_type) alone; is_active
+    // is state, not identity. The old index included is_active, so a second
+    // deactivation of the same rule collided with the row deactivated before.
+    // Keep one row per rule (an active one if any), then index the identity.
+    sqlx::raw_sql(
         r#"
-        CREATE UNIQUE INDEX IF NOT EXISTS idx_download_mails_unique_active
-        ON download_mails(node_path, node_type, rule_type, is_active)
+        DROP INDEX IF EXISTS idx_download_mails_unique_active;
+        DELETE FROM download_mails WHERE id NOT IN (
+            SELECT id FROM (
+                SELECT id, ROW_NUMBER() OVER (
+                    PARTITION BY node_path, node_type, rule_type
+                    ORDER BY is_active DESC, id DESC
+                ) AS position
+                FROM download_mails
+            ) WHERE position = 1
+        );
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_download_mails_rule
+        ON download_mails(node_path, node_type, rule_type);
         "#,
     )
     .execute(pool)
@@ -2036,6 +2050,48 @@ pub async fn set_backend_pref(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn legacy_download_rules_collapse_to_one_row_per_rule() {
+        let pool = SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect("sqlite::memory:")
+            .await
+            .unwrap();
+        sqlx::raw_sql(
+            "CREATE TABLE download_mails (id INTEGER PRIMARY KEY AUTOINCREMENT, node_path TEXT NOT NULL,
+                node_type TEXT NOT NULL, rule_type TEXT NOT NULL, source TEXT NOT NULL,
+                is_active BOOLEAN DEFAULT 1, created_at DATETIME, updated_at DATETIME);
+             CREATE UNIQUE INDEX idx_download_mails_unique_active
+                ON download_mails(node_path, node_type, rule_type, is_active);
+             INSERT INTO download_mails (node_path, node_type, rule_type, source, is_active) VALUES
+                ('INBOX', 'folder', 'include_prefix', 'user', 0),
+                ('INBOX', 'folder', 'include_prefix', 'user', 1),
+                ('Archive', 'folder', 'include_prefix', 'user', 0);",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        init_user_db(&pool).await.unwrap();
+        init_user_db(&pool).await.unwrap();
+        let rows: Vec<(String, bool)> =
+            sqlx::query_as("SELECT node_path, is_active FROM download_mails ORDER BY node_path")
+                .fetch_all(&pool)
+                .await
+                .unwrap();
+        assert_eq!(
+            rows,
+            vec![("Archive".to_string(), false), ("INBOX".to_string(), true)]
+        );
+        let duplicate = sqlx::query(
+            "INSERT INTO download_mails (node_path, node_type, rule_type, source, is_active)
+             VALUES ('Archive', 'folder', 'include_prefix', 'user', 1)",
+        )
+        .execute(&pool)
+        .await;
+        assert!(duplicate.is_err(), "a rule's identity excludes is_active");
+    }
 
     #[tokio::test]
     async fn populated_legacy_contacts_gain_timestamps() {

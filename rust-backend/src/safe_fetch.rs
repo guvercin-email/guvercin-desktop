@@ -117,7 +117,12 @@ fn public_client() -> reqwest::ClientBuilder {
 static CLIENT: Lazy<Result<reqwest::Client, String>> = Lazy::new(|| {
     public_client()
         .redirect(reqwest::redirect::Policy::custom(|attempt| {
-            if redirect_allowed(attempt.previous().len(), attempt.url()) {
+            let previous = attempt.previous();
+            let allowed = redirect_allowed(previous.len(), attempt.url())
+                && previous
+                    .last()
+                    .is_none_or(|from| !is_scheme_downgrade(from, attempt.url()));
+            if allowed {
                 attempt.follow()
             } else {
                 attempt.error("Invalid image redirect")
@@ -154,6 +159,12 @@ pub(crate) async fn post_list_unsubscribe(url: reqwest::Url) -> Result<(), Fetch
         return Err(FetchError::Status(response.status()));
     }
     Ok(())
+}
+
+/// A redirect may never take a request from HTTPS back to plain HTTP: that
+/// would expose the rest of the chain to anyone on the network path.
+fn is_scheme_downgrade(from: &reqwest::Url, to: &reqwest::Url) -> bool {
+    from.scheme() == "https" && to.scheme() != "https"
 }
 
 fn redirect_allowed(previous: usize, url: &reqwest::Url) -> bool {
@@ -308,6 +319,16 @@ mod tests {
         assert!(!redirect_allowed(1, &private));
         assert!(!redirect_allowed(6, &public));
         assert!(redirect_allowed(1, &public));
+    }
+
+    #[test]
+    fn https_to_http_redirect_downgrade_is_refused() {
+        let secure = reqwest::Url::parse("https://example.test/a.png").unwrap();
+        let plain = reqwest::Url::parse("http://example.test/a.png").unwrap();
+        assert!(is_scheme_downgrade(&secure, &plain));
+        assert!(!is_scheme_downgrade(&secure, &secure));
+        assert!(!is_scheme_downgrade(&plain, &secure));
+        assert!(!is_scheme_downgrade(&plain, &plain));
     }
 
     #[tokio::test]

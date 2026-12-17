@@ -104,6 +104,61 @@ async fn resolve_smtp_secret(
     }
 }
 
+/// The SMTP settings of an account, resolved the same way for every
+/// outgoing path (send and forward). The SMTP security mode is independent of
+/// the IMAP one: an explicit `smtp_ssl_mode` wins, the legacy shared
+/// `ssl_mode` is only a fallback for accounts saved before they were split.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct SmtpAccountConfig {
+    email: String,
+    password: String,
+    smtp_host: String,
+    smtp_port: u16,
+    ssl_mode: String,
+    provider_type: String,
+}
+
+fn smtp_config_from_row(row: &sqlx::sqlite::SqliteRow) -> SmtpAccountConfig {
+    let text = |column: &str| {
+        row.try_get::<Option<String>, _>(column)
+            .ok()
+            .flatten()
+            .unwrap_or_default()
+    };
+    let smtp_port = row
+        .try_get::<Option<i64>, _>("smtp_port")
+        .ok()
+        .flatten()
+        .and_then(|port| u16::try_from(port).ok())
+        .unwrap_or(465);
+    let ssl_mode = crate::imap_client::resolve_smtp_ssl_mode(
+        Some(text("smtp_ssl_mode").as_str()),
+        Some(text("ssl_mode").as_str()),
+        smtp_port,
+    );
+    SmtpAccountConfig {
+        email: text("email_address"),
+        password: text("auth_token"),
+        smtp_host: text("smtp_host"),
+        smtp_port,
+        ssl_mode,
+        provider_type: text("provider_type"),
+    }
+}
+
+async fn load_smtp_config(
+    pool: &sqlx::SqlitePool,
+    account_id: i64,
+) -> Result<Option<SmtpAccountConfig>, sqlx::Error> {
+    let row = sqlx::query(
+        "SELECT email_address, auth_token, smtp_host, smtp_port, ssl_mode, smtp_ssl_mode, provider_type FROM accounts WHERE account_id = ?",
+    )
+    .bind(account_id)
+    .fetch_optional(pool)
+    .await?;
+    Ok(row.as_ref().map(smtp_config_from_row))
+}
+
 struct SyncPolicy {
     enabled: bool,
     mode: String,
@@ -185,6 +240,55 @@ pub(crate) fn decode_header_value(raw: &str) -> String {
 
 fn serialize_labels_json_value(labels: &[String]) -> String {
     serde_json::to_string(labels).unwrap_or_else(|_| "[]".to_string())
+}
+
+const DRAFT_SCHEDULED_SEND_HEADER: &str = "X-Guvercin-Scheduled-Send";
+const DRAFT_READ_RECEIPT_HEADER: &str = "X-Guvercin-Read-Receipt";
+const DRAFT_DELIVERY_RECEIPT_HEADER: &str = "X-Guvercin-Delivery-Receipt";
+
+/// Headers that carry a draft's send options inside the IMAP draft itself,
+/// so they survive a reopen from the server, another device or a cache reset.
+fn draft_send_option_headers(options: &DraftSendOptions) -> Vec<(String, String)> {
+    let mut headers = Vec::new();
+    if let Some(at) = options
+        .scheduled_send_at
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| DateTime::parse_from_rfc3339(value).is_ok())
+    {
+        headers.push((DRAFT_SCHEDULED_SEND_HEADER.to_string(), at.to_string()));
+    }
+    if options.request_read_receipt {
+        headers.push((DRAFT_READ_RECEIPT_HEADER.to_string(), "yes".to_string()));
+    }
+    if options.request_delivery_receipt {
+        headers.push((DRAFT_DELIVERY_RECEIPT_HEADER.to_string(), "yes".to_string()));
+    }
+    headers
+}
+
+/// Reads the send options written by `draft_send_option_headers`; `None` when
+/// the draft carries none of them.
+fn draft_send_options_from_raw(raw: &[u8]) -> Option<DraftSendOptions> {
+    let (headers, _) = mailparse::parse_headers(raw).ok()?;
+    let flag = |name: &str| {
+        headers
+            .get_first_value(name)
+            .is_some_and(|value| value.trim().eq_ignore_ascii_case("yes"))
+    };
+    let scheduled_send_at = headers
+        .get_first_value(DRAFT_SCHEDULED_SEND_HEADER)
+        .map(|value| value.trim().to_string())
+        .filter(|value| DateTime::parse_from_rfc3339(value).is_ok());
+    let options = DraftSendOptions {
+        scheduled_send_at,
+        request_read_receipt: flag(DRAFT_READ_RECEIPT_HEADER),
+        request_delivery_receipt: flag(DRAFT_DELIVERY_RECEIPT_HEADER),
+    };
+    (options.scheduled_send_at.is_some()
+        || options.request_read_receipt
+        || options.request_delivery_receipt)
+        .then_some(options)
 }
 
 fn resolve_drafts_mailbox_name(mailboxes: &[String]) -> Option<String> {
@@ -1004,7 +1108,8 @@ pub async fn get_local_mail_content(
                     if content.bcc.is_empty() {
                         content.bcc = cached_bcc;
                     }
-                    content.draft_send_options = draft_send_options;
+                    content.draft_send_options =
+                        draft_send_options.or_else(|| draft_send_options_from_raw(&raw));
                     content
                 } else {
                     let mut content = imap_session::parse_mail_content(uid.clone(), &raw);
@@ -1545,28 +1650,78 @@ pub async fn save_offline_setup(
     .execute(&mut *tx)
     .await?;
 
-    sqlx::query("UPDATE download_mails SET is_active = 0, updated_at = CURRENT_TIMESTAMP")
-        .execute(&mut *tx)
-        .await?;
+    apply_download_rules(&mut tx, &setup.download_rules).await?;
 
-    for rule in &setup.download_rules {
+    tx.commit().await?;
+    Ok(())
+}
+
+/// Brings `download_mails` in line with `rules` by diff, inside the caller's
+/// transaction: rules no longer wanted are deactivated, wanted ones are
+/// reactivated or inserted, and unchanged rows are left alone. A rule is
+/// identified by (node_path, node_type, rule_type), never by `is_active`.
+async fn apply_download_rules(
+    tx: &mut sqlx::SqliteConnection,
+    rules: &[DownloadRuleInput],
+) -> Result<(), sqlx::Error> {
+    type RuleKey = (String, String, String);
+    let mut wanted: std::collections::BTreeMap<RuleKey, &str> = Default::default();
+    for rule in rules {
+        wanted.insert(
+            (
+                rule.node_path.clone(),
+                rule.node_type.clone(),
+                rule.rule_type.clone(),
+            ),
+            rule.source.as_str(),
+        );
+    }
+
+    let existing = sqlx::query_as::<_, (i64, String, String, String, String, bool)>(
+        "SELECT id, node_path, node_type, rule_type, source, COALESCE(is_active, 0) FROM download_mails",
+    )
+    .fetch_all(&mut *tx)
+    .await?;
+
+    for (id, node_path, node_type, rule_type, source, is_active) in existing {
+        let key = (node_path, node_type, rule_type);
+        match wanted.remove(&key) {
+            Some(wanted_source) if !is_active || source != wanted_source => {
+                sqlx::query(
+                    "UPDATE download_mails SET is_active = 1, source = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+                )
+                .bind(wanted_source)
+                .bind(id)
+                .execute(&mut *tx)
+                .await?;
+            }
+            Some(_) => {}
+            None if is_active => {
+                sqlx::query(
+                    "UPDATE download_mails SET is_active = 0, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+                )
+                .bind(id)
+                .execute(&mut *tx)
+                .await?;
+            }
+            None => {}
+        }
+    }
+
+    for ((node_path, node_type, rule_type), source) in wanted {
         sqlx::query(
             r#"
             INSERT INTO download_mails (node_path, node_type, rule_type, source, is_active, created_at, updated_at)
             VALUES (?, ?, ?, ?, 1, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
-            ON CONFLICT(node_path, node_type, rule_type, is_active)
-            DO UPDATE SET source = excluded.source, updated_at = CURRENT_TIMESTAMP
             "#,
         )
-        .bind(&rule.node_path)
-        .bind(&rule.node_type)
-        .bind(&rule.rule_type)
-        .bind(&rule.source)
+        .bind(node_path)
+        .bind(node_type)
+        .bind(rule_type)
+        .bind(source)
         .execute(&mut *tx)
         .await?;
     }
-
-    tx.commit().await?;
     Ok(())
 }
 
@@ -2002,6 +2157,8 @@ pub async fn post_offline_action(
                 .await?;
         let append_new = previous_attempt.is_none();
         let drafts_mailbox = previous_attempt.unwrap_or(drafts_mailbox);
+        let mut draft_headers = vec![("X-Guvercin-Draft-Key".to_string(), tracking_key.clone())];
+        draft_headers.extend(draft_send_option_headers(&send_options));
         let raw_rfc822 = build_rfc822_draft(OutgoingMessage {
             from: &from_addr,
             to: to_addrs,
@@ -2012,7 +2169,7 @@ pub async fn post_offline_action(
             html_body: &html_body,
             plain_body: &plain_body,
             attachments: &attachments,
-            raw_headers: &[("X-Guvercin-Draft-Key".to_string(), tracking_key.clone())],
+            raw_headers: &draft_headers,
         })
         .map_err(AppError::BadRequest)?;
         if append_new {
@@ -2848,46 +3005,19 @@ async fn process_queue_once(
                     .await
                     .map_err(&mut classify_imap_error),
                 "send" => {
-                    let account_row = sqlx::query(
-                        "SELECT email_address, auth_token, smtp_host, smtp_port, ssl_mode, smtp_ssl_mode, provider_type FROM accounts WHERE account_id = ?"
-                    )
-                    .bind(account_id)
-                    .fetch_optional(&state._db.require_general_pool().await?)
-                    .await?;
+                    let account_config =
+                        load_smtp_config(&state._db.require_general_pool().await?, account_id)
+                            .await?;
 
-                    if let Some(row) = account_row {
-                        let email = row
-                            .try_get::<Option<String>, _>("email_address")
-                            .ok()
-                            .flatten()
-                            .unwrap_or_default();
-                        let password = row
-                            .try_get::<Option<String>, _>("auth_token")
-                            .ok()
-                            .flatten()
-                            .unwrap_or_default();
-                        let smtp_host = row
-                            .try_get::<Option<String>, _>("smtp_host")
-                            .ok()
-                            .flatten()
-                            .unwrap_or_default();
-                        let smtp_port = row
-                            .try_get::<Option<i64>, _>("smtp_port")
-                            .ok()
-                            .flatten()
-                            .unwrap_or(465) as u16;
-                        let legacy_ssl_mode =
-                            row.try_get::<Option<String>, _>("ssl_mode").ok().flatten();
-                        let explicit_smtp_ssl_mode = row
-                            .try_get::<Option<String>, _>("smtp_ssl_mode")
-                            .ok()
-                            .flatten();
-                        let ssl_mode = crate::imap_client::resolve_smtp_ssl_mode(
-                            explicit_smtp_ssl_mode.as_deref(),
-                            legacy_ssl_mode.as_deref(),
-                            smtp_port,
-                        );
-
+                    if let Some(SmtpAccountConfig {
+                        email,
+                        password,
+                        smtp_host,
+                        smtp_port,
+                        ssl_mode,
+                        provider_type,
+                    }) = account_config
+                    {
                         if smtp_host.is_empty() || password.is_empty() {
                             Err("Missing SMTP configuration for account".to_string())
                         } else {
@@ -2955,11 +3085,6 @@ async fn process_queue_once(
                             }
                             let identity = stable_identity_headers(&parsed);
                             apply_identity_headers(&mut headers, &identity);
-                            let provider_type = row
-                                .try_get::<Option<String>, _>("provider_type")
-                                .ok()
-                                .flatten()
-                                .unwrap_or_default();
                             let sent_copy = build_sent_copy(
                                 provider_auto_saves_sent(&provider_type, &smtp_host),
                                 &identity,
@@ -3047,40 +3172,19 @@ async fn process_queue_once(
                     if target_uid.trim().is_empty() || target_folder.trim().is_empty() {
                         Ok(()) // nothing to forward
                     } else {
-                        let account_row = sqlx::query(
-                            "SELECT email_address, auth_token, smtp_host, smtp_port, ssl_mode, provider_type FROM accounts WHERE account_id = ?",
-                        )
-                        .bind(account_id)
-                        .fetch_optional(&state._db.require_general_pool().await?)
-                        .await?;
+                        let account_config =
+                            load_smtp_config(&state._db.require_general_pool().await?, account_id)
+                                .await?;
 
-                        if let Some(row) = account_row {
-                            let email = row
-                                .try_get::<Option<String>, _>("email_address")
-                                .ok()
-                                .flatten()
-                                .unwrap_or_default();
-                            let password = row
-                                .try_get::<Option<String>, _>("auth_token")
-                                .ok()
-                                .flatten()
-                                .unwrap_or_default();
-                            let smtp_host = row
-                                .try_get::<Option<String>, _>("smtp_host")
-                                .ok()
-                                .flatten()
-                                .unwrap_or_default();
-                            let smtp_port = row
-                                .try_get::<Option<i64>, _>("smtp_port")
-                                .ok()
-                                .flatten()
-                                .unwrap_or(465) as u16;
-                            let ssl_mode = row
-                                .try_get::<Option<String>, _>("ssl_mode")
-                                .ok()
-                                .flatten()
-                                .unwrap_or_else(|| "STARTTLS".to_string());
-
+                        if let Some(SmtpAccountConfig {
+                            email,
+                            password,
+                            smtp_host,
+                            smtp_port,
+                            ssl_mode,
+                            provider_type,
+                        }) = account_config
+                        {
                             if smtp_host.is_empty() || password.is_empty() || email.is_empty() {
                                 Err("Missing SMTP configuration for account".to_string())
                             } else {
@@ -3243,11 +3347,6 @@ async fn process_queue_once(
                                         // Ensure any user attachments are appended (already in attachments for both branches via extra_attachments).
                                         // (Keep as-is; the comment is here to clarify intent.)
 
-                                        let provider_type = row
-                                            .try_get::<Option<String>, _>("provider_type")
-                                            .ok()
-                                            .flatten()
-                                            .unwrap_or_default();
                                         let identity = stable_identity_headers(&parsed);
                                         let sent_copy = build_sent_copy(
                                             provider_auto_saves_sent(&provider_type, &smtp_host),
@@ -5611,6 +5710,206 @@ mod tests {
             category: String::new(),
             labels: Vec::new(),
         }
+    }
+
+    #[test]
+    fn draft_send_options_round_trip_through_x_guvercin_headers() {
+        let options = DraftSendOptions {
+            scheduled_send_at: Some("2099-01-01T12:00:00Z".into()),
+            request_read_receipt: true,
+            request_delivery_receipt: false,
+        };
+        let mut headers = vec![("X-Guvercin-Draft-Key".to_string(), "draft-1".to_string())];
+        headers.extend(draft_send_option_headers(&options));
+        let raw = build_rfc822_draft(OutgoingMessage {
+            from: "sender@example.test",
+            to: vec!["to@example.test".into()],
+            cc: vec![],
+            bcc: vec![],
+            subject: "Scheduled",
+            format: OutgoingMailFormat::Plain,
+            html_body: "",
+            plain_body: "Body",
+            attachments: &[],
+            raw_headers: &headers,
+        })
+        .unwrap();
+        let restored = draft_send_options_from_raw(&raw).expect("options in headers");
+        assert_eq!(
+            restored.scheduled_send_at.as_deref(),
+            Some("2099-01-01T12:00:00Z")
+        );
+        assert!(restored.request_read_receipt);
+        assert!(!restored.request_delivery_receipt);
+
+        assert!(draft_send_option_headers(&DraftSendOptions::default()).is_empty());
+        assert!(draft_send_options_from_raw(b"Subject: plain\r\n\r\nBody").is_none());
+        assert!(draft_send_options_from_raw(
+            b"X-Guvercin-Scheduled-Send: tomorrow\r\nX-Guvercin-Read-Receipt: no\r\n\r\n"
+        )
+        .is_none());
+    }
+
+    #[tokio::test]
+    async fn draft_reopened_from_server_bytes_keeps_schedule_and_receipts() {
+        let directory =
+            std::env::temp_dir().join(format!("guvercin-draft-hdr-{}", rand::random::<u64>()));
+        tokio::fs::create_dir(&directory).await.unwrap();
+        tokio::fs::write(
+            directory.join("security_settings.json"),
+            r#"{"data_encrypted":false}"#,
+        )
+        .await
+        .unwrap();
+        let database = Arc::new(AppState::initialize(Some(directory.clone())).await.unwrap());
+        let pool = db::get_user_db_pool(&database, 18).await.unwrap();
+        let state = Arc::new(MailAppState {
+            _db: database,
+            imap: Arc::new(ImapState::new()),
+            sync_locks: Default::default(),
+        });
+        let options = DraftSendOptions {
+            scheduled_send_at: Some("2099-03-04T05:06:07+02:00".into()),
+            request_read_receipt: false,
+            request_delivery_receipt: true,
+        };
+        let raw = build_rfc822_draft(OutgoingMessage {
+            from: "sender@example.test",
+            to: vec!["to@example.test".into()],
+            cc: vec![],
+            bcc: vec![],
+            subject: "Scheduled",
+            format: OutgoingMailFormat::Plain,
+            html_body: "",
+            plain_body: "Draft body",
+            attachments: &[],
+            raw_headers: &draft_send_option_headers(&options),
+        })
+        .unwrap();
+        cache_remote_draft_to_local_cache(
+            &pool,
+            "Drafts",
+            ("7", 3),
+            &json!({}),
+            "sender@example.test",
+            &raw,
+            &options,
+        )
+        .await
+        .unwrap();
+        // A draft synced from the server has no locally stored options.
+        sqlx::query("UPDATE local_mail_cache SET draft_send_options = NULL")
+            .execute(&pool)
+            .await
+            .unwrap();
+        let response = get_local_mail_content(
+            State(state.clone()),
+            Path((18, "7".to_owned())),
+            Query(LocalMailListQuery {
+                mailbox: "Drafts".into(),
+                page: 1,
+                per_page: 50,
+                uid_validity: Some(3),
+                revision: None,
+            }),
+        )
+        .await
+        .into_response();
+        let body = axum::body::to_bytes(response.into_body(), 65536)
+            .await
+            .unwrap();
+        let content: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        pool.close().await;
+        drop(state);
+        tokio::fs::remove_dir_all(directory).await.unwrap();
+        assert_eq!(
+            content["draft_send_options"]["scheduled_send_at"],
+            "2099-03-04T05:06:07+02:00"
+        );
+        assert_eq!(content["draft_send_options"]["request_read_receipt"], false);
+        assert_eq!(
+            content["draft_send_options"]["request_delivery_receipt"],
+            true
+        );
+    }
+
+    #[tokio::test]
+    async fn saving_the_same_download_rules_repeatedly_never_collides() {
+        let pool = SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect("sqlite::memory:")
+            .await
+            .unwrap();
+        db::init_user_db(&pool).await.unwrap();
+        let rule = |path: &str| DownloadRuleInput {
+            node_path: path.to_string(),
+            node_type: "folder".to_string(),
+            rule_type: "include_prefix".to_string(),
+            source: "user".to_string(),
+        };
+        let inbox = vec![rule("INBOX")];
+        let archive = vec![rule("Archive")];
+        for rules in [&inbox, &archive, &inbox, &archive, &inbox, &inbox] {
+            let mut tx = pool.begin().await.unwrap();
+            apply_download_rules(&mut tx, rules).await.unwrap();
+            tx.commit().await.unwrap();
+        }
+        let rows: Vec<(String, bool)> =
+            sqlx::query_as("SELECT node_path, is_active FROM download_mails ORDER BY node_path")
+                .fetch_all(&pool)
+                .await
+                .unwrap();
+        assert_eq!(
+            rows,
+            vec![("Archive".to_string(), false), ("INBOX".to_string(), true)]
+        );
+    }
+
+    #[tokio::test]
+    async fn send_and_forward_share_one_smtp_resolver_with_independent_security() {
+        let pool = SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect("sqlite::memory:")
+            .await
+            .unwrap();
+        sqlx::query(
+            "CREATE TABLE accounts (account_id INTEGER PRIMARY KEY, email_address TEXT, auth_token TEXT,
+             smtp_host TEXT, smtp_port INTEGER, ssl_mode TEXT, smtp_ssl_mode TEXT, provider_type TEXT)",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO accounts VALUES
+             (1, 'a@example.test', 'pw', 'smtp.example.test', 587, 'NONE', 'STARTTLS', 'imap'),
+             (2, 'b@example.test', 'pw', 'smtp.example.test', 465, 'STARTTLS', NULL, 'imap'),
+             (3, 'c@example.test', 'pw', 'smtp.example.test', 465, NULL, NULL, 'imap')",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        // The IMAP mode (ssl_mode) never overrides an explicit SMTP mode.
+        let explicit = load_smtp_config(&pool, 1).await.unwrap().unwrap();
+        assert_eq!(explicit.ssl_mode, "STARTTLS");
+        assert_eq!(explicit.smtp_port, 587);
+        assert_eq!(explicit.email, "a@example.test");
+        // Legacy accounts saved before the split still fall back to it.
+        assert_eq!(
+            load_smtp_config(&pool, 2).await.unwrap().unwrap().ssl_mode,
+            "STARTTLS"
+        );
+        assert_eq!(
+            load_smtp_config(&pool, 3).await.unwrap().unwrap().ssl_mode,
+            "SSL"
+        );
+        assert!(load_smtp_config(&pool, 9).await.unwrap().is_none());
+
+        // Neither outgoing path reads account rows on its own any more.
+        let source = include_str!("offline_routes.rs");
+        let (production, _) = source.split_once("#[cfg(test)]").unwrap();
+        let (active, _) = production.split_once("\"forward_bundle\" =>").unwrap();
+        assert_eq!(active.matches("load_smtp_config(&state").count(), 2);
+        assert_eq!(active.matches("smtp_host, smtp_port").count(), 1);
     }
 
     #[tokio::test]

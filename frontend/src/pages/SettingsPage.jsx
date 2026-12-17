@@ -1043,6 +1043,16 @@ function ThemeSettings({
 }
 
 /* ─── Server settings (shared by IMAP and SMTP) ─────────────────── */
+// Mirrors the backend's SMTP resolver: the SMTP mode is its own setting, and
+// the IMAP mode is only a fallback for accounts saved before they were split.
+function resolveSmtpSslMode(data) {
+    const explicit = String(data?.smtpSslMode || '').trim()
+    if (explicit) return explicit.toUpperCase()
+    const legacy = String(data?.sslMode || '').trim()
+    if (legacy) return legacy.toUpperCase()
+    return Number(data?.smtpPort) === 465 ? 'SSL' : 'STARTTLS'
+}
+
 function ServerSettings({ accountId, type, searchQuery = '' }) {
     const { t } = useTranslation()
     const isImap = type === 'imap'
@@ -1078,7 +1088,9 @@ function ServerSettings({ accountId, type, searchQuery = '' }) {
                     server: isImap ? (data.imapServer || '') : (data.smtpServer || ''),
                     port: isImap ? (data.imapPort != null ? String(data.imapPort) : '') : (data.smtpPort != null ? String(data.smtpPort) : ''),
                     password: '',
-                    sslMode: data.sslMode || 'STARTTLS',
+                    sslMode: isImap
+                        ? (data.sslMode || 'STARTTLS')
+                        : resolveSmtpSslMode(data),
                 }
                 baselineRef.current = { server: next.server, port: next.port, sslMode: next.sslMode }
                 setForm(next)
@@ -1113,7 +1125,7 @@ function ServerSettings({ accountId, type, searchQuery = '' }) {
                 : {
                     smtpServer: f.server,
                     smtpPort: f.port,
-                    sslMode: f.sslMode,
+                    smtpSslMode: f.sslMode,
                     ...(f.password ? { password: f.password } : {}),
                 }
 
