@@ -32,7 +32,18 @@ use crate::{
         OfflineActionResponse, OfflineConfigResponse, OfflineSetupPayload, OfflineStatusResponse,
         SyncNowResponse, TransferProgress, TransferSnapshot,
     },
+    offline_drafts::{
+        cache_remote_draft_to_local_cache, delete_cached_local_draft, draft_send_option_headers,
+        load_draft_attachments, resolve_drafts_mailbox_name,
+    },
+    offline_rules::{execute_rules_on_cached_mail, ingest_rules_for, RULE_SOURCE_AUTOMATIC},
     offline_search_helpers::{apply_advanced_search_filters, normalize_mailbox_list},
+    offline_send::{
+        apply_identity_headers, build_sent_copy, is_internal_post_send_action, load_smtp_config,
+        persist_smtp_acceptance, provider_auto_saves_sent, resolve_smtp_secret,
+        stable_identity_headers, stamp_stable_message_id, PostSendFollowUps, SmtpAccountConfig,
+        SourceFlag, POST_SEND_ANSWERED_ACTION, POST_SEND_FORWARDED_ACTION, SENT_APPEND_ACTION,
+    },
     offline_send_helpers::{
         apply_subject_prefix, build_forward_separator_html, build_forward_separator_plain,
         escape_html_basic, parse_address_list, parse_forward_style,
@@ -40,12 +51,15 @@ use crate::{
         parse_send_attachments, parse_send_format, parse_subject_prefix, prepare_forward_from_raw,
         sanitize_filename_component,
     },
-    rules_engine::{evaluate, facts_from_row, load_rules, MailRule, RuleAction, FACT_COLUMNS},
     smtp_send::{
         build_rfc822_draft, OutgoingAttachment, OutgoingAttachmentDisposition, OutgoingMailFormat,
         OutgoingMessage,
     },
 };
+
+// Re-exported so callers keep addressing these through `offline_routes`.
+pub(crate) use crate::offline_drafts::{draft_send_options_from_raw, is_drafts_mailbox_name};
+pub use crate::offline_rules::{apply_rule_to_mailbox, get_rule_activity};
 
 #[derive(Deserialize)]
 pub struct LocalMailListQuery {
@@ -84,83 +98,6 @@ impl AccountImapSettings {
     }
 }
 
-/// Resolve the effective SMTP secret for a queued send: a fresh OAuth2 access
-/// token plus `true` (use XOAUTH2) for Gmail accounts, or the stored password
-/// plus `false` otherwise.
-async fn resolve_smtp_secret(
-    state: &Arc<MailAppState>,
-    account_id: i64,
-    provider_type: &str,
-    password: String,
-) -> Result<(String, bool), String> {
-    if provider_type == crate::oauth::PROVIDER_GMAIL {
-        let pool = state
-            ._db
-            .require_general_pool()
-            .await
-            .map_err(|e| format!("{e}"))?;
-        let token = crate::oauth::access_token_for_account(&pool, account_id).await?;
-        Ok((token, true))
-    } else {
-        Ok((password, false))
-    }
-}
-
-/// The SMTP settings of an account, resolved the same way for every
-/// outgoing path (send and forward). The SMTP security mode is independent of
-/// the IMAP one: an explicit `smtp_ssl_mode` wins, the legacy shared
-/// `ssl_mode` is only a fallback for accounts saved before they were split.
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct SmtpAccountConfig {
-    email: String,
-    password: String,
-    smtp_host: String,
-    smtp_port: u16,
-    ssl_mode: String,
-    provider_type: String,
-}
-
-fn smtp_config_from_row(row: &sqlx::sqlite::SqliteRow) -> SmtpAccountConfig {
-    let text = |column: &str| {
-        row.try_get::<Option<String>, _>(column)
-            .ok()
-            .flatten()
-            .unwrap_or_default()
-    };
-    let smtp_port = row
-        .try_get::<Option<i64>, _>("smtp_port")
-        .ok()
-        .flatten()
-        .and_then(|port| u16::try_from(port).ok())
-        .unwrap_or(465);
-    let ssl_mode = crate::imap_client::resolve_smtp_ssl_mode(
-        Some(text("smtp_ssl_mode").as_str()),
-        Some(text("ssl_mode").as_str()),
-        smtp_port,
-    );
-    SmtpAccountConfig {
-        email: text("email_address"),
-        password: text("auth_token"),
-        smtp_host: text("smtp_host"),
-        smtp_port,
-        ssl_mode,
-        provider_type: text("provider_type"),
-    }
-}
-
-async fn load_smtp_config(
-    pool: &sqlx::SqlitePool,
-    account_id: i64,
-) -> Result<Option<SmtpAccountConfig>, sqlx::Error> {
-    let row = sqlx::query(
-        "SELECT email_address, auth_token, smtp_host, smtp_port, ssl_mode, smtp_ssl_mode, provider_type FROM accounts WHERE account_id = ?",
-    )
-    .bind(account_id)
-    .fetch_optional(pool)
-    .await?;
-    Ok(row.as_ref().map(smtp_config_from_row))
-}
-
 struct SyncPolicy {
     enabled: bool,
     mode: String,
@@ -168,7 +105,7 @@ struct SyncPolicy {
     cache_raw_rfc822: bool,
 }
 
-fn default_inbox() -> String {
+pub(crate) fn default_inbox() -> String {
     "INBOX".to_string()
 }
 
@@ -226,7 +163,7 @@ fn normalize_label_values(labels: Vec<String>) -> Vec<String> {
     normalized
 }
 
-fn parse_labels_json_value(raw: &str) -> Vec<String> {
+pub(crate) fn parse_labels_json_value(raw: &str) -> Vec<String> {
     let parsed = serde_json::from_str::<Vec<String>>(raw).unwrap_or_default();
     normalize_label_values(parsed)
 }
@@ -242,234 +179,6 @@ pub(crate) fn decode_header_value(raw: &str) -> String {
 
 fn serialize_labels_json_value(labels: &[String]) -> String {
     serde_json::to_string(labels).unwrap_or_else(|_| "[]".to_string())
-}
-
-const DRAFT_SCHEDULED_SEND_HEADER: &str = "X-Guvercin-Scheduled-Send";
-const DRAFT_READ_RECEIPT_HEADER: &str = "X-Guvercin-Read-Receipt";
-const DRAFT_DELIVERY_RECEIPT_HEADER: &str = "X-Guvercin-Delivery-Receipt";
-
-/// Headers that carry a draft's send options inside the IMAP draft itself,
-/// so they survive a reopen from the server, another device or a cache reset.
-fn draft_send_option_headers(options: &DraftSendOptions) -> Vec<(String, String)> {
-    let mut headers = Vec::new();
-    if let Some(at) = options
-        .scheduled_send_at
-        .as_deref()
-        .map(str::trim)
-        .filter(|value| DateTime::parse_from_rfc3339(value).is_ok())
-    {
-        headers.push((DRAFT_SCHEDULED_SEND_HEADER.to_string(), at.to_string()));
-    }
-    if options.request_read_receipt {
-        headers.push((DRAFT_READ_RECEIPT_HEADER.to_string(), "yes".to_string()));
-    }
-    if options.request_delivery_receipt {
-        headers.push((DRAFT_DELIVERY_RECEIPT_HEADER.to_string(), "yes".to_string()));
-    }
-    headers
-}
-
-/// Reads the send options written by `draft_send_option_headers`; `None` when
-/// the draft carries none of them.
-pub(crate) fn draft_send_options_from_raw(raw: &[u8]) -> Option<DraftSendOptions> {
-    let (headers, _) = mailparse::parse_headers(raw).ok()?;
-    let flag = |name: &str| {
-        headers
-            .get_first_value(name)
-            .is_some_and(|value| value.trim().eq_ignore_ascii_case("yes"))
-    };
-    let scheduled_send_at = headers
-        .get_first_value(DRAFT_SCHEDULED_SEND_HEADER)
-        .map(|value| value.trim().to_string())
-        .filter(|value| DateTime::parse_from_rfc3339(value).is_ok());
-    let options = DraftSendOptions {
-        scheduled_send_at,
-        request_read_receipt: flag(DRAFT_READ_RECEIPT_HEADER),
-        request_delivery_receipt: flag(DRAFT_DELIVERY_RECEIPT_HEADER),
-    };
-    (options.scheduled_send_at.is_some()
-        || options.request_read_receipt
-        || options.request_delivery_receipt)
-        .then_some(options)
-}
-
-fn resolve_drafts_mailbox_name(mailboxes: &[String]) -> Option<String> {
-    for mailbox in mailboxes {
-        if mailbox.eq_ignore_ascii_case("Drafts") {
-            return Some(mailbox.clone());
-        }
-    }
-    for mailbox in mailboxes {
-        let lower = mailbox.to_ascii_lowercase();
-        if lower.ends_with("/drafts") || lower.ends_with(".drafts") || lower.contains("drafts") {
-            return Some(mailbox.clone());
-        }
-    }
-    None
-}
-
-pub(crate) fn is_drafts_mailbox_name(mailbox: &str) -> bool {
-    let lower = mailbox.trim().to_ascii_lowercase();
-    lower == "drafts"
-        || lower.ends_with("/drafts")
-        || lower.ends_with(".drafts")
-        || lower.contains("drafts")
-}
-
-async fn cache_remote_draft_to_local_cache(
-    pool: &SqlitePool,
-    mailbox: &str,
-    identity: (&str, u32),
-    payload: &serde_json::Value,
-    default_from: &str,
-    raw_rfc822: &[u8],
-    send_options: &DraftSendOptions,
-) -> Result<(), AppError> {
-    let (uid, generation) = identity;
-    let now = Utc::now();
-    let from_addr = payload
-        .get("from")
-        .and_then(|value| value.as_str())
-        .map(str::trim)
-        .filter(|value| !value.is_empty())
-        .unwrap_or(default_from)
-        .to_string();
-    let to_addrs = parse_address_list(payload, "to");
-    let cc_addrs = parse_address_list(payload, "cc");
-    let bcc_addrs = parse_address_list(payload, "bcc");
-    let subject = payload
-        .get("subject")
-        .and_then(|value| value.as_str())
-        .unwrap_or_default()
-        .to_string();
-    let plain_body = payload
-        .get("body_text")
-        .or_else(|| payload.get("body"))
-        .and_then(|value| value.as_str())
-        .unwrap_or_default()
-        .to_string();
-    let html_body = payload
-        .get("body_html")
-        .or_else(|| payload.get("html_body"))
-        .and_then(|value| value.as_str())
-        .unwrap_or_default()
-        .to_string();
-    let format = parse_send_format(payload);
-    let content_type = if matches!(format, OutgoingMailFormat::Html) && !html_body.trim().is_empty()
-    {
-        "text/html"
-    } else {
-        "text/plain"
-    };
-
-    sqlx::query(
-        r#"
-        INSERT INTO local_mail_cache (
-            uid, folder, uid_validity, sender_name, sender_address, recipient_to, subject, seen, flagged,
-            date_value, date_ms, size_bytes, importance_value, content_type, category, labels_json,
-            cc_value, bcc_value, plain_body, html_body, raw_rfc822, draft_send_options, updated_at
-        )
-        VALUES (?, ?, ?, ?, ?, ?, ?, 1, 0, ?, ?, ?, 0, ?, '', '[]', ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
-        ON CONFLICT(uid, folder) DO UPDATE SET
-            uid_validity = excluded.uid_validity,
-            sender_name = excluded.sender_name,
-            sender_address = excluded.sender_address,
-            recipient_to = excluded.recipient_to,
-            subject = excluded.subject,
-            seen = excluded.seen,
-            flagged = 0,
-            date_value = excluded.date_value,
-            date_ms = excluded.date_ms,
-            size_bytes = excluded.size_bytes,
-            content_type = excluded.content_type,
-            cc_value = excluded.cc_value,
-            bcc_value = excluded.bcc_value,
-            plain_body = excluded.plain_body,
-            html_body = excluded.html_body,
-            raw_rfc822 = excluded.raw_rfc822,
-            draft_send_options = excluded.draft_send_options,
-            updated_at = CURRENT_TIMESTAMP
-        "#,
-    )
-    .bind(uid)
-    .bind(mailbox)
-    .bind(generation)
-    .bind("")
-    .bind(&from_addr)
-    .bind(to_addrs.join(", "))
-    .bind(&subject)
-    .bind(now.to_rfc2822())
-    .bind(now.timestamp_millis())
-    .bind(raw_rfc822.len() as i64)
-    .bind(content_type)
-    .bind(cc_addrs.join(", "))
-    .bind(bcc_addrs.join(", "))
-    .bind(&plain_body)
-    .bind(&html_body)
-    .bind(raw_rfc822)
-    .bind(serde_json::to_string(send_options).map_err(|error| AppError::BadRequest(error.to_string()))?)
-    .execute(pool)
-    .await?;
-
-    Ok(())
-}
-
-async fn delete_cached_local_draft(pool: &SqlitePool, draft_uid: &str) -> Result<(), AppError> {
-    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
-    sqlx::query("DELETE FROM draft_attachments WHERE draft_uid = ?")
-        .bind(draft_uid)
-        .execute(&mut *tx)
-        .await?;
-    sqlx::query("DELETE FROM local_mail_cache WHERE uid = ? AND folder = 'Drafts'")
-        .bind(draft_uid)
-        .execute(&mut *tx)
-        .await?;
-    tx.commit().await?;
-    Ok(())
-}
-
-async fn load_draft_attachments(
-    pool: &SqlitePool,
-    draft_uid: &str,
-) -> Result<Vec<crate::mail_models::AttachmentInfo>, AppError> {
-    let rows = sqlx::query(
-        r#"
-        SELECT id, filename, content_type, size_bytes, disposition, data_base64, content_id
-        FROM draft_attachments
-        WHERE draft_uid = ?
-        ORDER BY sort_order ASC, id ASC
-        "#,
-    )
-    .bind(draft_uid)
-    .fetch_all(pool)
-    .await?;
-
-    Ok(rows
-        .into_iter()
-        .map(|row| crate::mail_models::AttachmentInfo {
-            id: row.try_get::<i64, _>("id").unwrap_or_default().to_string(),
-            filename: row.try_get::<String, _>("filename").unwrap_or_default(),
-            content_type: row
-                .try_get::<String, _>("content_type")
-                .unwrap_or_else(|_| "application/octet-stream".to_string()),
-            size: row
-                .try_get::<i64, _>("size_bytes")
-                .unwrap_or_default()
-                .max(0) as usize,
-            is_inline: row
-                .try_get::<String, _>("disposition")
-                .map(|value| value.eq_ignore_ascii_case("inline"))
-                .unwrap_or(false),
-            data_base64: row
-                .try_get::<Option<String>, _>("data_base64")
-                .ok()
-                .flatten(),
-            content_id: row
-                .try_get::<Option<String>, _>("content_id")
-                .ok()
-                .flatten(),
-        })
-        .collect())
 }
 
 fn mailbox_matches_label(mailbox: &str, label: &str) -> bool {
@@ -2588,208 +2297,6 @@ fn requires_queued_uid(action: &str) -> bool {
     )
 }
 
-/// Follow-up job that stores the accepted message in the IMAP Sent folder.
-const SENT_APPEND_ACTION: &str = "sent_append";
-/// Follow-up job that sets `\Answered` on the message a reply answered.
-const POST_SEND_ANSWERED_ACTION: &str = "post_send_answered";
-/// Follow-up job that sets `$Forwarded` on the message that was forwarded.
-const POST_SEND_FORWARDED_ACTION: &str = "post_send_forwarded";
-
-/// Queue actions the backend creates itself after an SMTP acceptance; the
-/// public queue endpoint must never accept them from a client.
-fn is_internal_post_send_action(action: &str) -> bool {
-    matches!(
-        action,
-        SENT_APPEND_ACTION | POST_SEND_ANSWERED_ACTION | POST_SEND_FORWARDED_ACTION
-    )
-}
-
-/// Providers whose SMTP submission already files a copy in the Sent folder.
-/// Appending another copy there would show every message twice.
-fn provider_auto_saves_sent(provider_type: &str, smtp_host: &str) -> bool {
-    if provider_type.eq_ignore_ascii_case(crate::oauth::PROVIDER_GMAIL) {
-        return true;
-    }
-    let host = smtp_host.trim().trim_end_matches('.').to_ascii_lowercase();
-    [
-        "gmail.com",
-        "googlemail.com",
-        "mail.me.com",
-        "icloud.com",
-        "office365.com",
-        "outlook.com",
-    ]
-    .iter()
-    .any(|domain| host == *domain || host.ends_with(&format!(".{domain}")))
-}
-
-fn header_value<'a>(headers: &'a [(String, String)], name: &str) -> Option<&'a str> {
-    headers
-        .iter()
-        .find(|(header, _)| header.trim().eq_ignore_ascii_case(name))
-        .map(|(_, value)| value.trim())
-        .filter(|value| !value.is_empty())
-}
-
-fn generate_message_id(from: &str) -> String {
-    let domain = from
-        .rsplit_once('@')
-        .map(|(_, domain)| domain.trim().trim_end_matches('>').trim())
-        .filter(|domain| {
-            !domain.is_empty()
-                && domain
-                    .bytes()
-                    .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.'))
-        })
-        .unwrap_or("guvercin.invalid");
-    format!(
-        "<{:032x}.{}@{}>",
-        rand::random::<u128>(),
-        Utc::now().timestamp_millis(),
-        domain
-    )
-}
-
-/// Gives a queued message a stable Message-ID stored in its payload. The same
-/// identifier is used for every SMTP attempt and for the Sent copy, which is
-/// what lets the Sent-folder job recognise a copy it already stored.
-/// Returns true when the payload changed and must be persisted.
-fn stamp_stable_message_id(payload: &mut serde_json::Value, from: &str) -> bool {
-    if header_value(&parse_payload_headers(payload), "Message-ID").is_some() {
-        return false;
-    }
-    let Some(object) = payload.as_object_mut() else {
-        return false;
-    };
-    let header = json!({ "name": "Message-ID", "value": generate_message_id(from) });
-    match object
-        .get_mut("headers")
-        .and_then(|value| value.as_array_mut())
-    {
-        Some(headers) => headers.push(header),
-        None => {
-            object.insert("headers".into(), json!([header]));
-        }
-    }
-    true
-}
-
-/// The identity headers a send attempt puts on the wire and on the Sent copy:
-/// the stable Message-ID from the payload and one Date for this attempt.
-fn stable_identity_headers(payload: &serde_json::Value) -> Vec<(String, String)> {
-    let headers = parse_payload_headers(payload);
-    let mut identity = Vec::new();
-    if let Some(message_id) = header_value(&headers, "Message-ID") {
-        identity.push(("Message-ID".to_string(), message_id.to_string()));
-    }
-    let date = header_value(&headers, "Date")
-        .map(ToString::to_string)
-        .unwrap_or_else(|| Utc::now().to_rfc2822());
-    identity.push(("Date".to_string(), date));
-    identity
-}
-
-/// Ensures `headers` carries the attempt's identity headers exactly once.
-fn apply_identity_headers(headers: &mut Vec<(String, String)>, identity: &[(String, String)]) {
-    for (name, value) in identity {
-        headers.retain(|(existing, _)| !existing.trim().eq_ignore_ascii_case(name));
-        headers.push((name.clone(), value.clone()));
-    }
-}
-
-struct SentCopy {
-    message_id: String,
-    raw: Vec<u8>,
-}
-
-struct SourceFlag {
-    action: &'static str,
-    uid: String,
-    mailbox: String,
-    uid_validity: Option<u32>,
-}
-
-/// Work that follows an SMTP acceptance. It never runs inline with the send:
-/// it is queued as separate jobs in the same transaction that records the
-/// acceptance, so an IMAP failure can neither undo nor repeat the delivery.
-#[derive(Default)]
-struct PostSendFollowUps {
-    sent_copy: Option<SentCopy>,
-    source_flag: Option<SourceFlag>,
-}
-
-fn build_sent_copy(
-    auto_saves_sent: bool,
-    identity: &[(String, String)],
-    message: crate::smtp_send::OutgoingMessage<'_>,
-) -> Option<SentCopy> {
-    if auto_saves_sent {
-        return None;
-    }
-    let message_id = header_value(identity, "Message-ID")?.to_string();
-    match build_rfc822_draft(message) {
-        Ok(raw) => Some(SentCopy { message_id, raw }),
-        Err(error) => {
-            tracing::warn!("Could not prepare the Sent copy: {error}");
-            None
-        }
-    }
-}
-
-/// Records that the SMTP server accepted queue item `queue_id`. The send is
-/// marked done and its follow-up jobs are queued atomically, before any IMAP
-/// work runs, so a crash after this point can neither lose the acceptance nor
-/// resend the message.
-async fn persist_smtp_acceptance(
-    pool: &SqlitePool,
-    queue_id: i64,
-    follow_ups: PostSendFollowUps,
-) -> Result<(), sqlx::Error> {
-    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
-    sqlx::query(
-        "UPDATE offline_sync_queue SET status = 'done', last_error = NULL, next_retry_at = NULL,
-            manual_retry = 0, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
-    )
-    .bind(queue_id)
-    .execute(&mut *tx)
-    .await?;
-    if let Some(copy) = follow_ups.sent_copy {
-        sqlx::query(
-            "INSERT INTO offline_sync_queue (action_type, payload_json, status, created_at, updated_at)
-             VALUES (?, ?, 'pending', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)",
-        )
-        .bind(SENT_APPEND_ACTION)
-        .bind(
-            json!({
-                "source_queue_id": queue_id,
-                "message_id": copy.message_id,
-                "raw_base64": BASE64_STANDARD.encode(&copy.raw),
-            })
-            .to_string(),
-        )
-        .execute(&mut *tx)
-        .await?;
-    }
-    if let Some(flag) = follow_ups
-        .source_flag
-        .filter(|flag| flag.uid_validity.is_some_and(|value| value > 0))
-    {
-        sqlx::query(
-            "INSERT INTO offline_sync_queue (action_type, target_uid, target_folder, uid_validity,
-                payload_json, status, created_at, updated_at)
-             VALUES (?, ?, ?, ?, ?, 'pending', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)",
-        )
-        .bind(flag.action)
-        .bind(&flag.uid)
-        .bind(&flag.mailbox)
-        .bind(flag.uid_validity)
-        .bind(json!({ "source_queue_id": queue_id }).to_string())
-        .execute(&mut *tx)
-        .await?;
-    }
-    tx.commit().await
-}
-
 async fn process_queue_once(
     state: &Arc<MailAppState>,
     account_id: i64,
@@ -4769,7 +4276,7 @@ async fn remove_cached_source(
     Ok(())
 }
 
-async fn apply_local_action_side_effects(
+pub(crate) async fn apply_local_action_side_effects(
     db: &mut sqlx::SqliteConnection,
     action_type: &str,
     target_uid: Option<&str>,
@@ -5222,7 +4729,7 @@ fn is_legacy_delete(action: &str, payload: &serde_json::Value) -> bool {
     action == "delete" && payload.get("permanent").and_then(|value| value.as_bool()) != Some(true)
 }
 
-fn trash_mailbox(entries: &[crate::mail_models::MailboxEntry]) -> Option<&str> {
+pub(crate) fn trash_mailbox(entries: &[crate::mail_models::MailboxEntry]) -> Option<&str> {
     let selectable = || entries.iter().filter(|entry| entry.selectable);
     selectable()
         .find(|entry| entry.role.as_deref() == Some("trash"))
@@ -5711,392 +5218,15 @@ fn percent_encode_filename(input: &str) -> String {
         .collect()
 }
 
-// ---------------------------------------------------------------------------
-// Mail rules: carrying out what `rules_engine::evaluate` decides.
-// ---------------------------------------------------------------------------
-
-/// Rows kept in `rule_activity_log` per account; older ones are dropped.
-pub(crate) const RULE_ACTIVITY_RETENTION: i64 = 500;
-const RULE_APPLY_SAMPLE_SIZE: usize = 10;
-const DEFAULT_RULE_ACTIVITY_LIMIT: i64 = 50;
-pub(crate) const RULE_SOURCE_AUTOMATIC: &str = "automatic";
-pub(crate) const RULE_SOURCE_MANUAL: &str = "manual";
-
-/// What running the rules on one cached message did.
-#[derive(Debug, Default, PartialEq, Eq)]
-pub(crate) struct RuleExecution {
-    pub matched: bool,
-    /// Queued IMAP steps; zero when everything was already in place.
-    pub queued: usize,
-}
-
-fn rule_action_summary(action: &RuleAction) -> String {
-    match action {
-        RuleAction::MoveToFolder { folder } => format!("move_to_folder:{}", folder.trim()),
-        RuleAction::AddLabel { label } => format!("add_label:{}", label.trim()),
-        RuleAction::MarkRead => "mark_read".into(),
-        RuleAction::Star => "star".into(),
-        RuleAction::Delete => "delete".into(),
-    }
-}
-
-/// Runs `rules` on one cached message: the local cache changes at once and
-/// every IMAP step is queued, inside one transaction. Steps that are already
-/// in effect or already queued are skipped, so running twice changes nothing.
-/// Each matching rule that caused a step is written to `rule_activity_log`.
-pub(crate) async fn execute_rules_on_cached_mail(
-    pool: &SqlitePool,
-    account_id: i64,
-    rules: &[MailRule],
-    mailbox: &str,
-    uid: &str,
-    source: &str,
-) -> Result<RuleExecution, AppError> {
-    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
-    let row = sqlx::query(&format!(
-        "SELECT {FACT_COLUMNS}, flagged, labels_json FROM local_mail_cache
-         WHERE uid = ? AND folder = ? AND {VISIBLE_CACHED_MAIL}"
-    ))
-    .bind(uid)
-    .bind(mailbox)
-    .fetch_optional(&mut *tx)
-    .await?;
-    let Some(row) = row else {
-        return Ok(RuleExecution::default());
-    };
-    let facts = facts_from_row(&row)?;
-    let outcome = evaluate(rules, &facts);
-    if outcome.rule_ids.is_empty() {
-        return Ok(RuleExecution::default());
-    }
-    let Some(uid_validity) = row
-        .try_get::<Option<u32>, _>("uid_validity")?
-        .filter(|value| *value > 0)
-    else {
-        // Without UIDVALIDITY a queued step could hit another message.
-        return Ok(RuleExecution {
-            matched: true,
-            queued: 0,
-        });
-    };
-    let flagged = row.try_get::<Option<bool>, _>("flagged")?.unwrap_or(false);
-    let labels = parse_labels_json_value(
-        row.try_get::<Option<String>, _>("labels_json")?
-            .as_deref()
-            .unwrap_or("[]"),
-    );
-
-    // Relocating steps go last: the others address the message where it is.
-    let mut actions = outcome.actions.clone();
-    actions.sort_by_key(|action| {
-        matches!(action, RuleAction::MoveToFolder { .. } | RuleAction::Delete)
-    });
-
-    let entries = if actions.contains(&RuleAction::Delete) {
-        db::cached_mailbox_entries(&mut tx).await?
-    } else {
-        Vec::new()
-    };
-    let trash = trash_mailbox(&entries);
-    let mut done: Vec<RuleAction> = Vec::new();
-    for action in &actions {
-        let (action_type, payload) = match action {
-            RuleAction::MarkRead if !facts.seen => ("mark_read", json!({})),
-            RuleAction::Star if !flagged => ("star", json!({})),
-            RuleAction::AddLabel { label }
-                if !labels
-                    .iter()
-                    .any(|have| have.eq_ignore_ascii_case(label.trim())) =>
-            {
-                ("label_add", json!({ "label": label.trim() }))
-            }
-            RuleAction::MoveToFolder { folder }
-                if crate::mail_models::mailbox_identity(folder.trim())
-                    != crate::mail_models::mailbox_identity(mailbox) =>
-            {
-                ("move", json!({ "destination": folder.trim() }))
-            }
-            RuleAction::Delete => {
-                let Some(destination) = trash.filter(|destination| *destination != mailbox) else {
-                    continue;
-                };
-                ("move", json!({ "destination": destination }))
-            }
-            _ => continue,
-        };
-        let payload_json = payload.to_string();
-        let already_queued: bool = sqlx::query_scalar(
-            "SELECT EXISTS(SELECT 1 FROM offline_sync_queue
-             WHERE action_type = ? AND target_uid = ? AND target_folder = ?
-               AND uid_validity IS ? AND payload_json = ?
-               AND status IN ('pending', 'processing'))",
-        )
-        .bind(action_type)
-        .bind(uid)
-        .bind(mailbox)
-        .bind(uid_validity)
-        .bind(&payload_json)
-        .fetch_one(&mut *tx)
-        .await?;
-        if already_queued {
-            continue;
-        }
-        sqlx::query(
-            "INSERT INTO offline_sync_queue
-                 (action_type, target_uid, target_folder, payload_json, uid_validity)
-             VALUES (?, ?, ?, ?, ?)",
-        )
-        .bind(action_type)
-        .bind(uid)
-        .bind(mailbox)
-        .bind(&payload_json)
-        .bind(uid_validity)
-        .execute(&mut *tx)
-        .await?;
-        apply_local_action_side_effects(&mut tx, action_type, Some(uid), Some(mailbox), &payload)
-            .await?;
-        done.push(action.clone());
-    }
-
-    if !done.is_empty() {
-        for rule in rules
-            .iter()
-            .filter(|rule| outcome.rule_ids.contains(&rule.id))
-        {
-            let summary: Vec<String> = rule
-                .actions
-                .iter()
-                .filter(|action| done.contains(action))
-                .map(rule_action_summary)
-                .collect();
-            if summary.is_empty() {
-                continue;
-            }
-            sqlx::query(
-                "INSERT INTO rule_activity_log
-                     (account_id, rule_id, rule_name, mail_uid, mailbox, action_summary,
-                      source, subject)
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-            )
-            .bind(account_id)
-            .bind(rule.id)
-            .bind(&rule.name)
-            .bind(uid)
-            .bind(mailbox)
-            .bind(summary.join(", "))
-            .bind(source)
-            .bind(&facts.subject)
-            .execute(&mut *tx)
-            .await?;
-        }
-        sqlx::query(
-            "DELETE FROM rule_activity_log
-             WHERE account_id = ? AND id NOT IN (
-                 SELECT id FROM rule_activity_log WHERE account_id = ?
-                 ORDER BY id DESC LIMIT ?)",
-        )
-        .bind(account_id)
-        .bind(account_id)
-        .bind(RULE_ACTIVITY_RETENTION)
-        .execute(&mut *tx)
-        .await?;
-    }
-    tx.commit().await?;
-    Ok(RuleExecution {
-        matched: true,
-        queued: done.len(),
-    })
-}
-
-/// The enabled rules that run on newly synced mail of `mailbox`. Only new
-/// INBOX mail is filtered automatically; the first sync of a mailbox is left
-/// alone so that setting up an account never rewrites existing mail.
-async fn ingest_rules_for(pool: &SqlitePool, mailbox: &str, last_synced_uid: u32) -> Vec<MailRule> {
-    if last_synced_uid == 0 || crate::mail_models::mailbox_identity(mailbox) != "INBOX" {
-        return Vec::new();
-    }
-    match load_rules(pool).await {
-        Ok(rules) => rules.into_iter().filter(|rule| rule.enabled).collect(),
-        Err(error) => {
-            tracing::warn!("Could not load mail rules: {error:?}");
-            Vec::new()
-        }
-    }
-}
-
-#[derive(Debug, Deserialize)]
-pub struct ApplyRuleRequest {
-    rule_id: i64,
-    #[serde(default = "default_inbox")]
-    mailbox: String,
-    /// Defaults to a dry run: nothing changes unless asked for explicitly.
-    #[serde(default = "dry_run_by_default")]
-    dry_run: bool,
-}
-
-fn dry_run_by_default() -> bool {
-    true
-}
-
-#[derive(Debug, Serialize)]
-pub struct ApplyRuleSample {
-    uid: String,
-    subject: String,
-    sender_address: String,
-}
-
-#[derive(Debug, Serialize)]
-pub struct ApplyRuleResponse {
-    rule_id: i64,
-    rule_name: String,
-    mailbox: String,
-    dry_run: bool,
-    scanned: usize,
-    /// Every cached message of the mailbox the rule matches.
-    matched: usize,
-    /// Messages changed by this request (always zero for a dry run).
-    applied: usize,
-    samples: Vec<ApplyRuleSample>,
-}
-
-/// Runs one saved rule over every cached message of a mailbox. A dry run
-/// only counts; otherwise each match is changed and its IMAP steps queued.
-pub(crate) async fn apply_rule_to_cached_mail(
-    pool: &SqlitePool,
-    account_id: i64,
-    request: ApplyRuleRequest,
-) -> Result<ApplyRuleResponse, AppError> {
-    let mut rule = load_rules(pool)
-        .await?
-        .into_iter()
-        .find(|rule| rule.id == request.rule_id)
-        .ok_or_else(|| AppError::BadRequest("Rule not found.".into()))?;
-    // Asked for by name, so it runs even while switched off.
-    rule.enabled = true;
-    let rules = [rule];
-    let mailbox = crate::mail_models::mailbox_identity(request.mailbox.trim()).to_owned();
-
-    let rows = sqlx::query(&format!(
-        "SELECT {FACT_COLUMNS} FROM local_mail_cache
-         WHERE folder = ? AND {VISIBLE_CACHED_MAIL}
-         ORDER BY date_ms DESC, CAST(uid AS INTEGER) DESC"
-    ))
-    .bind(&mailbox)
-    .fetch_all(pool)
-    .await?;
-
-    let mut matched_uids = Vec::new();
-    let mut samples = Vec::new();
-    for row in &rows {
-        let facts = facts_from_row(row)?;
-        if evaluate(&rules, &facts).rule_ids.is_empty() {
-            continue;
-        }
-        let uid: String = row.try_get::<Option<String>, _>("uid")?.unwrap_or_default();
-        if samples.len() < RULE_APPLY_SAMPLE_SIZE {
-            samples.push(ApplyRuleSample {
-                uid: uid.clone(),
-                subject: facts.subject,
-                sender_address: facts.sender_address,
-            });
-        }
-        matched_uids.push(uid);
-    }
-
-    let mut applied = 0;
-    if !request.dry_run {
-        for uid in &matched_uids {
-            let execution = execute_rules_on_cached_mail(
-                pool,
-                account_id,
-                &rules,
-                &mailbox,
-                uid,
-                RULE_SOURCE_MANUAL,
-            )
-            .await?;
-            if execution.queued > 0 {
-                applied += 1;
-            }
-        }
-    }
-
-    let [rule] = rules;
-    Ok(ApplyRuleResponse {
-        rule_id: rule.id,
-        rule_name: rule.name,
-        mailbox,
-        dry_run: request.dry_run,
-        scanned: rows.len(),
-        matched: matched_uids.len(),
-        applied,
-        samples,
-    })
-}
-
-pub async fn apply_rule_to_mailbox(
-    State(state): State<Arc<MailAppState>>,
-    Path(account_id): Path<i64>,
-    Json(request): Json<ApplyRuleRequest>,
-) -> Result<Json<ApplyRuleResponse>, AppError> {
-    let pool = db::get_user_db_pool(&state._db, account_id).await?;
-    Ok(Json(
-        apply_rule_to_cached_mail(&pool, account_id, request).await?,
-    ))
-}
-
-#[derive(Debug, Deserialize)]
-pub struct RuleActivityQuery {
-    limit: Option<i64>,
-}
-
-#[derive(Debug, Serialize, sqlx::FromRow)]
-pub struct RuleActivityEntry {
-    id: i64,
-    rule_id: i64,
-    rule_name: String,
-    mail_uid: String,
-    mailbox: String,
-    action_summary: String,
-    source: String,
-    subject: String,
-    applied_at: String,
-}
-
-pub(crate) async fn load_rule_activity(
-    pool: &SqlitePool,
-    account_id: i64,
-    limit: Option<i64>,
-) -> Result<Vec<RuleActivityEntry>, AppError> {
-    let limit = limit
-        .unwrap_or(DEFAULT_RULE_ACTIVITY_LIMIT)
-        .clamp(1, RULE_ACTIVITY_RETENTION);
-    Ok(sqlx::query_as::<_, RuleActivityEntry>(
-        "SELECT id, rule_id, rule_name, mail_uid, mailbox, action_summary, source, subject,
-                CAST(applied_at AS TEXT) AS applied_at
-         FROM rule_activity_log WHERE account_id = ?
-         ORDER BY id DESC LIMIT ?",
-    )
-    .bind(account_id)
-    .bind(limit)
-    .fetch_all(pool)
-    .await?)
-}
-
-pub async fn get_rule_activity(
-    State(state): State<Arc<MailAppState>>,
-    Path(account_id): Path<i64>,
-    Query(query): Query<RuleActivityQuery>,
-) -> Result<Json<Vec<RuleActivityEntry>>, AppError> {
-    let pool = db::get_user_db_pool(&state._db, account_id).await?;
-    Ok(Json(
-        load_rule_activity(&pool, account_id, query.limit).await?,
-    ))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::offline_rules::{
+        apply_rule_to_cached_mail, load_rule_activity, ApplyRuleRequest, RuleExecution,
+        RULE_ACTIVITY_RETENTION, RULE_SOURCE_MANUAL,
+    };
+    use crate::offline_send::header_value;
+    use crate::rules_engine::load_rules;
     use sqlx::sqlite::SqlitePoolOptions;
 
     #[tokio::test]
@@ -6450,7 +5580,9 @@ mod tests {
         let (production, _) = source.split_once("#[cfg(test)]").unwrap();
         let (active, _) = production.split_once("\"forward_bundle\" =>").unwrap();
         assert_eq!(active.matches("load_smtp_config(&state").count(), 2);
-        assert_eq!(active.matches("smtp_host, smtp_port").count(), 1);
+        assert_eq!(active.matches("smtp_host, smtp_port").count(), 0);
+        let resolver = include_str!("offline_send.rs");
+        assert_eq!(resolver.matches("smtp_host, smtp_port").count(), 1);
     }
 
     #[tokio::test]

@@ -17,12 +17,10 @@ import { requestNewCompose, subscribeMailto } from '../../utils/mailtoInbox.js'
 import { autoCcRecipients, buildNewMailFields, buildReplyPlainBody, getComposeSettings } from '../../utils/composeSettings.js'
 import { hasShownDefaultPrompt, isDefaultMailClient, markDefaultPromptShown, setAsDefaultMailClient } from '../../utils/defaultMailClient.js'
 import { buildHeaderFallback, buildHeadersFileName, fullMessageFromRawBytes, mailHeadersKey } from '../../utils/mailHeaders.js'
-import { copyTextToClipboard, installIframeLinkInterceptor, sanitizeMailHtml } from '../../utils/externalLinks.js'
+import { copyTextToClipboard } from '../../utils/externalLinks.js'
 import MailHeadersPanel from '../../components/MailHeadersPanel.jsx'
 import { subscribeEml } from '../../utils/emlInbox.js'
-import { adaptInlineEmailColors, buildDarkEmailStyleSheet, hasDarkEmailStyles } from '../../utils/darkMailTheme.js'
 import { getSystemPreferredThemeName } from '../../theme/themeManager.js'
-import { getMailSanitizeOptions } from '../../utils/mailRenderOptions.js'
 import { defaultMailboxSidebarPriority, indexInOrderIgnoreCase } from '../../utils/mailboxes'
 import { requestNewEvent, requestNewTask } from '../../utils/crossLinks.js'
 import { getActiveComboMap, matchShortcut } from '../../utils/keyboardShortcuts.js'
@@ -35,7 +33,7 @@ import OfficeAttachmentPreview from '../../components/OfficeAttachmentPreview.js
 import CalendarInvitation from '../../components/CalendarInvitation.jsx'
 import Avatar from '../../components/Avatar.jsx'
 import { ComposeEditorProvider } from '../../context/ComposeEditorContext.jsx'
-import { CollapsedTab, buildAdvancedSearchPayload, EMPTY_OBJECT, LABEL_NAMESPACE_ROOTS, LayoutFrame, MAIL_FILTER_OPTIONS, MAIL_IDS_DRAG_MIME, MAIL_SORT_OPTIONS, MailDynamicLayout, MarkOpenThreadMessageRead, ROLE_SIDEBAR_PRIORITY, ResizableHtmlIframe, SubmenuBar, applyMailboxNamespace, attachmentUrl, createComposeSessionId, downloadMailAttachment, fetchMessageContent, folderDisplayName, folderInfo, formatBytes, getMailCategory, getMailLabels, getMailType, getMailboxNamespacePrefix, getSortDirectionLabel, isCurrentLabelMailbox, isLabelMailbox, isMailboxSectionRoot, isMoveTargetMailbox, isValidImapLabelKeyword, normalizeMailText, normalizeToolbarStyle, parseDraggedMailIds, requestWindowClose, resizeIframeToContent, stripLabelMailboxNamespace, systemHour12Preference, toggleMailLabelState } from './dashboardShared.jsx'
+import { CollapsedTab, buildAdvancedSearchPayload, EMPTY_OBJECT, LABEL_NAMESPACE_ROOTS, LayoutFrame, MAIL_FILTER_OPTIONS, MAIL_IDS_DRAG_MIME, MAIL_SORT_OPTIONS, MailDynamicLayout, MarkOpenThreadMessageRead, ROLE_SIDEBAR_PRIORITY, ResizableHtmlIframe, SubmenuBar, applyMailboxNamespace, attachmentUrl, createComposeSessionId, downloadMailAttachment, fetchMessageContent, folderDisplayName, folderInfo, formatBytes, getMailCategory, getMailLabels, getMailType, getMailboxNamespacePrefix, getSortDirectionLabel, isCurrentLabelMailbox, isLabelMailbox, isMailboxSectionRoot, isMoveTargetMailbox, isValidImapLabelKeyword, normalizeMailText, normalizeToolbarStyle, parseDraggedMailIds, requestWindowClose, stripLabelMailboxNamespace, systemHour12Preference, toggleMailLabelState } from './dashboardShared.jsx'
 import { buildExportBaseName, buildFallbackEmlContent, buildMailHtmlDocument, buildMailPlainText, buildSimplePdfBytes, buildVisualPdfBytesFromHtml, htmlToPlainText, printMailHtml, saveBlobWithPicker } from '../../utils/mailExport.js'
 import { uiLocale } from '../../utils/uiLocale.js'
 import { confirmDialog, promptDialog } from '../../utils/dialog.js'
@@ -50,101 +48,15 @@ import { classifyMail } from '../../utils/smartInbox.js'
 import { mailToEvent, mailToTask } from '../../utils/mailToItem.js'
 import { normalizeSenderAddress, setSenderDecision } from '../../utils/senderScreener.js'
 import { fetchContacts } from '../../utils/contactsApi.js'
-import { foldQuotesInDocument } from '../../utils/quoteDetect.js'
 import QuoteFold from '../../components/reader/QuoteFold.jsx'
 import ComposeInline from '../../components/ComposeInline.jsx'
 import ThreadConversationView from '../../components/ThreadConversationView.jsx'
 import { trackWaiting } from '../../utils/waitingApi.js'
 import { folderKind } from '../../utils/threadApi.js'
-
-// Own this iframe so the color toggle updates the live document, including
-// any remote images the user has already loaded and any expanded quotes.
-function ReadingHtmlMail({ html, title, accountId, onLinkClick, dark, foldQuotes = false }) {
-    const { t } = useTranslation()
-    const [showOriginal, setShowOriginal] = useState(false)
-    const frameCleanup = useRef(null)
-    const readerStyle = useRef(null)
-    const scheme = dark && !showOriginal ? 'dark' : 'light'
-    const srcDoc = useMemo(() => sanitizeMailHtml(html, {
-        ...getMailSanitizeOptions(accountId, t),
-        // Skip the sanitizer's blanket color rules while retaining its CSP,
-        // remote asset controls and neutralized links.
-        forPrint: true,
-    }), [accountId, html, t])
-
-    const applyColors = useCallback((frame) => {
-        const { iframe, style } = frame
-        const doc = style.ownerDocument
-        const dark = scheme === 'dark'
-        frame.restoreInlineColors?.()
-        frame.restoreInlineColors = dark && !hasDarkEmailStyles(doc) ? adaptInlineEmailColors(doc) : null
-        style.textContent = buildDarkEmailStyleSheet(doc, { dark })
-        resizeIframeToContent(iframe)
-    }, [scheme])
-
-    useLayoutEffect(() => {
-        const current = readerStyle.current
-        if (current) applyColors(current)
-    }, [applyColors])
-
-    useEffect(() => () => frameCleanup.current?.(), [])
-
-    const handleLoad = (event) => {
-        const iframe = event.currentTarget
-        const doc = iframe.contentDocument
-        if (!doc?.head || doc.URL !== 'about:srcdoc') return
-
-        frameCleanup.current?.()
-        const style = doc.createElement('style')
-        const policy = doc.head.querySelector('meta[http-equiv="Content-Security-Policy"]')
-        if (policy) policy.after(style)
-        else doc.head.prepend(style)
-        readerStyle.current = { iframe, style }
-        if (foldQuotes) {
-            foldQuotesInDocument(doc, {
-                showQuoteLabel: t('Show quoted text'),
-                hideQuoteLabel: t('Hide quoted text'),
-                showSignatureLabel: t('Show signature'),
-                hideSignatureLabel: t('Hide signature'),
-            })
-        }
-        applyColors(readerStyle.current)
-
-        const resize = () => resizeIframeToContent(iframe)
-        doc.addEventListener('toggle', resize, true)
-        doc.addEventListener('load', resize, true)
-        doc.addEventListener('error', resize, true)
-        const disposeLinks = installIframeLinkInterceptor(iframe, onLinkClick)
-        frameCleanup.current = () => {
-            doc.removeEventListener('toggle', resize, true)
-            doc.removeEventListener('load', resize, true)
-            doc.removeEventListener('error', resize, true)
-            disposeLinks()
-        }
-    }
-
-    return (
-        <div className="db-mail-body-html">
-            {dark && (
-                <button
-                    type="button"
-                    className="db-advanced-search-btn db-advanced-search-btn--secondary"
-                    onClick={() => setShowOriginal((original) => !original)}
-                >
-                    {showOriginal ? t('Adapt to dark mode') : t('View in light mode')}
-                </button>
-            )}
-            <iframe
-                title={title}
-                sandbox="allow-same-origin"
-                referrerPolicy="no-referrer"
-                srcDoc={srcDoc}
-                style={{ colorScheme: scheme }}
-                onLoad={handleLoad}
-            />
-        </div>
-    )
-}
+import { BlockSenderDialog, ComposeExitDialog, SnoozeDialog } from './MailDialogs.jsx'
+import { ImportedMailPreview } from './ImportedMailPreview.jsx'
+import { ReadingHtmlMail } from './ReadingHtmlMail.jsx'
+import { MailToolsSidebarItems, OutboxSidebarItem } from './MailSidebarTools.jsx'
 
 export function MailSection({
     quickReplyRequested, setQuickReplyRequested,
@@ -2922,102 +2834,16 @@ export function MailSection({
         </div>
     ) : null
 
-    // Outbox entry in the folder sidebar: badge = queued + scheduled + failed.
-    const outboxBadgeTotal = Number(outboxCounts?.total) || 0
-    const outboxHasFailures = (Number(outboxCounts?.failed) || 0) + (Number(outboxCounts?.uncertain) || 0) > 0
     const outboxSidebarNode = onOpenOutbox ? (
-        <li className="db-folder-item db-folder-item--outbox">
-            <div
-                className="db-folder-item-content"
-                role="button"
-                tabIndex={0}
-                onClick={onOpenOutbox}
-                onKeyDown={(event) => {
-                    if (event.key === 'Enter' || event.key === ' ') {
-                        event.preventDefault()
-                        onOpenOutbox()
-                    }
-                }}
-                title={outboxCounts
-                    ? `${t('Queued')}: ${outboxCounts.pending || 0} · ${t('Scheduled')}: ${outboxCounts.scheduled || 0} · ${t('Failed')}: ${outboxCounts.failed || 0}`
-                    : t('Outbox')}
-            >
-                <div className="db-folder-item-main">
-                    <span className="db-folder-chevron-placeholder" />
-                    <span className="db-folder-icon"><img alt="" src="/img/icons/sentbox.svg" className="svg-icon-inline" /></span>
-                    <span className="db-folder-text">{t('Outbox')}</span>
-                </div>
-                {outboxBadgeTotal > 0 && (
-                    <span className="db-folder-counts">
-                        <span className={`db-folder-count-pill ${outboxHasFailures ? 'db-folder-count-pill--failed' : 'db-folder-count-pill--unread'}`}>
-                            {outboxBadgeTotal}
-                        </span>
-                    </span>
-                )}
-            </div>
-        </li>
+        <OutboxSidebarItem outboxCounts={outboxCounts} onOpenOutbox={onOpenOutbox} />
     ) : null
-
-    // Attachments hub and Waiting For entries, shown under the Outbox.
-    const renderSidebarToolItem = ({ key, className = '', icon, label, title, onActivate, badge = null }) => (
-        <li key={key} className={`db-folder-item ${className}`.trim()}>
-            <div
-                className="db-folder-item-content"
-                role="button"
-                tabIndex={0}
-                onClick={onActivate}
-                onKeyDown={(event) => {
-                    if (event.key === 'Enter' || event.key === ' ') {
-                        event.preventDefault()
-                        onActivate()
-                    }
-                }}
-                title={title || label}
-            >
-                <div className="db-folder-item-main">
-                    <span className="db-folder-chevron-placeholder" />
-                    <span className="db-folder-icon"><img alt="" src={icon} className="svg-icon-inline" /></span>
-                    <span className="db-folder-text">{label}</span>
-                </div>
-                {badge}
-            </div>
-        </li>
-    )
-    const waitingOverdue = Number(waitingCounts?.overdue) || 0
-    const waitingTotal = waitingOverdue + (Number(waitingCounts?.waiting) || 0)
     const mailToolsSidebarNode = (
-        <>
-            {onImportMail && renderSidebarToolItem({
-                key: 'import',
-                icon: '/img/icons/note.svg',
-                label: t('Import mail'),
-                onActivate: onImportMail,
-            })}
-            {onOpenAttachments && renderSidebarToolItem({
-                key: 'attachments',
-                className: 'db-folder-item--attachments',
-                icon: '/img/icons/note.svg',
-                label: t('Attachments'),
-                onActivate: onOpenAttachments,
-            })}
-            {onOpenWaiting && renderSidebarToolItem({
-                key: 'waiting',
-                className: 'db-folder-item--waiting',
-                icon: '/img/icons/clock.svg',
-                label: t('Waiting for reply'),
-                title: waitingCounts
-                    ? `${t('Overdue')}: ${waitingOverdue} · ${t('Waiting')}: ${waitingTotal - waitingOverdue}`
-                    : t('Waiting for reply'),
-                onActivate: onOpenWaiting,
-                badge: waitingTotal > 0 ? (
-                    <span className="db-folder-counts">
-                        <span className={`db-folder-count-pill ${waitingOverdue > 0 ? 'db-folder-count-pill--overdue' : 'db-folder-count-pill--unread'}`}>
-                            {waitingOverdue > 0 ? waitingOverdue : waitingTotal}
-                        </span>
-                    </span>
-                ) : null,
-            })}
-        </>
+        <MailToolsSidebarItems
+            onImportMail={onImportMail}
+            onOpenAttachments={onOpenAttachments}
+            onOpenWaiting={onOpenWaiting}
+            waitingCounts={waitingCounts}
+        />
     )
 
     const renderFolderItem = (node, depth = 0) => {
@@ -5661,95 +5487,20 @@ export function MailSection({
                                         showTopDiscard={true}
                                     />
                                 ) : importPreview ? (
-                                    <div className="db-mail-content" style={readingSettings.style}>
-                                        <MailReadingControls settings={readingSettings} />
-                                        <div className="db-mail-content-header">
-                                            <div className="db-mail-content-subject">
-                                                {importPreview?.content?.subject || importPreview?.mail?.subject || importPreview?.fileName || t('(Imported mail)')}
-                                            </div>
-                                            <div className="db-mail-content-actions">
-                                                <button
-                                                    className="db-mail-action-btn"
-                                                    onClick={() => openImportedMailInTab(importPreview.mail, importPreview.content)}
-                                                    title={t('Move to tab')}
-                                                >
-                                                    <img alt="" src="/img/icons/open-in-new-tab.svg" className="svg-icon-inline" />
-                                                </button>
-                                                <button
-                                                    className="db-mail-action-btn"
-                                                    onClick={() => detachImportedMailToWindow(importPreview.mail, importPreview.content)}
-                                                    title={t('Move to window')}
-                                                >
-                                                    <img alt="" src="/img/icons/open-in-new-window.svg" className="svg-icon-inline" />
-                                                </button>
-                                                <button
-                                                    className="db-mail-action-btn"
-                                                    onClick={() => {
-                                                        openImportedMailInCompose(importPreview.content)
-                                                        setImportPreview(null)
-                                                    }}
-                                                    title={t('Edit')}
-                                                >
-                                                    <img alt="" src="/img/icons/new-mail.svg" className="svg-icon-inline" />
-                                                </button>
-                                                <button
-                                                    className="db-mail-action-btn"
-                                                    onClick={() => setImportPreview(null)}
-                                                    title={t('Close')}
-                                                >
-                                                    <img alt="" src="/img/icons/close.svg" className="svg-icon-inline" />
-                                                </button>
-                                            </div>
-                                        </div>
-                                        <div className="db-mail-meta">
-                                            <strong>{t('From:')}</strong>{' '}
-                                            {importPreview?.content?.from_name
-                                                ? `${importPreview.content.from_name} <${importPreview.content.from_address}>`
-                                                : (importPreview?.mail?.address || '')}
-                                        </div>
-                                        {!!(importPreview?.content?.cc || '').trim() && <div className="db-mail-meta"><strong>{t('CC:')}</strong> {importPreview.content.cc}</div>}
-                                        {!!(importPreview?.content?.bcc || '').trim() && <div className="db-mail-meta"><strong>{t('BCC:')}</strong> {importPreview.content.bcc}</div>}
-                                        <div className="db-mail-meta"><strong>{t('Date:')}</strong> {formatMailDateLong(importPreview?.content?.date || importPreview?.mail?.date)}</div>
-                                        {!!importError && (
-                                            <div className="db-mail-meta" style={{ color: '#c0392b' }}>
-                                                {importError}
-                                            </div>
-                                        )}
-                                        <hr className="db-mail-divider" />
-	                                        {importPreview?.content?.html_body ? (
-	                                            <div className="db-mail-body-html">
-	                                                <ResizableHtmlIframe title={t('Imported message')} html={importPreview.content.html_body} onLinkClick={onExternalLink} accountId={accountId} />
-	                                            </div>
-	                                        ) : (
-	                                            <div className="db-mail-body">{importPreview?.content?.plain_body || t('(No content)')}</div>
-	                                        )}
-                                        {importPreview?.content?.attachments?.length > 0 && (
-                                            <div className="db-attachments">
-                                                <div className="db-attachments__header">{t('Attachments (')}{importPreview.content.attachments.length})</div>
-                                                <ul className="db-attachments__list">
-                                                    {importPreview.content.attachments.map((at) => (
-                                                        <li key={at.id} className="db-attachments__item">
-                                                            <div className="db-attachments__info">
-                                                                <span className="db-attachments__name">{at.filename}</span>
-                                                                <span className="db-attachments__meta">{at.content_type} · {formatBytes(at.size)}</span>
-                                                            </div>
-                                                            <OfficeAttachmentPreview name={at.filename} base64={at.data_base64} href={undefined} />
-                                                            <CalendarInvitation attachment={at} href={undefined} accountId={accountId} email={accountEmail} />
-                                                            {at.data_base64 ? (
-                                                                <button
-                                                                    type="button"
-                                                                    className="db-attachments__link"
-                                                                    onClick={() => downloadAttachmentFromBase64(at)}
-                                                                >
-                                                                    {t('Download')}
-                                                                </button>
-                                                            ) : null}
-                                                        </li>
-                                                    ))}
-                                                </ul>
-                                            </div>
-                                        )}
-                                    </div>
+                                    <ImportedMailPreview
+                                        importPreview={importPreview}
+                                        setImportPreview={setImportPreview}
+                                        importError={importError}
+                                        readingSettings={readingSettings}
+                                        accountId={accountId}
+                                        accountEmail={accountEmail}
+                                        onExternalLink={onExternalLink}
+                                        formatMailDateLong={formatMailDateLong}
+                                        openImportedMailInTab={openImportedMailInTab}
+                                        detachImportedMailToWindow={detachImportedMailToWindow}
+                                        openImportedMailInCompose={openImportedMailInCompose}
+                                        downloadAttachmentFromBase64={downloadAttachmentFromBase64}
+                                    />
                                 ) : !selectedMail ? (
                                     <div className="db-empty-state">
                                         <div className="db-empty-icon"><img src="/img/logo/guvercin-notext-nobackground.svg" alt="guvercin" className="db-empty-logo-img" /></div>
@@ -6045,153 +5796,22 @@ export function MailSection({
                 </LayoutFrame>
             </LayoutFrame>
             {snoozeDraft && snoozeDraft.accountId === accountId && (
-                <dialog ref={snoozeDialog} className="db-compose-exit-panel" aria-label={t('Snooze message')}
-                    onCancel={(event) => { event.preventDefault(); setSnoozeDraft(null) }}>
-                    <form onSubmit={saveSnooze}>
-                        <div className="db-compose-exit-panel__body">
-                            <label>
-                                {t('Snooze until')}{' '}
-                                <input type="datetime-local" required value={snoozeDraft.date}
-                                    onChange={(event) => setSnoozeDraft({ ...snoozeDraft, date: event.target.value })} />
-                            </label>
-                        </div>
-                        <div className="db-compose-exit-panel__actions">
-                            <button type="submit" className="db-advanced-search-btn">{t('Snooze message')}</button>
-                            <button type="button" className="db-advanced-search-btn" onClick={() => setSnoozeDraft(null)}>{t('Cancel')}</button>
-                        </div>
-                    </form>
-                </dialog>
+                <SnoozeDialog snoozeDialog={snoozeDialog} snoozeDraft={snoozeDraft} setSnoozeDraft={setSnoozeDraft} saveSnooze={saveSnooze} />
             )}
             {composeExitPrompt && (
-                <div className="db-advanced-search-modal" onMouseDown={() => handleComposeExitAction('cancel')}>
-                    <div
-                        className="db-compose-exit-panel"
-                        onMouseDown={(event) => event.stopPropagation()}
-                        role="dialog"
-                        aria-modal="true"
-                        aria-label={t('Leave message')}
-                    >
-                        <div className="db-compose-exit-panel__header">
-                            <div className="db-compose-exit-panel__title">{t('Unsaved Changes')}</div>
-                        </div>
-                        <div className="db-compose-exit-panel__body">
-                            {t('This message has unsaved changes. Do you want to save it to drafts or discard?')}
-                        </div>
-                        <div className="db-compose-exit-panel__actions">
-                            <button
-                                type="button"
-                                className="db-advanced-search-btn db-compose-exit-panel__btn db-compose-exit-panel__btn--send"
-                                onClick={() => handleComposeExitAction('send')}
-                                disabled={composeActionBusy}
-                            >
-                                {composeActionBusy ? t('Working...') : t('Send')}
-                            </button>
-                            <button
-                                type="button"
-                                className="db-advanced-search-btn db-compose-exit-panel__btn db-compose-exit-panel__btn--save"
-                                onClick={() => handleComposeExitAction('save')}
-                                disabled={composeActionBusy}
-                            >
-                                {composeActionBusy ? t('Working...') : t('Save to Drafts')}
-                            </button>
-                            <button
-                                type="button"
-                                className="db-advanced-search-btn db-advanced-search-btn--secondary db-compose-exit-panel__btn"
-                                onClick={() => handleComposeExitAction('discard')}
-                                disabled={composeActionBusy}
-                            >
-                                {t('Discard')}
-                            </button>
-                            <button
-                                type="button"
-                                className="db-advanced-search-btn db-advanced-search-btn--secondary db-compose-exit-panel__btn"
-                                onClick={() => handleComposeExitAction('cancel')}
-                                disabled={composeActionBusy}
-                            >
-                                {t('Continue Editing')}
-                            </button>
-                        </div>
-                    </div>
-                </div>
+                <ComposeExitDialog handleComposeExitAction={handleComposeExitAction} composeActionBusy={composeActionBusy} />
             )}
             {blockSenderModal && (
-                <div className="db-advanced-search-modal" onMouseDown={() => setBlockSenderModal(null)}>
-                    <div
-                        className="db-compose-exit-panel"
-                        onMouseDown={(event) => event.stopPropagation()}
-                        role="dialog"
-                        aria-modal="true"
-                        style={{ minWidth: '400px' }}
-                    >
-                        <div className="db-compose-exit-panel__header">
-                            <div className="db-compose-exit-panel__title">{t('Block Sender')}</div>
-                            <button type="button" className="db-advanced-search-panel__close" onClick={() => setBlockSenderModal(null)}>
-                                <img alt="" src="/img/icons/close.svg" className="svg-icon-inline" />
-                            </button>
-                        </div>
-                        <div className="db-compose-exit-panel__body" style={{ paddingBottom: '8px' }}>
-                            <p style={{ margin: '0 0 12px 0' }}>{t('What would you like to do with emails from this sender?')}</p>
-                            <label style={{ display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer', fontSize: '13px', color: 'var(--text-color)' }}>
-                                <input 
-                                    type="checkbox" 
-                                    checked={blockSenderApplyExisting}
-                                    onChange={e => setBlockSenderApplyExisting(e.target.checked)}
-                                />
-                                {t('Apply to all existing emails from this sender')}
-                            </label>
-                        </div>
-                        <div className="db-compose-exit-panel__actions" style={{ flexDirection: 'column', alignItems: 'stretch', gap: '8px', padding: '16px' }}>
-                            <button
-                                type="button"
-                                className="db-advanced-search-btn db-advanced-search-btn--secondary"
-                                onClick={() => handleBlockSenderAction(blockSenderModal, 'Spam')}
-                            >
-                                {t('Move to Spam')}
-                            </button>
-                            <button
-                                type="button"
-                                className="db-advanced-search-btn db-advanced-search-btn--secondary"
-                                onClick={() => handleBlockSenderAction(blockSenderModal, 'Trash')}
-                            >
-                                {t('Move to Trash')}
-                            </button>
-                            <button
-                                type="button"
-                                className="db-advanced-search-btn db-advanced-search-btn--secondary"
-                                onClick={() => handleBlockSenderAction(blockSenderModal, 'Delete')}
-                            >
-                                {t('Delete Completely')}
-                            </button>
-                            <button
-                                type="button"
-                                className="db-advanced-search-btn db-advanced-search-btn--secondary"
-                                onClick={() => handleBlockSenderAction(blockSenderModal, 'Archive')}
-                            >
-                                {t('Archive')}
-                            </button>
-                            <div style={{ display: 'flex', gap: '8px' }}>
-                                <select 
-                                    className="db-advanced-search-input" 
-                                    style={{ flex: 1 }}
-                                    value={blockSenderSelectedFolder}
-                                    onChange={e => setBlockSenderSelectedFolder(e.target.value)}
-                                >
-                                    <option value="" disabled>{t('Select Folder...')}</option>
-                                    {folders.map(f => (
-                                        <option key={f} value={f}>{folderDisplayName(t, f)}</option>
-                                    ))}
-                                </select>
-                                <button
-                                    type="button"
-                                    className="db-advanced-search-btn db-advanced-search-btn--secondary"
-                                    onClick={() => handleBlockSenderAction(blockSenderModal, 'Folder')}
-                                >
-                                    {t('Move')}
-                                </button>
-                            </div>
-                        </div>
-                    </div>
-                </div>
+                <BlockSenderDialog
+                    blockSenderModal={blockSenderModal}
+                    setBlockSenderModal={setBlockSenderModal}
+                    blockSenderApplyExisting={blockSenderApplyExisting}
+                    setBlockSenderApplyExisting={setBlockSenderApplyExisting}
+                    blockSenderSelectedFolder={blockSenderSelectedFolder}
+                    setBlockSenderSelectedFolder={setBlockSenderSelectedFolder}
+                    folders={folders}
+                    handleBlockSenderAction={handleBlockSenderAction}
+                />
             )}
         </React.Fragment>
         </ComposeEditorProvider>
