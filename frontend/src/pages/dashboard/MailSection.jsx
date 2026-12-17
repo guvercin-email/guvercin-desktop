@@ -17,6 +17,8 @@ import { buildHeaderFallback, buildHeadersFileName, fullMessageFromRawBytes, mai
 import { copyTextToClipboard, installIframeLinkInterceptor, sanitizeMailHtml } from '../../utils/externalLinks.js'
 import MailHeadersPanel from '../../components/MailHeadersPanel.jsx'
 import { subscribeEml } from '../../utils/emlInbox.js'
+import { adaptInlineEmailColors, buildDarkEmailStyleSheet, hasDarkEmailStyles } from '../../utils/darkMailTheme.js'
+import { getSystemPreferredThemeName } from '../../theme/themeManager.js'
 import { getMailSanitizeOptions } from '../../utils/mailRenderOptions.js'
 import { defaultMailboxSidebarPriority, indexInOrderIgnoreCase } from '../../utils/mailboxes'
 import { requestNewEvent, requestNewTask } from '../../utils/crossLinks.js'
@@ -49,6 +51,95 @@ import { foldQuotesInDocument } from '../../utils/quoteDetect.js'
 import QuoteFold from '../../components/reader/QuoteFold.jsx'
 import ComposeInline from '../../components/ComposeInline.jsx'
 
+// Own this iframe so the color toggle updates the live document, including
+// any remote images the user has already loaded and any expanded quotes.
+function ReadingHtmlMail({ html, title, accountId, onLinkClick, dark, foldQuotes = false }) {
+    const { t } = useTranslation()
+    const [showOriginal, setShowOriginal] = useState(false)
+    const frameCleanup = useRef(null)
+    const readerStyle = useRef(null)
+    const scheme = dark && !showOriginal ? 'dark' : 'light'
+    const srcDoc = useMemo(() => sanitizeMailHtml(html, {
+        ...getMailSanitizeOptions(accountId, t),
+        // Skip the sanitizer's blanket color rules while retaining its CSP,
+        // remote asset controls and neutralized links.
+        forPrint: true,
+    }), [accountId, html, t])
+
+    const applyColors = useCallback((frame) => {
+        const { iframe, style } = frame
+        const doc = style.ownerDocument
+        const dark = scheme === 'dark'
+        frame.restoreInlineColors?.()
+        frame.restoreInlineColors = dark && !hasDarkEmailStyles(doc) ? adaptInlineEmailColors(doc) : null
+        style.textContent = buildDarkEmailStyleSheet(doc, { dark })
+        resizeIframeToContent(iframe)
+    }, [scheme])
+
+    useLayoutEffect(() => {
+        const current = readerStyle.current
+        if (current) applyColors(current)
+    }, [applyColors])
+
+    useEffect(() => () => frameCleanup.current?.(), [])
+
+    const handleLoad = (event) => {
+        const iframe = event.currentTarget
+        const doc = iframe.contentDocument
+        if (!doc?.head || doc.URL !== 'about:srcdoc') return
+
+        frameCleanup.current?.()
+        const style = doc.createElement('style')
+        const policy = doc.head.querySelector('meta[http-equiv="Content-Security-Policy"]')
+        if (policy) policy.after(style)
+        else doc.head.prepend(style)
+        readerStyle.current = { iframe, style }
+        if (foldQuotes) {
+            foldQuotesInDocument(doc, {
+                showQuoteLabel: t('Show quoted text'),
+                hideQuoteLabel: t('Hide quoted text'),
+                showSignatureLabel: t('Show signature'),
+                hideSignatureLabel: t('Hide signature'),
+            })
+        }
+        applyColors(readerStyle.current)
+
+        const resize = () => resizeIframeToContent(iframe)
+        doc.addEventListener('toggle', resize, true)
+        doc.addEventListener('load', resize, true)
+        doc.addEventListener('error', resize, true)
+        const disposeLinks = installIframeLinkInterceptor(iframe, onLinkClick)
+        frameCleanup.current = () => {
+            doc.removeEventListener('toggle', resize, true)
+            doc.removeEventListener('load', resize, true)
+            doc.removeEventListener('error', resize, true)
+            disposeLinks()
+        }
+    }
+
+    return (
+        <div className="db-mail-body-html">
+            {dark && (
+                <button
+                    type="button"
+                    className="db-advanced-search-btn db-advanced-search-btn--secondary"
+                    onClick={() => setShowOriginal((original) => !original)}
+                >
+                    {showOriginal ? t('Adapt to dark mode') : t('View in light mode')}
+                </button>
+            )}
+            <iframe
+                title={title}
+                sandbox="allow-same-origin"
+                referrerPolicy="no-referrer"
+                srcDoc={srcDoc}
+                style={{ colorScheme: scheme }}
+                onLoad={handleLoad}
+            />
+        </div>
+    )
+}
+
 export function MailSection({
     quickReplyRequested, setQuickReplyRequested,
     injectedMainBar,
@@ -72,7 +163,7 @@ export function MailSection({
 	    folders, labels, mailboxRoles = {}, noselectMailboxes = [], selectedFolder, setSelectedFolder, mails, setMails,
     selectedMail, setSelectedMail, mailContent, setMailContent, loadingMails, loadingContent, setLoadingContent,
 	    connecting, loadMailsFromCache, syncMailsFromRemote, prefetchInlineAssets, isSyncing, setIsSyncing,
-	    openMail, detachMailToWindow, detachMailToWindowFromList, iframeRef, getShortTime,
+	    openMail, detachMailToWindow, detachMailToWindowFromList, getShortTime,
     currentPage, setCurrentPage, maxPage: _maxPage, perPage, setPerPage,
     isMailFullscreen, toggleMailFullscreen,
     deleteMailsOptimistic, moveMailsOptimistic, setMailsSeenState, setMailStar, queueAction, createMailbox,
@@ -94,6 +185,19 @@ export function MailSection({
 }) {
     const { t } = useTranslation()
     const readingSettings = useMailReadingSettings()
+    const [darkReader, setDarkReader] = useState(false)
+    useLayoutEffect(() => {
+        const root = document.documentElement
+        const update = () => {
+            const theme = root.dataset.theme
+            setDarkReader(theme === 'dark' || (theme !== 'light' && getSystemPreferredThemeName() === 'dark'))
+        }
+        update()
+        const observer = new MutationObserver(update)
+        observer.observe(root, { attributes: true, attributeFilter: ['data-theme'] })
+        return () => observer.disconnect()
+    }, [])
+
     const hasFolderAccess = folders.length > 0
     const hasMailSource = canUseRemoteMail || hasFolderAccess
     const safeToolbarStyle = normalizeToolbarStyle(toolbarStyle)
@@ -1917,7 +2021,6 @@ export function MailSection({
         setListWidth((prev) => (prev < needed ? needed : prev))
     }, [])
 
-    const tabIframeRefs = useRef({})
     const pendingTabLoadsRef = useRef(new Set())
 
     const loadMailTabContent = async (tabId, mail, mailbox) => {
@@ -2102,29 +2205,6 @@ export function MailSection({
         setTabContents(prev => { const n = { ...prev }; delete n[tabId]; return n })
         if (activeTabId === tabId) setActiveTabId(null)
     }
-
-    useEffect(() => {
-        if (!activeTabId) return
-        const ref = tabIframeRefs.current[activeTabId]
-        const content = tabContents[activeTabId]
-        if (ref && content?.html_body) {
-            const doc = ref.contentDocument
-            doc.open()
-            doc.write(sanitizeMailHtml(content.html_body, getMailSanitizeOptions(accountId, t)))
-            doc.close()
-            resizeIframeToContent(ref)
-            window.setTimeout(() => resizeIframeToContent(ref), 50)
-            window.setTimeout(() => resizeIframeToContent(ref), 250)
-            const images = Array.from(doc?.images || [])
-            images.forEach((img) => {
-                if (!img) return
-                if (img.complete && img.naturalWidth > 0) return
-                img.addEventListener('load', () => resizeIframeToContent(ref), { once: true })
-                img.addEventListener('error', () => resizeIframeToContent(ref), { once: true })
-            })
-            return installIframeLinkInterceptor(ref, onExternalLink)
-        }
-    }, [activeTabId, tabContents, accountId, onExternalLink, t])
 
     useEffect(() => {
         const handleClickOutside = (e) => {
@@ -3133,33 +3213,6 @@ export function MailSection({
         await composeReplyDraft(actionableMails, 'reply')
     }
 
-
-    // Fold quoted history/signatures in the reading-pane HTML iframe. The
-    // dashboard writes the sanitized body after this effect runs, and may
-    // rewrite it on later renders, so retry a few times; folding is idempotent
-    // and only rearranges nodes already in the document. Print/export use the
-    // stored message, not this DOM, so they keep the full text.
-    const readingHtmlBody = mailContent?.html_body || ''
-    useEffect(() => {
-        if (!readingHtmlBody) return undefined
-        const labels = {
-            showQuoteLabel: t('Show quoted text'),
-            hideQuoteLabel: t('Hide quoted text'),
-            showSignatureLabel: t('Show signature'),
-            hideSignatureLabel: t('Hide signature'),
-        }
-        const run = () => {
-            const iframe = iframeRef?.current
-            const doc = iframe?.contentDocument
-            if (!doc?.body) return
-            const folded = foldQuotesInDocument(doc, labels)
-            if (!folded.quote && folded.signatures === 0) return
-            doc.addEventListener('toggle', () => resizeIframeToContent(iframe), true)
-            resizeIframeToContent(iframe)
-        }
-        const timers = [0, 120, 400, 1200].map((delay) => window.setTimeout(run, delay))
-        return () => timers.forEach((id) => window.clearTimeout(id))
-    }, [iframeRef, readingHtmlBody, t])
 
     // Reading-pane quick reply: the typed text goes where the full composer's
     // cursor would be (honouring quote position and signature settings).
@@ -4254,13 +4307,14 @@ export function MailSection({
                                     </div>
                                 </div>
                             ) : activeTabContent.html_body ? (
-                                <div className="db-mail-body-html">
-                                    <iframe
-                                        ref={el => { tabIframeRefs.current[activeTabId] = el }}
-                                        title={`tab-${activeTabId}`}
-                                        sandbox="allow-same-origin"
-                                    />
-                                </div>
+                                <ReadingHtmlMail
+                                    key={JSON.stringify([accountId, activeTabId])}
+                                    title={`tab-${activeTabId}`}
+                                    html={activeTabContent.html_body}
+                                    onLinkClick={onExternalLink}
+                                    accountId={accountId}
+                                    dark={darkReader}
+                                />
                             ) : (
                                 <div className="db-mail-body">{activeTabContent.plain_body || t('(No content)')}</div>
                             )}
@@ -5482,7 +5536,7 @@ export function MailSection({
                                                     const dateLabel = formatMailDateLong(content?.date || m?.date || '')
                                                     const previewTo = (m?.recipient_to || '').trim()
                                                     return (
-                                                        <div key={`thread-mail-${selectedThread.id}-${id}`} className={`db-thread-reader-mail ${isOpen ? 'open' : 'collapsed'}`}>
+                                                        <div key={JSON.stringify([accountId, selectedThread.id, id])} className={`db-thread-reader-mail ${isOpen ? 'open' : 'collapsed'}`}>
                                                             <button
                                                                 type="button"
                                                                 className="db-thread-reader-header"
@@ -5522,9 +5576,7 @@ export function MailSection({
                                                                             </div>
                                                                         </div>
                                                                     ) : content.html_body ? (
-                                                                        <div className="db-mail-body-html">
-                                                                            <ResizableHtmlIframe title={`mail-content-${id}`} html={content.html_body} onLinkClick={onExternalLink} accountId={accountId} />
-                                                                        </div>
+                                                                        <ReadingHtmlMail title={`mail-content-${id}`} html={content.html_body} onLinkClick={onExternalLink} accountId={accountId} dark={darkReader} />
                                                                     ) : (
                                                                         <QuoteFold text={content.plain_body} />
                                                                     )}
@@ -5552,7 +5604,7 @@ export function MailSection({
                                                         </div>
                                                     </div>
                                                 ) : mailContent.html_body ? (
-                                                    <div className="db-mail-body-html"><iframe ref={iframeRef} title="mail-content" sandbox="allow-same-origin" /></div>
+                                                    <ReadingHtmlMail key={JSON.stringify([accountId, selectedMessageKey])} title="mail-content" html={mailContent.html_body} onLinkClick={onExternalLink} accountId={accountId} dark={darkReader} foldQuotes />
                                                 ) : (
                                                     <QuoteFold text={mailContent.plain_body} />
                                                 )}

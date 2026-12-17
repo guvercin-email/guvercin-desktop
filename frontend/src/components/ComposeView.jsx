@@ -20,6 +20,7 @@ import './ComposeView.css'
 // The rich editor pulls in ProseMirror; loading it on first compose keeps it
 // off the startup path.
 const ComposeEditor = lazy(() => import('./ComposeEditor.jsx'))
+// Load Monaco only when the source view renders.
 const ComposeSourceEditor = lazy(() => import('./ComposeSourceEditor.jsx'))
 
 // The queue accepts 32 MiB JSON. Base64 expands attachments by roughly 4/3.
@@ -690,9 +691,12 @@ export default function ComposeView({ draft, onDraftChange, onSend, onDiscard, a
 
     // The normal writing surface ("rich") is a WYSIWYG editor that sends HTML,
     // Gmail/Outlook-style. The "html" view is the raw HTML source editor.
-    const bodyView = (draft?.format === 'html' && (draft?.htmlMode === 'edit' || draft?.htmlMode === 'preview'))
-        ? 'html'
-        : 'rich'
+    // Normalized legacy HTML drafts can have 'edit' as their default mode.
+    // Require a choice in this composer before mounting the source editor.
+    const [sourceRequested, setSourceRequested] = useState(false)
+    const isSourceView = sourceRequested && draft?.htmlMode === 'edit'
+    const isPreviewView = draft?.htmlMode === 'preview'
+    const bodyView = draft?.format === 'html' && (isSourceView || isPreviewView) ? 'html' : 'rich'
 
     const richInitialContent = useMemo(() => {
         const html = `${draft?.htmlBody || ''}`
@@ -716,6 +720,7 @@ export default function ComposeView({ draft, onDraftChange, onSend, onDiscard, a
     }, [activeIdentity, patchDraft])
 
     const handleBodyViewChange = useCallback((nextView) => {
+        setSourceRequested(nextView === 'html')
         if (nextView === 'html') {
             const seeded = ensureHtmlDraftSeed(draft)
             onDraftChange?.({
@@ -872,7 +877,10 @@ export default function ComposeView({ draft, onDraftChange, onSend, onDiscard, a
                     {bodyView === 'html' && (
                         <SegmentSwitch
                             value={draft?.htmlMode || 'edit'}
-                            onChange={(value) => patchDraft({ htmlMode: value })}
+                            onChange={(value) => {
+                                setSourceRequested(value === 'edit')
+                                patchDraft({ htmlMode: value })
+                            }}
                             options={[
                                 { value: 'edit', label: t('Edit') },
                                 { value: 'preview', label: t('Preview') },
@@ -889,7 +897,7 @@ export default function ComposeView({ draft, onDraftChange, onSend, onDiscard, a
                         <ComposeIcon name="attachment" />
                         {t('Add attachment')}
                     </button>
-                    {bodyView === 'html' && draft?.htmlMode === 'edit' && (
+                    {bodyView === 'html' && isSourceView && (
                         <button
                             type="button"
                             className="cv-toolbar-btn"
@@ -1084,7 +1092,7 @@ export default function ComposeView({ draft, onDraftChange, onSend, onDiscard, a
                             toolbarVisible={false}
                         />
                     </Suspense>
-                ) : draft?.htmlMode === 'preview' ? (
+                ) : isPreviewView ? (
                     <iframe
                         title={t('Message preview')}
                         className="cv-preview-frame"
@@ -1102,7 +1110,7 @@ export default function ComposeView({ draft, onDraftChange, onSend, onDiscard, a
                         srcDoc={previewDocument}
                     />
                 ) : (
-                    <Suspense fallback={<div role="status">{t('Loading...')}</div>}>
+                    <Suspense fallback={<div className="cv-editor-loading" role="status">{t('Loading...')}</div>}>
                         <ComposeSourceEditor
                             height="100%"
                             defaultLanguage="html"
