@@ -1021,13 +1021,130 @@ fn percent_decode(input: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
+/// Event emitted when the embedded backend fails to start or exits unexpectedly.
+const EVENT_BACKEND_EXITED: &str = "backend://exited";
+
+impl BackendPort {
+    fn set_ready(&self, port: u16, token: String) {
+        *self.0.lock().unwrap() = BackendConnection::Ready(port, token);
+    }
+
+    fn set_failed(&self, reason: String) {
+        *self.0.lock().unwrap() = BackendConnection::Failed(reason);
+    }
+
+    fn connection_result(&self) -> Result<Option<(u16, String)>, String> {
+        match &*self.0.lock().unwrap() {
+            BackendConnection::Starting => Ok(None),
+            BackendConnection::Ready(port, token) => Ok(Some((*port, token.clone()))),
+            BackendConnection::Failed(error) => Err(error.clone()),
+        }
+    }
+}
+
+async fn track_backend_liveness<F>(
+    state: &BackendPort,
+    port: u16,
+    token: String,
+    rx: &mut tokio::sync::watch::Receiver<rust_backend::BackendLiveness>,
+    on_exit: F,
+) -> String
+where
+    F: FnOnce(&str),
+{
+    if !matches!(*rx.borrow(), rust_backend::BackendLiveness::Exited { .. }) {
+        state.set_ready(port, token);
+    }
+    let reason = rust_backend::wait_for_backend_exit(rx).await;
+    state.set_failed(reason.clone());
+    on_exit(&reason);
+    reason
+}
+
+#[cfg(test)]
+mod backend_liveness_tests {
+    use super::*;
+    use std::sync::Arc;
+
+    #[tokio::test]
+    async fn backend_port_transitions_from_ready_to_failed_and_clears_stale_connection() {
+        let state = Arc::new(BackendPort::default());
+        assert_eq!(state.connection_result(), Ok(None));
+
+        let (tx, mut rx) =
+            tokio::sync::watch::channel(rust_backend::BackendLiveness::Running { port: 45123 });
+
+        let state_for_task = Arc::clone(&state);
+        let emitted = Arc::new(Mutex::new(None::<String>));
+        let emitted_for_task = Arc::clone(&emitted);
+
+        let monitor = tokio::spawn(async move {
+            track_backend_liveness(
+                &state_for_task,
+                45123,
+                "ephemeral-token".to_string(),
+                &mut rx,
+                |reason| {
+                    *emitted_for_task.lock().unwrap() = Some(reason.to_string());
+                },
+            )
+            .await
+        });
+
+        // Wait briefly for the monitor to mark Ready.
+        tokio::task::yield_now().await;
+        assert_eq!(
+            state.connection_result(),
+            Ok(Some((45123, "ephemeral-token".to_string())))
+        );
+
+        let _ = tx.send(rust_backend::BackendLiveness::Exited {
+            reason: "Axum server task panicked: boom".to_string(),
+        });
+
+        let exit_reason = monitor.await.unwrap();
+        assert_eq!(exit_reason, "Axum server task panicked: boom");
+        assert_eq!(
+            state.connection_result(),
+            Err("Axum server task panicked: boom".to_string())
+        );
+        assert_eq!(
+            emitted.lock().unwrap().as_deref(),
+            Some("Axum server task panicked: boom")
+        );
+    }
+
+    #[tokio::test]
+    async fn backend_port_skips_ready_when_backend_already_exited() {
+        let state = BackendPort::default();
+        let (_tx, mut rx) = tokio::sync::watch::channel(rust_backend::BackendLiveness::Exited {
+            reason: "early server crash".to_string(),
+        });
+        let mut notified = None;
+
+        let reason = track_backend_liveness(
+            &state,
+            45124,
+            "stale-token".to_string(),
+            &mut rx,
+            |err| {
+                notified = Some(err.to_string());
+            },
+        )
+        .await;
+
+        assert_eq!(reason, "early server crash");
+        assert_eq!(
+            state.connection_result(),
+            Err("early server crash".to_string())
+        );
+        assert_eq!(notified.as_deref(), Some("early server crash"));
+    }
+}
+
 #[tauri::command]
 fn get_backend_connection(state: State<'_, BackendPort>) -> Result<Option<(u16, String)>, String> {
-    match &*state.0.lock().unwrap() {
-        BackendConnection::Starting => Ok(None),
-        BackendConnection::Ready(port, token) => Ok(Some((*port, token.clone()))),
-        BackendConnection::Failed(error) => Err(error.clone()),
-    }
+    state.connection_result()
 }
 
 #[tauri::command]
@@ -1653,8 +1770,10 @@ pub fn run() {
           Ok(runtime) => runtime,
           Err(error) => {
             log::error!("Could not initialize the backend runtime: {error}");
+            let reason = error.to_string();
             let state = _app_handle.state::<BackendPort>();
-            *state.0.lock().unwrap() = BackendConnection::Failed(error.to_string());
+            state.set_failed(reason.clone());
+            let _ = _app_handle.emit(EVENT_BACKEND_EXITED, &reason);
             return;
           }
         };
@@ -1663,11 +1782,15 @@ pub fn run() {
             let token = rust_backend::new_api_token();
             match rust_backend::run(db_dir.clone(), token.clone(), 0).await {
               Ok(port) => {
-                // Store the port so the frontend can retrieve it.
+                // Observe backend server/worker liveness so BackendConnection leaves Ready
+                // and notifies the frontend if the spawned tasks exit or panic.
+                let mut liveness_rx = rust_backend::subscribe_backend_liveness();
                 let state = _app_handle.state::<BackendPort>();
-                *state.0.lock().unwrap() = BackendConnection::Ready(port, token);
-                // Keep the runtime alive so the spawned axum server keeps running.
-                std::future::pending::<()>().await;
+                track_backend_liveness(&state, port, token, &mut liveness_rx, |reason| {
+                  log::error!("Backend task exited: {reason}");
+                  let _ = _app_handle.emit(EVENT_BACKEND_EXITED, reason);
+                })
+                .await;
                 break;
               }
               Err(rust_backend::error::AppError::KeyringDenied(_)) => {
@@ -1690,8 +1813,10 @@ pub fn run() {
               }
               Err(e) => {
                 log::error!("Backend error: {}", e);
+                let reason = e.to_string();
                 let state = _app_handle.state::<BackendPort>();
-                *state.0.lock().unwrap() = BackendConnection::Failed(e.to_string());
+                state.set_failed(reason.clone());
+                let _ = _app_handle.emit(EVENT_BACKEND_EXITED, &reason);
                 break;
               }
             }

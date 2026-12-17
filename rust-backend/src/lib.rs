@@ -592,15 +592,198 @@ pub async fn run(
     tracing::info!("Starting Axum server on {}", bound_port);
 
     let port = bound_port.port();
-    tokio::spawn(offline_routes::run_mail_workers(mail_state));
-
-    tokio::spawn(async move {
-        if let Err(e) = axum::serve(listener, app).await {
-            tracing::error!("Axum server error: {e}");
-        }
-    });
+    let liveness_tx = liveness_channel().clone();
+    let _monitor_handle = spawn_monitored_tasks(
+        liveness_tx,
+        port,
+        async move { axum::serve(listener, app).await },
+        offline_routes::run_mail_workers(mail_state),
+    );
 
     Ok(port)
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum BackendLiveness {
+    Starting,
+    Running { port: u16 },
+    Exited { reason: String },
+}
+
+fn liveness_channel() -> &'static Arc<tokio::sync::watch::Sender<BackendLiveness>> {
+    static CHANNEL: std::sync::OnceLock<Arc<tokio::sync::watch::Sender<BackendLiveness>>> =
+        std::sync::OnceLock::new();
+    CHANNEL.get_or_init(|| {
+        let (tx, _rx) = tokio::sync::watch::channel(BackendLiveness::Starting);
+        Arc::new(tx)
+    })
+}
+
+/// Subscribe to backend server/worker liveness transitions.
+pub fn subscribe_backend_liveness() -> tokio::sync::watch::Receiver<BackendLiveness> {
+    liveness_channel().subscribe()
+}
+
+/// Snapshot the current backend liveness state.
+pub fn backend_liveness() -> BackendLiveness {
+    liveness_channel().borrow().clone()
+}
+
+/// Returns `true` when the backend server and worker tasks are currently running.
+pub fn is_backend_alive() -> bool {
+    matches!(backend_liveness(), BackendLiveness::Running { .. })
+}
+
+/// Wait until the observed backend transitions to `BackendLiveness::Exited` and return the reason.
+pub async fn wait_for_backend_exit(
+    rx: &mut tokio::sync::watch::Receiver<BackendLiveness>,
+) -> String {
+    loop {
+        if let BackendLiveness::Exited { reason } = rx.borrow_and_update().clone() {
+            return reason;
+        }
+        if rx.changed().await.is_err() {
+            return "Backend liveness channel closed".to_string();
+        }
+    }
+}
+
+fn spawn_monitored_tasks<S, W>(
+    tx: Arc<tokio::sync::watch::Sender<BackendLiveness>>,
+    port: u16,
+    server_fut: S,
+    worker_fut: W,
+) -> tokio::task::JoinHandle<()>
+where
+    S: std::future::Future<Output = std::io::Result<()>> + Send + 'static,
+    W: std::future::Future<Output = ()> + Send + 'static,
+{
+    let _ = tx.send(BackendLiveness::Running { port });
+    let mut worker_handle = tokio::spawn(worker_fut);
+    let mut server_handle = tokio::spawn(server_fut);
+
+    tokio::spawn(async move {
+        let reason = tokio::select! {
+            server_res = &mut server_handle => {
+                worker_handle.abort();
+                match server_res {
+                    Ok(Ok(())) => {
+                        let detail = "Axum server exited unexpectedly".to_string();
+                        tracing::error!("{detail}");
+                        detail
+                    }
+                    Ok(Err(e)) => {
+                        let detail = format!("Axum server error: {e}");
+                        tracing::error!("{detail}");
+                        detail
+                    }
+                    Err(join_err) => {
+                        let detail = if join_err.is_panic() {
+                            format!("Axum server task panicked: {join_err}")
+                        } else {
+                            format!("Axum server task cancelled: {join_err}")
+                        };
+                        tracing::error!("{detail}");
+                        detail
+                    }
+                }
+            }
+            worker_res = &mut worker_handle => {
+                server_handle.abort();
+                match worker_res {
+                    Ok(()) => {
+                        let detail = "Mail worker task exited unexpectedly".to_string();
+                        tracing::error!("{detail}");
+                        detail
+                    }
+                    Err(join_err) => {
+                        let detail = if join_err.is_panic() {
+                            format!("Mail worker task panicked: {join_err}")
+                        } else {
+                            format!("Mail worker task cancelled: {join_err}")
+                        };
+                        tracing::error!("{detail}");
+                        detail
+                    }
+                }
+            }
+        };
+        let _ = tx.send(BackendLiveness::Exited { reason });
+    })
+}
+
+#[cfg(test)]
+mod backend_liveness_tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn liveness_reports_running_and_transitions_on_server_exit() {
+        let (tx, mut rx) = tokio::sync::watch::channel(BackendLiveness::Starting);
+        let (shutdown_tx, shutdown_rx) = tokio::sync::oneshot::channel::<std::io::Result<()>>();
+
+        let monitor = spawn_monitored_tasks(
+            Arc::new(tx),
+            43210,
+            async move { shutdown_rx.await.unwrap_or(Ok(())) },
+            std::future::pending::<()>(),
+        );
+
+        assert_eq!(*rx.borrow(), BackendLiveness::Running { port: 43210 });
+
+        let _ = shutdown_tx.send(Err(std::io::Error::other("listener closed")));
+        let reason = wait_for_backend_exit(&mut rx).await;
+        monitor.await.unwrap();
+
+        assert!(
+            reason.contains("listener closed"),
+            "unexpected reason: {reason}"
+        );
+        assert_eq!(*rx.borrow(), BackendLiveness::Exited { reason });
+    }
+
+    #[tokio::test]
+    async fn liveness_transitions_to_exited_when_server_panics() {
+        let (tx, mut rx) = tokio::sync::watch::channel(BackendLiveness::Starting);
+
+        let monitor = spawn_monitored_tasks(
+            Arc::new(tx),
+            43211,
+            async move {
+                tokio::task::yield_now().await;
+                panic!("simulated axum panic");
+            },
+            std::future::pending::<()>(),
+        );
+
+        let reason = wait_for_backend_exit(&mut rx).await;
+        monitor.await.unwrap();
+
+        assert!(reason.contains("panicked"), "unexpected reason: {reason}");
+        assert_eq!(*rx.borrow(), BackendLiveness::Exited { reason });
+    }
+
+    #[tokio::test]
+    async fn liveness_transitions_to_exited_when_worker_terminates() {
+        let (tx, mut rx) = tokio::sync::watch::channel(BackendLiveness::Starting);
+
+        let monitor = spawn_monitored_tasks(
+            Arc::new(tx),
+            43212,
+            std::future::pending::<std::io::Result<()>>(),
+            async move {
+                tokio::task::yield_now().await;
+            },
+        );
+
+        let reason = wait_for_backend_exit(&mut rx).await;
+        monitor.await.unwrap();
+
+        assert!(
+            reason.contains("Mail worker task exited unexpectedly"),
+            "unexpected reason: {reason}"
+        );
+        assert_eq!(*rx.borrow(), BackendLiveness::Exited { reason });
+    }
 }
 
 #[cfg(test)]
