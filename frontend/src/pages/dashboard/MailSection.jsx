@@ -41,6 +41,9 @@ import { classifyMail } from '../../utils/smartInbox.js'
 import { mailToEvent, mailToTask } from '../../utils/mailToItem.js'
 import { normalizeSenderAddress, setSenderDecision } from '../../utils/senderScreener.js'
 import { fetchContacts } from '../../utils/contactsApi.js'
+import { foldQuotesInDocument } from '../../utils/quoteDetect.js'
+import QuoteFold from '../../components/reader/QuoteFold.jsx'
+import ComposeInline from '../../components/ComposeInline.jsx'
 
 export function MailSection({
     quickReplyRequested, setQuickReplyRequested,
@@ -2909,7 +2912,16 @@ export function MailSection({
             return
         }
 
-        const mail = replyMails[0]
+        const reply = await buildSingleReplyDraft(replyMails[0], replyMode)
+        composeDraft({
+            ...reply.draft,
+            plainBody: buildReplyPlainBody(reply.quote, reply.prefs),
+        }, 'reply')
+    }
+
+    // Recipients, subject and threading headers for replying to one message.
+    // Shared by the full composer and the reading pane's quick reply.
+    const buildSingleReplyDraft = async (mail, replyMode = 'reply') => {
         const content = await loadMailContentForDraft(mail)
         const seed = await fetchReplySeed(mail)
 
@@ -2937,12 +2949,11 @@ export function MailSection({
         const baseCc = replyMode === 'reply_all' ? replyAllCc : []
         const ccList = dedupeEmails([...baseCc, ...autoCcRecipients(prefs, selfEmail)])
 
-        composeDraft({
+        const draft = {
             to: replyMode === 'reply_all' ? replyAllTo.join(', ') : replyTo,
             cc: ccList.join(', '),
             showCc: ccList.length > 0,
             subject: prefixSubject('Re:', content?.subject || mail.subject),
-            plainBody: buildReplyPlainBody(buildQuotedMailBlock(mail, content), prefs),
             format: 'plain',
             htmlBody: '',
             extraHeaders: headers,
@@ -2953,7 +2964,8 @@ export function MailSection({
                 messageId: (seed?.message_id || '').trim(),
                 references: (seed?.references || '').trim(),
             },
-        }, 'reply')
+        }
+        return { draft, quote: buildQuotedMailBlock(mail, content), prefs }
     }
 
     const composeForwardDraft = async (mailList) => {
@@ -2993,6 +3005,72 @@ export function MailSection({
         await composeReplyDraft(actionableMails, 'reply')
     }
 
+
+    // Fold quoted history/signatures in the reading-pane HTML iframe. The
+    // dashboard writes the sanitized body after this effect runs, and may
+    // rewrite it on later renders, so retry a few times; folding is idempotent
+    // and only rearranges nodes already in the document. Print/export use the
+    // stored message, not this DOM, so they keep the full text.
+    const readingHtmlBody = mailContent?.html_body || ''
+    useEffect(() => {
+        if (!readingHtmlBody) return undefined
+        const labels = {
+            showQuoteLabel: t('Show quoted text'),
+            hideQuoteLabel: t('Hide quoted text'),
+            showSignatureLabel: t('Show signature'),
+            hideSignatureLabel: t('Hide signature'),
+        }
+        const run = () => {
+            const iframe = iframeRef?.current
+            const doc = iframe?.contentDocument
+            if (!doc?.body) return
+            const folded = foldQuotesInDocument(doc, labels)
+            if (!folded.quote && folded.signatures === 0) return
+            doc.addEventListener('toggle', () => resizeIframeToContent(iframe), true)
+            resizeIframeToContent(iframe)
+        }
+        const timers = [0, 120, 400, 1200].map((delay) => window.setTimeout(run, delay))
+        return () => timers.forEach((id) => window.clearTimeout(id))
+    }, [iframeRef, readingHtmlBody, t])
+
+    // Reading-pane quick reply: the typed text goes where the full composer's
+    // cursor would be (honouring quote position and signature settings).
+    const buildQuickReplyDraft = async (mail, { mode, text }) => {
+        const reply = await buildSingleReplyDraft(mail, mode === 'reply_all' ? 'reply_all' : 'reply')
+        const typed = `${text || ''}`.replace(/\s+$/, '')
+        const plainBody = reply.prefs.replyQuotePosition === 'bottom'
+            ? buildReplyPlainBody(`${reply.quote}\n\n${typed}`, reply.prefs)
+            : `${typed}${buildReplyPlainBody(reply.quote, reply.prefs)}`
+        return normalizeComposeDraft({ ...reply.draft, plainBody, source: 'reply' })
+    }
+
+    const handleQuickReplySend = async (mail, request) => {
+        if (!mail) return false
+        const draft = await buildQuickReplyDraft(mail, request)
+        // Same path as the full composer: undo-send window, threading headers,
+        // mark-answered. On failure or undo the reply reopens in the composer.
+        return enqueueDelayedSend({
+            draft,
+            target: { type: 'inline', id: createComposeSessionId(), source: 'reply' },
+        })
+    }
+
+    const handleQuickReplyPopOut = async (mail, request) => {
+        if (!mail) return
+        const draft = await buildQuickReplyDraft(mail, request)
+        composeDraft(draft, 'reply')
+    }
+
+    const quickReplyRecipients = (mail, content) => {
+        const self = `${accountEmail || ''}`.trim().toLowerCase()
+        const sender = content?.from_address || mail?.address || ''
+        const all = dedupeEmails([
+            sender,
+            ...parseComposeRecipients(mail?.recipient_to || ''),
+            ...parseComposeRecipients(content?.cc || ''),
+        ]).filter((addr) => addr.toLowerCase() !== self)
+        return { reply: sender, replyAll: all.join(', '), canReplyAll: all.length > 1 }
+    }
 
     const quickReplyRef = useRef(null)
     quickReplyRef.current = () => {
@@ -5253,7 +5331,7 @@ export function MailSection({
                                                                             <ResizableHtmlIframe title={`mail-content-${id}`} html={content.html_body} onLinkClick={onExternalLink} accountId={accountId} />
                                                                         </div>
                                                                     ) : (
-                                                                        <div className="db-mail-body">{content.plain_body || t('(No content)')}</div>
+                                                                        <QuoteFold text={content.plain_body} />
                                                                     )}
                                                                 </div>
                                                             )}
@@ -5281,7 +5359,7 @@ export function MailSection({
                                                 ) : mailContent.html_body ? (
                                                     <div className="db-mail-body-html"><iframe ref={iframeRef} title="mail-content" sandbox="allow-same-origin" /></div>
                                                 ) : (
-                                                    <div className="db-mail-body">{mailContent.plain_body || t('(No content)')}</div>
+                                                    <QuoteFold text={mailContent.plain_body} />
                                                 )}
                                                 {mailContent?.attachments?.length > 0 && (
                                                     <div className="db-attachments">
@@ -5329,6 +5407,19 @@ export function MailSection({
                                                 )}
                                             </>
                                         )}
+                                        {!!mailContent && !!selectedMail && (() => {
+                                            const quickRecipients = quickReplyRecipients(selectedMail, mailContent)
+                                            return (
+                                                <ComposeInline
+                                                    key={`quick-reply-${mailKey(selectedMail, selectedFolder)}`}
+                                                    replyRecipients={quickRecipients.reply}
+                                                    replyAllRecipients={quickRecipients.replyAll}
+                                                    canReplyAll={quickRecipients.canReplyAll}
+                                                    onSend={(request) => handleQuickReplySend(selectedMail, request)}
+                                                    onPopOut={(request) => { void handleQuickReplyPopOut(selectedMail, request) }}
+                                                />
+                                            )
+                                        })()}
                                     </div>
                                 )}
                             </div>
