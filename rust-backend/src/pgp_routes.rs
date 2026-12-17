@@ -1,0 +1,791 @@
+//! OpenPGP public keys of correspondents, stored per account, plus
+//! encryption and signature checks through an installed GnuPG.
+
+use std::sync::Arc;
+
+use axum::{
+    extract::{DefaultBodyLimit, Json, Path, State},
+    http::StatusCode,
+    response::{IntoResponse, Response},
+    routing::{delete, get, post},
+    Router,
+};
+use chrono::{DateTime, SecondsFormat, Utc};
+use serde::{Deserialize, Serialize};
+use serde_json::json;
+use sqlx::SqlitePool;
+
+use crate::{
+    db::{self, AppState},
+    error::AppError,
+    pgp::{self, Gpg, GpgError, PgpError, PublicKey, UserId, Verification},
+};
+
+const MAX_PLAINTEXT_BYTES: usize = 8 * 1024 * 1024;
+const MAX_RECIPIENTS: usize = 100;
+const BODY_LIMIT: usize = MAX_PLAINTEXT_BYTES * 2;
+
+pub(crate) fn routes() -> Router<Arc<AppState>> {
+    Router::new()
+        .route("/api/pgp/{account_id}/status", get(status))
+        .route("/api/pgp/{account_id}/keys", get(list_keys))
+        .route("/api/pgp/{account_id}/keys/import", post(import_keys))
+        .route(
+            "/api/pgp/{account_id}/keys/{fingerprint}",
+            delete(delete_key),
+        )
+        .route("/api/pgp/{account_id}/encrypt", post(encrypt))
+        .route("/api/pgp/{account_id}/verify", post(verify))
+        .layer(DefaultBodyLimit::max(BODY_LIMIT))
+}
+
+/* ─── Errors ─────────────────────────────────────────────────────── */
+
+#[derive(Debug)]
+pub enum PgpRouteError {
+    App(AppError),
+    Key(PgpError),
+    GpgUnavailable,
+    MissingKeys(Vec<String>),
+    Gpg(GpgError),
+}
+
+impl From<AppError> for PgpRouteError {
+    fn from(error: AppError) -> Self {
+        Self::App(error)
+    }
+}
+
+impl From<sqlx::Error> for PgpRouteError {
+    fn from(error: sqlx::Error) -> Self {
+        Self::App(error.into())
+    }
+}
+
+impl From<GpgError> for PgpRouteError {
+    fn from(error: GpgError) -> Self {
+        Self::Gpg(error)
+    }
+}
+
+fn bad_request(message: &str) -> PgpRouteError {
+    PgpRouteError::App(AppError::BadRequest(message.into()))
+}
+
+impl IntoResponse for PgpRouteError {
+    fn into_response(self) -> Response {
+        let (status, body) = match self {
+            Self::App(error) => return error.into_response(),
+            Self::Key(error) => (
+                StatusCode::BAD_REQUEST,
+                json!({
+                    "status": "error",
+                    "code": match error {
+                        PgpError::PrivateKey => "private_key",
+                        PgpError::Checksum => "checksum",
+                        _ => "invalid_key",
+                    },
+                    "message": error.to_string(),
+                }),
+            ),
+            Self::GpgUnavailable => (
+                StatusCode::SERVICE_UNAVAILABLE,
+                json!({
+                    "status": "gpg_unavailable",
+                    "message": "GnuPG is not installed. Install GnuPG to encrypt and verify OpenPGP messages.",
+                }),
+            ),
+            Self::MissingKeys(missing) => (
+                StatusCode::BAD_REQUEST,
+                json!({
+                    "status": "error",
+                    "code": "missing_keys",
+                    "message": format!("No public key is stored for: {}", missing.join(", ")),
+                    "missing": missing,
+                }),
+            ),
+            Self::Gpg(error) => (
+                StatusCode::UNPROCESSABLE_ENTITY,
+                json!({ "status": "error", "code": "gpg_failed", "message": error.to_string() }),
+            ),
+        };
+        (status, Json(body)).into_response()
+    }
+}
+
+/* ─── Storage ────────────────────────────────────────────────────── */
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, sqlx::FromRow)]
+pub struct StoredKey {
+    id: i64,
+    email: Option<String>,
+    display_name: Option<String>,
+    fingerprint: String,
+    key_id: String,
+    algorithm: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    armored_public_key: String,
+    /// Key creation time (RFC 3339).
+    created_at: String,
+    imported_at: String,
+    /// Every user ID of the key, as stored JSON.
+    #[sqlx(rename = "user_ids")]
+    #[serde(skip)]
+    user_ids_json: String,
+    #[sqlx(skip)]
+    user_ids: Vec<UserId>,
+}
+
+impl StoredKey {
+    fn hydrate(mut self) -> Self {
+        self.user_ids = serde_json::from_str(&self.user_ids_json).unwrap_or_default();
+        self
+    }
+}
+
+async fn ensure_table(pool: &SqlitePool) -> Result<(), AppError> {
+    sqlx::query(
+        "CREATE TABLE IF NOT EXISTS pgp_keys (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            email TEXT,
+            display_name TEXT,
+            fingerprint TEXT NOT NULL UNIQUE,
+            key_id TEXT NOT NULL,
+            algorithm TEXT NOT NULL,
+            armored_public_key TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            imported_at TEXT NOT NULL,
+            user_ids TEXT NOT NULL DEFAULT '[]'
+        )",
+    )
+    .execute(pool)
+    .await?;
+    sqlx::query("CREATE INDEX IF NOT EXISTS idx_pgp_keys_email ON pgp_keys (email COLLATE NOCASE)")
+        .execute(pool)
+        .await?;
+    Ok(())
+}
+
+async fn open(state: &AppState, account_id: i64) -> Result<SqlitePool, AppError> {
+    let pool = db::get_existing_user_db_pool(state, account_id).await?;
+    ensure_table(&pool).await?;
+    Ok(pool)
+}
+
+const COLUMNS: &str = "id, email, display_name, fingerprint, key_id, algorithm,
+    armored_public_key, created_at, imported_at, user_ids";
+
+async fn fetch_all(pool: &SqlitePool) -> Result<Vec<StoredKey>, AppError> {
+    Ok(sqlx::query_as::<_, StoredKey>(&format!(
+        "SELECT {COLUMNS} FROM pgp_keys
+         ORDER BY COALESCE(display_name, email, fingerprint) COLLATE NOCASE, id"
+    ))
+    .fetch_all(pool)
+    .await?
+    .into_iter()
+    .map(StoredKey::hydrate)
+    .collect())
+}
+
+fn iso(seconds: i64) -> String {
+    DateTime::<Utc>::from_timestamp(seconds, 0)
+        .unwrap_or_default()
+        .to_rfc3339_opts(SecondsFormat::Secs, true)
+}
+
+/// Stores `key`, or refreshes the row with that fingerprint (new subkeys or
+/// user IDs). Returns the row and whether it was new.
+async fn upsert(
+    conn: &mut sqlx::SqliteConnection,
+    key: &PublicKey,
+) -> Result<(StoredKey, bool), AppError> {
+    let existed: bool =
+        sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM pgp_keys WHERE fingerprint = ?)")
+            .bind(&key.fingerprint)
+            .fetch_one(&mut *conn)
+            .await?;
+    let primary = key.primary_user_id();
+    let user_ids = serde_json::to_string(&key.user_ids).unwrap_or_else(|_| "[]".into());
+    let row = sqlx::query_as::<_, StoredKey>(&format!(
+        "INSERT INTO pgp_keys (email, display_name, fingerprint, key_id, algorithm,
+             armored_public_key, created_at, imported_at, user_ids)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(fingerprint) DO UPDATE SET
+             email = excluded.email,
+             display_name = excluded.display_name,
+             algorithm = excluded.algorithm,
+             armored_public_key = excluded.armored_public_key,
+             user_ids = excluded.user_ids
+         RETURNING {COLUMNS}"
+    ))
+    .bind(primary.and_then(|uid| uid.email.clone()))
+    .bind(primary.and_then(|uid| uid.name.clone()))
+    .bind(&key.fingerprint)
+    .bind(&key.key_id)
+    .bind(&key.algorithm)
+    .bind(&key.armored)
+    .bind(iso(key.created_at))
+    .bind(iso(Utc::now().timestamp()))
+    .bind(user_ids)
+    .fetch_one(&mut *conn)
+    .await?;
+    Ok((row.hydrate(), !existed))
+}
+
+fn emails_of(key: &StoredKey) -> impl Iterator<Item = &str> {
+    key.email
+        .as_deref()
+        .into_iter()
+        .chain(key.user_ids.iter().filter_map(|uid| uid.email.as_deref()))
+}
+
+fn without_armor(mut key: StoredKey) -> StoredKey {
+    key.armored_public_key.clear();
+    key
+}
+
+/* ─── Handlers ───────────────────────────────────────────────────── */
+
+#[derive(Debug, Serialize)]
+pub struct PgpStatus {
+    gpg_available: bool,
+    gpg_version: Option<String>,
+    key_count: i64,
+}
+
+async fn status_with(pool: &SqlitePool, gpg: Option<&Gpg>) -> Result<PgpStatus, AppError> {
+    let key_count = sqlx::query_scalar("SELECT COUNT(*) FROM pgp_keys")
+        .fetch_one(pool)
+        .await?;
+    Ok(PgpStatus {
+        gpg_available: gpg.is_some(),
+        gpg_version: gpg.map(|gpg| gpg.version.clone()),
+        key_count,
+    })
+}
+
+pub async fn status(
+    State(state): State<Arc<AppState>>,
+    Path(account_id): Path<i64>,
+) -> Result<Json<PgpStatus>, PgpRouteError> {
+    let pool = open(&state, account_id).await?;
+    let gpg = Gpg::detect().await;
+    Ok(Json(status_with(&pool, gpg.as_ref()).await?))
+}
+
+#[derive(Debug, Serialize)]
+pub struct KeyList {
+    keys: Vec<StoredKey>,
+}
+
+pub async fn list_keys(
+    State(state): State<Arc<AppState>>,
+    Path(account_id): Path<i64>,
+) -> Result<Json<KeyList>, PgpRouteError> {
+    let pool = open(&state, account_id).await?;
+    let keys = fetch_all(&pool).await?.into_iter().map(without_armor);
+    Ok(Json(KeyList {
+        keys: keys.collect(),
+    }))
+}
+
+#[derive(Debug, Deserialize)]
+pub struct ImportRequest {
+    armored_key: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct ImportResult {
+    keys: Vec<StoredKey>,
+    imported: usize,
+    updated: usize,
+}
+
+async fn import_into(pool: &SqlitePool, armored: &str) -> Result<ImportResult, PgpRouteError> {
+    let keys = pgp::parse_public_keys(armored).map_err(PgpRouteError::Key)?;
+    let mut result = ImportResult {
+        keys: Vec::new(),
+        imported: 0,
+        updated: 0,
+    };
+    let mut tx = pool.begin().await?;
+    for key in &keys {
+        let (row, created) = upsert(&mut tx, key).await?;
+        if created {
+            result.imported += 1;
+        } else {
+            result.updated += 1;
+        }
+        result.keys.push(without_armor(row));
+    }
+    tx.commit().await?;
+    Ok(result)
+}
+
+pub async fn import_keys(
+    State(state): State<Arc<AppState>>,
+    Path(account_id): Path<i64>,
+    Json(payload): Json<ImportRequest>,
+) -> Result<Json<ImportResult>, PgpRouteError> {
+    let pool = open(&state, account_id).await?;
+    Ok(Json(import_into(&pool, &payload.armored_key).await?))
+}
+
+async fn delete_from(pool: &SqlitePool, fingerprint: &str) -> Result<(), PgpRouteError> {
+    let fingerprint = pgp::normalize_fingerprint(fingerprint)
+        .ok_or_else(|| bad_request("A fingerprint has 40 hexadecimal digits."))?;
+    let result = sqlx::query("DELETE FROM pgp_keys WHERE fingerprint = ?")
+        .bind(fingerprint)
+        .execute(pool)
+        .await?;
+    if result.rows_affected() == 0 {
+        return Err(bad_request("Public key not found."));
+    }
+    Ok(())
+}
+
+pub async fn delete_key(
+    State(state): State<Arc<AppState>>,
+    Path((account_id, fingerprint)): Path<(i64, String)>,
+) -> Result<Json<serde_json::Value>, PgpRouteError> {
+    let pool = open(&state, account_id).await?;
+    delete_from(&pool, &fingerprint).await?;
+    Ok(Json(json!({ "status": "ok" })))
+}
+
+#[derive(Debug, Deserialize)]
+pub struct EncryptRequest {
+    recipient_emails: Vec<String>,
+    plaintext: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct Recipient {
+    email: String,
+    fingerprint: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct EncryptResult {
+    status: &'static str,
+    armored_message: String,
+    recipients: Vec<Recipient>,
+}
+
+async fn encrypt_with(
+    pool: &SqlitePool,
+    gpg: Option<&Gpg>,
+    request: EncryptRequest,
+) -> Result<EncryptResult, PgpRouteError> {
+    if request.plaintext.len() > MAX_PLAINTEXT_BYTES {
+        return Err(bad_request("The message is too large to encrypt."));
+    }
+    let mut emails = Vec::new();
+    for raw in &request.recipient_emails {
+        let email = pgp::normalize_email(raw)
+            .ok_or_else(|| bad_request("A recipient email address is invalid."))?;
+        if !emails.contains(&email) {
+            emails.push(email);
+        }
+    }
+    if emails.is_empty() || emails.len() > MAX_RECIPIENTS {
+        return Err(bad_request("Choose between 1 and 100 recipients."));
+    }
+
+    let keys = fetch_all(pool).await?;
+    let mut recipients = Vec::new();
+    let mut missing = Vec::new();
+    for email in emails {
+        // The most recently created key wins when one address has several.
+        let key = keys
+            .iter()
+            .filter(|key| emails_of(key).any(|known| known.eq_ignore_ascii_case(&email)))
+            .max_by(|a, b| a.created_at.cmp(&b.created_at));
+        match key {
+            Some(key) => recipients.push((email, key)),
+            None => missing.push(email),
+        }
+    }
+    if !missing.is_empty() {
+        return Err(PgpRouteError::MissingKeys(missing));
+    }
+    let gpg = gpg.ok_or(PgpRouteError::GpgUnavailable)?;
+
+    let mut armored: Vec<String> = Vec::new();
+    let mut fingerprints: Vec<String> = Vec::new();
+    for (_, key) in &recipients {
+        if !fingerprints.contains(&key.fingerprint) {
+            fingerprints.push(key.fingerprint.clone());
+            armored.push(key.armored_public_key.clone());
+        }
+    }
+    let armored_message = gpg
+        .encrypt(&armored, &fingerprints, request.plaintext.as_bytes())
+        .await?;
+    Ok(EncryptResult {
+        status: "ok",
+        armored_message,
+        recipients: recipients
+            .into_iter()
+            .map(|(email, key)| Recipient {
+                email,
+                fingerprint: key.fingerprint.clone(),
+            })
+            .collect(),
+    })
+}
+
+pub async fn encrypt(
+    State(state): State<Arc<AppState>>,
+    Path(account_id): Path<i64>,
+    Json(payload): Json<EncryptRequest>,
+) -> Result<Json<EncryptResult>, PgpRouteError> {
+    let pool = open(&state, account_id).await?;
+    let gpg = Gpg::detect().await;
+    Ok(Json(encrypt_with(&pool, gpg.as_ref(), payload).await?))
+}
+
+#[derive(Debug, Deserialize)]
+pub struct VerifyRequest {
+    signed_message: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct SignerKey {
+    email: Option<String>,
+    display_name: Option<String>,
+    fingerprint: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct VerifyResult {
+    status: &'static str,
+    #[serde(flatten)]
+    verification: Verification,
+    /// The stored key that made the signature, when it is one of ours.
+    signer: Option<SignerKey>,
+}
+
+async fn verify_with(
+    pool: &SqlitePool,
+    gpg: Option<&Gpg>,
+    request: VerifyRequest,
+) -> Result<VerifyResult, PgpRouteError> {
+    let message = request.signed_message.trim();
+    if message.len() > MAX_PLAINTEXT_BYTES {
+        return Err(bad_request("The message is too large to verify."));
+    }
+    if !message.contains("-----BEGIN PGP SIGNED MESSAGE-----")
+        && !message.contains("-----BEGIN PGP MESSAGE-----")
+    {
+        return Err(bad_request(
+            "Paste a clearsigned or armored OpenPGP signed message.",
+        ));
+    }
+    let gpg = gpg.ok_or(PgpRouteError::GpgUnavailable)?;
+    let keys = fetch_all(pool).await?;
+    let armored: Vec<String> = keys
+        .iter()
+        .map(|key| key.armored_public_key.clone())
+        .collect();
+    let verification = gpg.verify(&armored, message.as_bytes()).await?;
+    let signer = verification.fingerprint.as_deref().and_then(|fingerprint| {
+        keys.iter()
+            .find(|key| key.fingerprint == fingerprint)
+            .map(|key| SignerKey {
+                email: key.email.clone(),
+                display_name: key.display_name.clone(),
+                fingerprint: key.fingerprint.clone(),
+            })
+    });
+    Ok(VerifyResult {
+        status: "ok",
+        verification,
+        signer,
+    })
+}
+
+pub async fn verify(
+    State(state): State<Arc<AppState>>,
+    Path(account_id): Path<i64>,
+    Json(payload): Json<VerifyRequest>,
+) -> Result<Json<VerifyResult>, PgpRouteError> {
+    let pool = open(&state, account_id).await?;
+    let gpg = Gpg::detect().await;
+    Ok(Json(verify_with(&pool, gpg.as_ref(), payload).await?))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::pgp::tests::{
+        ADA_CLEARSIGNED, ADA_FINGERPRINT, ADA_PUBLIC, BOB_FINGERPRINT, BOB_PUBLIC,
+    };
+    use crate::pgp::SignatureStatus;
+    use axum::body::{to_bytes, Body};
+    use axum::http::Request;
+    use tower::ServiceExt;
+
+    async fn state(tag: &str) -> (Arc<AppState>, std::path::PathBuf) {
+        let directory = std::env::temp_dir().join(format!(
+            "guv-pgp-{tag}-{}-{}",
+            std::process::id(),
+            Utc::now().timestamp_nanos_opt().unwrap_or_default()
+        ));
+        std::fs::create_dir_all(&directory).unwrap();
+        // Plaintext mode keeps the test away from the OS keychain.
+        std::fs::write(
+            directory.join("security_settings.json"),
+            r#"{"data_encrypted":false}"#,
+        )
+        .unwrap();
+        let state = Arc::new(AppState::initialize(Some(directory.clone())).await.unwrap());
+        let general = state.require_general_pool().await.unwrap();
+        sqlx::query("INSERT INTO accounts (account_id) VALUES (1)")
+            .execute(&general)
+            .await
+            .unwrap();
+        (state, directory)
+    }
+
+    async fn call(
+        router: &Router,
+        method: &str,
+        uri: &str,
+        body: Option<serde_json::Value>,
+    ) -> (StatusCode, serde_json::Value) {
+        let mut request = Request::builder().method(method).uri(uri);
+        if body.is_some() {
+            request = request.header("content-type", "application/json");
+        }
+        let body = body.map_or_else(Body::empty, |body| Body::from(body.to_string()));
+        let response = router
+            .clone()
+            .oneshot(request.body(body).unwrap())
+            .await
+            .unwrap();
+        let status = response.status();
+        let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        (status, serde_json::from_slice(&bytes).unwrap_or_default())
+    }
+
+    #[tokio::test]
+    async fn imports_lists_and_deletes_keys_idempotently() {
+        let (state, directory) = state("crud").await;
+        let router = routes().with_state(state.clone());
+
+        let (status, body) = call(&router, "GET", "/api/pgp/1/keys", None).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body["keys"], json!([]));
+
+        let (status, body) = call(
+            &router,
+            "POST",
+            "/api/pgp/1/keys/import",
+            Some(json!({ "armored_key": ADA_PUBLIC })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["imported"], 1);
+        assert_eq!(body["updated"], 0);
+        let key = &body["keys"][0];
+        assert_eq!(key["fingerprint"], ADA_FINGERPRINT);
+        assert_eq!(key["key_id"], "2AD72CCA2C39F415");
+        assert_eq!(key["email"], "ada@example.test");
+        assert_eq!(key["display_name"], "Ada Lovelace");
+        assert_eq!(key["algorithm"], "EdDSA (Ed25519)");
+        assert_eq!(key["created_at"], "2026-12-17T16:01:23Z");
+        assert!(key.get("armored_public_key").is_none());
+
+        // The same key again is an update, not a duplicate.
+        let (_, again) = call(
+            &router,
+            "POST",
+            "/api/pgp/1/keys/import",
+            Some(json!({ "armored_key": format!("Key below\n{ADA_PUBLIC}") })),
+        )
+        .await;
+        assert_eq!(
+            (again["imported"].clone(), again["updated"].clone()),
+            (json!(0), json!(1))
+        );
+        assert_eq!(again["keys"][0]["imported_at"], key["imported_at"]);
+        call(
+            &router,
+            "POST",
+            "/api/pgp/1/keys/import",
+            Some(json!({ "armored_key": BOB_PUBLIC })),
+        )
+        .await;
+
+        let (_, list) = call(&router, "GET", "/api/pgp/1/keys", None).await;
+        let names: Vec<_> = list["keys"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|key| key["display_name"].as_str().unwrap())
+            .collect();
+        assert_eq!(names, ["Ada Lovelace", "Bob Builder"]);
+
+        let (status, body) = call(&router, "GET", "/api/pgp/1/status", None).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body["key_count"], 2);
+        assert!(body["gpg_available"].is_boolean());
+
+        // Fingerprints may arrive grouped and in lowercase.
+        let grouped = "51e8%204fbf%20bcd4%20af80%200903%2086d5%202ad7%202cca%202c39%20f415";
+        let (status, _) = call(
+            &router,
+            "DELETE",
+            &format!("/api/pgp/1/keys/{grouped}"),
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        let (status, body) = call(
+            &router,
+            "DELETE",
+            &format!("/api/pgp/1/keys/{ADA_FINGERPRINT}"),
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert_eq!(body["message"], "Public key not found.");
+        let (status, _) = call(&router, "DELETE", "/api/pgp/1/keys/not-a-key", None).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+
+        let (_, list) = call(&router, "GET", "/api/pgp/1/keys", None).await;
+        assert_eq!(list["keys"].as_array().unwrap().len(), 1);
+        assert_eq!(list["keys"][0]["fingerprint"], BOB_FINGERPRINT);
+
+        drop(router);
+        drop(state);
+        let _ = std::fs::remove_dir_all(directory);
+    }
+
+    #[tokio::test]
+    async fn import_rejects_private_corrupted_and_unknown_accounts() {
+        let (state, directory) = state("reject").await;
+        let router = routes().with_state(state.clone());
+
+        let private = ADA_PUBLIC.replace("PUBLIC KEY BLOCK", "PRIVATE KEY BLOCK");
+        let line = ADA_PUBLIC.lines().nth(2).unwrap();
+        let damaged = ADA_PUBLIC.replace(
+            line,
+            &line.replacen(&line[..1], if line.starts_with('m') { "n" } else { "m" }, 1),
+        );
+        for (armored, code) in [
+            (private.as_str(), "private_key"),
+            (damaged.as_str(), "checksum"),
+            ("hello", "invalid_key"),
+            (ADA_CLEARSIGNED, "invalid_key"),
+        ] {
+            let (status, body) = call(
+                &router,
+                "POST",
+                "/api/pgp/1/keys/import",
+                Some(json!({ "armored_key": armored })),
+            )
+            .await;
+            assert_eq!(status, StatusCode::BAD_REQUEST);
+            assert_eq!(body["code"], code, "{body}");
+        }
+        let (_, body) = call(&router, "GET", "/api/pgp/1/keys", None).await;
+        assert_eq!(body["keys"], json!([]));
+
+        let (status, _) = call(&router, "GET", "/api/pgp/2/keys", None).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert!(!directory.join("2.db").exists());
+
+        drop(router);
+        drop(state);
+        let _ = std::fs::remove_dir_all(directory);
+    }
+
+    #[tokio::test]
+    async fn encrypt_and_verify_report_missing_keys_and_missing_gpg() {
+        let (state, directory) = state("gpg").await;
+        let pool = open(&state, 1).await.unwrap();
+        import_into(&pool, ADA_PUBLIC).await.unwrap();
+
+        let request = |emails: &[&str]| EncryptRequest {
+            recipient_emails: emails.iter().map(|e| e.to_string()).collect(),
+            plaintext: "hi".into(),
+        };
+        match encrypt_with(
+            &pool,
+            None,
+            request(&["ADA@example.test", "eve@example.test"]),
+        )
+        .await
+        {
+            Err(PgpRouteError::MissingKeys(missing)) => assert_eq!(missing, ["eve@example.test"]),
+            other => panic!("unexpected {other:?}"),
+        }
+        assert!(matches!(
+            encrypt_with(&pool, None, request(&["Ada@Example.test"])).await,
+            Err(PgpRouteError::GpgUnavailable)
+        ));
+        assert!(matches!(
+            encrypt_with(&pool, None, request(&[])).await,
+            Err(PgpRouteError::App(AppError::BadRequest(_)))
+        ));
+        assert!(matches!(
+            encrypt_with(&pool, None, request(&["not an address"])).await,
+            Err(PgpRouteError::App(AppError::BadRequest(_)))
+        ));
+        let verify_request = || VerifyRequest {
+            signed_message: ADA_CLEARSIGNED.into(),
+        };
+        assert!(matches!(
+            verify_with(&pool, None, verify_request()).await,
+            Err(PgpRouteError::GpgUnavailable)
+        ));
+        assert!(matches!(
+            verify_with(
+                &pool,
+                None,
+                VerifyRequest {
+                    signed_message: "plain".into()
+                }
+            )
+            .await,
+            Err(PgpRouteError::App(AppError::BadRequest(_)))
+        ));
+
+        let response = PgpRouteError::GpgUnavailable.into_response();
+        assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+        let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        let body: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(body["status"], "gpg_unavailable");
+
+        if let Some(gpg) = crate::pgp::tests::test_gpg().await {
+            let encrypted = encrypt_with(&pool, Some(&gpg), request(&["ada@example.test"]))
+                .await
+                .unwrap();
+            assert!(encrypted
+                .armored_message
+                .starts_with("-----BEGIN PGP MESSAGE-----"));
+            assert_eq!(encrypted.recipients[0].fingerprint, ADA_FINGERPRINT);
+
+            let verified = verify_with(&pool, Some(&gpg), verify_request())
+                .await
+                .unwrap();
+            assert_eq!(verified.verification.result, SignatureStatus::Good);
+            let signer = verified.signer.unwrap();
+            assert_eq!(signer.email.as_deref(), Some("ada@example.test"));
+            assert_eq!(signer.fingerprint, ADA_FINGERPRINT);
+
+            delete_from(&pool, ADA_FINGERPRINT).await.unwrap();
+            let unknown = verify_with(&pool, Some(&gpg), verify_request())
+                .await
+                .unwrap();
+            assert_eq!(unknown.verification.result, SignatureStatus::UnknownKey);
+            assert!(unknown.signer.is_none());
+        }
+
+        drop(pool);
+        drop(state);
+        let _ = std::fs::remove_dir_all(directory);
+    }
+}

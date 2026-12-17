@@ -37,6 +37,8 @@ mod oauth_routes;
 mod offline_routes;
 mod offline_search_helpers;
 mod offline_send_helpers;
+mod pgp;
+mod pgp_routes;
 mod routes;
 mod rules_engine;
 pub mod safe_fetch;
@@ -450,6 +452,7 @@ fn api_router(db_state: Arc<AppState>, mail_state: Arc<MailAppState>, token: Arc
         .merge(security_routes::routes())
         .merge(backup_routes::routes())
         .merge(waiting_routes::routes())
+        .merge(pgp_routes::routes())
         .with_state(db_state);
 
     let mail_router = Router::new()
@@ -867,6 +870,15 @@ mod api_access_tests {
             (Method::DELETE, "/api/waiting/invalid/1"),
             (Method::POST, "/api/offline/invalid/import/mbox"),
             (Method::POST, "/api/offline/invalid/import/eml"),
+            (Method::GET, "/api/pgp/invalid/status"),
+            (Method::GET, "/api/pgp/invalid/keys"),
+            (Method::POST, "/api/pgp/invalid/keys/import"),
+            (
+                Method::DELETE,
+                "/api/pgp/invalid/keys/51E84FBFBCD4AF80090386D52AD72CCA2C39F415",
+            ),
+            (Method::POST, "/api/pgp/invalid/encrypt"),
+            (Method::POST, "/api/pgp/invalid/verify"),
         ] {
             for authorization in [
                 None,
@@ -929,6 +941,28 @@ mod api_access_tests {
                 Method::POST,
                 "/api/offline/404/import/mbox",
                 "From user\nSubject: Mail",
+            ),
+            (Method::GET, "/api/pgp/404/status", ""),
+            (Method::GET, "/api/pgp/404/keys", ""),
+            (
+                Method::POST,
+                "/api/pgp/404/keys/import",
+                r#"{"armored_key":"-----BEGIN PGP PUBLIC KEY BLOCK-----"}"#,
+            ),
+            (
+                Method::DELETE,
+                "/api/pgp/404/keys/51E84FBFBCD4AF80090386D52AD72CCA2C39F415",
+                "",
+            ),
+            (
+                Method::POST,
+                "/api/pgp/404/encrypt",
+                r#"{"recipient_emails":["a@example.test"],"plaintext":"hi"}"#,
+            ),
+            (
+                Method::POST,
+                "/api/pgp/404/verify",
+                r#"{"signed_message":"-----BEGIN PGP SIGNED MESSAGE-----"}"#,
             ),
         ] {
             let response = router

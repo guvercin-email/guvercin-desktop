@@ -1,0 +1,167 @@
+.pgp-keys {
+  margin-top: 24px;
+  padding: 16px;
+  border: 1px solid var(--c-border-1);
+  border-radius: 12px;
+  color: var(--c-text-1);
+}
+
+.pgp-keys__title {
+  margin: 0;
+}
+
+.pgp-keys__body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.pgp-keys__status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.pgp-keys__badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 10px;
+  border-radius: 999px;
+  font-size: 0.8em;
+  font-weight: 600;
+  background: var(--c-surface-2);
+  color: var(--c-text-2);
+}
+
+.pgp-keys__badge--ok {
+  background: var(--c-success-bg);
+  color: var(--c-success-text);
+}
+
+.pgp-keys__badge--warn {
+  background: var(--c-warning-bg);
+  color: var(--c-warning-text);
+}
+
+.pgp-keys__hint,
+.pgp-keys__empty,
+.pgp-keys__meta,
+.pgp-keys__email {
+  color: var(--c-text-3);
+  font-size: 0.85em;
+}
+
+.pgp-keys__empty,
+.pgp-keys__error {
+  margin: 0;
+}
+
+.pgp-keys__error {
+  color: var(--c-danger-text);
+}
+
+.pgp-keys__list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.pgp-keys__item {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--c-border-2);
+  border-radius: 8px;
+  background: var(--c-surface-1);
+}
+
+.pgp-keys__identity {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.pgp-keys__name {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.pgp-keys__fingerprint {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.85em;
+  color: var(--c-text-2);
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+
+.pgp-keys__delete,
+.pgp-keys__file-btn {
+  flex-shrink: 0;
+  padding: 6px 12px;
+  border: 1px solid var(--c-border-2);
+  border-radius: 8px;
+  background: var(--c-surface-2);
+  color: var(--c-text-1);
+  font: inherit;
+  cursor: pointer;
+}
+
+.pgp-keys__delete {
+  color: var(--c-danger);
+}
+
+.pgp-keys__delete:hover:not(:disabled),
+.pgp-keys__file-btn:hover:not(:disabled) {
+  background: var(--c-surface-3);
+}
+
+.pgp-keys__delete:focus-visible,
+.pgp-keys__file-btn:focus-visible,
+.pgp-keys__textarea:focus-visible {
+  outline: 2px solid var(--c-focus-ring);
+  outline-offset: 2px;
+}
+
+.pgp-keys__delete:disabled,
+.pgp-keys__file-btn:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+.pgp-keys__import {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.pgp-keys__label {
+  font-weight: 600;
+  font-size: 0.9em;
+}
+
+.pgp-keys__textarea {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 8px 10px;
+  border: 1px solid var(--c-border-2);
+  border-radius: 8px;
+  background: var(--c-surface-1);
+  color: var(--c-text-1);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.8em;
+  resize: vertical;
+}
+
+.pgp-keys__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}

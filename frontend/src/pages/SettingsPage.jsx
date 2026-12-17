@@ -20,6 +20,7 @@ import { apiFetch, downloadBlob, isNativeDownloadAvailable, saveNativeDownload }
 import { exportBackup, inspectBackup, restoreBackup, snapshotBackupSettings } from '../utils/backupApi.js'
 import { exportDiagnosticsBundle } from '../utils/diagnosticsApi.js'
 import MailImportModal from '../components/MailImportModal.jsx'
+import PgpKeyManager from '../components/PgpKeyManager.jsx'
 import { createFocusTrap } from '../utils/focusTrap.js'
 import { notify } from '../utils/notify.js'
 import { hydrateAccountSession, clearAccountData, clearAccountSession } from '../utils/accountStorage.js'
@@ -232,7 +233,7 @@ const PANEL_SEARCH_INDEX = {
     links: 'links link click open browser copy clipboard external url mailto tel',
     blocked: 'blocked senders block delete spam archive email addresses automatically moved',
     spam_filter: 'spam filter junk automatically move suspected spam otomatik şüpheli posta spam filtresi',
-    encryption: 'security encryption encrypt encrypted stored data at rest sqlite decrypt plaintext AES-256 SQLCipher XChaCha20 encrypted backup encrypted profile backup export import inspect restore guvercin-backup passphrase password import mail mbox eml thunderbird apple mail migrate messages e-posta içe aktar local diagnostics diagnostic bundle logs troubleshooting report redacted support güvenlik şifreleme yedek',
+    encryption: 'security encryption encrypt encrypted stored data at rest sqlite decrypt plaintext AES-256 SQLCipher XChaCha20 encrypted backup encrypted profile backup export import inspect restore guvercin-backup passphrase password import mail mbox eml thunderbird apple mail migrate messages e-posta içe aktar local diagnostics diagnostic bundle logs troubleshooting report redacted support güvenlik şifreleme yedek openpgp pgp gpg gnupg public key keys fingerprint import asc pub encrypt sign verify signature anahtar parmak izi imza doğrula',
     uninstall: 'uninstall remove delete app application data local data wipe erase clean reset kaldır sil',
 }
 
@@ -2298,6 +2299,10 @@ function EncryptionSettings({ accountId, searchQuery = '' }) {
                     </span>
                 </div>
             )}
+            <PgpKeyManager
+                accountId={accountId}
+                highlight={(text) => <HighlightMatch text={text} query={searchQuery} />}
+            />
             <EncryptedBackupCard searchQuery={searchQuery} />
             <MailImportCard accountId={accountId} searchQuery={searchQuery} />
             <LocalDiagnosticsCard searchQuery={searchQuery} />
