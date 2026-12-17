@@ -30,7 +30,7 @@
 }
 
 .followup-banner__item.is-due {
-    border-left: 3px solid var(--c-primary, #2563eb);
+    border-inline-start: 3px solid var(--c-primary, #2563eb);
 }
 
 .followup-banner__meta {
