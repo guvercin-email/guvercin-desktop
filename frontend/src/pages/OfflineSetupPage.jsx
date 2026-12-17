@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { getTempAccountForm, clearTempAccountForm } from '../utils/setupSession'
 import { useNavigate } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { apiFetch } from '../utils/api'
@@ -16,13 +17,6 @@ function normalizeLabelPath(path) {
   return path
 }
 
-function getTempAccountForm() {
-  try {
-    return JSON.parse(localStorage.getItem('temp_account_form') || '{}')
-  } catch {
-    return {}
-  }
-}
 
 function hasMinimumAccountForm(formData) {
   // We need at least the email to finalize. For mailbox preview we also want IMAP details.
@@ -313,6 +307,7 @@ function OfflineSetupPage() {
         font,
         theme,
       })
+      clearTempAccountForm()
 
 	      navigate('/dashboard')
 	    } catch (err) {

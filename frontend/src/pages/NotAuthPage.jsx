@@ -1,10 +1,9 @@
 import { apiFetch } from '../utils/api'
+import { setTempAccountForm } from '../utils/setupSession'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import LanguageSelector from '../components/LanguageSelector.jsx'
 import './NotAuthPage.css'
-
-const ACCOUNT_FORM_DRAFT_KEY = 'temp_account_form_draft'
 
 function NotAuthPage() {
     const { t } = useTranslation()
@@ -20,12 +19,7 @@ function NotAuthPage() {
     const handleCreateAnyway = async () => {
         // OfflineSetupPage relies on this temp form; LoginPage sets it on success,
         // but the "Create anyway" flow must set it too.
-        try {
-            localStorage.setItem('temp_account_form', JSON.stringify(formData || {}))
-        } catch (err) {
-            // Ignore storage failures; the request can still proceed.
-            console.warn('Failed to persist temp_account_form', err)
-        }
+        setTempAccountForm(formData || {})
 
         const urlParams = new URLSearchParams()
         urlParams.append('EMAIL_ADDRESS', formData.email || '')
