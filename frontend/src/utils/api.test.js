@@ -105,3 +105,50 @@ test('Tauri API and Blob anchor downloads use the native picker and can be cance
   assert.equal(globalThis.fetch.mock.callCount(), 1)
   assert.equal(alert.mock.callCount(), 0)
 })
+
+test('Tauri Blob anchor download failures report via notify.error instead of window.alert', async (t) => {
+  const originalWindow = globalThis.window
+  const originalDocument = globalThis.document
+  const originalConsoleError = console.error
+  const { window } = new JSDOM('<a download="report.pdf">Download</a>')
+  window.URL.createObjectURL = URL.createObjectURL.bind(URL)
+  window.URL.revokeObjectURL = URL.revokeObjectURL.bind(URL)
+  let finishFail
+  const failDone = new Promise(resolve => { finishFail = resolve })
+  window.__TAURI_INTERNALS__ = {
+    invoke: async (command) => {
+      if (command === 'get_backend_connection') return [23456, 'launch-key']
+      queueMicrotask(finishFail)
+      throw new Error('Disk is full')
+    },
+  }
+  const alert = t.mock.method(window, 'alert', () => {})
+  console.error = () => {}
+  globalThis.window = window
+  globalThis.document = window.document
+
+  const { clearNotifications, getNotifications } = await import('./notify.js')
+  clearNotifications()
+
+  t.after(() => {
+    clearNotifications()
+    window.close()
+    console.error = originalConsoleError
+    globalThis.window = originalWindow
+    globalThis.document = originalDocument
+  })
+
+  await import('./api.js?native-download-error')
+  const url = window.URL.createObjectURL(new Blob([Uint8Array.of(1, 2, 3)]))
+  const link = window.document.querySelector('a')
+  link.href = url
+  link.dispatchEvent(new window.MouseEvent('click', { bubbles: true, cancelable: true }))
+  await failDone
+  await new Promise(resolve => setTimeout(resolve, 10))
+
+  assert.equal(alert.mock.callCount(), 0)
+  const items = getNotifications()
+  assert.equal(items.length, 1)
+  assert.equal(items[0].level, 'error')
+  assert.equal(items[0].message, 'Disk is full')
+})

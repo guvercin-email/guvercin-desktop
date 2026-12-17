@@ -2,7 +2,7 @@ import { confirmDialog } from '../utils/dialog.js'
 import { notify } from '../utils/notify.js'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { apiFetch } from '../utils/api'
+import { apiFetch } from '../utils/api.js'
 import ComposeMailContent from '../components/ComposeMailContent.jsx'
 import ComposeFormatTools from '../components/ComposeFormatTools.jsx'
 import { ComposeEditorProvider } from '../context/ComposeEditorContext.jsx'
@@ -74,7 +74,9 @@ export default function DetachedComposeWindow({ initialLabel = '' } = {}) {
     const [exitPromptOpen, setExitPromptOpen] = useState(false)
     const [actionBusy, setActionBusy] = useState(false)
     const sendTimeoutRef = useRef(null)
+    const closeTimeoutRef = useRef(null)
     const sendInFlightRef = useRef(false)
+    const hasRecoveryRef = useRef(false)
 
     const allowCloseRef = useRef(false)
     const dataRef = useRef(data)
@@ -89,16 +91,20 @@ export default function DetachedComposeWindow({ initialLabel = '' } = {}) {
     useEffect(() => { sentRef.current = sent }, [sent])
 
     useEffect(() => {
-        let unlistenPromise
+        let active = true
+        let unlisten = null
         const setup = async () => {
             try {
                 const { getCurrentWebviewWindow } = await import('@tauri-apps/api/webviewWindow')
+                if (!active) return
                 const appWindow = getCurrentWebviewWindow()
-                unlistenPromise = appWindow.onCloseRequested((event) => {
+                const fn = await appWindow.onCloseRequested((event) => {
                     if (allowCloseRef.current || sentRef.current || dataRef.current?.linkedEditor) return
                     
                     // Always prevent default to take control of the close process
                     event.preventDefault()
+
+                    if (sendInFlightRef.current) return
                     
                     const currentDraft = draftRef.current
                     const currentBaseline = baselineDraftRef.current
@@ -116,6 +122,11 @@ export default function DetachedComposeWindow({ initialLabel = '' } = {}) {
                         appWindow.close()
                     }
                 })
+                if (!active) {
+                    if (typeof fn === 'function') fn()
+                } else {
+                    unlisten = fn
+                }
             } catch {
                 // fallback
             }
@@ -123,9 +134,8 @@ export default function DetachedComposeWindow({ initialLabel = '' } = {}) {
         setup()
         
         return () => {
-            if (unlistenPromise) {
-                unlistenPromise.then(u => { if (typeof u === 'function') u() })
-            }
+            active = false
+            if (typeof unlisten === 'function') unlisten()
         }
     }, [])
 
@@ -208,6 +218,7 @@ export default function DetachedComposeWindow({ initialLabel = '' } = {}) {
                     // its own copy of the draft.
                     try {
                         const { emit } = await import('@tauri-apps/api/event')
+                        if (!active) return
                         await emit(COMPOSE_WINDOW_ACK_EVENT, { label: windowLabel })
                     } catch { /* opener keeps its draft when no ack arrives */ }
                 }
@@ -236,12 +247,22 @@ export default function DetachedComposeWindow({ initialLabel = '' } = {}) {
     // Persist a sanitized local recovery copy (no attachment bytes or Bcc) before
     // the server draft queue runs.
     useEffect(() => {
-        if (!data || data.linkedEditor || !windowLabel || sent || !isComposeDraftDirty(draft)) return undefined
+        if (!data || data.linkedEditor || !windowLabel || sent) return undefined
+        if (!isComposeDraftDirty(draft)) {
+            if (hasRecoveryRef.current) {
+                try { localStorage.removeItem(recoveryKey) } catch { /* ignore */ }
+                hasRecoveryRef.current = false
+            }
+            return undefined
+        }
         const timer = window.setTimeout(() => {
             const result = persistDraftRecovery(recoveryKey, draft, () => {
                 setRecoveryStorageNotice(t('Local draft recovery could not be saved (storage full or unavailable).'))
             })
-            if (result.ok) setRecoveryStorageNotice('')
+            if (result.ok) {
+                hasRecoveryRef.current = true
+                setRecoveryStorageNotice('')
+            }
         }, 1200)
         return () => window.clearTimeout(timer)
     }, [data, draft, recoveryKey, sent, t, windowLabel])
@@ -250,18 +271,28 @@ export default function DetachedComposeWindow({ initialLabel = '' } = {}) {
         if (!data || data.linkedEditor || !windowLabel) return
         try {
             const stored = safeParse(localStorage.getItem(recoveryKey) || '')
-            if (!stored?.draft || Date.now() - Number(stored.savedAt || 0) > 7 * 86400000) return
+            if (!stored?.draft) return
+            if (Date.now() - Number(stored.savedAt || 0) > 7 * 86400000) {
+                try { localStorage.removeItem(recoveryKey) } catch { /* ignore */ }
+                return
+            }
             // Files handed over by the file manager arrive as top-level
             // attachments; such a window is never blank and must keep them.
             const payloadHasContent = isComposeDraftDirty(data.draft)
                 || (Array.isArray(data.attachments) && data.attachments.length > 0)
-            if (!payloadHasContent && isComposeDraftDirty(stored.draft)) setDraft(normalizeComposeDraft(stored.draft))
+            if (!payloadHasContent && isComposeDraftDirty(stored.draft)) {
+                hasRecoveryRef.current = true
+                setDraft(normalizeComposeDraft(stored.draft))
+            }
         } catch { /* recovery is best effort */ }
     }, [data, recoveryKey, windowLabel])
 
     useEffect(() => () => {
         if (sendTimeoutRef.current) {
             window.clearTimeout(sendTimeoutRef.current)
+        }
+        if (closeTimeoutRef.current) {
+            window.clearTimeout(closeTimeoutRef.current)
         }
     }, [])
 
@@ -275,6 +306,9 @@ export default function DetachedComposeWindow({ initialLabel = '' } = {}) {
 
     const closeWindow = useCallback(async () => {
         allowCloseRef.current = true
+        if (windowLabel) {
+            try { localStorage.removeItem(`compose_data_${windowLabel}`) } catch { /* ignore */ }
+        }
         try {
             if (windowLabel) {
                 await invoke('close_compose_window', { label: windowLabel })
@@ -341,8 +375,9 @@ export default function DetachedComposeWindow({ initialLabel = '' } = {}) {
 
             sentRef.current = true
             setSent(true)
+            hasRecoveryRef.current = false
             try { localStorage.removeItem(recoveryKey) } catch { /* ignore */ }
-            setTimeout(() => closeWindow(), 1500)
+            closeTimeoutRef.current = window.setTimeout(() => closeWindow(), 1500)
             return true
         } catch (error) {
             console.error('Failed to queue send action:', error)
@@ -455,13 +490,17 @@ export default function DetachedComposeWindow({ initialLabel = '' } = {}) {
             }
 
             if (action === 'discard') {
+                clearPendingSend()
+                hasRecoveryRef.current = false
                 try { localStorage.removeItem(recoveryKey) } catch { /* ignore */ }
                 await closeWindow()
                 return
             }
 
             if (action === 'save') {
+                clearPendingSend()
                 await handleSaveDraft(draft)
+                hasRecoveryRef.current = false
                 try { localStorage.removeItem(recoveryKey) } catch { /* ignore */ }
                 await closeWindow()
             }
@@ -471,7 +510,7 @@ export default function DetachedComposeWindow({ initialLabel = '' } = {}) {
         } finally {
             setActionBusy(false)
         }
-    }, [t, closeWindow, draft, handleSaveDraft, recoveryKey, startDelayedSend])
+    }, [t, clearPendingSend, closeWindow, draft, handleSaveDraft, recoveryKey, startDelayedSend])
 
     if (sent) {
         return (

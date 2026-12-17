@@ -103,6 +103,27 @@ export default function CalendarSection({ accountId, toolbarStyle = 'icon_text_s
   const syncBusy = useRef(false)
   const syncTimerRef = useRef(null)
   const syncSoonRef = useRef(() => {})
+  const accountIdRef = useRef(accountId)
+  const calendarsReqIdRef = useRef(0)
+  const eventsReqIdRef = useRef(0)
+
+  useEffect(() => {
+    accountIdRef.current = accountId
+    calendarsReqIdRef.current += 1
+    eventsReqIdRef.current += 1
+    firedReminders.current.clear()
+    if (syncTimerRef.current) {
+      clearTimeout(syncTimerRef.current)
+      syncTimerRef.current = null
+    }
+    setSelected(null)
+    setDraft(null)
+    setCalendarToShare(null)
+    setCreatingCal(false)
+    setRenamingCal(null)
+    setCloudOpen(false)
+    setCaldavOpen(false)
+  }, [accountId])
 
   useEffect(() => { localStorage.setItem('calendar_view', view) }, [view])
 
@@ -138,8 +159,10 @@ export default function CalendarSection({ accountId, toolbarStyle = 'icon_text_s
 
   const reloadCalendars = useCallback(async () => {
     if (!accountId) return
+    const reqId = ++calendarsReqIdRef.current
     try {
       const data = await fetchCalendars(accountId)
+      if (reqId !== calendarsReqIdRef.current || accountIdRef.current !== accountId) return
       setCalendars(data.calendars || [])
     } catch {
       // non-fatal
@@ -149,6 +172,7 @@ export default function CalendarSection({ accountId, toolbarStyle = 'icon_text_s
   // `silent` skips the loading spinner — used by the background auto-refresh.
   const reloadEvents = useCallback(async ({ silent = false } = {}) => {
     if (!accountId) return
+    const reqId = ++eventsReqIdRef.current
     if (!silent) setLoading(true)
     try {
       const from = naiveMsLocal(range.start)
@@ -160,13 +184,15 @@ export default function CalendarSection({ accountId, toolbarStyle = 'icon_text_s
         search,
         calendars: visibleCalIds,
       })
+      if (reqId !== eventsReqIdRef.current || accountIdRef.current !== accountId) return
       setEvents((rows || []).map((r) => projectCalendarInstance({ ...r, card: normalizeEvent(r.card) }, LOCAL_ZONE))
         .filter((event) => event.startMs < to && event.endMs > from)
         .sort((left, right) => left.startMs - right.startMs))
     } catch (e) {
+      if (reqId !== eventsReqIdRef.current || accountIdRef.current !== accountId) return
       if (!silent) pushToast(e.message || 'Failed to load events', 'error')
     } finally {
-      if (!silent) setLoading(false)
+      if (!silent && reqId === eventsReqIdRef.current) setLoading(false)
     }
   }, [accountId, range, search, visibleCalIds, pushToast])
 
@@ -551,12 +577,15 @@ export default function CalendarSection({ accountId, toolbarStyle = 'icon_text_s
         if (p === 'pending') pushToast(t('Complete sign-in in your browser, then return here…'), 'info')
       })
       await setCalendarBackend(accountId, 'google').catch((err) => console.warn('[CalendarSection] Backend preference update failed:', err))
+      if (accountIdRef.current !== accountId) return
       setBackend('google'); setGoogleGranted(true); setGoogleGmail(true)
       setCloudOpen(false)
       pushToast(t('Connected to Google Calendar.'), 'info')
       setTimeout(() => runSyncRef.current(), 100)
     } catch (e) {
-      pushToast(e.message || t('Google sign-in failed. Please try again.'), 'error')
+      if (accountIdRef.current === accountId) {
+        pushToast(e.message || t('Google sign-in failed. Please try again.'), 'error')
+      }
     } finally {
       setReconnecting(false)
     }
@@ -566,6 +595,7 @@ export default function CalendarSection({ accountId, toolbarStyle = 'icon_text_s
 
   const chooseLocal = useCallback(async () => {
     await setCalendarBackend(accountId, 'local').catch((err) => console.warn('[CalendarSection] Backend preference update failed:', err))
+    if (accountIdRef.current !== accountId) return
     setBackend('local'); setCloudOpen(false)
     pushToast(t('Calendar will stay on this device only.'), 'info')
   }, [accountId, pushToast, t])
@@ -633,8 +663,9 @@ export default function CalendarSection({ accountId, toolbarStyle = 'icon_text_s
       await refreshAll()
     } catch (e) {
       pushToast(e.message || 'Update failed', 'error')
+      reloadCalendars()
     }
-  }, [accountId, refreshAll, pushToast])
+  }, [accountId, refreshAll, reloadCalendars, pushToast])
 
   const handleDeleteCal = useCallback(async (cal) => {
     if (!await confirmDialog(t('Delete the calendar “{{name}}” and all its events?', { name: cal.name }))) return
@@ -827,13 +858,16 @@ export default function CalendarSection({ accountId, toolbarStyle = 'icon_text_s
       {caldavOpen && (
         <CalDavSettings t={t} accountId={accountId} onClose={() => setCaldavOpen(false)}
           onChanged={async (available) => {
+            if (accountIdRef.current !== accountId) return
             setCaldavAvailable(available)
             if (available) {
               await setCalendarBackend(accountId, 'caldav').catch((err) => console.warn('[CalendarSection] Backend preference update failed:', err))
+              if (accountIdRef.current !== accountId) return
               setBackend('caldav')
               setTimeout(() => runSyncRef.current(), 100)
             } else if (backend === 'caldav') {
               await setCalendarBackend(accountId, '').catch((err) => console.warn('[CalendarSection] Backend preference update failed:', err))
+              if (accountIdRef.current !== accountId) return
               setBackend('')
             }
           }}
@@ -1710,12 +1744,21 @@ function AttendeeEditor({ attendees, onChange, t }) {
 function InlineNameInput({ initial = '', placeholder, onSubmit, onCancel }) {
   const [value, setValue] = useState(initial)
   const ref = useRef(null)
+  const doneRef = useRef(false)
   useEffect(() => { ref.current?.focus(); ref.current?.select() }, [])
+  const finish = (cb) => {
+    if (doneRef.current) return
+    doneRef.current = true
+    cb()
+  }
   return (
     <input ref={ref} className="cal-name-input" value={value} placeholder={placeholder}
       onChange={(e) => setValue(e.target.value)}
-      onKeyDown={(e) => { if (e.key === 'Enter') onSubmit(value); else if (e.key === 'Escape') onCancel() }}
-      onBlur={() => onSubmit(value)} />
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') finish(() => onSubmit(value))
+        else if (e.key === 'Escape') finish(onCancel)
+      }}
+      onBlur={() => finish(() => onSubmit(value))} />
   )
 }
 

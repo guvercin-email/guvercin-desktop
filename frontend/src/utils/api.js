@@ -1,4 +1,5 @@
 import { invoke } from '@tauri-apps/api/core'
+import { notify } from './notify.js'
 
 const _fallback = import.meta.env?.VITE_API_URL || 'http://127.0.0.1:5500';
 
@@ -118,7 +119,7 @@ if (isNativeDownloadAvailable() && typeof document !== 'undefined') {
       await saveNativeDownload(blob, link.download);
     } catch (error) {
       console.error('Download failed:', error);
-      window.alert(error.message || 'Download failed.');
+      notify.error(error?.message || 'Download failed.');
     }
   }, { capture: true });
 }

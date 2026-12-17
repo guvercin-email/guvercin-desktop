@@ -1,6 +1,6 @@
 import { Fragment, createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { invoke } from '@tauri-apps/api/core'
-import { apiFetch } from '../utils/api'
+import { apiFetch } from '../utils/api.js'
 import { getActiveAccountSessionId, hydrateAccountSession } from '../utils/accountStorage.js'
 import { htmlToPlainText } from '../utils/mailExportHelpers.js'
 import { mailQuery } from '../utils/mailIdentity.js'
@@ -60,7 +60,7 @@ export function OfflineSyncProvider({ children }) {
     let openingMail
 
     const openMail = async ({ detail }) => {
-      const account = accounts.get(detail?.accountId)
+      const account = accounts.get(String(detail?.accountId ?? ''))
       if (!account) return
       if (desktop) {
         await invoke('open_mail_window', {
@@ -140,7 +140,7 @@ export function OfflineSyncProvider({ children }) {
         const error = status.last_error || null
         setAccountMail((previous) => ({ ...previous, [id]: { counts: mailboxCounts.counts ?? {}, error } }))
         const active = activeAccountIdRef.current === id
-        const ready = status.sync_state !== 'syncing' && Boolean(status.last_sync_at || account.last_sync_time)
+        const ready = status.sync_state !== 'syncing' && Boolean(status.last_sync_at || account?.last_sync_time)
         const wasActive = ready && activeAtLastPoll.delete(id)
         if (active) activeAtLastPoll.add(id)
         // The dashboard already sends native notifications for its active account.
@@ -203,7 +203,7 @@ export function OfflineSyncProvider({ children }) {
       const [id, account] = [...accounts][index]
       event.preventDefault()
       if (id === activeAccountIdRef.current) return
-      activeAtLastPoll.add(activeAccountIdRef.current)
+      if (activeAccountIdRef.current) activeAtLastPoll.add(activeAccountIdRef.current)
       hydrateAccountSession(account)
       setOpenedMail(null)
       window.history.replaceState({ ...window.history.state, usr: null }, '', '/dashboard')
@@ -235,14 +235,16 @@ export function OfflineSyncProvider({ children }) {
     const badgeMode = getNotificationSettings(activeAccountId).badgeMode
     const badgeCount = badgeMode === 'total'
       ? Object.values(accountMail).reduce((sum, state) => (
-          sum + Object.values(state.counts ?? {}).reduce((total, mailbox) => total + (Number(mailbox.total) || 0), 0)
+          sum + Object.values(state.counts ?? {}).reduce((total, mailbox) => total + (Number(mailbox?.total) || 0), 0)
         ), 0)
       : totalUnreadCount
     void updateUnreadBadge(!hasSession || badgeMode === 'off' ? 0 : badgeCount)
   }, [accountMail, activeAccountId, hasSession, totalUnreadCount])
 
   useEffect(() => {
-    if (openedMail && !openedMailDialog.current.open) openedMailDialog.current.showModal()
+    if (openedMail && openedMailDialog.current && !openedMailDialog.current.open && typeof openedMailDialog.current.showModal === 'function') {
+      openedMailDialog.current.showModal()
+    }
   }, [openedMail])
 
   useEffect(() => {
@@ -265,6 +267,9 @@ export function OfflineSyncProvider({ children }) {
         setOpenedMail(null)
       }
       statusRequestIdRef.current += 1
+      setSyncState('idle')
+      setQueueDepth(0)
+      setLastSyncAt(null)
       setRetryableFailures(0)
       setStoppedActions(0)
       setLastError(null)
