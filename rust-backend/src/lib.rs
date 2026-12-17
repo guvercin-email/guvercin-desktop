@@ -47,6 +47,7 @@ mod spam_filter;
 mod sync_reconcile;
 mod todo_routes;
 mod unified_routes;
+mod waiting_routes;
 
 use axum::{
     extract::{DefaultBodyLimit, Request, State},
@@ -445,6 +446,7 @@ fn api_router(db_state: Arc<AppState>, mail_state: Arc<MailAppState>, token: Arc
         .merge(calendar_routes::router())
         .merge(security_routes::routes())
         .merge(backup_routes::routes())
+        .merge(waiting_routes::routes())
         .with_state(db_state);
 
     let mail_router = Router::new()
