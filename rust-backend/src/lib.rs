@@ -11,6 +11,7 @@ mod crypto;
 mod dav;
 mod db;
 pub mod error;
+mod folders_routes;
 mod followup_routes;
 mod google_sync;
 mod http_headers;
@@ -574,6 +575,7 @@ pub async fn run(
             "/api/saved-searches/{account_id}/{search_id}",
             delete(saved_search_routes::remove),
         )
+        .merge(folders_routes::routes())
         .merge(rules_engine::routes())
         .merge(identity_routes::routes())
         .merge(mbox_routes::routes())

@@ -357,50 +357,57 @@ impl ImapSession {
     /// List mailboxes together with their SPECIAL-USE role and selectability,
     /// so the UI can present Gmail's special folders like a native client does.
     fn list_mailboxes_detailed(&mut self) -> Vec<MailboxEntry> {
-        let result = match self {
-            ImapSession::Plain(s) => s.list(Some(""), Some("*")),
-            ImapSession::Tls(s) => s.list(Some(""), Some("*")),
-        };
-        match result {
-            Ok(names) => names
-                .iter()
-                .map(|n| {
-                    let name = crate::imap_utf7::decode(n.name());
-                    let name = crate::mail_models::mailbox_identity(&name).to_string();
-                    let mut role = None;
-                    let mut selectable = true;
-                    for attr in n.attributes() {
-                        match attr {
-                            imap_proto::NameAttribute::NoSelect => selectable = false,
-                            imap_proto::NameAttribute::All => role = Some("all".to_owned()),
-                            imap_proto::NameAttribute::Archive => role = Some("archive".to_owned()),
-                            imap_proto::NameAttribute::Drafts => role = Some("drafts".to_owned()),
-                            imap_proto::NameAttribute::Flagged => role = Some("flagged".to_owned()),
-                            imap_proto::NameAttribute::Junk => role = Some("junk".to_owned()),
-                            imap_proto::NameAttribute::Sent => role = Some("sent".to_owned()),
-                            imap_proto::NameAttribute::Trash => role = Some("trash".to_owned()),
-                            imap_proto::NameAttribute::Extension(value) if role.is_none() => {
-                                role = special_use_role(value);
-                            }
-                            _ => {}
-                        }
-                    }
-                    // INBOX has no SPECIAL-USE flag but is always the inbox.
-                    if role.is_none() && name.eq_ignore_ascii_case("INBOX") {
-                        role = Some("inbox".to_string());
-                    }
-                    MailboxEntry {
-                        name,
-                        role,
-                        selectable,
-                    }
-                })
-                .collect(),
+        match self.list_folder_entries() {
+            Ok(entries) => entries.into_iter().map(|(entry, _)| entry).collect(),
             Err(e) => {
                 warn!("list_mailboxes error: {e}");
                 vec![]
             }
         }
+    }
+
+    fn list_folder_entries(&mut self) -> imap::Result<Vec<(MailboxEntry, Option<String>)>> {
+        let names = match self {
+            ImapSession::Plain(s) => s.list(Some(""), Some("*")),
+            ImapSession::Tls(s) => s.list(Some(""), Some("*")),
+        }?;
+        Ok(names
+            .iter()
+            .map(|n| {
+                let name = crate::imap_utf7::decode(n.name());
+                let name = crate::mail_models::mailbox_identity(&name).to_string();
+                let mut role = None;
+                let mut selectable = true;
+                for attr in n.attributes() {
+                    match attr {
+                        imap_proto::NameAttribute::NoSelect => selectable = false,
+                        imap_proto::NameAttribute::All => role = Some("all".to_owned()),
+                        imap_proto::NameAttribute::Archive => role = Some("archive".to_owned()),
+                        imap_proto::NameAttribute::Drafts => role = Some("drafts".to_owned()),
+                        imap_proto::NameAttribute::Flagged => role = Some("flagged".to_owned()),
+                        imap_proto::NameAttribute::Junk => role = Some("junk".to_owned()),
+                        imap_proto::NameAttribute::Sent => role = Some("sent".to_owned()),
+                        imap_proto::NameAttribute::Trash => role = Some("trash".to_owned()),
+                        imap_proto::NameAttribute::Extension(value) if role.is_none() => {
+                            role = special_use_role(value);
+                        }
+                        _ => {}
+                    }
+                }
+                // INBOX has no SPECIAL-USE flag but is always the inbox.
+                if role.is_none() && name.eq_ignore_ascii_case("INBOX") {
+                    role = Some("inbox".to_string());
+                }
+                (
+                    MailboxEntry {
+                        name,
+                        role,
+                        selectable,
+                    },
+                    n.delimiter().map(str::to_owned),
+                )
+            })
+            .collect())
     }
 
     fn select_mailbox_info(&mut self, name: &str) -> Result<imap::types::Mailbox, String> {
@@ -947,7 +954,7 @@ fn special_use_role(attr: &str) -> Option<String> {
         "sent" => "sent",
         "drafts" => "drafts",
         "trash" => "trash",
-        "junk" => "junk",
+        "junk" | "spam" => "junk",
         "all" => "all",
         "important" => "important",
         "flagged" => "flagged",
@@ -1719,23 +1726,219 @@ fn set_selected_mailbox_label(
     Ok(())
 }
 
+fn with_folder_session<T>(
+    state: &ImapState,
+    account_id: i64,
+    operation: impl FnOnce(&mut ImapSession) -> Result<T, String>,
+) -> Result<T, String> {
+    let shared = state
+        .session(account_id)
+        .ok_or_else(|| format!("No IMAP session for account {account_id}"))?;
+    let mut session = shared.lock().map_err(|error| error.to_string())?;
+    operation(&mut session)
+}
+
+fn validate_folder_name(mailbox: &str) -> Result<(), String> {
+    if mailbox.trim().is_empty() || mailbox.chars().any(char::is_control) {
+        return Err("Folder name must be nonempty and contain no control characters.".into());
+    }
+    Ok(())
+}
+
+fn guard_folder_change(mailbox: &str, role: Option<&str>) -> Result<(), String> {
+    if matches!(
+        role,
+        Some("inbox" | "sent" | "drafts" | "trash" | "junk" | "spam")
+    ) || matches!(
+        mailbox.to_ascii_lowercase().as_str(),
+        "inbox" | "sent" | "drafts" | "trash" | "spam" | "junk"
+    ) {
+        return Err(format!(
+            "Protected folder '{mailbox}' cannot be renamed or deleted."
+        ));
+    }
+    Ok(())
+}
+
+fn guard_empty_confirmation(confirm: bool) -> Result<(), String> {
+    if !confirm {
+        return Err("Emptying a folder requires confirm=true.".into());
+    }
+    Ok(())
+}
+
+fn guard_empty_role(entry: &MailboxEntry) -> Result<(), String> {
+    if !entry.selectable
+        || entry.name.eq_ignore_ascii_case("INBOX")
+        || !matches!(entry.role.as_deref(), Some("trash" | "junk" | "spam"))
+    {
+        return Err("Only selectable Trash or Spam folders can be emptied.".into());
+    }
+    Ok(())
+}
+
+fn listed_folder<'a>(
+    entries: &'a [(MailboxEntry, Option<String>)],
+    mailbox: &str,
+) -> Result<&'a (MailboxEntry, Option<String>), String> {
+    let mailbox = crate::mail_models::mailbox_identity(mailbox);
+    entries
+        .iter()
+        .find(|(entry, _)| entry.name == mailbox)
+        .ok_or_else(|| format!("Folder '{mailbox}' was not found on the IMAP server."))
+}
+
+fn rename_delimiter(
+    session: &mut ImapSession,
+    mailbox: &str,
+    new_name: &str,
+) -> Result<Option<String>, String> {
+    guard_folder_change(mailbox, None)?;
+    let entries = session.list_folder_entries().map_err(|e| e.to_string())?;
+    let (source, delimiter) = listed_folder(&entries, mailbox)?;
+    guard_folder_change(mailbox, source.role.as_deref())?;
+    if let Some(delimiter) = delimiter {
+        let prefix = format!("{mailbox}{delimiter}");
+        if new_name.starts_with(&prefix) {
+            return Err("A folder cannot be renamed into its own subtree.".into());
+        }
+        for (entry, _) in entries
+            .iter()
+            .filter(|(entry, _)| entry.name.starts_with(&prefix))
+        {
+            guard_folder_change(&entry.name, entry.role.as_deref())?;
+        }
+    }
+    Ok(delimiter.clone())
+}
+
+pub(crate) fn prepare_folder_rename(
+    state: &ImapState,
+    account_id: i64,
+    mailbox: &str,
+    new_name: &str,
+) -> Result<Option<String>, String> {
+    validate_folder_name(mailbox)?;
+    validate_folder_name(new_name)?;
+    guard_folder_change(mailbox, None)?;
+    if mailbox == new_name {
+        return Err("The new folder name must differ from the current name.".into());
+    }
+    with_folder_session(state, account_id, |session| {
+        rename_delimiter(session, mailbox, new_name)
+    })
+}
+
+pub(crate) fn rename_folder(
+    state: &ImapState,
+    account_id: i64,
+    mailbox: &str,
+    new_name: &str,
+    delimiter: Option<&str>,
+) -> Result<(), String> {
+    validate_folder_name(mailbox)?;
+    validate_folder_name(new_name)?;
+    with_folder_session(state, account_id, |session| {
+        if rename_delimiter(session, mailbox, new_name)?.as_deref() != delimiter {
+            return Err("The folder hierarchy changed. Refresh the folders and retry.".into());
+        }
+        let from = crate::imap_utf7::encode(mailbox);
+        let to = crate::imap_utf7::encode(new_name);
+        match session {
+            ImapSession::Plain(s) => s.rename(from, to),
+            ImapSession::Tls(s) => s.rename(from, to),
+        }
+        .map_err(|e| e.to_string())
+    })
+}
+
 pub fn create_mailbox(
     state: &Arc<ImapState>,
     account_id: i64,
     mailbox: &str,
 ) -> Result<(), String> {
-    let shared = state
-        .session(account_id)
-        .ok_or_else(|| format!("No IMAP session for account {account_id}"))?;
-    let mut session = shared
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let mailbox = crate::imap_utf7::encode(mailbox);
-    let result = match &mut *session {
-        ImapSession::Plain(s) => s.create(&mailbox),
-        ImapSession::Tls(s) => s.create(&mailbox),
-    };
-    result.map(|_| ()).map_err(|e| format!("{e}"))
+    validate_folder_name(mailbox)?;
+    with_folder_session(state, account_id, |session| {
+        let mailbox = crate::imap_utf7::encode(mailbox);
+        match session {
+            ImapSession::Plain(s) => s.create(mailbox),
+            ImapSession::Tls(s) => s.create(mailbox),
+        }
+        .map_err(|e| e.to_string())
+    })
+}
+
+pub(crate) fn delete_folder(
+    state: &ImapState,
+    account_id: i64,
+    mailbox: &str,
+) -> Result<(), String> {
+    validate_folder_name(mailbox)?;
+    guard_folder_change(mailbox, None)?;
+    with_folder_session(state, account_id, |session| {
+        let entries = session.list_folder_entries().map_err(|e| e.to_string())?;
+        let (entry, _) = listed_folder(&entries, mailbox)?;
+        guard_folder_change(mailbox, entry.role.as_deref())?;
+        let mailbox = crate::imap_utf7::encode(mailbox);
+        match session {
+            ImapSession::Plain(s) => s.delete(mailbox),
+            ImapSession::Tls(s) => s.delete(mailbox),
+        }
+        .map_err(|e| e.to_string())
+    })
+}
+
+pub(crate) fn empty_folder(
+    state: &ImapState,
+    account_id: i64,
+    mailbox: &str,
+    confirm: bool,
+) -> Result<(), String> {
+    fn empty<T: Read + Write>(session: &mut imap::Session<T>, mailbox: &str) -> Result<(), String> {
+        let selected = session.select(mailbox).map_err(|e| e.to_string())?;
+        if selected.is_read_only {
+            return Err("The folder is read-only.".into());
+        }
+        if selected.exists > 0 {
+            session
+                .uid_store("1:*", r"+FLAGS.SILENT (\Deleted)")
+                .map_err(|e| e.to_string())?;
+            session.expunge().map_err(|e| e.to_string())?;
+        }
+        Ok(())
+    }
+
+    guard_empty_confirmation(confirm)?;
+    validate_folder_name(mailbox)?;
+    with_folder_session(state, account_id, |session| {
+        let entries = session.list_folder_entries().map_err(|e| e.to_string())?;
+        let (entry, _) = listed_folder(&entries, mailbox)?;
+        guard_empty_role(entry)?;
+        let mailbox = crate::imap_utf7::encode(mailbox);
+        match session {
+            ImapSession::Plain(s) => empty(s, &mailbox),
+            ImapSession::Tls(s) => empty(s, &mailbox),
+        }
+    })
+}
+
+pub(crate) fn set_folder_subscription(
+    state: &ImapState,
+    account_id: i64,
+    mailbox: &str,
+    subscribed: bool,
+) -> Result<(), String> {
+    validate_folder_name(mailbox)?;
+    with_folder_session(state, account_id, |session| {
+        let mailbox = crate::imap_utf7::encode(mailbox);
+        match (session, subscribed) {
+            (ImapSession::Plain(s), true) => s.subscribe(mailbox),
+            (ImapSession::Tls(s), true) => s.subscribe(mailbox),
+            (ImapSession::Plain(s), false) => s.unsubscribe(mailbox),
+            (ImapSession::Tls(s), false) => s.unsubscribe(mailbox),
+        }
+        .map_err(|e| e.to_string())
+    })
 }
 
 #[derive(Debug)]
@@ -2253,6 +2456,78 @@ fn split_from(from: &str) -> (String, String) {
 mod tests {
     use super::{build_imap_advanced_query, parse_labels};
     use crate::mail_models::{AdvancedSearchRequest, ReadStatus};
+
+    #[test]
+    fn protected_folders_cannot_be_deleted_or_renamed() {
+        let state = super::ImapState::new();
+        let error = super::delete_folder(&state, 1, "inbox").unwrap_err();
+        assert!(error.contains("Protected folder"));
+        let error = super::prepare_folder_rename(&state, 1, "INBOX", "Work").unwrap_err();
+        assert!(error.contains("Protected folder"));
+
+        let commands = record_imap_commands("FOLDER-FIXTURE", None, |session| {
+            state.insert_session(1, super::ImapSession::Plain(session));
+            let error = super::delete_folder(&state, 1, "System/Bin").unwrap_err();
+            assert!(error.contains("Protected folder"));
+            let error = super::prepare_folder_rename(&state, 1, "System", "New").unwrap_err();
+            assert!(error.contains("Protected folder"));
+            drop(state);
+        });
+        assert_eq!(commands, [r#"LIST "" *"#, r#"LIST "" *"#]);
+    }
+
+    #[test]
+    fn empty_requires_confirmation_and_a_trash_or_spam_role() {
+        let state = super::ImapState::new();
+        let error = super::empty_folder(&state, 1, "System/Bin", false).unwrap_err();
+        assert!(error.contains("confirm=true"));
+
+        let commands = record_imap_commands("FOLDER-FIXTURE", None, |session| {
+            state.insert_session(1, super::ImapSession::Plain(session));
+            let error = super::empty_folder(&state, 1, "Trash", true).unwrap_err();
+            assert!(error.contains("Only selectable Trash or Spam"));
+            super::empty_folder(&state, 1, "System/Bin", true).unwrap();
+            drop(state);
+        });
+        assert_eq!(
+            commands,
+            [
+                r#"LIST "" *"#,
+                r#"LIST "" *"#,
+                r#"SELECT "System/Bin""#,
+                r"UID STORE 1:* +FLAGS.SILENT (\Deleted)",
+                "EXPUNGE",
+            ]
+        );
+    }
+
+    #[test]
+    fn folder_commands_encode_mailbox_names_and_toggle_subscription() {
+        let commands = record_imap_commands("FOLDER-FIXTURE", None, |session| {
+            let state = std::sync::Arc::new(super::ImapState::new());
+            state.insert_session(1, super::ImapSession::Plain(session));
+            super::create_mailbox(&state, 1, "İş").unwrap();
+            let delimiter = super::prepare_folder_rename(&state, 1, "Work", "İş").unwrap();
+            assert_eq!(delimiter.as_deref(), Some("/"));
+            super::rename_folder(&state, 1, "Work", "İş", delimiter.as_deref()).unwrap();
+            super::set_folder_subscription(&state, 1, "İş", true).unwrap();
+            super::set_folder_subscription(&state, 1, "İş", false).unwrap();
+            super::delete_folder(&state, 1, "Work").unwrap();
+        });
+        assert_eq!(
+            commands,
+            [
+                r#"CREATE "&ATABXw-""#,
+                r#"LIST "" *"#,
+                r#"LIST "" *"#,
+                r#"RENAME "Work" "&ATABXw-""#,
+                r#"SUBSCRIBE "&ATABXw-""#,
+                r#"UNSUBSCRIBE "&ATABXw-""#,
+                r#"LIST "" *"#,
+                r#"DELETE "Work""#,
+            ]
+        );
+    }
 
     #[test]
     fn imap_move_only_expunges_the_target_uid() {
@@ -3015,6 +3290,13 @@ mod tests {
                         }
                         if cmd.starts_with("LIST ") {
                             write!(stream, "* LIST () \"/\" \"INBOX\"\r\n").unwrap();
+                            if capability.contains("FOLDER-FIXTURE") {
+                                write!(stream, "* LIST (\\Noselect) \"/\" \"System\"\r\n").unwrap();
+                                write!(stream, "* LIST (\\Trash) \"/\" \"System/Bin\"\r\n")
+                                    .unwrap();
+                                write!(stream, "* LIST () \"/\" \"Trash\"\r\n").unwrap();
+                                write!(stream, "* LIST () \"/\" \"Work\"\r\n").unwrap();
+                            }
                             if capability.contains("LABEL-FIXTURE") {
                                 write!(stream, "* LIST () \"/\" \"Etiketler/My Label\"\r\n")
                                     .unwrap();
