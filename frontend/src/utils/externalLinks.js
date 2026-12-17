@@ -1,4 +1,5 @@
 import { apiFetch } from './api.js'
+import { mailboxIdentity } from './mailIdentity.js'
 import { invoke } from '@tauri-apps/api/core'
 
 const WEB_FALLBACK_KEY = 'guv_link_click_behavior'
@@ -215,6 +216,181 @@ function appendRemoteImageBar(doc, labels, accountId) {
 
 }
 
+function normalizeMailImageScope(options = {}) {
+  const source = options?.message || options?.mail || {}
+  const rawAccountId = options?.accountId ?? source?.accountId ?? source?.account_id ?? null
+  const accountId = rawAccountId != null && String(rawAccountId).trim() !== ''
+    ? String(rawAccountId).trim()
+    : null
+  const rawMailbox = options?.mailbox ?? options?.folder ?? source?.mailbox ?? source?.folder ?? null
+  const mailbox = typeof rawMailbox === 'string' && rawMailbox.trim()
+    ? mailboxIdentity(rawMailbox.trim())
+    : null
+  const rawUid = options?.uid ?? source?.uid ?? source?.id ?? null
+  const uid = rawUid != null && String(rawUid).trim() !== ''
+    ? String(rawUid).trim()
+    : null
+  const rawUidValidity = options?.uidValidity ?? options?.uid_validity ?? source?.uidValidity ?? source?.uid_validity
+  let uidValidity = null
+  if (rawUidValidity !== undefined && rawUidValidity !== null && String(rawUidValidity).trim() !== '') {
+    const parsed = Number(rawUidValidity)
+    if (Number.isInteger(parsed) && parsed >= 0) uidValidity = parsed
+  }
+  const rawAttachments = options?.attachments ?? source?.attachments
+  let attachmentIds = null
+  if (Array.isArray(rawAttachments)) {
+    attachmentIds = new Set(
+      rawAttachments
+        .map((item) => (typeof item === 'object' && item !== null ? item.id : item))
+        .filter((id) => id !== undefined && id !== null && String(id).trim() !== '')
+        .map((id) => String(id).trim()),
+    )
+  }
+  const rawInlineAssets = options?.inlineAssetIds ?? source?.inlineAssetIds
+  let inlineAssetIds = null
+  if (Array.isArray(rawInlineAssets) || rawInlineAssets instanceof Set) {
+    inlineAssetIds = new Set(
+      Array.from(rawInlineAssets)
+        .filter((id) => id !== undefined && id !== null && String(id).trim() !== '')
+        .map((id) => String(id).trim()),
+    )
+  }
+  return { accountId, mailbox, uid, uidValidity, attachmentIds, inlineAssetIds }
+}
+
+function normalizeLocalApiImagePath(src) {
+  const trimmed = String(src || '').trim()
+  if (!trimmed) return null
+  if (/^\/api\//i.test(trimmed)) return trimmed
+  if (/^(?:https?:)?\/\/(?:127\.0\.0\.1|localhost|\[::1\])(?::\d+)?\/api\//i.test(trimmed)) {
+    return trimmed.replace(/^(?:https?:)?\/\/(?:127\.0\.0\.1|localhost|\[::1\])(?::\d+)?(?=\/api\/)/i, '')
+  }
+  return null
+}
+
+function parseLocalAttachmentPath(path) {
+  if (typeof path !== 'string' || !path.startsWith('/api/') || path.includes('\\')) return null
+  let parsedUrl
+  try {
+    parsedUrl = new URL(path, 'http://local.invalid')
+  } catch {
+    return null
+  }
+  if (parsedUrl.origin !== 'http://local.invalid' || parsedUrl.hash) return null
+  const match = /^\/api\/(offline|mail)\/(\d+)\/(local-content|content)\/([^/]+)\/attachments\/(\d+)$/.exec(parsedUrl.pathname)
+  if (!match) return null
+  const [, kind, accountId, segment, rawUid, attachmentId] = match
+  if ((kind === 'offline' && segment !== 'local-content') || (kind === 'mail' && segment !== 'content')) {
+    return null
+  }
+  let uid
+  try {
+    uid = decodeURIComponent(rawUid).trim()
+  } catch {
+    return null
+  }
+  if (!uid || uid === '.' || uid === '..' || uid.includes('/') || uid.includes('\\')) return null
+  for (const key of parsedUrl.searchParams.keys()) {
+    if (key !== 'mailbox' && key !== 'uid_validity') return null
+  }
+  const mailboxes = parsedUrl.searchParams.getAll('mailbox')
+  if (mailboxes.length !== 1 || !mailboxes[0].trim()) return null
+  const uidValidities = parsedUrl.searchParams.getAll('uid_validity')
+  if (uidValidities.length > 1) return null
+  let uidValidity = null
+  if (uidValidities.length === 1) {
+    if (!/^\d+$/.test(uidValidities[0])) return null
+    uidValidity = Number(uidValidities[0])
+    if (!Number.isSafeInteger(uidValidity) || uidValidity < 0) return null
+  }
+  return {
+    accountId,
+    uid,
+    attachmentId,
+    mailbox: mailboxIdentity(mailboxes[0].trim()),
+    uidValidity,
+  }
+}
+
+function parseInlineAssetPath(path) {
+  if (typeof path !== 'string' || !path.startsWith('/api/') || path.includes('\\')) return null
+  let parsedUrl
+  try {
+    parsedUrl = new URL(path, 'http://local.invalid')
+  } catch {
+    return null
+  }
+  if (parsedUrl.origin !== 'http://local.invalid' || parsedUrl.hash || parsedUrl.search) return null
+  const match = /^\/api\/offline\/(\d+)\/inline-assets\/([\w-]+)$/.exec(parsedUrl.pathname)
+  if (!match) return null
+  return { accountId: match[1], assetId: match[2] }
+}
+
+function isAllowedProxyImagePath(path, scope) {
+  if (typeof path !== 'string' || !path.startsWith('/api/mail/') || path.includes('\\')) return false
+  let parsedUrl
+  try {
+    parsedUrl = new URL(path, 'http://local.invalid')
+  } catch {
+    return false
+  }
+  if (parsedUrl.origin !== 'http://local.invalid' || parsedUrl.hash) return false
+  const match = /^\/api\/mail\/(\d+)\/proxy-image$/.exec(parsedUrl.pathname)
+  if (!match) return false
+  if (scope?.accountId !== null && scope?.accountId !== undefined && match[1] !== scope.accountId) return false
+  for (const key of parsedUrl.searchParams.keys()) {
+    if (key !== 'url') return false
+  }
+  const urls = parsedUrl.searchParams.getAll('url')
+  if (urls.length !== 1) return false
+  try {
+    const target = new URL(urls[0])
+    if (target.protocol !== 'http:' && target.protocol !== 'https:') return false
+    const host = target.hostname.toLowerCase()
+    if (host === 'localhost' || host === '127.0.0.1' || host === '::1' || host === '[::1]') return false
+    return true
+  } catch {
+    return false
+  }
+}
+
+export function isAllowedAttachmentImagePath(rawPath, options = {}) {
+  const path = normalizeLocalApiImagePath(rawPath)
+  if (!path) return false
+  const scope = normalizeMailImageScope(options)
+
+  const attachment = parseLocalAttachmentPath(path)
+  if (attachment) {
+    if (!scope.accountId || !scope.mailbox || !scope.uid) return false
+    if (attachment.accountId !== scope.accountId) return false
+    if (attachment.uid !== scope.uid) return false
+    if (attachment.mailbox !== scope.mailbox) return false
+    if (scope.uidValidity !== null) {
+      if (scope.uidValidity > 0) {
+        if (attachment.uidValidity !== scope.uidValidity) return false
+      } else if (attachment.uidValidity !== null && attachment.uidValidity !== 0) {
+        return false
+      }
+    }
+    if (scope.attachmentIds !== null && !scope.attachmentIds.has(attachment.attachmentId)) {
+      return false
+    }
+    return true
+  }
+
+  const inlineAsset = parseInlineAssetPath(path)
+  if (inlineAsset) {
+    return Boolean(
+      scope.accountId
+      && inlineAsset.accountId === scope.accountId
+      && scope.inlineAssetIds !== null
+      && scope.inlineAssetIds.has(inlineAsset.assetId),
+    )
+  }
+
+  return false
+}
+
 /**
  * Put back what blockRemoteAssets() withheld, in a live document. Used by the
  * "load images" control so the message does not have to be re-fetched.
@@ -231,14 +407,26 @@ export function allowRemoteAssets(doc, accountId) {
   })
   doc.getElementById?.(REMOTE_BAR_ID)?.remove()
   if (doc.body) doc.body.removeAttribute(BLOCKED_REMOTE_ATTR)
-  void loadMailImages(doc)
+  void loadMailImages(doc, { accountId })
   return restored
 }
 
-export async function loadMailImages(doc) {
+export async function loadMailImages(doc, options = {}) {
+  const scope = normalizeMailImageScope(options)
+  const hasMessageScope = Boolean(scope.accountId && scope.mailbox && scope.uid)
   await Promise.all(Array.from(doc?.querySelectorAll('img[data-guv-image]') ?? [], async (img) => {
     const path = img.getAttribute('data-guv-image')
     img.removeAttribute('data-guv-image')
+    const allowed = isAllowedProxyImagePath(path, scope)
+      || (hasMessageScope
+        ? isAllowedAttachmentImagePath(path, scope)
+        : (() => {
+          const parsed = parseLocalAttachmentPath(path)
+          if (!parsed) return false
+          if (scope.accountId !== null && parsed.accountId !== scope.accountId) return false
+          return true
+        })())
+    if (!allowed) return
     try {
       const response = await apiFetch(path)
       if (!response.ok) return
@@ -440,19 +628,20 @@ export function sanitizeMailHtml(html, options = {}) {
         // ignore any DOM quirks
       }
       const src = img.getAttribute('src') || ''
-      const cachedPath = src.replace(/^http:\/\/127\.0\.0\.1:5000(?=\/api\/offline\/)/, '')
-      const attachment = /^\/api\/(?:offline|mail)\/(\d+)\/(?:local-content|content)\/\d+\/attachments\/\d+\?/.exec(cachedPath)
-      const inlineAsset = /^\/api\/offline\/(\d+)\/inline-assets\/[\w-]+(?:\?|$)/.exec(cachedPath)
-      const assetAccount = (attachment || inlineAsset)?.[1]
-      const cachedAsset = assetAccount && (!options.accountId || String(options.accountId) === assetAccount)
+      const localApiPath = normalizeLocalApiImagePath(src)
+      const cachedAsset = localApiPath && isAllowedAttachmentImagePath(localApiPath, options)
       if (cachedAsset) {
         img.removeAttribute('src')
-        img.setAttribute('data-guv-image', cachedPath)
+        img.setAttribute('data-guv-image', localApiPath)
         img.setAttribute('data-guv-cached', '')
+      } else if (localApiPath) {
+        // Reject cross-message, unscoped, or non-attachment local API URLs
+        // so they are never preloaded, retained, or proxied.
+        img.removeAttribute('src')
       } else if (!/^(?:https?:\/\/|\/\/|cid:|data:image\/(?:png|jpeg|gif|webp|avif);base64,)/i.test(src)) {
         img.removeAttribute('src')
       }
-      if (!cachedAsset && remoteImages === 'auto' && isRemoteUrl(src)) {
+      if (!cachedAsset && !localApiPath && remoteImages === 'auto' && isRemoteUrl(src)) {
         const url = normalizeExternalUrl(src)
         if (options.accountId && url) {
           img.removeAttribute('src')
@@ -630,7 +819,7 @@ export async function copyTextToClipboard(text) {
  *   - Sanitized HTML (data-external-href) — preferred, always works
  *   - Unsanitized HTML (regular href) — fallback for legacy callsites
  */
-export function installIframeLinkInterceptor(iframe, onUrl) {
+export function installIframeLinkInterceptor(iframe, onUrl, options = {}) {
   if (!iframe) return () => {}
 
   let disposed = false
@@ -677,7 +866,7 @@ export function installIframeLinkInterceptor(iframe, onUrl) {
     if (!doc || doc === attachedDoc) return
 
     attachedDoc = doc
-    void loadMailImages(doc)
+    void loadMailImages(doc, options)
     handler = (event) => {
       try {
         const remoteButton = doc.getElementById(REMOTE_BAR_ID)?.querySelector('button')

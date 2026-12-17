@@ -519,4 +519,33 @@ mod tests {
         assert_eq!(second_page.mails[0].mail.id, "2");
         assert!(second_page.next_cursor.is_none());
     }
+
+    #[tokio::test]
+    async fn unified_mail_serializes_real_account_mailbox_uid_and_uid_validity() {
+        let pool = cache().await;
+        sqlx::query(
+            "INSERT INTO local_mail_cache (uid, folder, date_ms, uid_validity, flagged)
+             VALUES ('42', 'Sent', 100, 19, 1)",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        let rows = read_account(&pool, 7, Role::Flagged, "", None, 10)
+            .await
+            .unwrap();
+        assert_eq!(rows.len(), 1);
+
+        let payload = serde_json::to_value(UnifiedMail {
+            account_id: 7,
+            account_email: "user@example.test".into(),
+            mail: rows.into_iter().next().unwrap(),
+        })
+        .unwrap();
+
+        assert_eq!(payload["accountId"], 7);
+        assert_eq!(payload["mailbox"], "Sent");
+        assert_eq!(payload["id"], "42");
+        assert_eq!(payload["uid_validity"], 19);
+    }
 }
