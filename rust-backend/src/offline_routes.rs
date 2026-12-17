@@ -141,6 +141,11 @@ fn validate_offline_action_type(action_type: &str) -> Result<(), AppError> {
             "Flag actions are no longer supported".to_string(),
         ));
     }
+    if is_internal_post_send_action(action_type) {
+        return Err(AppError::BadRequest(
+            "This action is reserved for the sending queue".to_string(),
+        ));
+    }
     Ok(())
 }
 
@@ -2333,7 +2338,8 @@ async fn recover_interrupted_queue(pool: &SqlitePool) -> Result<(), sqlx::Error>
         r#"
         UPDATE offline_sync_queue
         SET status = CASE
-                WHEN action_type IN ('mark_read', 'mark_unread', 'star', 'unstar', 'label_remove') THEN 'pending'
+                WHEN action_type IN ('mark_read', 'mark_unread', 'star', 'unstar', 'label_remove',
+                                     'sent_append', 'post_send_answered', 'post_send_forwarded') THEN 'pending'
                 ELSE 'dead'
             END,
             last_error = 'Synchronization interrupted; remote outcome not confirmed.',
@@ -2393,7 +2399,9 @@ async fn discard_superseded_mail_actions(pool: &SqlitePool) -> Result<(), sqlx::
 fn requires_queued_uid(action: &str) -> bool {
     matches!(
         action,
-        "mark_read"
+        POST_SEND_ANSWERED_ACTION
+            | POST_SEND_FORWARDED_ACTION
+            | "mark_read"
             | "mark_unread"
             | "star"
             | "unstar"
@@ -2403,6 +2411,208 @@ fn requires_queued_uid(action: &str) -> bool {
             | "label_remove"
             | "forward"
     )
+}
+
+/// Follow-up job that stores the accepted message in the IMAP Sent folder.
+const SENT_APPEND_ACTION: &str = "sent_append";
+/// Follow-up job that sets `\Answered` on the message a reply answered.
+const POST_SEND_ANSWERED_ACTION: &str = "post_send_answered";
+/// Follow-up job that sets `$Forwarded` on the message that was forwarded.
+const POST_SEND_FORWARDED_ACTION: &str = "post_send_forwarded";
+
+/// Queue actions the backend creates itself after an SMTP acceptance; the
+/// public queue endpoint must never accept them from a client.
+fn is_internal_post_send_action(action: &str) -> bool {
+    matches!(
+        action,
+        SENT_APPEND_ACTION | POST_SEND_ANSWERED_ACTION | POST_SEND_FORWARDED_ACTION
+    )
+}
+
+/// Providers whose SMTP submission already files a copy in the Sent folder.
+/// Appending another copy there would show every message twice.
+fn provider_auto_saves_sent(provider_type: &str, smtp_host: &str) -> bool {
+    if provider_type.eq_ignore_ascii_case(crate::oauth::PROVIDER_GMAIL) {
+        return true;
+    }
+    let host = smtp_host.trim().trim_end_matches('.').to_ascii_lowercase();
+    [
+        "gmail.com",
+        "googlemail.com",
+        "mail.me.com",
+        "icloud.com",
+        "office365.com",
+        "outlook.com",
+    ]
+    .iter()
+    .any(|domain| host == *domain || host.ends_with(&format!(".{domain}")))
+}
+
+fn header_value<'a>(headers: &'a [(String, String)], name: &str) -> Option<&'a str> {
+    headers
+        .iter()
+        .find(|(header, _)| header.trim().eq_ignore_ascii_case(name))
+        .map(|(_, value)| value.trim())
+        .filter(|value| !value.is_empty())
+}
+
+fn generate_message_id(from: &str) -> String {
+    let domain = from
+        .rsplit_once('@')
+        .map(|(_, domain)| domain.trim().trim_end_matches('>').trim())
+        .filter(|domain| {
+            !domain.is_empty()
+                && domain
+                    .bytes()
+                    .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.'))
+        })
+        .unwrap_or("guvercin.invalid");
+    format!(
+        "<{:032x}.{}@{}>",
+        rand::random::<u128>(),
+        Utc::now().timestamp_millis(),
+        domain
+    )
+}
+
+/// Gives a queued message a stable Message-ID stored in its payload. The same
+/// identifier is used for every SMTP attempt and for the Sent copy, which is
+/// what lets the Sent-folder job recognise a copy it already stored.
+/// Returns true when the payload changed and must be persisted.
+fn stamp_stable_message_id(payload: &mut serde_json::Value, from: &str) -> bool {
+    if header_value(&parse_payload_headers(payload), "Message-ID").is_some() {
+        return false;
+    }
+    let Some(object) = payload.as_object_mut() else {
+        return false;
+    };
+    let header = json!({ "name": "Message-ID", "value": generate_message_id(from) });
+    match object
+        .get_mut("headers")
+        .and_then(|value| value.as_array_mut())
+    {
+        Some(headers) => headers.push(header),
+        None => {
+            object.insert("headers".into(), json!([header]));
+        }
+    }
+    true
+}
+
+/// The identity headers a send attempt puts on the wire and on the Sent copy:
+/// the stable Message-ID from the payload and one Date for this attempt.
+fn stable_identity_headers(payload: &serde_json::Value) -> Vec<(String, String)> {
+    let headers = parse_payload_headers(payload);
+    let mut identity = Vec::new();
+    if let Some(message_id) = header_value(&headers, "Message-ID") {
+        identity.push(("Message-ID".to_string(), message_id.to_string()));
+    }
+    let date = header_value(&headers, "Date")
+        .map(ToString::to_string)
+        .unwrap_or_else(|| Utc::now().to_rfc2822());
+    identity.push(("Date".to_string(), date));
+    identity
+}
+
+/// Ensures `headers` carries the attempt's identity headers exactly once.
+fn apply_identity_headers(headers: &mut Vec<(String, String)>, identity: &[(String, String)]) {
+    for (name, value) in identity {
+        headers.retain(|(existing, _)| !existing.trim().eq_ignore_ascii_case(name));
+        headers.push((name.clone(), value.clone()));
+    }
+}
+
+struct SentCopy {
+    message_id: String,
+    raw: Vec<u8>,
+}
+
+struct SourceFlag {
+    action: &'static str,
+    uid: String,
+    mailbox: String,
+    uid_validity: Option<u32>,
+}
+
+/// Work that follows an SMTP acceptance. It never runs inline with the send:
+/// it is queued as separate jobs in the same transaction that records the
+/// acceptance, so an IMAP failure can neither undo nor repeat the delivery.
+#[derive(Default)]
+struct PostSendFollowUps {
+    sent_copy: Option<SentCopy>,
+    source_flag: Option<SourceFlag>,
+}
+
+fn build_sent_copy(
+    auto_saves_sent: bool,
+    identity: &[(String, String)],
+    message: crate::smtp_send::OutgoingMessage<'_>,
+) -> Option<SentCopy> {
+    if auto_saves_sent {
+        return None;
+    }
+    let message_id = header_value(identity, "Message-ID")?.to_string();
+    match build_rfc822_draft(message) {
+        Ok(raw) => Some(SentCopy { message_id, raw }),
+        Err(error) => {
+            tracing::warn!("Could not prepare the Sent copy: {error}");
+            None
+        }
+    }
+}
+
+/// Records that the SMTP server accepted queue item `queue_id`. The send is
+/// marked done and its follow-up jobs are queued atomically, before any IMAP
+/// work runs, so a crash after this point can neither lose the acceptance nor
+/// resend the message.
+async fn persist_smtp_acceptance(
+    pool: &SqlitePool,
+    queue_id: i64,
+    follow_ups: PostSendFollowUps,
+) -> Result<(), sqlx::Error> {
+    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
+    sqlx::query(
+        "UPDATE offline_sync_queue SET status = 'done', last_error = NULL, next_retry_at = NULL,
+            manual_retry = 0, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+    )
+    .bind(queue_id)
+    .execute(&mut *tx)
+    .await?;
+    if let Some(copy) = follow_ups.sent_copy {
+        sqlx::query(
+            "INSERT INTO offline_sync_queue (action_type, payload_json, status, created_at, updated_at)
+             VALUES (?, ?, 'pending', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)",
+        )
+        .bind(SENT_APPEND_ACTION)
+        .bind(
+            json!({
+                "source_queue_id": queue_id,
+                "message_id": copy.message_id,
+                "raw_base64": BASE64_STANDARD.encode(&copy.raw),
+            })
+            .to_string(),
+        )
+        .execute(&mut *tx)
+        .await?;
+    }
+    if let Some(flag) = follow_ups
+        .source_flag
+        .filter(|flag| flag.uid_validity.is_some_and(|value| value > 0))
+    {
+        sqlx::query(
+            "INSERT INTO offline_sync_queue (action_type, target_uid, target_folder, uid_validity,
+                payload_json, status, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, 'pending', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)",
+        )
+        .bind(flag.action)
+        .bind(&flag.uid)
+        .bind(&flag.mailbox)
+        .bind(flag.uid_validity)
+        .bind(json!({ "source_queue_id": queue_id }).to_string())
+        .execute(&mut *tx)
+        .await?;
+    }
+    tx.commit().await
 }
 
 async fn process_queue_once(
@@ -2489,8 +2699,32 @@ async fn process_queue_once(
         .execute(&pool)
         .await?;
 
-        let parsed: serde_json::Value =
+        let mut parsed: serde_json::Value =
             serde_json::from_str(&payload_json).unwrap_or_else(|_| json!({}));
+        if matches!(action_type.as_str(), "send" | "forward") {
+            let from_hint = match parsed.get("from").and_then(|value| value.as_str()) {
+                Some(from) => from.to_string(),
+                None => sqlx::query_scalar::<_, Option<String>>(
+                    "SELECT email_address FROM accounts WHERE account_id = ?",
+                )
+                .bind(account_id)
+                .fetch_optional(&state._db.require_general_pool().await?)
+                .await?
+                .flatten()
+                .unwrap_or_default(),
+            };
+            if stamp_stable_message_id(&mut parsed, &from_hint) {
+                // Persist the identifier before SMTP so every attempt and the
+                // Sent copy share it.
+                sqlx::query("UPDATE offline_sync_queue SET payload_json = ? WHERE id = ?")
+                    .bind(parsed.to_string())
+                    .bind(id)
+                    .execute(&pool)
+                    .await?;
+            }
+        }
+        let parsed = parsed;
+        let mut post_send: Option<PostSendFollowUps> = None;
 
         use imap_session::QueuedMailAction;
         let uid_validity = row.try_get::<Option<u32>, _>("uid_validity")?;
@@ -2575,6 +2809,44 @@ async fn process_queue_once(
                     .await
                     .map_err(&mut classify_imap_error)
                 }
+                SENT_APPEND_ACTION => {
+                    let message_id = parsed
+                        .get("message_id")
+                        .and_then(|value| value.as_str())
+                        .unwrap_or_default()
+                        .to_owned();
+                    match parsed
+                        .get("raw_base64")
+                        .and_then(|value| value.as_str())
+                        .map(|value| BASE64_STANDARD.decode(value))
+                    {
+                        Some(Ok(raw)) => {
+                            let imap = state.imap.clone();
+                            tokio::task::spawn_blocking(move || {
+                                imap_session::append_sent_copy(&imap, account_id, &raw, &message_id)
+                            })
+                            .await
+                            .unwrap_or_else(|error| {
+                                Err(imap_session::QueuedMailError {
+                                    message: error.to_string(),
+                                    retryable: true,
+                                })
+                            })
+                            .map(|_| ())
+                            .map_err(&mut classify_imap_error)
+                        }
+                        _ => {
+                            remote_outcome_uncertain = true;
+                            Err("The Sent copy is unreadable.".to_string())
+                        }
+                    }
+                }
+                POST_SEND_ANSWERED_ACTION => apply(QueuedMailAction::Answered)
+                    .await
+                    .map_err(&mut classify_imap_error),
+                POST_SEND_FORWARDED_ACTION => apply(QueuedMailAction::Forwarded)
+                    .await
+                    .map_err(&mut classify_imap_error),
                 "send" => {
                     let account_row = sqlx::query(
                         "SELECT email_address, auth_token, smtp_host, smtp_port, ssl_mode, smtp_ssl_mode, provider_type FROM accounts WHERE account_id = ?"
@@ -2623,7 +2895,7 @@ async fn process_queue_once(
                                 .get("from")
                                 .and_then(|v| v.as_str())
                                 .unwrap_or(&email);
-                            let to = parsed
+                            let to: Vec<String> = parsed
                                 .get("to")
                                 .and_then(|v| v.as_array())
                                 .map(|a| {
@@ -2632,7 +2904,7 @@ async fn process_queue_once(
                                         .collect()
                                 })
                                 .unwrap_or_default();
-                            let cc = parsed
+                            let cc: Vec<String> = parsed
                                 .get("cc")
                                 .and_then(|v| v.as_array())
                                 .map(|a| {
@@ -2641,7 +2913,7 @@ async fn process_queue_once(
                                         .collect()
                                 })
                                 .unwrap_or_default();
-                            let bcc = parsed
+                            let bcc: Vec<String> = parsed
                                 .get("bcc")
                                 .and_then(|v| v.as_array())
                                 .map(|a| {
@@ -2681,11 +2953,29 @@ async fn process_queue_once(
                                 headers
                                     .push(("Disposition-Notification-To".into(), from.to_owned()));
                             }
+                            let identity = stable_identity_headers(&parsed);
+                            apply_identity_headers(&mut headers, &identity);
                             let provider_type = row
                                 .try_get::<Option<String>, _>("provider_type")
                                 .ok()
                                 .flatten()
                                 .unwrap_or_default();
+                            let sent_copy = build_sent_copy(
+                                provider_auto_saves_sent(&provider_type, &smtp_host),
+                                &identity,
+                                crate::smtp_send::OutgoingMessage {
+                                    from,
+                                    to: to.clone(),
+                                    cc: cc.clone(),
+                                    bcc: bcc.clone(),
+                                    subject,
+                                    format,
+                                    html_body,
+                                    plain_body,
+                                    attachments: &attachments,
+                                    raw_headers: &headers,
+                                },
+                            );
                             match resolve_smtp_secret(
                                 state,
                                 account_id,
@@ -2725,24 +3015,19 @@ async fn process_queue_once(
                                     .await
                                     {
                                         Ok(()) => {
-                                            if let Some((uid, mailbox)) =
-                                                parse_post_send_mark_answered(&parsed)
-                                            {
-                                                let _ = ensure_imap_connected(
-                                                    &state._db,
-                                                    &state.imap,
-                                                    account_id,
-                                                )
-                                                .await;
-                                                let _ = imap_session::apply_queued_mail_action(
-                                                    &state.imap,
-                                                    account_id,
-                                                    &mailbox,
-                                                    &uid,
-                                                    uid_validity,
-                                                    QueuedMailAction::Answered,
-                                                );
-                                            }
+                                            // No IMAP work here: the acceptance is
+                                            // recorded first and the Sent copy and
+                                            // \Answered flag run as separate jobs.
+                                            post_send = Some(PostSendFollowUps {
+                                                sent_copy,
+                                                source_flag: parse_post_send_mark_answered(&parsed)
+                                                    .map(|(uid, mailbox)| SourceFlag {
+                                                        action: POST_SEND_ANSWERED_ACTION,
+                                                        uid,
+                                                        mailbox,
+                                                        uid_validity,
+                                                    }),
+                                            });
                                             Ok(())
                                         }
                                         Err(err) => {
@@ -2963,6 +3248,23 @@ async fn process_queue_once(
                                             .ok()
                                             .flatten()
                                             .unwrap_or_default();
+                                        let identity = stable_identity_headers(&parsed);
+                                        let sent_copy = build_sent_copy(
+                                            provider_auto_saves_sent(&provider_type, &smtp_host),
+                                            &identity,
+                                            crate::smtp_send::OutgoingMessage {
+                                                from: &email,
+                                                to: to.clone(),
+                                                cc: cc.clone(),
+                                                bcc: bcc.clone(),
+                                                subject: &subject,
+                                                format,
+                                                html_body: &html_body,
+                                                plain_body: &plain_body,
+                                                attachments: &attachments,
+                                                raw_headers: &identity,
+                                            },
+                                        );
                                         let result = match resolve_smtp_secret(
                                             state,
                                             account_id,
@@ -2992,7 +3294,7 @@ async fn process_queue_once(
                                                         html_body: &html_body,
                                                         plain_body: &plain_body,
                                                         attachments: &attachments,
-                                                        raw_headers: &[],
+                                                        raw_headers: &identity,
                                                     },
                                                 )
                                                 .await
@@ -3005,20 +3307,15 @@ async fn process_queue_once(
                                         };
 
                                         if result.is_ok() {
-                                            let _ = ensure_imap_connected(
-                                                &state._db,
-                                                &state.imap,
-                                                account_id,
-                                            )
-                                            .await;
-                                            let _ = imap_session::apply_queued_mail_action(
-                                                &state.imap,
-                                                account_id,
-                                                &target_folder,
-                                                &target_uid,
-                                                uid_validity,
-                                                QueuedMailAction::Forwarded,
-                                            );
+                                            post_send = Some(PostSendFollowUps {
+                                                sent_copy,
+                                                source_flag: Some(SourceFlag {
+                                                    action: POST_SEND_FORWARDED_ACTION,
+                                                    uid: target_uid.clone(),
+                                                    mailbox: target_folder.clone(),
+                                                    uid_validity,
+                                                }),
+                                            });
                                         }
 
                                         result
@@ -3341,6 +3638,10 @@ async fn process_queue_once(
             }
         }
         match result {
+            Ok(_) if post_send.is_some() => {
+                persist_smtp_acceptance(&pool, id, post_send.take().unwrap_or_default()).await?;
+                processed += 1;
+            }
             Ok(_) => {
                 let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
                 if action_type == "delete"
@@ -5487,11 +5788,12 @@ mod tests {
         assert_eq!(subject, "Subject: Send this");
         tokio::time::timeout(std::time::Duration::from_secs(5), async {
             loop {
-                let statuses: Vec<String> =
-                    sqlx::query_scalar("SELECT status FROM offline_sync_queue ORDER BY id")
-                        .fetch_all(&account_pool)
-                        .await
-                        .unwrap();
+                let statuses: Vec<String> = sqlx::query_scalar(
+                    "SELECT status FROM offline_sync_queue WHERE action_type = 'send' ORDER BY id",
+                )
+                .fetch_all(&account_pool)
+                .await
+                .unwrap();
                 if statuses == ["done", "pending"] {
                     break;
                 }
@@ -5501,6 +5803,350 @@ mod tests {
         .await
         .expect("worker must confirm the due send and leave the future send pending");
         worker.abort();
+    }
+
+    struct SendFixture {
+        state: Arc<MailAppState>,
+        pool: SqlitePool,
+        smtp: tokio::task::JoinHandle<Vec<String>>,
+        _cleanup: SendFixtureCleanup,
+    }
+
+    struct SendFixtureCleanup(std::path::PathBuf);
+    impl Drop for SendFixtureCleanup {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    /// An account whose SMTP server is a one-shot local fixture that accepts
+    /// exactly one message and returns the DATA lines it received.
+    async fn send_fixture(account_id: i64) -> SendFixture {
+        use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+
+        let directory =
+            std::env::temp_dir().join(format!("guvercin-sent-{}", rand::random::<u64>()));
+        let cleanup = SendFixtureCleanup(directory.clone());
+        tokio::fs::create_dir(&directory).await.unwrap();
+        tokio::fs::write(
+            directory.join("security_settings.json"),
+            r#"{"data_encrypted":false}"#,
+        )
+        .await
+        .unwrap();
+        let database = Arc::new(AppState::initialize(Some(directory)).await.unwrap());
+        let general = database.require_general_pool().await.unwrap();
+        let socket = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = socket.local_addr().unwrap().port();
+        sqlx::query(
+            "INSERT INTO accounts (account_id, email_address, smtp_host, smtp_port, auth_token, ssl_mode)
+             VALUES (?, 'sender@example.test', '127.0.0.1', ?, 'test-secret', 'NONE')",
+        )
+        .bind(account_id)
+        .bind(port)
+        .execute(&general)
+        .await
+        .unwrap();
+        let state = Arc::new(MailAppState {
+            _db: database.clone(),
+            imap: Arc::new(ImapState::new()),
+            sync_locks: Default::default(),
+        });
+        let pool = db::get_user_db_pool(&database, account_id).await.unwrap();
+        let smtp = tokio::spawn(async move {
+            let (session, _) = socket.accept().await.unwrap();
+            drop(socket);
+            let (reader, mut writer) = session.into_split();
+            let mut lines = BufReader::new(reader).lines();
+            writer.write_all(b"220 localhost SMTP\r\n").await.unwrap();
+            while let Some(line) = lines.next_line().await.unwrap() {
+                let response = match line.split_whitespace().next().unwrap_or_default() {
+                    "EHLO" => "250-localhost\r\n250 AUTH PLAIN\r\n",
+                    "AUTH" => "235 authenticated\r\n",
+                    "MAIL" | "RCPT" => "250 OK\r\n",
+                    "DATA" => {
+                        writer.write_all(b"354 Continue\r\n").await.unwrap();
+                        let mut data = Vec::new();
+                        while let Some(line) = lines.next_line().await.unwrap() {
+                            if line == "." {
+                                break;
+                            }
+                            data.push(line);
+                        }
+                        writer.write_all(b"250 Message accepted\r\n").await.unwrap();
+                        return data;
+                    }
+                    _ => panic!("unexpected SMTP command"),
+                };
+                writer.write_all(response.as_bytes()).await.unwrap();
+            }
+            panic!("SMTP session finished before delivery");
+        });
+        SendFixture {
+            state,
+            pool,
+            smtp,
+            _cleanup: cleanup,
+        }
+    }
+
+    async fn queue_rows(pool: &SqlitePool) -> Vec<(String, String)> {
+        sqlx::query_as("SELECT action_type, status FROM offline_sync_queue ORDER BY id")
+            .fetch_all(pool)
+            .await
+            .unwrap()
+    }
+
+    #[tokio::test]
+    async fn smtp_acceptance_is_persisted_before_any_imap_follow_up_runs() {
+        let fixture = send_fixture(31).await;
+        let payload = json!({
+            "to": ["recipient@example.test"],
+            "subject": "Reply",
+            "body_text": "Thanks",
+            "post_send": { "mark_answered": { "uid": "42", "mailbox": "INBOX" } },
+        });
+        sqlx::query(
+            "INSERT INTO offline_sync_queue (action_type, target_uid, target_folder, payload_json, uid_validity, status)
+             VALUES ('send', '42', 'INBOX', ?, 7, 'pending')",
+        )
+        .bind(payload.to_string())
+        .execute(&fixture.pool)
+        .await
+        .unwrap();
+
+        // No IMAP session exists at all: the send must still be recorded as
+        // accepted, and the IMAP work must wait in separate jobs.
+        let (processed, failed) = process_queue_once(&fixture.state, 31, 10, false)
+            .await
+            .unwrap();
+        assert_eq!((processed, failed), (1, 0));
+        let data = tokio::time::timeout(std::time::Duration::from_secs(5), fixture.smtp)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            queue_rows(&fixture.pool).await,
+            [
+                ("send".to_string(), "done".to_string()),
+                (SENT_APPEND_ACTION.to_string(), "pending".to_string()),
+                (POST_SEND_ANSWERED_ACTION.to_string(), "pending".to_string()),
+            ]
+        );
+        let outbox_status: Option<String> =
+            sqlx::query_scalar("SELECT status FROM outbox_mails LIMIT 1")
+                .fetch_optional(&fixture.pool)
+                .await
+                .unwrap();
+        assert!(outbox_status.is_none_or(|status| status != "failed" && status != "dead"));
+
+        // The stable Message-ID was persisted in the send payload, put on the
+        // wire, and carried into the Sent copy job.
+        let send_payload: String = sqlx::query_scalar(
+            "SELECT payload_json FROM offline_sync_queue WHERE action_type = 'send'",
+        )
+        .fetch_one(&fixture.pool)
+        .await
+        .unwrap();
+        let send_payload: serde_json::Value = serde_json::from_str(&send_payload).unwrap();
+        let message_id = header_value(&parse_payload_headers(&send_payload), "Message-ID")
+            .unwrap()
+            .to_string();
+        assert!(message_id.starts_with('<') && message_id.ends_with("@example.test>"));
+        assert!(data
+            .iter()
+            .any(|line| line == &format!("Message-ID: {message_id}")));
+        let copy: String =
+            sqlx::query_scalar("SELECT payload_json FROM offline_sync_queue WHERE action_type = ?")
+                .bind(SENT_APPEND_ACTION)
+                .fetch_one(&fixture.pool)
+                .await
+                .unwrap();
+        let copy: serde_json::Value = serde_json::from_str(&copy).unwrap();
+        assert_eq!(copy["message_id"], message_id.as_str());
+        let raw = BASE64_STANDARD
+            .decode(copy["raw_base64"].as_str().unwrap())
+            .unwrap();
+        let raw = String::from_utf8(raw).unwrap();
+        assert!(raw.contains(&format!("Message-ID: {message_id}\r\n")));
+        assert!(raw.contains("Subject: Reply\r\n"));
+        let flag: (String, String, u32) = sqlx::query_as(
+            "SELECT target_uid, target_folder, uid_validity FROM offline_sync_queue WHERE action_type = ?",
+        )
+        .bind(POST_SEND_ANSWERED_ACTION)
+        .fetch_one(&fixture.pool)
+        .await
+        .unwrap();
+        assert_eq!(flag, ("42".into(), "INBOX".into(), 7));
+    }
+
+    #[tokio::test]
+    async fn post_smtp_crash_recovers_follow_ups_without_resending_or_dead_state() {
+        let fixture = send_fixture(32).await;
+        sqlx::query(
+            "INSERT INTO offline_sync_queue (action_type, payload_json, status)
+             VALUES ('send', ?, 'pending')",
+        )
+        .bind(json!({ "to": ["recipient@example.test"], "subject": "Once" }).to_string())
+        .execute(&fixture.pool)
+        .await
+        .unwrap();
+        process_queue_once(&fixture.state, 32, 10, false)
+            .await
+            .unwrap();
+        tokio::time::timeout(std::time::Duration::from_secs(5), fixture.smtp)
+            .await
+            .unwrap()
+            .unwrap();
+
+        // Simulate the process dying while the Sent APPEND was running.
+        sqlx::query("UPDATE offline_sync_queue SET status = 'processing' WHERE action_type = ?")
+            .bind(SENT_APPEND_ACTION)
+            .execute(&fixture.pool)
+            .await
+            .unwrap();
+        recover_interrupted_queue(&fixture.pool).await.unwrap();
+        assert_eq!(
+            queue_rows(&fixture.pool).await,
+            [
+                ("send".to_string(), "done".to_string()),
+                (SENT_APPEND_ACTION.to_string(), "pending".to_string()),
+            ]
+        );
+
+        // The next passes never touch SMTP again (the fixture accepted its
+        // only connection), and an IMAP failure only delays the Sent copy.
+        assert_eq!(
+            process_queue_once(&fixture.state, 32, 10, false)
+                .await
+                .unwrap(),
+            (0, 0)
+        );
+        assert_eq!(
+            process_queue_once(&fixture.state, 32, 10, true)
+                .await
+                .unwrap(),
+            (0, 1)
+        );
+        assert_eq!(
+            queue_rows(&fixture.pool).await,
+            [
+                ("send".to_string(), "done".to_string()),
+                (SENT_APPEND_ACTION.to_string(), "failed".to_string()),
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn acceptance_without_a_sent_copy_or_known_source_queues_no_imap_jobs() {
+        let pool = SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect("sqlite::memory:")
+            .await
+            .unwrap();
+        sqlx::query(
+            "CREATE TABLE offline_sync_queue (
+                id INTEGER PRIMARY KEY AUTOINCREMENT, action_type TEXT, target_uid TEXT,
+                target_folder TEXT, payload_json TEXT, status TEXT, last_error TEXT,
+                next_retry_at TEXT, manual_retry INTEGER, uid_validity INTEGER,
+                created_at TEXT, updated_at TEXT
+            )",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO offline_sync_queue (action_type, status) VALUES ('send', 'processing')",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        // An auto-saving provider gets no Sent copy, and a source flag without
+        // UIDVALIDITY could only fail, so neither becomes a job.
+        assert!(build_sent_copy(
+            true,
+            &[("Message-ID".into(), "<x@example.test>".into())],
+            crate::smtp_send::OutgoingMessage {
+                from: "sender@example.test",
+                to: vec!["recipient@example.test".into()],
+                cc: vec![],
+                bcc: vec![],
+                subject: "Hi",
+                format: OutgoingMailFormat::Plain,
+                html_body: "",
+                plain_body: "Hi",
+                attachments: &[],
+                raw_headers: &[],
+            },
+        )
+        .is_none());
+        persist_smtp_acceptance(
+            &pool,
+            1,
+            PostSendFollowUps {
+                sent_copy: None,
+                source_flag: Some(SourceFlag {
+                    action: POST_SEND_ANSWERED_ACTION,
+                    uid: "42".into(),
+                    mailbox: "INBOX".into(),
+                    uid_validity: None,
+                }),
+            },
+        )
+        .await
+        .unwrap();
+        assert_eq!(queue_rows(&pool).await, [("send".into(), "done".into())]);
+    }
+
+    #[test]
+    fn providers_that_file_sent_mail_themselves_are_skipped() {
+        assert!(provider_auto_saves_sent("gmail", "smtp.example.test"));
+        assert!(provider_auto_saves_sent("imap", "smtp.gmail.com"));
+        assert!(provider_auto_saves_sent("imap", "smtp.mail.me.com"));
+        assert!(provider_auto_saves_sent("imap", "smtp.office365.com"));
+        assert!(provider_auto_saves_sent("imap", "smtp-mail.outlook.com."));
+        assert!(!provider_auto_saves_sent("imap", "mail.example.test"));
+        assert!(!provider_auto_saves_sent("imap", "notgmail.com"));
+    }
+
+    #[test]
+    fn stable_message_id_is_stamped_once_and_reused() {
+        let mut payload = json!({ "headers": [{ "name": "X-Test", "value": "1" }] });
+        assert!(stamp_stable_message_id(
+            &mut payload,
+            "Name <me@example.test>"
+        ));
+        let first = header_value(&parse_payload_headers(&payload), "Message-ID")
+            .unwrap()
+            .to_string();
+        assert!(first.ends_with("@example.test>"));
+        assert!(!stamp_stable_message_id(&mut payload, "me@example.test"));
+        let identity = stable_identity_headers(&payload);
+        assert_eq!(header_value(&identity, "Message-ID"), Some(first.as_str()));
+        assert!(header_value(&identity, "Date").is_some());
+        let mut headers = parse_payload_headers(&payload);
+        apply_identity_headers(&mut headers, &identity);
+        assert_eq!(
+            headers
+                .iter()
+                .filter(|(name, _)| name.eq_ignore_ascii_case("Message-ID"))
+                .count(),
+            1
+        );
+    }
+
+    #[test]
+    fn clients_cannot_queue_internal_post_send_jobs() {
+        for action in [
+            SENT_APPEND_ACTION,
+            POST_SEND_ANSWERED_ACTION,
+            POST_SEND_FORWARDED_ACTION,
+        ] {
+            assert!(matches!(
+                validate_offline_action_type(action),
+                Err(AppError::BadRequest(_))
+            ));
+        }
     }
 
     #[test]

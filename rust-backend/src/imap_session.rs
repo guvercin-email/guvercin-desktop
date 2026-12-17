@@ -1799,6 +1799,98 @@ pub fn append_draft(
     })
 }
 
+#[derive(Debug, PartialEq, Eq)]
+pub enum SentAppendOutcome {
+    Appended { mailbox: String },
+    AlreadyPresent { mailbox: String },
+}
+
+const SENT_MAILBOX_FALLBACKS: &[&str] = &[
+    "Sent",
+    "Sent Items",
+    "Sent Messages",
+    "Sent Mail",
+    "Gönderilmiş Öğeler",
+    "Gönderilenler",
+];
+
+/// Picks the mailbox that should receive Sent copies: the SPECIAL-USE `\Sent`
+/// mailbox when the server advertises one, otherwise a conventionally named
+/// folder (optionally below an `INBOX.`/`INBOX/` namespace prefix).
+fn sent_mailbox_name(entries: &[crate::mail_models::MailboxEntry]) -> Option<String> {
+    if let Some(entry) = entries
+        .iter()
+        .find(|entry| entry.selectable && entry.role.as_deref() == Some("sent"))
+    {
+        return Some(entry.name.clone());
+    }
+    SENT_MAILBOX_FALLBACKS.iter().find_map(|candidate| {
+        entries
+            .iter()
+            .filter(|entry| entry.selectable)
+            .find(|entry| {
+                let name = entry.name.as_str();
+                let leaf = name
+                    .strip_prefix("INBOX.")
+                    .or_else(|| name.strip_prefix("INBOX/"))
+                    .unwrap_or(name);
+                leaf.to_lowercase() == candidate.to_lowercase()
+            })
+            .map(|entry| entry.name.clone())
+    })
+}
+
+/// Stores the copy of an accepted outgoing message in the Sent mailbox.
+///
+/// The call is idempotent: the Sent mailbox is first searched for the
+/// message's stable `Message-ID`, and the APPEND is skipped when a copy is
+/// already there. A retry after an interrupted APPEND therefore never
+/// produces a second Sent copy, which is why every APPEND failure is
+/// reported as retryable.
+pub fn append_sent_copy(
+    state: &Arc<ImapState>,
+    account_id: i64,
+    raw: &[u8],
+    message_id: &str,
+) -> Result<SentAppendOutcome, QueuedMailError> {
+    let message_id = message_id.trim();
+    if message_id.is_empty() || message_id.contains(['\r', '\n']) {
+        return Err(QueuedMailError {
+            message: "Sent copy has no usable Message-ID".into(),
+            retryable: false,
+        });
+    }
+    let shared = state
+        .session(account_id)
+        .ok_or_else(|| format!("No IMAP session for account {account_id}"))?;
+    let mut session = shared
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mailbox =
+        sent_mailbox_name(&session.list_mailboxes_detailed()).ok_or_else(|| QueuedMailError {
+            message: "No Sent folder was found on the server".into(),
+            retryable: false,
+        })?;
+    session.select_mailbox_info(&mailbox)?;
+    let existing = session.uid_search_query(&format!(
+        "HEADER Message-ID {}",
+        quote_imap_string(message_id)
+    ))?;
+    if !existing.is_empty() {
+        return Ok(SentAppendOutcome::AlreadyPresent { mailbox });
+    }
+    let encoded = crate::imap_utf7::encode(&mailbox);
+    let quoted = quote_imap_string(&encoded);
+    let wire_mailbox = &quoted[1..quoted.len() - 1];
+    let flags = [imap::types::Flag::Seen];
+    match &mut *session {
+        ImapSession::Plain(s) => s.append(wire_mailbox, raw).flags(flags).finish(),
+        ImapSession::Tls(s) => s.append(wire_mailbox, raw).flags(flags).finish(),
+    }
+    .map_err(|error| format!("Could not store the Sent copy: {error}"))?;
+    Ok(SentAppendOutcome::Appended { mailbox })
+}
+
 fn build_mail_content(uid: String, parsed: &ParsedMail) -> MailContent {
     build_mail_content_with_options(uid, parsed, false)
 }
@@ -2586,6 +2678,94 @@ mod tests {
     }
 
     #[test]
+    fn sent_copy_is_appended_once_and_skipped_when_the_message_id_is_present() {
+        let commands = record_imap_commands("UIDPLUS SENT-FIXTURE", None, |session| {
+            let state = std::sync::Arc::new(super::ImapState::new());
+            state.insert_session(1, super::ImapSession::Plain(session));
+            let raw = b"Message-ID: <fixture@example.test>\r\nSubject: Fixture\r\n\r\nBody";
+            // "missing" makes the fixture's SEARCH return nothing: first attempt.
+            assert_eq!(
+                super::append_sent_copy(&state, 1, raw, "missing")
+                    .map_err(|error| error.message)
+                    .unwrap(),
+                super::SentAppendOutcome::Appended {
+                    mailbox: "Sent".into()
+                }
+            );
+            // "unique" makes the fixture's SEARCH find a copy: a retry after
+            // an interrupted job must not append a duplicate.
+            assert_eq!(
+                super::append_sent_copy(&state, 1, raw, "unique")
+                    .map_err(|error| error.message)
+                    .unwrap(),
+                super::SentAppendOutcome::AlreadyPresent {
+                    mailbox: "Sent".into()
+                }
+            );
+        });
+        let appends: Vec<_> = commands
+            .iter()
+            .filter(|command| command.starts_with("APPEND "))
+            .collect();
+        assert_eq!(appends.len(), 1, "{commands:?}");
+        assert!(
+            appends[0].starts_with("APPEND \"Sent\" (\\Seen)"),
+            "{appends:?}"
+        );
+        assert_eq!(
+            commands
+                .iter()
+                .filter(|command| command.starts_with("UID SEARCH HEADER Message-ID "))
+                .count(),
+            2
+        );
+    }
+
+    #[test]
+    fn sent_copy_without_a_sent_folder_is_not_appended_anywhere() {
+        let commands = record_imap_commands("UIDPLUS", None, |session| {
+            let state = std::sync::Arc::new(super::ImapState::new());
+            state.insert_session(1, super::ImapSession::Plain(session));
+            let error =
+                super::append_sent_copy(&state, 1, b"Subject: x\r\n\r\n", "missing").unwrap_err();
+            assert!(!error.retryable);
+        });
+        assert!(commands
+            .iter()
+            .all(|command| !command.starts_with("APPEND ")));
+    }
+
+    #[test]
+    fn sent_mailbox_prefers_special_use_and_falls_back_to_common_names() {
+        use crate::mail_models::MailboxEntry;
+        let entry = |name: &str, role: Option<&str>, selectable: bool| MailboxEntry {
+            name: name.into(),
+            role: role.map(Into::into),
+            selectable,
+        };
+        let special = [
+            entry("Sent", None, true),
+            entry("[Gmail]/Sent Mail", Some("sent"), true),
+        ];
+        assert_eq!(
+            super::sent_mailbox_name(&special).as_deref(),
+            Some("[Gmail]/Sent Mail")
+        );
+        let named = [
+            entry("INBOX", None, true),
+            entry("INBOX.Sent Items", None, true),
+        ];
+        assert_eq!(
+            super::sent_mailbox_name(&named).as_deref(),
+            Some("INBOX.Sent Items")
+        );
+        assert_eq!(
+            super::sent_mailbox_name(&[entry("Sent", Some("sent"), false)]),
+            None
+        );
+    }
+
+    #[test]
     fn appended_draft_requires_one_tracking_match_and_carries_its_generation() {
         let commands = record_imap_commands("UIDPLUS", None, |session| {
             let state = std::sync::Arc::new(super::ImapState::new());
@@ -2762,6 +2942,9 @@ mod tests {
                             if capability.contains("LABEL-FIXTURE") {
                                 write!(stream, "* LIST () \"/\" \"Etiketler/My Label\"\r\n")
                                     .unwrap();
+                            }
+                            if capability.contains("SENT-FIXTURE") {
+                                write!(stream, "* LIST (\\Sent) \"/\" \"Sent\"\r\n").unwrap();
                             }
                         }
                         if cmd.starts_with("UID FETCH 42 (UID BODY.PEEK[]") {
