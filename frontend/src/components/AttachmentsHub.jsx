@@ -1,0 +1,197 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { apiFetch } from '../utils/api.js'
+import {
+  attachmentPath, downloadAttachment, formatAttachmentSize, listAttachments,
+} from '../utils/attachmentsApi.js'
+import EmptyState from './common/EmptyState.jsx'
+import './AttachmentsHub.css'
+
+const CATEGORIES = {
+  all: 'All',
+  images: 'Images',
+  documents: 'Documents',
+  archives: 'Archives',
+  other: 'Other',
+}
+const PAGE_SIZE = 50
+const PREVIEW_TYPES = new Set(['image/avif', 'image/gif', 'image/jpeg', 'image/png', 'image/webp'])
+
+function AttachmentPreview({ attachment }) {
+  const box = useRef(null)
+  const [url, setUrl] = useState(null)
+  const path = attachmentPath(attachment)
+  const canPreview = PREVIEW_TYPES.has(attachment.content_type.toLowerCase())
+    && attachment.size_bytes <= 2 * 1024 * 1024
+
+  useEffect(() => {
+    if (!canPreview || !box.current || typeof IntersectionObserver === 'undefined') return
+    const controller = new AbortController()
+    let objectUrl
+    const observer = new IntersectionObserver(async ([entry]) => {
+      if (!entry.isIntersecting) return
+      observer.disconnect()
+      try {
+        const response = await apiFetch(path, { signal: controller.signal })
+        if (!response.ok) return
+        const blob = await response.blob()
+        if (controller.signal.aborted || !PREVIEW_TYPES.has(blob.type)) return
+        objectUrl = URL.createObjectURL(blob)
+        setUrl(objectUrl)
+      } catch {
+        // Keep the file label if the cached preview is unavailable.
+      }
+    })
+    observer.observe(box.current)
+    return () => {
+      observer.disconnect()
+      controller.abort()
+      if (objectUrl) URL.revokeObjectURL(objectUrl)
+    }
+  }, [canPreview, path])
+
+  const extension = attachment.filename.split('.').pop()
+  const label = extension !== attachment.filename && /^[a-z0-9]{1,5}$/i.test(extension)
+    ? extension.toUpperCase()
+    : CATEGORIES[attachment.category]
+
+  return (
+    <div className="attachments-hub__preview" ref={box} aria-hidden="true">
+      {url ? <img src={url} alt="" onError={() => setUrl(null)} /> : <span>{label}</span>}
+    </div>
+  )
+}
+
+function AttachmentCard({ attachment, gallery, onOpenMessage }) {
+  const [downloading, setDownloading] = useState(false)
+  const [error, setError] = useState(null)
+
+  async function download() {
+    setDownloading(true)
+    setError(null)
+    try {
+      await downloadAttachment(attachment)
+    } catch (error) {
+      setError(error.message || 'Download failed')
+    } finally {
+      setDownloading(false)
+    }
+  }
+
+  return (
+    <li className="attachments-hub__card">
+      {gallery && <AttachmentPreview attachment={attachment} />}
+      <div className="attachments-hub__detail">
+        <strong><bdi>{attachment.filename}</bdi></strong>
+        <span>{formatAttachmentSize(attachment.size_bytes)} · {CATEGORIES[attachment.category]}</span>
+        {attachment.subject && <span><bdi>{attachment.subject}</bdi></span>}
+        <span><bdi>{attachment.sender_name || attachment.sender_address}</bdi></span>
+      </div>
+      <div className="attachments-hub__actions">
+        <button type="button" disabled={downloading} onClick={download}>
+          {downloading ? 'Downloading…' : 'Download'}
+        </button>
+        {onOpenMessage && (
+          <button type="button" onClick={() => onOpenMessage(attachment)}>Open message</button>
+        )}
+      </div>
+      {error && <span className="attachments-hub__error" role="alert">{error}</span>}
+    </li>
+  )
+}
+
+function AttachmentBrowser({ accountId, onOpenMessage }) {
+  const [category, setCategory] = useState('all')
+  const [draftSearch, setDraftSearch] = useState('')
+  const [search, setSearch] = useState('')
+  const [view, setView] = useState('gallery')
+  const [offset, setOffset] = useState(0)
+  const [retry, setRetry] = useState(0)
+  const [result, setResult] = useState(null)
+  const request = useMemo(() => ({ category, search, offset, retry }), [category, search, offset, retry])
+  const current = result?.request === request ? result : null
+
+  useEffect(() => {
+    const controller = new AbortController()
+    listAttachments(accountId, { ...request, limit: PAGE_SIZE, signal: controller.signal }).then(
+      (page) => {
+        if (!controller.signal.aborted) setResult({ request, page })
+      },
+      (error) => {
+        if (!controller.signal.aborted) setResult({ request, error: error.message || 'Could not load attachments' })
+      },
+    )
+    return () => controller.abort()
+  }, [accountId, request])
+
+  return (
+    <section className="attachments-hub" aria-label="Attachments">
+      <h2>Attachments</h2>
+      <div className="attachments-hub__toolbar">
+        <form role="search" onSubmit={(event) => {
+          event.preventDefault()
+          setSearch(draftSearch.trim())
+          setOffset(0)
+        }}>
+          <input type="search" aria-label="Search filenames" placeholder="Search filenames"
+            value={draftSearch} onChange={(event) => {
+              setDraftSearch(event.target.value)
+              if (!event.target.value) {
+                setSearch('')
+                setOffset(0)
+              }
+            }} />
+          <button type="submit">Search</button>
+        </form>
+        <div className="attachments-hub__actions" role="group" aria-label="Attachment layout">
+          {['gallery', 'list'].map((layout) => (
+            <button key={layout} type="button" aria-pressed={view === layout} onClick={() => setView(layout)}>
+              {layout === 'gallery' ? 'Gallery' : 'List'}
+            </button>
+          ))}
+        </div>
+      </div>
+      <div className="attachments-hub__actions" role="group" aria-label="Attachment category">
+        {Object.entries(CATEGORIES).map(([value, label]) => (
+          <button key={value} type="button" aria-pressed={category === value} onClick={() => {
+            setCategory(value)
+            setOffset(0)
+          }}>{label}</button>
+        ))}
+      </div>
+
+      <div aria-busy={!current}>
+        {!current && <EmptyState compact title="Loading attachments…" />}
+        {current?.error && (
+          <EmptyState compact variant="error" title="Could not load attachments" description={current.error}
+            actionLabel="Try again" onAction={() => setRetry((value) => value + 1)} />
+        )}
+        {current?.page && (
+          current.page.attachments.length ? (
+            <ul className={`attachments-hub__items attachments-hub__items--${view}`}>
+              {current.page.attachments.map((attachment) => (
+                <AttachmentCard key={attachmentPath(attachment)} attachment={attachment}
+                  gallery={view === 'gallery'} onOpenMessage={onOpenMessage} />
+              ))}
+            </ul>
+          ) : (
+            <EmptyState title="No attachments found" description="Attachments from messages cached offline appear here." />
+          )
+        )}
+      </div>
+      {(offset > 0 || current?.page?.next_offset != null) && (
+        <div className="attachments-hub__actions" role="group" aria-label="Attachment pages">
+          <button type="button" disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - PAGE_SIZE))}>
+            Previous
+          </button>
+          <button type="button" disabled={current?.page?.next_offset == null}
+            onClick={() => setOffset(current.page.next_offset)}>Next</button>
+        </div>
+      )}
+    </section>
+  )
+}
+
+export default function AttachmentsHub({ accountId, onOpenMessage }) {
+  if (accountId == null) return <EmptyState title="Select an account to browse attachments" />
+  return <AttachmentBrowser key={accountId} accountId={accountId} onOpenMessage={onOpenMessage} />
+}
