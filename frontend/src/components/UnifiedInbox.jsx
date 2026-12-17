@@ -238,7 +238,10 @@ export default function UnifiedInbox({ onOpen, online, searchQuery = '' }) {
     }, [cacheRevision, page, query, revision, role, viewKey])
 
     useEffect(() => {
-        if (!online) return
+        if (!online) {
+            setRefreshing(false)
+            return
+        }
         const controller = new AbortController()
         const { signal } = controller
         setRefreshing(true)
@@ -288,12 +291,13 @@ export default function UnifiedInbox({ onOpen, online, searchQuery = '' }) {
             let skipped = 0
             if (allUnread) {
                 let list = currentSnapshot
+                if (!list) return
                 if (list.hasMore) {
                     const readAll = list.fallback ? readFallback : readUnified
                     list = await readAll(role, query, Infinity)
                 }
                 const unread = list.rows.filter((mail) => !mail.seen)
-                targets = unread.filter((mail) => mail.uid_validity > 0)
+                targets = unread.filter((mail) => mail.uid_validity > 0 && Boolean(mail.mailbox))
                 skipped = unread.length - targets.length
             }
             const byAccount = new Map()
@@ -409,10 +413,13 @@ export default function UnifiedInbox({ onOpen, online, searchQuery = '' }) {
                             <input type="checkbox" checked={selected.has(key)} disabled={busy || !(mail.uid_validity > 0)}
                                 aria-label={t('Select {{subject}}', { subject: mail.subject || t('(no subject)') })}
                                 onChange={(event) => {
-                                    const next = new Set(selected)
-                                    if (event.target.checked) next.add(key)
-                                    else next.delete(key)
-                                    setSelected(next)
+                                    const checked = event.target.checked
+                                    setSelected((current) => {
+                                        const next = new Set(current)
+                                        if (checked) next.add(key)
+                                        else next.delete(key)
+                                        return next
+                                    })
                                 }} />
                             <button type="button" onClick={() => onOpen(normalizeUnifiedMailRow(mail))}>
                                 <span>{mail.name || mail.address}</span>

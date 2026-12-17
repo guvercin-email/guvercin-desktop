@@ -124,3 +124,56 @@ test('DetachedMailWindow falls back to data.mailbox for regular folder detaches 
   assert.equal(buildDetachedActionPayload(missingMailboxIdentity, 'delete'), null)
   assert.equal(buildDetachedContentPaths(missingMailboxIdentity, true), null)
 })
+
+test('UnifiedInbox clears refreshing state when going offline mid-refresh', async (t) => {
+  const { JSDOM } = await import('jsdom')
+  const { act, createElement } = await import('react')
+  const { createRoot } = await import('react-dom/client')
+  const { default: UnifiedInbox } = await import('./UnifiedInbox.jsx')
+
+  const { window } = new JSDOM('<!doctype html><html><body><div id="root"></div></body></html>', {
+    url: 'http://localhost/',
+  })
+  const oldGlobals = {
+    window: globalThis.window,
+    document: globalThis.document,
+    fetch: globalThis.fetch,
+    IS_REACT_ACT_ENVIRONMENT: globalThis.IS_REACT_ACT_ENVIRONMENT,
+  }
+  Object.assign(globalThis, {
+    window,
+    document: window.document,
+    IS_REACT_ACT_ENVIRONMENT: true,
+    fetch: async (url, options = {}) => {
+      if (String(url).includes('/api/auth/accounts')) {
+        return new Promise((_resolve, reject) => {
+          options.signal?.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')))
+        })
+      }
+      return new Response(JSON.stringify({ mails: [], nextCursor: null, unavailable: 0 }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      })
+    },
+  })
+
+  const rootEl = window.document.querySelector('#root')
+  const root = createRoot(rootEl)
+  t.after(() => {
+    act(() => root.unmount())
+    window.close()
+    Object.assign(globalThis, oldGlobals)
+  })
+
+  await act(async () => {
+    root.render(createElement(UnifiedInbox, { onOpen: () => {}, online: true }))
+    await new Promise((r) => setTimeout(r, 10))
+  })
+  assert.match(rootEl.textContent, /Refreshing account mailboxes/)
+
+  await act(async () => {
+    root.render(createElement(UnifiedInbox, { onOpen: () => {}, online: false }))
+    await new Promise((r) => setTimeout(r, 10))
+  })
+  assert.doesNotMatch(rootEl.textContent, /Refreshing account mailboxes/)
+})

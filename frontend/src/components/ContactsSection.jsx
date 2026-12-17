@@ -122,11 +122,37 @@ export default function ContactsSection({ accountId, toolbarStyle = 'icon_text_s
   const syncBusy = useRef(false)
   const syncTimerRef = useRef(null)
   const syncSoonRef = useRef(() => {})
+  const accountIdRef = useRef(accountId)
+  const listsReqIdRef = useRef(0)
+  const booksReqIdRef = useRef(0)
+  const contactsReqIdRef = useRef(0)
+
+  useEffect(() => {
+    accountIdRef.current = accountId
+    listsReqIdRef.current += 1
+    booksReqIdRef.current += 1
+    contactsReqIdRef.current += 1
+    if (syncTimerRef.current) {
+      clearTimeout(syncTimerRef.current)
+      syncTimerRef.current = null
+    }
+    setActiveList(null)
+    setShowFavorites(false)
+    setSelectedId(null)
+    setMode('view')
+    setDraft(null)
+    setCreatingList(false)
+    setRenamingId(null)
+    setCloudOpen(false)
+    setCarddavOpen(false)
+  }, [accountId])
 
   const reloadLists = useCallback(async () => {
     if (!accountId) return
+    const reqId = ++listsReqIdRef.current
     try {
       const data = await fetchLists(accountId)
+      if (reqId !== listsReqIdRef.current || accountIdRef.current !== accountId) return
       setLists(data.lists || [])
       setCounts({ total: data.total || 0, favorites: data.favorites || 0 })
     } catch {
@@ -136,8 +162,10 @@ export default function ContactsSection({ accountId, toolbarStyle = 'icon_text_s
 
   const reloadBooks = useCallback(async () => {
     if (!accountId) return
+    const reqId = ++booksReqIdRef.current
     try {
       const items = await fetchCarddavBooks(accountId)
+      if (reqId !== booksReqIdRef.current || accountIdRef.current !== accountId) return
       setAddressBooks({ accountId, items })
       setBookSelection((current) => current?.accountId === accountId && !items.some((book) => book.href === current.href)
         ? null : current)
@@ -149,14 +177,17 @@ export default function ContactsSection({ accountId, toolbarStyle = 'icon_text_s
   // `silent` skips the loading spinner — used by the background auto-refresh.
   const reload = useCallback(async ({ silent = false } = {}) => {
     if (!accountId) return
+    const reqId = ++contactsReqIdRef.current
     if (!silent) setLoading(true)
     try {
       const rows = await fetchContacts(accountId, { search, favorites: showFavorites, list: activeList, addressBook: activeBook })
-      setContacts(rows.map((r) => ({ ...r, card: normalizeCard(r.card) })))
+      if (reqId !== contactsReqIdRef.current || accountIdRef.current !== accountId) return
+      setContacts((rows || []).map((r) => ({ ...r, card: normalizeCard(r.card) })))
     } catch (e) {
+      if (reqId !== contactsReqIdRef.current || accountIdRef.current !== accountId) return
       if (!silent) pushToast(e.message || 'Failed to load contacts', 'error')
     } finally {
-      if (!silent) setLoading(false)
+      if (!silent && reqId === contactsReqIdRef.current) setLoading(false)
     }
   }, [accountId, search, showFavorites, activeList, activeBook, pushToast])
 
@@ -261,6 +292,10 @@ export default function ContactsSection({ accountId, toolbarStyle = 'icon_text_s
 
   const handleSave = useCallback(async () => {
     if (!draft) return
+    if (mode !== 'create' && !selected) {
+      pushToast(t('Save failed'), 'error')
+      return
+    }
     setSaving(true)
     try {
       let rec
@@ -368,12 +403,15 @@ export default function ContactsSection({ accountId, toolbarStyle = 'icon_text_s
         if (p === 'pending') pushToast(t('Complete sign-in in your browser, then return here…'), 'info')
       })
       await setContactsBackend(accountId, 'google').catch((err) => console.warn('[ContactsSection] Backend preference update failed:', err))
+      if (accountIdRef.current !== accountId) return
       setBackend('google'); setGoogleGranted(true); setGoogleGmail(true)
       setCloudOpen(false)
       pushToast(t('Connected to Google Contacts.'), 'info')
       setTimeout(() => runSyncRef.current(), 100)
     } catch (e) {
-      pushToast(e.message || t('Google sign-in failed. Please try again.'), 'error')
+      if (accountIdRef.current === accountId) {
+        pushToast(e.message || t('Google sign-in failed. Please try again.'), 'error')
+      }
     } finally {
       setReconnecting(false)
     }
@@ -383,6 +421,7 @@ export default function ContactsSection({ accountId, toolbarStyle = 'icon_text_s
 
   const chooseLocal = useCallback(async () => {
     await setContactsBackend(accountId, 'local').catch((err) => console.warn('[ContactsSection] Backend preference update failed:', err))
+    if (accountIdRef.current !== accountId) return
     setBackend('local'); setCloudOpen(false)
     pushToast(t('Contacts will stay on this device only.'), 'info')
   }, [accountId, pushToast, t])
@@ -713,13 +752,16 @@ export default function ContactsSection({ accountId, toolbarStyle = 'icon_text_s
           pushToast={pushToast}
           onClose={() => setCarddavOpen(false)}
           onChanged={async (available) => {
+            if (accountIdRef.current !== accountId) return
             setCarddavAvailable(available)
             if (available) {
               await setContactsBackend(accountId, 'carddav').catch((err) => console.warn('[ContactsSection] Backend preference update failed:', err))
+              if (accountIdRef.current !== accountId) return
               setBackend('carddav')
               setTimeout(() => runSyncRef.current(), 100)
             } else if (backend === 'carddav') {
               await setContactsBackend(accountId, '').catch((err) => console.warn('[ContactsSection] Backend preference update failed:', err))
+              if (accountIdRef.current !== accountId) return
               setBackend('')
             }
           }}
@@ -743,7 +785,13 @@ export default function ContactsSection({ accountId, toolbarStyle = 'icon_text_s
 function ListNameInput({ initial = '', placeholder, onSubmit, onCancel }) {
   const [value, setValue] = useState(initial)
   const ref = useRef(null)
+  const doneRef = useRef(false)
   useEffect(() => { ref.current?.focus(); ref.current?.select() }, [])
+  const finish = (cb) => {
+    if (doneRef.current) return
+    doneRef.current = true
+    cb()
+  }
   return (
     <input
       ref={ref}
@@ -752,10 +800,10 @@ function ListNameInput({ initial = '', placeholder, onSubmit, onCancel }) {
       placeholder={placeholder}
       onChange={(e) => setValue(e.target.value)}
       onKeyDown={(e) => {
-        if (e.key === 'Enter') onSubmit(value)
-        else if (e.key === 'Escape') onCancel()
+        if (e.key === 'Enter') finish(() => onSubmit(value))
+        else if (e.key === 'Escape') finish(onCancel)
       }}
-      onBlur={() => onSubmit(value)}
+      onBlur={() => finish(() => onSubmit(value))}
     />
   )
 }
@@ -766,7 +814,9 @@ function ContactsWelcome({ onNew, onPickSuggestion, accountId, t }) {
   const [suggestions, setSuggestions] = useState([])
   useEffect(() => {
     let alive = true
-    fetchSuggestions(accountId).then((s) => { if (alive) setSuggestions(s) })
+    fetchSuggestions(accountId)
+      .then((s) => { if (alive) setSuggestions(Array.isArray(s) ? s : []) })
+      .catch(() => { if (alive) setSuggestions([]) })
     return () => { alive = false }
   }, [accountId])
 

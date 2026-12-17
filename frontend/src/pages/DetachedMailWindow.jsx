@@ -243,6 +243,19 @@ export default function DetachedMailWindow({ initialLabel = '' } = {}) {
     }
   }, [resizeIframeToContent])
 
+  const mailIdentity = useMemo(() => resolveDetachedMailIdentity(data), [data])
+  const { accountId, mail, mailbox, uid, uidValidity } = mailIdentity
+  const preferOffline = !!data?.preferOffline
+  const isImported = mail?.isImported === true
+  const attachmentUid = mailContent?.id ?? uid
+  const mailImageScope = useMemo(() => ({
+    accountId,
+    mailbox,
+    uid: attachmentUid,
+    uidValidity,
+    attachments: mailContent?.attachments,
+  }), [accountId, attachmentUid, mailbox, mailContent?.attachments, uidValidity])
+
   const handleIframeLoad = useCallback(() => {
     const iframe = iframeRef.current
     if (!iframe) return
@@ -266,18 +279,6 @@ export default function DetachedMailWindow({ initialLabel = '' } = {}) {
       }
     }
   }, [])
-
-  const mailIdentity = useMemo(() => resolveDetachedMailIdentity(data), [data])
-  const { accountId, mail, mailbox, uid, uidValidity } = mailIdentity
-  const preferOffline = !!data?.preferOffline
-  const isImported = mail?.isImported === true
-  const mailImageScope = useMemo(() => ({
-    accountId,
-    mailbox,
-    uid: mailContent?.id ?? uid,
-    uidValidity,
-    attachments: mailContent?.attachments,
-  }), [accountId, mailbox, mailContent?.attachments, mailContent?.id, uid, uidValidity])
 
   const subject = useMemo(() => mailContent?.subject || mail?.subject || t('(No Subject)'), [mailContent, mail, t])
   const fromLine = useMemo(() => {
@@ -650,7 +651,10 @@ export default function DetachedMailWindow({ initialLabel = '' } = {}) {
 
   const downloadAttachmentFromBase64 = useCallback((attachment) => {
     const base64 = attachment?.data_base64
-    if (!base64) return
+    if (!base64) {
+      notify.error(t('Failed to download attachment.'))
+      return
+    }
     const fileName = attachment?.filename || 'attachment'
     const mimeType = attachment?.content_type || 'application/octet-stream'
     try {
@@ -660,11 +664,12 @@ export default function DetachedMailWindow({ initialLabel = '' } = {}) {
       triggerBrowserDownload(fileName, mimeType, bytes)
     } catch (error) {
       console.error('Failed to download base64 attachment:', error)
+      notify.error(t('Failed to download attachment.'))
     }
-  }, [triggerBrowserDownload])
+  }, [t, triggerBrowserDownload])
 
   const attachmentHref = useCallback((targetUid, attachmentId) => {
-    if (!accountId || !mailbox) return '#'
+    if (!accountId || !mailbox || !targetUid) return ''
     const path = preferOffline
       ? `/api/offline/${accountId}/local-content/${encodeURIComponent(targetUid)}/attachments/${attachmentId}`
       : `/api/mail/${accountId}/content/${encodeURIComponent(targetUid)}/attachments/${attachmentId}`
@@ -927,8 +932,8 @@ export default function DetachedMailWindow({ initialLabel = '' } = {}) {
                           <span className="db-attachments__name">{at.filename}</span>
                           <span className="db-attachments__meta">{at.content_type} · {formatBytes(at.size)}</span>
                         </div>
-                        <OfficeAttachmentPreview name={at.filename} base64={at.data_base64} href={isImported ? undefined : attachmentHref(mailContent.id, at.id)} />
-                        <CalendarInvitation attachment={at} href={isImported ? undefined : attachmentHref(mailContent.id, at.id)} accountId={accountId} email={data?.accountEmail} />
+                        <OfficeAttachmentPreview name={at.filename} base64={at.data_base64} href={isImported ? undefined : (attachmentHref(attachmentUid, at.id) || undefined)} />
+                        <CalendarInvitation attachment={at} href={isImported ? undefined : (attachmentHref(attachmentUid, at.id) || undefined)} accountId={accountId} email={data?.accountEmail} />
                         {isImported || at.data_base64 ? (
                           <button
                             type="button"
@@ -940,10 +945,17 @@ export default function DetachedMailWindow({ initialLabel = '' } = {}) {
                         ) : (
                           <button type="button"
                             className="db-attachments__link"
-                            onClick={() => downloadApiFile(attachmentHref(mailContent.id, at.id), at.filename).catch((error) => {
-                              console.error('Failed to download attachment:', error)
-                              notify.error(t('Failed to download attachment.'))
-                            })}
+                            onClick={() => {
+                              const href = attachmentHref(attachmentUid, at.id)
+                              if (!href) {
+                                notify.error(t('Failed to download attachment.'))
+                                return
+                              }
+                              downloadApiFile(href, at.filename).catch((error) => {
+                                console.error('Failed to download attachment:', error)
+                                notify.error(t('Failed to download attachment.'))
+                              })
+                            }}
                           >
                             {t('Download')}
                           </button>

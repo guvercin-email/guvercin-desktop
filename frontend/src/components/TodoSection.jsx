@@ -86,13 +86,37 @@ export default function TodoSection({ accountId, toolbarStyle = 'icon_text_small
   const [reconnecting, setReconnecting] = useState(false)
   const { toasts, pushToast, dismissToast } = useToasts(3000)
   const syncBusy = useRef(false)
+  const syncTimerRef = useRef(null)
   const firedReminders = useRef(new Set())
   const reminderTimers = useRef([])
+  const accountIdRef = useRef(accountId)
+  const listsReqIdRef = useRef(0)
+  const tasksReqIdRef = useRef(0)
+
+  useEffect(() => {
+    accountIdRef.current = accountId
+    listsReqIdRef.current += 1
+    tasksReqIdRef.current += 1
+    firedReminders.current.clear()
+    if (syncTimerRef.current) {
+      clearTimeout(syncTimerRef.current)
+      syncTimerRef.current = null
+    }
+    setView({ kind: 'all', listId: null })
+    setDraft(null)
+    setDraftId(null)
+    setCreatingList(false)
+    setRenamingId(null)
+    setCloudOpen(false)
+    setCaldavOpen(false)
+  }, [accountId])
 
   const reloadLists = useCallback(async () => {
     if (!accountId) return
+    const reqId = ++listsReqIdRef.current
     try {
       const data = await fetchTaskLists(accountId)
+      if (reqId !== listsReqIdRef.current || accountIdRef.current !== accountId) return
       setLists(data.lists || [])
       setCounts({ total: data.total || 0, today: data.today || 0, starred: data.starred || 0 })
     } catch { /* non-fatal */ }
@@ -102,15 +126,18 @@ export default function TodoSection({ accountId, toolbarStyle = 'icon_text_small
   // it doesn't flicker the UI every few seconds.
   const reload = useCallback(async ({ silent = false } = {}) => {
     if (!accountId) return
+    const reqId = ++tasksReqIdRef.current
     if (!silent) setLoading(true)
     try {
       const list = view.kind === 'list' ? view.listId : null
       const rows = await fetchTasks(accountId, { list, search })
+      if (reqId !== tasksReqIdRef.current || accountIdRef.current !== accountId) return
       setTasks((rows || []).map((r) => ({ ...r, card: normalizeTask(r.card) })))
     } catch (e) {
+      if (reqId !== tasksReqIdRef.current || accountIdRef.current !== accountId) return
       if (!silent) pushToast(e.message || 'Failed to load tasks', 'error')
     } finally {
-      if (!silent) setLoading(false)
+      if (!silent && reqId === tasksReqIdRef.current) setLoading(false)
     }
   }, [accountId, view, search, pushToast])
 
@@ -183,7 +210,6 @@ export default function TodoSection({ accountId, toolbarStyle = 'icon_text_small
     }
   }
 
-  const syncTimerRef = useRef(null)
   const syncSoon = useCallback(() => {
     if (!syncEnabled) return
     if (syncTimerRef.current) clearTimeout(syncTimerRef.current)
@@ -207,12 +233,15 @@ export default function TodoSection({ accountId, toolbarStyle = 'icon_text_small
         if (p === 'pending') pushToast(t('Complete sign-in in your browser, then return here…'), 'info')
       })
       await setTasksBackend(accountId, 'google').catch((err) => console.warn('[TodoSection] Backend preference update failed:', err))
+      if (accountIdRef.current !== accountId) return
       setBackend('google'); setGoogleGranted(true); setGoogleGmail(true)
       setCloudOpen(false)
       pushToast(t('Connected to Google Tasks.'), 'info')
       setTimeout(() => runSyncRef.current(), 100)
     } catch (e) {
-      pushToast(e.message || t('Google sign-in failed. Please try again.'), 'error')
+      if (accountIdRef.current === accountId) {
+        pushToast(e.message || t('Google sign-in failed. Please try again.'), 'error')
+      }
     } finally {
       setReconnecting(false)
     }
@@ -222,6 +251,7 @@ export default function TodoSection({ accountId, toolbarStyle = 'icon_text_small
 
   const chooseLocal = useCallback(async () => {
     await setTasksBackend(accountId, 'local').catch((err) => console.warn('[TodoSection] Backend preference update failed:', err))
+    if (accountIdRef.current !== accountId) return
     setBackend('local'); setCloudOpen(false)
     pushToast(t('Tasks will stay on this device only.'), 'info')
   }, [accountId, pushToast, t])
@@ -675,13 +705,16 @@ export default function TodoSection({ accountId, toolbarStyle = 'icon_text_small
           pushToast={pushToast}
           onClose={() => setCaldavOpen(false)}
           onChanged={async (available) => {
+            if (accountIdRef.current !== accountId) return
             setCaldavAvailable(available)
             if (available) {
               await setTasksBackend(accountId, 'caldav').catch((err) => console.warn('[TodoSection] Backend preference update failed:', err))
+              if (accountIdRef.current !== accountId) return
               setBackend('caldav')
               setTimeout(() => runSyncRef.current(), 100)
             } else if (backend === 'caldav') {
               await setTasksBackend(accountId, '').catch((err) => console.warn('[TodoSection] Backend preference update failed:', err))
+              if (accountIdRef.current !== accountId) return
               setBackend('')
             }
           }}
@@ -878,12 +911,21 @@ function TaskEditor({ t, draft, setDraft, saving, isNew, lists, onCancel, onSave
 function InlineNameInput({ initial = '', placeholder, onSubmit, onCancel }) {
   const [value, setValue] = useState(initial)
   const ref = useRef(null)
+  const doneRef = useRef(false)
   useEffect(() => { ref.current?.focus(); ref.current?.select() }, [])
+  const finish = (cb) => {
+    if (doneRef.current) return
+    doneRef.current = true
+    cb()
+  }
   return (
     <input ref={ref} className="td-name-input" value={value} placeholder={placeholder}
       onChange={(e) => setValue(e.target.value)}
-      onKeyDown={(e) => { if (e.key === 'Enter') onSubmit(value); else if (e.key === 'Escape') onCancel() }}
-      onBlur={() => onSubmit(value)} />
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') finish(() => onSubmit(value))
+        else if (e.key === 'Escape') finish(onCancel)
+      }}
+      onBlur={() => finish(() => onSubmit(value))} />
   )
 }
 
