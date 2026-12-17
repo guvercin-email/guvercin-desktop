@@ -17,6 +17,7 @@ import {
 } from '../utils/todoApi.js'
 import { googleReconnect } from '../utils/calendarApi.js'
 import { DavAccountModal, SyncChoiceModal, syncLabel } from './SyncSetup.jsx'
+import EmptyState from './common/EmptyState.jsx'
 import './TodoSection.css'
 
 const LIST_COLORS = [
@@ -37,7 +38,7 @@ function bucketOf(task) {
   if (!due) return 'none'
   const d = startOfDay(due)
   const today = startOfDay(new Date())
-  if (d < today) return 'overdue'
+  if (d < today || (task.card.hasDueTime && due < new Date())) return 'overdue'
   if (sameDay(d, today)) return 'today'
   return 'upcoming'
 }
@@ -54,6 +55,18 @@ function dueLabel(task, locale, t) {
   else base = due.toLocaleDateString(locale, { day: 'numeric', month: 'short', year: d.getFullYear() !== today.getFullYear() ? 'numeric' : undefined })
   if (task.card.hasDueTime) base += ` ${due.toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' })}`
   return base
+}
+
+function compareDue(a, b) {
+  const first = parseIsoLocal(a.card.due)?.getTime() ?? Infinity
+  const second = parseIsoLocal(b.card.due)?.getTime() ?? Infinity
+  return first - second || a.id - b.id
+}
+
+const TASK_SORTERS = {
+  due: compareDue,
+  priority: (a, b) => PRIORITIES.indexOf(b.card.priority) - PRIORITIES.indexOf(a.card.priority) || compareDue(a, b),
+  created: (a, b) => (Date.parse(b.createdAt) || 0) - (Date.parse(a.createdAt) || 0) || b.id - a.id,
 }
 
 export default function TodoSection({ accountId, toolbarStyle = 'icon_text_small', searchQuery }) {
@@ -323,22 +336,29 @@ export default function TodoSection({ accountId, toolbarStyle = 'icon_text_small
     return tasks
   }, [tasks, view])
 
-  const [manualOrder, setManualOrder] = useState(() => localStorage.getItem('task_order') === 'manual')
+  const [sortOrder, setSortOrder] = useState(() => {
+    const saved = localStorage.getItem('task_order')
+    return saved === 'manual' || Object.hasOwn(TASK_SORTERS, saved) ? saved : 'due'
+  })
   const draggedTask = useRef(null)
-  const canReorder = manualOrder && view.kind === 'list' && !search
+  const canReorder = sortOrder === 'manual' && view.kind === 'list' && !search
+  const effectiveSort = sortOrder === 'manual' ? 'due' : sortOrder
   const active = useMemo(() => filtered.filter((x) => !x.card.completed), [filtered])
-  const completed = useMemo(() => filtered.filter((x) => x.card.completed), [filtered])
+  const completed = useMemo(() => filtered.filter((x) => x.card.completed).sort(TASK_SORTERS[effectiveSort]), [filtered, effectiveSort])
 
   const buckets = useMemo(() => {
     if (canReorder) {
       const items = [...active].sort((a, b) => a.position - b.position || a.id - b.id)
       return items.length ? [{ key: 'manual', items }] : []
     }
+    const items = [...active].sort(TASK_SORTERS[effectiveSort])
+    if (effectiveSort !== 'due') return items.length ? [{ key: effectiveSort, items }] : []
+
     const order = ['overdue', 'today', 'upcoming', 'none']
     const map = { overdue: [], today: [], upcoming: [], none: [] }
-    for (const task of active) map[bucketOf(task)]?.push(task)
+    for (const task of items) map[bucketOf(task)]?.push(task)
     return order.map((key) => ({ key, items: map[key] })).filter((b) => b.items.length)
-  }, [active, canReorder])
+  }, [active, canReorder, effectiveSort])
 
   const moveTask = async (source, target, after = false) => {
     if (!canReorder || source === target) return
@@ -351,7 +371,7 @@ export default function TodoSection({ accountId, toolbarStyle = 'icon_text_small
   }
 
   const bucketTitle = (key) => ({
-    manual: t('Manual order'), overdue: t('Overdue'), today: t('Today'), upcoming: t('Upcoming'), none: t('No date'),
+    manual: t('Manual order'), priority: t('Priority'), created: t('Created'), overdue: t('Overdue'), today: t('Today'), upcoming: t('Upcoming'), none: t('No date'),
   }[key] || key)
 
   // ── Task ops ──
@@ -560,7 +580,7 @@ export default function TodoSection({ accountId, toolbarStyle = 'icon_text_small
           <div className="td-nav-divider" />
           <div className="td-lists-head">
             <span>{t('Lists')}</span>
-            <button className="td-icon-plus" title={t('New list')} onClick={() => setCreatingList(true)}>＋</button>
+            <button className="td-icon-plus" title={t('New list')} aria-label={t('New list')} onClick={() => setCreatingList(true)}>＋</button>
           </div>
 
           {creatingList && <InlineNameInput placeholder={t('List name')} onSubmit={submitCreateList} onCancel={() => setCreatingList(false)} />}
@@ -576,8 +596,8 @@ export default function TodoSection({ accountId, toolbarStyle = 'icon_text_small
                   <span className="td-nav-count">{l.count}</span>
                 </button>
                 <span className="td-list-row-actions">
-                  <button title={t('Rename')} onClick={() => setRenamingId(l.listId)}>✎</button>
-                  {!l.isDefault && <button title={t('Delete list')} onClick={() => handleDeleteList(l)}>✕</button>}
+                  <button title={t('Rename')} aria-label={t('Rename')} onClick={() => setRenamingId(l.listId)}>✎</button>
+                  {!l.isDefault && <button title={t('Delete list')} aria-label={t('Delete list')} onClick={() => handleDeleteList(l)}>✕</button>}
                 </span>
               </div>
             )
@@ -592,23 +612,24 @@ export default function TodoSection({ accountId, toolbarStyle = 'icon_text_small
               <button type="button" className="td-btn" aria-label={t('Clear search')} title={t('Clear search')}
                 onClick={() => setSearchState({ query: searchQuery, cleared: true })}>×</button>
             )}
-            {view.kind === 'list' && (
-              <label>
-                <input type="checkbox" checked={manualOrder} onChange={(event) => {
-                  setManualOrder(event.target.checked)
-                  localStorage.setItem('task_order', event.target.checked ? 'manual' : 'due')
-                }} />
-                {t('Manual order')}
-              </label>
-            )}
+            <select className="td-select td-sort-select" aria-label={t('Sort tasks')}
+              value={canReorder ? 'manual' : effectiveSort}
+              onChange={(event) => {
+                setSortOrder(event.target.value)
+                localStorage.setItem('task_order', event.target.value)
+              }}>
+              <option value="due">{t('Due date')}</option>
+              <option value="priority">{t('Priority')}</option>
+              <option value="created">{t('Created')}</option>
+              {view.kind === 'list' && !search && <option value="manual">{t('Manual order')}</option>}
+            </select>
           </div>
 
           <div className="td-scroll">
             {!loading && active.length === 0 && completed.length === 0 && (
-              <div className="td-empty">
-                <div className="td-empty-icon">✅</div>
-                <p>{search ? t('No matching tasks.') : t('Nothing here yet. Use “New task” to add one.')}</p>
-              </div>
+              <EmptyState icon="✅" title={search || view.kind === 'today' || view.kind === 'important'
+                ? t('No matching tasks.')
+                : t('Nothing here yet. Use “New task” to add one.')} />
             )}
 
             {buckets.map((b) => (
@@ -725,7 +746,7 @@ export default function TodoSection({ accountId, toolbarStyle = 'icon_text_small
         {toasts.map((toast) => (
           <div key={toast.id} className={`td-toast td-toast--${toast.type}`}>
             <span className="td-toast-text">{toast.text}</span>
-            <button className="td-toast-close" onClick={() => dismissToast(toast.id)} title={t('Dismiss')}>✕</button>
+            <button className="td-toast-close" onClick={() => dismissToast(toast.id)} title={t('Dismiss')} aria-label={t('Dismiss')}>✕</button>
           </div>
         ))}
       </div>
@@ -749,7 +770,7 @@ function TaskRow({ rec, locale, t, showList, lists, onToggle, onStar, onOpen, dr
     <div className={`td-task ${card.completed ? 'done' : ''}`} {...dragProps}>
       {onMoveUp && <button type="button" className="td-icon-btn" aria-label={t('Move task up')} onClick={onMoveUp}>↑</button>}
       {onMoveDown && <button type="button" className="td-icon-btn" aria-label={t('Move task down')} onClick={onMoveDown}>↓</button>}
-      <button className={`td-check ${card.completed ? 'on' : ''}`} onClick={onToggle} title={t('Toggle complete')} aria-label={t('Toggle complete')}>
+      <button className={`td-check ${card.completed ? 'on' : ''}`} onClick={onToggle} title={t('Toggle complete')} aria-label={t('Toggle complete')} aria-pressed={card.completed}>
         {card.completed ? '✓' : ''}
       </button>
       {card.priority !== 'none'
@@ -758,13 +779,13 @@ function TaskRow({ rec, locale, t, showList, lists, onToggle, onStar, onOpen, dr
       <button className="td-task-main" onClick={onOpen}>
         <span className="td-task-title">{card.title || t('(untitled task)')}</span>
         <span className="td-task-meta">
-          {due && <span className={`td-due ${overdue ? 'overdue' : ''}`}>{due}</span>}
+          {due && <span className={`td-due ${overdue ? 'overdue' : ''}`}>{overdue ? `${t('Overdue')} · ${due}` : due}</span>}
           {subTotal > 0 && <span className="td-sub">☑ {subDone}/{subTotal}</span>}
           {showList && list && <span className="td-task-list"><span className="td-task-list-dot" style={{ background: list.color }} />{list.name}</span>}
           {card.notes && <span className="td-note-ic" title={t('Has notes')}>📝</span>}
         </span>
       </button>
-      <button className={`td-star ${card.starred ? 'on' : ''}`} onClick={onStar} title={t('Toggle important')}>{card.starred ? '★' : '☆'}</button>
+      <button className={`td-star ${card.starred ? 'on' : ''}`} onClick={onStar} title={t('Toggle important')} aria-label={t('Toggle important')} aria-pressed={card.starred}>{card.starred ? '★' : '☆'}</button>
     </div>
   )
 }

@@ -181,7 +181,6 @@
 }
 
 .cs-list { flex: 1; overflow-y: auto; min-height: 0; padding-bottom: 12px; }
-.cs-list-empty { padding: 24px 16px; color: var(--c-text-3); font-size: 13px; text-align: center; line-height: 1.5; }
 
 .cs-group-head {
   position: sticky;
@@ -225,9 +224,9 @@
 .cs-star:hover { transform: scale(1.15); }
 
 /* ── Avatar ── */
-.cs-avatar { display: flex; align-items: center; justify-content: center; overflow: hidden; flex-shrink: 0; color: #fff; font-weight: 700; user-select: none; }
+.cs-avatar { display: flex; align-items: center; justify-content: center; overflow: hidden; flex-shrink: 0; font-weight: 700; user-select: none; }
 .cs-avatar img { width: 100%; height: 100%; object-fit: cover; }
-.cs-avatar--initials { letter-spacing: 0.02em; }
+.cs-avatar--initials { color: #fff; letter-spacing: 0.02em; }
 
 /* ── Detail pane ── */
 .cs-detail-pane { flex: 1; min-width: 0; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; position: relative; }

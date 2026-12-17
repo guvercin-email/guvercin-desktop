@@ -15,6 +15,8 @@ import {
 } from '../utils/contactsApi.js'
 import { googleReconnect } from '../utils/calendarApi.js'
 import { DavAccountModal, SyncChoiceModal, syncLabel } from './SyncSetup.jsx'
+import EmptyState from './common/EmptyState.jsx'
+import { notify } from '../utils/notify.js'
 import './ContactsSection.css'
 
 const EMAIL_LABELS = ['work', 'home', 'other']
@@ -23,15 +25,15 @@ const ADDRESS_LABELS = ['work', 'home', 'other']
 const WEBSITE_LABELS = ['work', 'home', 'other']
 
 const AVATAR_COLORS = [
-  '#246bce', '#2e7d32', '#b8860b', '#c2185b', '#6a1b9a',
-  '#00838f', '#d84315', '#455a64', '#5d4037', '#7cb342',
+  '#2256a1', '#24652a', '#785600', '#9d164d', '#61218b',
+  '#00616b', '#a23313', '#455a64', '#5d4037', '#3d641b',
 ]
 
 function initialsOf(name) {
   const parts = (name || '').trim().split(/\s+/).filter(Boolean)
   if (parts.length === 0) return '?'
-  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase()
-  return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase()
+  if (parts.length === 1) return Array.from(parts[0]).slice(0, 2).join('').toUpperCase()
+  return (Array.from(parts[0])[0] + Array.from(parts.at(-1))[0]).toUpperCase()
 }
 
 function colorOf(key) {
@@ -48,10 +50,10 @@ function ContactAvatar({ card, size = 40 }) {
     fontSize: Math.round(size * 0.4),
   }
   if (card?.photo) {
-    return <div className="cs-avatar" style={style}><img src={card.photo} alt={name} /></div>
+    return <div className="cs-avatar" style={style}><img src={card.photo} alt="" /></div>
   }
   return (
-    <div className="cs-avatar cs-avatar--initials" style={{ ...style, background: colorOf(name || primaryEmailOf(card)) }}>
+    <div className="cs-avatar cs-avatar--initials" aria-hidden="true" style={{ ...style, backgroundColor: colorOf(primaryEmailOf(card) || name) }}>
       {initialsOf(name)}
     </div>
   )
@@ -350,7 +352,7 @@ export default function ContactsSection({ accountId, toolbarStyle = 'icon_text_s
     try {
       const text = await file.text()
       if (!/BEGIN:VCARD/i.test(text)) {
-        pushToast(t('This file is not a vCard. Choose a .vcf file exported from your phone or another contacts app.'), 'error')
+        notify.error(t('This file is not a vCard. Choose a .vcf file exported from your phone or another contacts app.'))
         return
       }
       const result = await importVcf(accountId, text, { merge: true, addressBook: activeBook })
@@ -360,19 +362,20 @@ export default function ContactsSection({ accountId, toolbarStyle = 'icon_text_s
       if (result.imported) parts.push(t('{{n}} added', { n: result.imported }))
       if (result.updated) parts.push(t('{{n}} updated', { n: result.updated }))
       if (result.skipped) parts.push(t('{{n}} skipped', { n: result.skipped }))
-      pushToast(parts.join(' · ') || t('Import complete'))
+      notify.success(parts.join(' · ') || t('Import complete'))
     } catch (e) {
-      pushToast(e.message || 'Import failed', 'error')
+      notify.error(e.message || t('Import failed'))
     }
-  }, [accountId, activeBook, refreshAll, pushToast, t])
+  }, [accountId, activeBook, refreshAll, t])
 
   const handleExportAll = useCallback(async () => {
     try {
       downloadText('contacts.vcf', await exportVcf(accountId, [], activeBook))
+      notify.success(t('vCard download started.'))
     } catch (e) {
-      pushToast(e.message || 'Export failed', 'error')
+      notify.error(e.message || t('Export failed'))
     }
-  }, [accountId, activeBook, pushToast])
+  }, [accountId, activeBook, t])
 
   // Two-way sync. Reassigned every render so the auto-sync timer always calls the
   // latest closure; a ref guard prevents overlapping runs. Only the single chosen
@@ -457,10 +460,11 @@ export default function ContactsSection({ accountId, toolbarStyle = 'icon_text_s
   const handleExportOne = useCallback(async (rec) => {
     try {
       downloadText(slugifyFilename(displayNameOf(rec.card)), await exportVcf(accountId, [rec.id]))
+      notify.success(t('vCard download started.'))
     } catch (e) {
-      pushToast(e.message || 'Export failed', 'error')
+      notify.error(e.message || t('Export failed'))
     }
-  }, [accountId, pushToast])
+  }, [accountId, t])
 
   const emailContact = useCallback((rec) => {
     const email = primaryEmailOf(rec.card)
@@ -665,11 +669,9 @@ export default function ContactsSection({ accountId, toolbarStyle = 'icon_text_s
 
           <div className="cs-list">
             {!loading && contacts.length === 0 && (
-              <div className="cs-list-empty">
-                {search || showFavorites || activeList != null
-                  ? t('No matching contacts.')
-                  : t('No contacts yet. Add one or import a .vcf file.')}
-              </div>
+              <EmptyState compact title={search || showFavorites || activeList != null
+                ? t('No matching contacts.')
+                : t('No contacts yet. Add one or import a .vcf file.')} />
             )}
             {grouped.map(([letter, items]) => (
               <div key={letter} className="cs-group">

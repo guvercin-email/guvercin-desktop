@@ -10,6 +10,7 @@
 
 import { store, newId } from './store.js'
 import { STARRED_MAILBOX } from './data.js'
+import { registerWorkflowRoutes } from './workflows.js'
 
 const LATENCY_MS = 90
 
@@ -72,14 +73,22 @@ function messageFromCompose(payload, mailbox) {
   const recipients = [...(payload.to || []), ...(payload.cc || [])]
   const html = payload.body_html || `<div style="white-space:pre-wrap">${escapeHtml(payload.body_text || '')}</div>`
   const date = new Date().toISOString()
+  const reply = payload.post_send?.mark_answered
+  const parent = reply ? findMail(reply.uid, reply.mailbox)?.preview : null
+  const attachments = (payload.attachments || []).map((file, i) => {
+    const id = `${uid}-${i}`
+    if (file.data_base64) store.attachmentData.set(id, file.data_base64)
+    return { id, filename: file.filename, content_type: file.content_type || 'application/octet-stream',
+      size: Math.floor(((file.data_base64 || '').replace(/=+$/, '').length * 3) / 4), is_inline: false }
+  })
   return {
     mailbox,
     preview: {
       id: uid,
       uid_validity: 1,
       message_id: `<${uid}.demo@guvercin.app>`,
-      in_reply_to: '',
-      references: '',
+      in_reply_to: parent?.message_id || '',
+      references: [parent?.references, parent?.message_id].filter(Boolean).join(' '),
       name: store.account.display_name || '',
       address: payload.from || store.account.email_address,
       subject: payload.subject || '(no subject)',
@@ -105,13 +114,7 @@ function messageFromCompose(payload, mailbox) {
       html_body: html,
       plain_body: payload.body_text || '',
       draft_send_options: payload.draft_send_options,
-      attachments: (payload.attachments || []).map((a, i) => ({
-        id: `${uid}-${i}`,
-        filename: a.filename,
-        content_type: a.content_type || 'application/octet-stream',
-        size: Math.round(((a.data_base64 || '').length * 3) / 4),
-        is_inline: false,
-      })),
+      attachments,
     },
   }
 }
@@ -346,6 +349,7 @@ const mailboxPayload = () => ({
   labels: store.mailboxes.filter((m) => /^labels\//i.test(m)),
   roles: store.roles,
   noselect: [],
+  unsubscribed: store.unsubscribedFolders,
 })
 
 route('GET', P('/api/mail/:id/mailboxes'), () => json(mailboxPayload()))
@@ -374,6 +378,26 @@ const listHandler = (_m, params, _b, url) => {
 route('GET', P('/api/offline/:id/local-list'), listHandler)
 route('GET', P('/api/mail/:id/list'), listHandler)
 
+route('GET', P('/api/v2/offline/:id/messages'), (_m, _p, _b, { searchParams: params }) => {
+  const limit = Math.min(500, Math.max(1, Number(params.get('limit')) || 100))
+  const search = (params.get('search') || '').trim().toLowerCase()
+  const rows = mailsIn(params.get('mailbox') || 'INBOX')
+    .filter(({ preview }) => (params.get('unread_only') !== 'true' || !preview.seen)
+      && (params.get('starred_only') !== 'true' || preview.flagged)
+      && [preview.subject, preview.name, preview.address].some((value) => value.toLowerCase().includes(search)))
+    .map(({ mailbox, preview }) => ({ ...preview, mailbox, date_ms: Date.parse(preview.date) || 0 }))
+    .sort((a, b) => b.date_ms - a.date_ms || (a.id < b.id ? 1 : a.id > b.id ? -1 : 0))
+  const cursorTs = Number(params.get('cursor_ts'))
+  const cursorUid = params.get('cursor_uid')
+  const remaining = cursorUid === null ? rows : rows.filter(({ date_ms, id }) =>
+    date_ms < cursorTs || (date_ms === cursorTs && id < cursorUid))
+  const page = remaining.slice(0, limit)
+  const last = page.at(-1)
+  const has_more = remaining.length > limit
+  return json({ rows: page, limit, has_more, total_count: params.get('include_total') === 'false' ? null : rows.length,
+    next_cursor: has_more ? { cursor_ts: last.date_ms, cursor_uid: last.id } : null })
+})
+
 const contentHandler = (_m, params) => {
   const mail = findMail(params[1])
   return mail ? json(mail.content) : notFound('Mail not found')
@@ -382,8 +406,29 @@ route('GET', P('/api/offline/:id/local-content/:uid'), contentHandler)
 route('GET', P('/api/mail/:id/content/:uid'), contentHandler)
 
 route('POST', P('/api/offline/:id/local-content/:uid/prefetch-inline'), () => json({ html: null }))
-route('GET', P('/api/offline/:id/local-content/:uid/attachments/:index'), () => notFound('Attachment not cached'))
-route('GET', P('/api/mail/:id/content/:uid/attachments/:index'), () => notFound('Attachment not available'))
+const demoAttachmentUrls = {
+  'application/pdf': new URL('./files/sample-document.pdf', import.meta.url).href,
+  'application/zip': new URL('./files/sample-icons.zip', import.meta.url).href,
+  'text/csv': new URL('./files/headcount-plan.csv', import.meta.url).href,
+  'ferry-morning.jpg': new URL('./files/ferry-morning.jpg', import.meta.url).href,
+  'harbour.jpg': new URL('./files/harbour.jpg', import.meta.url).href,
+}
+const attachmentHandler = async (_m, [, uid, index], _b, url) => {
+  const files = findMail(uid, url.searchParams.get('mailbox'))?.content.attachments || []
+  const file = files.find(({ id }) => id === decodeURIComponent(index)) || files[Number(index)]
+  if (!file) return notFound('Attachment not cached in this demo')
+  const data = store.attachmentData.get(file.id)
+  const fixture = demoAttachmentUrls[file.filename] || demoAttachmentUrls[file.content_type]
+  if (data === undefined && !fixture) return notFound('Attachment not cached in this demo')
+  const bytes = data === undefined ? await (await fetch(fixture)).arrayBuffer()
+    : Uint8Array.from(atob(data), (character) => character.charCodeAt(0))
+  return new Response(bytes, { headers: {
+    'Content-Type': file.content_type,
+    'Content-Disposition': `attachment; filename*=UTF-8''${encodeURIComponent(file.filename)}`,
+  } })
+}
+route('GET', P('/api/offline/:id/local-content/:uid/attachments/:index'), attachmentHandler)
+route('GET', P('/api/mail/:id/content/:uid/attachments/:index'), attachmentHandler)
 route('GET', P('/api/offline/:id/local-raw/:uid'), () => notFound('Raw message not cached'))
 route('GET', P('/api/mail/:id/raw/:uid'), () => notFound('Raw message not available'))
 route('GET', P('/api/offline/:id/inline-assets/:assetId'), () => notFound('Inline asset not cached'))
@@ -461,10 +506,14 @@ route('GET', P('/api/offline/:id/outbox'), () => json(store.scheduled.map(({ id,
   id, scheduled_at, subject: payload.subject, recipients: (payload.to || []).join(', '),
   status: 'pending', attempt_count: 0, can_cancel: true, retryable: false,
 }))))
-route('POST', P('/api/offline/:id/outbox/:entryId/cancel'), (_m, params) => {
-  store.scheduled = store.scheduled.filter((entry) => String(entry.id) !== params[1])
+const removeOutboxEntry = (_m, [, id]) => {
+  const index = store.scheduled.findIndex((entry) => String(entry.id) === id)
+  if (index === -1) return notFound('Outbox item not found')
+  store.scheduled.splice(index, 1)
   return ok()
-})
+}
+route('POST', P('/api/offline/:id/outbox/:entryId/cancel'), removeOutboxEntry)
+route('DELETE', P('/api/offline/:id/outbox/:entryId'), removeOutboxEntry)
 route('POST', P('/api/offline/:id/retry-actions'), () => ok())
 route('POST', P('/api/offline/:id/spam-feedback'), () => ok())
 
@@ -823,6 +872,10 @@ route('DELETE', P('/api/muted-threads/:id'), (_m, _p, _b, url) =>
   removeRecord('muted-threads', (entry) => entry.thread_key === url.searchParams.get('thread_key')))
 route('POST', P('/api/mail/list-unsubscribe'), () => ok())
 route('POST', P('/api/mail/:id/unsubscribe'), () => ok())
+
+registerWorkflowRoutes((method, template, handler) => route(method, P(template), handler), {
+  json, notFound, findMail, mailsIn, applyAction, naiveMs, calendarInstances, collections,
+})
 
 // ── Dispatch ──
 

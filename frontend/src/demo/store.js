@@ -39,6 +39,9 @@ function createStore() {
       content: { ...mail.content, uid_validity: 1 },
     })),
     scheduled: [],
+    rules: [],
+    unsubscribedFolders: [],
+    attachmentData: new Map(),
 
     contacts: CONTACTS.map((card) => ({
       id: id(),
