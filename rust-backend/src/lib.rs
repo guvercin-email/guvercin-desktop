@@ -21,6 +21,7 @@ mod identity_routes;
 mod imap_client;
 mod imap_session;
 mod imap_utf7;
+mod import_routes;
 mod keystore;
 mod list_routes;
 mod list_unsubscribe;
@@ -607,6 +608,7 @@ fn api_router(db_state: Arc<AppState>, mail_state: Arc<MailAppState>, token: Arc
         .merge(rules_engine::routes())
         .merge(identity_routes::routes())
         .merge(mbox_routes::routes())
+        .merge(import_routes::routes())
         .merge(list_routes::routes())
         .merge(thread_routes::routes())
         .with_state(mail_state);
