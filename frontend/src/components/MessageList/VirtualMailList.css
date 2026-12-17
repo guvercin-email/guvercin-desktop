@@ -1,0 +1,203 @@
+.vml {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    height: 100%;
+    color: var(--c-text-1, #1f2328);
+    background: var(--c-surface-1, #fff);
+}
+
+.vml-viewport {
+    position: relative;
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    overflow-x: hidden;
+    overscroll-behavior: contain;
+    contain: strict;
+    outline: none;
+}
+
+.vml-viewport:focus-visible {
+    box-shadow: inset 0 0 0 2px var(--c-primary, #2563eb);
+}
+
+.vml-spacer {
+    position: relative;
+    width: 100%;
+}
+
+.vml-row {
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    box-sizing: border-box;
+    display: grid;
+    grid-template-columns: 10px minmax(0, 1fr) auto;
+    grid-template-rows: 1fr 1fr;
+    column-gap: 8px;
+    align-items: center;
+    padding: 6px 14px 6px 8px;
+    border-bottom: 1px solid var(--c-border-1, #e5e7eb);
+    cursor: default;
+    user-select: none;
+    contain: layout paint;
+    will-change: transform;
+}
+
+.vml-row:hover {
+    background: var(--c-surface-2, #f6f7f9);
+}
+
+.vml-row.is-selected {
+    background: var(--c-primary-soft, color-mix(in srgb, var(--c-primary, #2563eb) 14%, transparent));
+}
+
+.vml-row.is-active {
+    box-shadow: inset 3px 0 0 var(--c-primary, #2563eb);
+}
+
+.vml-viewport:focus-visible .vml-row.is-active {
+    outline: 2px solid var(--c-primary, #2563eb);
+    outline-offset: -2px;
+}
+
+.vml-state {
+    grid-row: 1 / 3;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+}
+
+.vml-row.is-unread .vml-state {
+    background: var(--c-primary, #2563eb);
+}
+
+.vml-from,
+.vml-subject {
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
+.vml-from {
+    grid-column: 2;
+    grid-row: 1;
+    font-size: 0.875rem;
+    color: var(--c-text-2, #4b5563);
+}
+
+.vml-subject {
+    grid-column: 2;
+    grid-row: 2;
+    font-size: 0.875rem;
+    color: var(--c-text-1, #1f2328);
+}
+
+.vml-row.is-unread .vml-from,
+.vml-row.is-unread .vml-subject {
+    font-weight: 600;
+    color: var(--c-text-1, #1f2328);
+}
+
+.vml-date {
+    grid-column: 3;
+    grid-row: 1;
+    font-size: 0.75rem;
+    color: var(--c-text-3, #6b7280);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+}
+
+.vml-flag {
+    grid-column: 3;
+    grid-row: 2;
+    justify-self: end;
+    font-size: 0.8rem;
+    color: var(--c-accent, #d97706);
+}
+
+.vml-sr {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+}
+
+.vml-row--placeholder {
+    grid-template-columns: 10px minmax(0, 1fr);
+}
+
+.vml-skeleton {
+    grid-column: 2;
+    height: 0.65rem;
+    border-radius: 4px;
+    background: var(--c-surface-3, #eceef1);
+}
+
+.vml-skeleton--from {
+    grid-row: 1;
+    width: 35%;
+}
+
+.vml-skeleton--subject {
+    grid-row: 2;
+    width: 70%;
+}
+
+.vml-status:empty {
+    display: none;
+}
+
+.vml-status {
+    position: absolute;
+    inset: 0 0 auto;
+    padding: 16px;
+    text-align: center;
+    font-size: 0.875rem;
+    color: var(--c-text-3, #6b7280);
+    pointer-events: none;
+}
+
+.vml-error {
+    color: var(--c-danger-text, var(--c-danger, #b91c1c));
+    pointer-events: auto;
+}
+
+.vml-error button {
+    margin-left: 6px;
+    padding: 2px 10px;
+    border: 1px solid var(--c-border-2, #d1d5db);
+    border-radius: 6px;
+    background: var(--c-surface-2, #f6f7f9);
+    color: var(--c-text-1, #1f2328);
+    font: inherit;
+    cursor: pointer;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .vml-row--placeholder .vml-skeleton {
+        animation: vml-pulse 1.2s ease-in-out infinite alternate;
+    }
+}
+
+@keyframes vml-pulse {
+    from { opacity: 0.55; }
+    to { opacity: 1; }
+}
+
+@media (forced-colors: active) {
+    .vml-row.is-selected {
+        outline: 2px solid Highlight;
+        outline-offset: -2px;
+    }
+
+    .vml-row.is-unread .vml-state {
+        background: CanvasText;
+    }
+}
