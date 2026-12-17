@@ -10,13 +10,19 @@ All notable changes to Güvercin Desktop are documented in this file.
 - **Waiting For / Awaiting Reply Tracker (`WaitingForPanel`):** Tracks sent emails awaiting replies, auto-resolves when a matching reply arrives via `In-Reply-To`/`References`, and provides Overdue badges, Nudge follow-up, and Snooze controls.
 - **MBOX & EML Bulk Migration / Import (`MailImportModal`):** Launch-token-protected MBOX and `.eml` importer with 50 MiB batch cap, `>From ` unescaping, per-folder `Message-ID` deduplication, synthetic non-colliding local UIDs, Thunderbird/Apple Mail export guidance, and Settings + Sidebar wiring.
 - **Dark-Mode HTML Email Readability:** Automatic dark-theme adaptation for light-only HTML emails preserving images and sender-authored dark styles, with a per-message "View in light mode" toggle.
+- **IMAP IDLE Push Sync:** RFC 2177 `IDLE` on INBOX with capability detection, automatic fallback to polling, debounced incremental sync on `EXISTS`/`EXPUNGE`/`FETCH`, 24-minute re-IDLE, bounded exponential backoff, and clean shutdown on account delete.
+- **Full Encrypted Profile Backup (`.guvercin-backup` Full Mode):** Extends `.guvercin-backup` with a `full` mode exporting cached mail, calendar, contacts, and tasks alongside settings/rules inside the same AEAD-authenticated envelope (never exporting passwords, OAuth tokens, or keys) while keeping v1 lightweight backups 100% compatible.
+- **OpenPGP Public Key Management & Crypto Bridge:** Pure-Rust RFC 4880 ASCII-armored key parser with CRC-24 verification, v4 SHA-1 fingerprint & User ID extraction, private-key rejection guard, safe stdin/stdout `gpg` bridge, launch-token-protected `/api/pgp/*` routes, and Settings `PgpKeyManager` UI.
+- **Opt-In Localhost-Only Local AI (Ollama):** Disabled by default and strictly restricted to `127.0.0.1`/`localhost`/`::1` (no external egress, no redirects, no proxy), supporting Ollama and local OpenAI-compatible servers for Summarize, Action Items, and Draft Reply suggestions.
 
 ### Performance, UX & Quality
+- **Behavior-Preserving Modular Split:** Extracted 10 cohesive backend/frontend modules (`offline_drafts.rs`, `offline_rules.rs`, `offline_send.rs`, `settings/SecurityDataCards.jsx`, `settings/ServerSettingsCard.jsx`, `dashboard/MailDialogs.jsx`, `ReadingHtmlMail.jsx`, etc.) with zero regressions.
 - **Virtualized Mail List & SQLite Tuning:** Windowed rendering for large mail folders (`mailListWindow.js`) preserving selection, drag-and-drop, and J/K scroll-into-view, paired with bounded SQLite `cache_size` (16 MiB), `temp_store = MEMORY`, `busy_timeout = 5000`, and WAL tuning.
 - **Deferred Source Editor:** Verified Monaco (`editor.api`) stays deferred off the startup bundle path and loads only on HTML Source mode.
 - **Compose, Print/PDF & Settings Polish:** Drag-and-drop attachment dropzone overlay, 20 MiB total attachment warning, `Cmd/Ctrl+Enter` send, clean `@media print` / PDF output expanding folded quotes and full headers, and expanded Settings search with `EmptyState`.
 - **Calendar, Contacts & Tasks UX Polish:** Calendar keyboard navigation (`ArrowLeft`/`ArrowRight`/`t`) and recurring badges, deterministic initial-avatar fallbacks and `EmptyState` in Contacts, overdue highlights and quick sort in Tasks.
-- **Browser Demo & i18n Parity:** Synced `frontend/src/demo` with all v0.4.0 and v0.5.0 workflows (`npm run build:demo`), completed **1,573/1,573 EN/TR** translation parity, and expanded automated test coverage to **340 Rust tests** and **386 frontend tests**.
+- **Playwright E2E & `axe-core` Accessibility Suite:** Automated end-to-end demo workflow tests and `axe-core` accessibility verification with zero critical/serious violations.
+- **Browser Demo & Full 64-Locale Parity:** Synced `frontend/src/demo` with all v0.4.0 and v0.5.0 workflows (`npm run build:demo`), completed **100% key parity across all 64 language catalogs** (1,643 keys each, 0 missing, 0 extra), and expanded automated test coverage across Rust, Frontend, and E2E.
 
 ## [0.4.0] - 2026-12-17
 
