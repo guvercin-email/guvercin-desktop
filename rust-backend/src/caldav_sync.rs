@@ -187,18 +187,12 @@ pub async fn caldav_put_config(
         return Ok(Json(json!({ "configured": false })));
     }
 
-    // Resolve the password: use the supplied one, else keep what is stored.
-    let password = match body.password {
-        Some(p) if !p.is_empty() => p,
-        _ => sqlx::query_scalar::<_, Option<String>>(
-            "SELECT caldav_password FROM accounts WHERE account_id = ?",
-        )
-        .bind(account_id)
-        .fetch_optional(&general)
-        .await?
-        .flatten()
-        .unwrap_or_default(),
+    let saved = if body.password.as_deref().is_none_or(str::is_empty) {
+        load_config(&state, account_id).await?
+    } else {
+        None
     };
+    let password = dav::config_password(body.password, saved, &url, &username, DavKind::CalDav)?;
     if username.is_empty() || password.is_empty() {
         return Err(AppError::BadRequest(
             "CalDAV needs a server URL, a username and a password.".into(),
@@ -319,7 +313,7 @@ async fn push_series(
     http: &reqwest::Client,
     cfg: &DavConfig,
     pool: &SqlitePool,
-    id: i64,
+    local: &LocalRow,
     card: &cal::EventCard,
     changes: &[cal::OccurrenceChange],
     resource: SeriesResource<'_>,
@@ -336,31 +330,19 @@ async fn push_series(
     } else {
         cal::build_ics_series(card, changes)
     };
-    let new_etag = if original.is_some() {
-        let response = dav::dav_request(
-            http,
-            cfg,
-            reqwest::Method::PUT,
-            href,
-            None,
-            Some(dav::ICAL_CT),
-            &[("If-Match", etag.unwrap_or("*"))],
-            Some(payload),
-        )
-        .await?;
-        if !dav::is_dav_success(response.status) {
-            return Err(AppError::BadRequest(format!(
-                "CalDAV rejected the occurrence update (HTTP {})",
-                response.status.as_u16()
-            )));
-        }
-        response.etag
-    } else {
-        put_event(http, cfg, href, &payload, etag).await?
-    };
-    cal::sync_mark_pushed(pool, "events", "event_id", id, href, new_etag.as_deref(), 0).await?;
+    let new_etag = put_event(http, cfg, href, &payload, etag).await?;
+    cal::sync_mark_pushed(
+        pool,
+        "events",
+        "event_id",
+        (local.id, local.state.local_updated_ms, &local.card_json),
+        href,
+        new_etag.as_deref(),
+        0,
+    )
+    .await?;
     for change in changes.iter().filter(|change| change.revision != 0) {
-        cal::mark_occurrence_pushed(pool, id, change).await?;
+        cal::mark_occurrence_pushed(pool, local.id, change).await?;
     }
     Ok(())
 }
@@ -504,7 +486,8 @@ pub(crate) async fn run_sync(
                 seen.insert(i);
                 let local = &locals[i];
                 if local.state.deleted {
-                    dav::delete_resource(http, cfg, &ev.href, local.etag.as_deref()).await?;
+                    let etag = dav::matching_etag(cfg.kind, local.etag.as_deref(), remote_etag)?;
+                    dav::delete_resource(http, cfg, &ev.href, etag).await?;
                     cal::sync_hard_delete(pool, "events", "event_id", local.id).await?;
                     deleted_remote += 1;
                 } else {
@@ -516,6 +499,12 @@ pub(crate) async fn run_sync(
                     };
                     let edits = cal::occurrence_changes(pool, local.id, &master).await?;
                     if local.state.dirty || edits.iter().any(|change| change.revision != 0) {
+                        let base_etag = if local.state.dirty {
+                            local.etag.as_deref()
+                        } else {
+                            remote_etag
+                        };
+                        let etag = dav::matching_etag(cfg.kind, base_etag, remote_etag)?;
                         let mut merged: std::collections::BTreeMap<_, _> = remote_changes
                             .into_iter()
                             .map(|change| (change.occurrence_start, change))
@@ -540,12 +529,12 @@ pub(crate) async fn run_sync(
                             http,
                             cfg,
                             pool,
-                            local.id,
+                            local,
                             &master,
                             &changes,
                             SeriesResource {
                                 href: &ev.href,
-                                etag: remote_etag,
+                                etag: Some(etag),
                                 original: (!local.state.dirty).then_some(ev.ics.as_str()),
                             },
                         )
@@ -628,7 +617,7 @@ pub(crate) async fn run_sync(
                         http,
                         cfg,
                         pool,
-                        local.id,
+                        local,
                         &lcard,
                         &edits,
                         SeriesResource {

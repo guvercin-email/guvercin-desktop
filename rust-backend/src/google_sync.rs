@@ -513,6 +513,22 @@ struct LocalRow {
     recurs: bool,
 }
 
+impl LocalRow {
+    fn match_action(&self, remote_ms: i64) -> MatchAction {
+        // A reply to our previous push can postdate an edit made during that push.
+        let remote_ms = if remote_ms == self.state.remote_updated_ms && self.state.dirty {
+            remote_ms.min(self.state.local_updated_ms)
+        } else {
+            remote_ms
+        };
+        reconcile_matched(self.state, remote_ms)
+    }
+
+    fn push_snapshot(&self) -> (i64, i64, &str) {
+        (self.id, self.state.local_updated_ms, &self.card_json)
+    }
+}
+
 fn parse_state(row: &sqlx::sqlite::SqliteRow) -> LocalState {
     let remote_id: Option<String> = row.try_get("remote_id").ok().flatten();
     LocalState {
@@ -806,7 +822,7 @@ pub async fn sync_calendar(
             Some(i) => {
                 seen.insert(i);
                 let local = &locals[i];
-                match reconcile_matched(local.state, remote_ms) {
+                match local.match_action(remote_ms) {
                     MatchAction::Noop => {
                         occurrence_parents.push((local.id, gcal.clone(), gev.id.clone(), card));
                     }
@@ -840,7 +856,7 @@ pub async fn sync_calendar(
                                 &pool,
                                 "events",
                                 "event_id",
-                                local.id,
+                                local.push_snapshot(),
                                 &gev.id,
                                 resp.get("etag").and_then(|x| x.as_str()),
                                 ms,
@@ -900,7 +916,7 @@ pub async fn sync_calendar(
                             &pool,
                             "events",
                             "event_id",
-                            local.id,
+                            local.push_snapshot(),
                             &id,
                             resp.get("etag").and_then(|x| x.as_str()),
                             ms,
@@ -1398,7 +1414,7 @@ async fn reconcile_contacts(
                             pool,
                             "contacts",
                             "contact_id",
-                            local.id,
+                            local.push_snapshot(),
                             &p.resource_name,
                             resp.get("etag").and_then(|x| x.as_str()),
                             remote_ms,
@@ -1445,7 +1461,7 @@ async fn reconcile_contacts(
                             pool,
                             "contacts",
                             "contact_id",
-                            local.id,
+                            local.push_snapshot(),
                             &rid,
                             resp.get("etag").and_then(|x| x.as_str()),
                             0,
@@ -1539,6 +1555,66 @@ fn map_task(g: &GTask, list_id: i64) -> Option<todo::TaskCard> {
         }
     }
     Some(card)
+}
+
+async fn finish_task_push(
+    pool: &sqlx::SqlitePool,
+    local: &LocalRow,
+    card: &todo::TaskCard,
+    remote_id: &str,
+    etag: Option<&str>,
+    remote_ms: i64,
+) -> Result<(), AppError> {
+    // Persist native subtask IDs and the task projection only if the pushed
+    // snapshot is still current.
+    let priority = match card.priority.as_str() {
+        "low" => 1,
+        "medium" => 2,
+        "high" => 3,
+        _ => 0,
+    };
+    let payload = serde_json::to_string(card)
+        .map_err(|e| AppError::BadRequest(format!("Could not serialize the task: {e}")))?;
+    let updated = sqlx::query(
+        "UPDATE tasks SET list_id = ?, uid = ?, title = ?, notes = ?, due_ms = ?,
+            has_due_time = ?, priority = ?, completed = ?, starred = ?, task_json = ?,
+            completed_at = ?, remote_id = ?, etag = ?, remote_updated_ms = ?,
+            dirty = 0, updated_at = CURRENT_TIMESTAMP
+         WHERE task_id = ? AND deleted = 0 AND COALESCE(local_updated_ms, 0) = ?
+            AND COALESCE(task_json, '') = ?",
+    )
+    .bind(card.list_id)
+    .bind(&card.uid)
+    .bind(&card.title)
+    .bind(&card.notes)
+    .bind(cal::parse_iso_ms(&card.due))
+    .bind(card.due.contains('T'))
+    .bind(priority)
+    .bind(card.completed)
+    .bind(card.starred)
+    .bind(payload)
+    .bind(card.completed.then(|| chrono::Utc::now().to_rfc3339()))
+    .bind(remote_id)
+    .bind(etag)
+    .bind(remote_ms)
+    .bind(local.id)
+    .bind(local.state.local_updated_ms)
+    .bind(&local.card_json)
+    .execute(pool)
+    .await?;
+    if updated.rows_affected() == 0 {
+        cal::sync_mark_pushed(
+            pool,
+            "tasks",
+            "task_id",
+            local.push_snapshot(),
+            remote_id,
+            etag,
+            remote_ms,
+        )
+        .await?;
+    }
+    Ok(())
 }
 
 fn task_to_google(card: &todo::TaskCard) -> Result<Value, AppError> {
@@ -1976,7 +2052,7 @@ pub async fn sync_tasks(
             };
             let local_card = serde_json::from_str::<todo::TaskCard>(&local.card_json).ok();
             let needs_child_migration = !has_native_tasks(&card.subtasks);
-            match reconcile_matched(local.state, remote_ms) {
+            match local.match_action(remote_ms) {
                 MatchAction::DeleteRemote => {
                     google_delete(http, &tasks_url(gl, Some(&gt.id)), &token).await?;
                     sqlx::query(
@@ -2022,9 +2098,9 @@ pub async fn sync_tasks(
                             .as_deref()
                             .map(rfc3339_to_ms)
                             .unwrap_or(remote_ms);
-                        todo::sync_write_task(
+                        finish_task_push(
                             &pool,
-                            Some(local.id),
+                            local,
                             &desired,
                             &gt.id,
                             response.etag.as_deref(),
@@ -2086,7 +2162,7 @@ pub async fn sync_tasks(
                             &pool,
                             "tasks",
                             "task_id",
-                            local.id,
+                            local.push_snapshot(),
                             &id,
                             resp.get("etag").and_then(|x| x.as_str()),
                             ms,
