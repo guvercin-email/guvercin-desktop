@@ -21,6 +21,9 @@ import { getMailSanitizeOptions } from '../../utils/mailRenderOptions.js'
 import { defaultMailboxSidebarPriority, indexInOrderIgnoreCase } from '../../utils/mailboxes'
 import { requestNewEvent, requestNewTask } from '../../utils/crossLinks.js'
 import { getActiveComboMap, matchShortcut } from '../../utils/keyboardShortcuts.js'
+import { createShortcutRegistry } from '../../utils/shortcutRegistry.js'
+import EmptyState from '../../components/common/EmptyState.jsx'
+import './MailSidebarExtras.css'
 import ComposeFormatTools from '../../components/ComposeFormatTools.jsx'
 import ComposeMailContent from '../../components/ComposeMailContent.jsx'
 import OfficeAttachmentPreview from '../../components/OfficeAttachmentPreview.jsx'
@@ -85,6 +88,9 @@ export function MailSection({
     markAsReadDelaySeconds,
     refreshRef,
     onApplySavedSearch,
+    outboxCounts = null,
+    onOpenOutbox,
+    folderActions = null,
 }) {
     const { t } = useTranslation()
     const readingSettings = useMailReadingSettings()
@@ -2623,6 +2629,112 @@ export function MailSection({
         )
     }
 
+    // Folder management menu (right-click or the "⋯" button on a folder).
+    const [folderMenu, setFolderMenu] = useState(null)
+    const folderMenuRef = useRef(null)
+    const folderMenuAvailable = (name) => {
+        if (!folderActions || !name) return false
+        if (!folders.includes(name) && !labels.includes(name)) return false
+        return !folderActions.isProtected(name) || folderActions.canEmpty(name)
+    }
+    const openFolderMenu = (event, name) => {
+        if (!folderMenuAvailable(name)) return
+        event.preventDefault()
+        event.stopPropagation()
+        const rect = event.type === 'contextmenu' ? null : event.currentTarget.getBoundingClientRect()
+        const left = rect ? rect.left : event.clientX
+        const top = rect ? rect.bottom + 4 : event.clientY
+        setFolderMenu({ folder: name, style: clampFloatingMenuPosition(left, top, 220, 160) })
+    }
+    const closeFolderMenu = useCallback(() => setFolderMenu(null), [])
+    useEffect(() => {
+        if (!folderMenu) return undefined
+        const onPointerDown = (event) => {
+            if (!folderMenuRef.current?.contains(event.target)) closeFolderMenu()
+        }
+        const onKeyDown = (event) => {
+            if (event.key !== 'Escape') return
+            event.preventDefault()
+            closeFolderMenu()
+        }
+        document.addEventListener('mousedown', onPointerDown)
+        window.addEventListener('keydown', onKeyDown, true)
+        window.addEventListener('resize', closeFolderMenu)
+        return () => {
+            document.removeEventListener('mousedown', onPointerDown)
+            window.removeEventListener('keydown', onKeyDown, true)
+            window.removeEventListener('resize', closeFolderMenu)
+        }
+    }, [closeFolderMenu, folderMenu])
+    const runFolderMenuAction = (kind) => {
+        const name = folderMenu?.folder
+        closeFolderMenu()
+        if (!name || !folderActions) return
+        if (kind === 'rename') void folderActions.rename(name)
+        else if (kind === 'delete') void folderActions.remove(name)
+        else if (kind === 'empty') void folderActions.empty(name)
+    }
+    const folderMenuNode = folderMenu && folderActions ? (
+        <div ref={folderMenuRef}>
+            <div className="db-submenu-popover db-folder-menu" role="menu" style={folderMenu.style}>
+                {!folderActions.isProtected(folderMenu.folder) && (
+                    <>
+                        <button type="button" role="menuitem" className="db-submenu-popover__item"
+                            disabled={folderActions.blocked} onClick={() => runFolderMenuAction('rename')}>
+                            <img alt="" src="/img/icons/note.svg" className="svg-icon-inline" /> {t('Rename')}
+                        </button>
+                        <button type="button" role="menuitem" className="db-submenu-popover__item"
+                            disabled={folderActions.blocked} onClick={() => runFolderMenuAction('delete')}>
+                            <img alt="" src="/img/icons/recycle-bin.svg" className="svg-icon-inline" /> {t('Delete')}
+                        </button>
+                    </>
+                )}
+                {folderActions.canEmpty(folderMenu.folder) && (
+                    <button type="button" role="menuitem" className="db-submenu-popover__item"
+                        disabled={folderActions.blocked} onClick={() => runFolderMenuAction('empty')}>
+                        <img alt="" src="/img/icons/trash-bin.svg" className="svg-icon-inline" /> {t('Empty folder')}
+                    </button>
+                )}
+            </div>
+        </div>
+    ) : null
+
+    // Outbox entry in the folder sidebar: badge = queued + scheduled + failed.
+    const outboxBadgeTotal = Number(outboxCounts?.total) || 0
+    const outboxHasFailures = (Number(outboxCounts?.failed) || 0) + (Number(outboxCounts?.uncertain) || 0) > 0
+    const outboxSidebarNode = onOpenOutbox ? (
+        <li className="db-folder-item db-folder-item--outbox">
+            <div
+                className="db-folder-item-content"
+                role="button"
+                tabIndex={0}
+                onClick={onOpenOutbox}
+                onKeyDown={(event) => {
+                    if (event.key === 'Enter' || event.key === ' ') {
+                        event.preventDefault()
+                        onOpenOutbox()
+                    }
+                }}
+                title={outboxCounts
+                    ? `${t('Queued')}: ${outboxCounts.pending || 0} · ${t('Scheduled')}: ${outboxCounts.scheduled || 0} · ${t('Failed')}: ${outboxCounts.failed || 0}`
+                    : t('Outbox')}
+            >
+                <div className="db-folder-item-main">
+                    <span className="db-folder-chevron-placeholder" />
+                    <span className="db-folder-icon"><img alt="" src="/img/icons/sentbox.svg" className="svg-icon-inline" /></span>
+                    <span className="db-folder-text">{t('Outbox')}</span>
+                </div>
+                {outboxBadgeTotal > 0 && (
+                    <span className="db-folder-counts">
+                        <span className={`db-folder-count-pill ${outboxHasFailures ? 'db-folder-count-pill--failed' : 'db-folder-count-pill--unread'}`}>
+                            {outboxBadgeTotal}
+                        </span>
+                    </span>
+                )}
+            </div>
+        </li>
+    ) : null
+
     const renderFolderItem = (node, depth = 0) => {
         const info = folderInfo(node.fullPath, mailboxRoles[node.fullPath])
         const isSelected = listMode !== 'search' && selectedFolder === node.fullPath
@@ -2639,6 +2751,7 @@ export function MailSection({
                     <div
                         className={`db-folder-item-content${isDroppable ? ' dnd-target' : ''}${dragOverTarget === node.fullPath ? ' dnd-over' : ''}`}
                         onClick={() => (onSelectFolder ? onSelectFolder(node.fullPath) : setSelectedFolder(node.fullPath))}
+                        onContextMenu={(event) => openFolderMenu(event, node.fullPath)}
                         onDragEnter={isDroppable ? (e) => {
                             e.preventDefault()
                             e.stopPropagation()
@@ -2702,6 +2815,18 @@ export function MailSection({
                             <span className="db-folder-text">{info.builtin ? t(info.label, { context: 'folder' }) : info.label}</span>
                         </div>
                         {renderFolderCountBadges(node.fullPath)}
+                        {folderMenuAvailable(node.fullPath) && (
+                            <button
+                                type="button"
+                                className="db-folder-add-btn db-folder-menu-btn"
+                                title={t('More actions')}
+                                aria-label={t('More actions')}
+                                aria-haspopup="menu"
+                                onClick={(event) => openFolderMenu(event, node.fullPath)}
+                            >
+                                <img alt="" src="/img/icons/three-point.svg" className="svg-icon-inline" />
+                            </button>
+                        )}
                     </div>
                 </li>
                 {hasChildren && isExpanded && (
@@ -2721,11 +2846,13 @@ export function MailSection({
                     <button
                         type="button"
                         className="db-folder-add-btn"
+                        disabled={!!folderActions?.blocked}
                         onClick={async () => {
                             const name = await promptDialog(t('New folder name:'))
-                            if (!name) return
-                            const mailboxName = applyMailboxNamespace(name, getMailboxNamespacePrefix(folders, ['Folders']))
-                            await createMailbox(mailboxName)
+                            if (!name?.trim()) return
+                            const mailboxName = applyMailboxNamespace(name.trim(), getMailboxNamespacePrefix(folders, ['Folders']))
+                            if (folderActions) await folderActions.create(mailboxName)
+                            else await createMailbox(mailboxName)
                         }}
                         title={t('New folder')}
                     >
@@ -3549,7 +3676,45 @@ export function MailSection({
         compose_open_window: () => {
             if (activeComposeTab) void handleActiveComposeTabWindow()
         },
+        next_mail: () => stepSelectedMail(1),
+        prev_mail: () => stepSelectedMail(-1),
+        toggle_star: () => {
+            if (actionableMails.length !== 1) return
+            const [mail] = actionableMails
+            void setMailStar(mail, !mail.flagged)
+        },
     }
+
+    // J/K move through the visible list (across pages) and open the message.
+    const stepSelectedMail = (delta) => {
+        if (activeTabId || visibleMails.length === 0) return
+        const nextIndex = selectedGlobalIndex < 0
+            ? (delta > 0 ? 0 : visibleMails.length - 1)
+            : selectedGlobalIndex + delta
+        if (nextIndex < 0 || nextIndex >= visibleMails.length) return
+        const nextMail = visibleMails[nextIndex]
+        const nextPage = Math.floor(nextIndex / perPageValue) + 1
+        if (nextPage !== currentPage) setCurrentPage(nextPage)
+        const thread = threadedEnabled ? threadData.threadByMailId.get(mailKey(nextMail, selectedFolder)) : null
+        void attemptOpenMail(nextMail, thread?.id ?? null)
+    }
+
+    // Single-key mail shortcuts (J/K/E/S/R/A/F/#/C) and G-chord folder jumps
+    // (G I / G S / G D / G T / G A). The registry ignores editable targets and
+    // modified keys; user-configured combos above take priority.
+    const shortcutRegistryRef = useRef(null)
+    if (!shortcutRegistryRef.current) shortcutRegistryRef.current = createShortcutRegistry()
+    const jumpToFolderShortcut = (folder) => {
+        if (activeTabId) setActiveTabId(null)
+        const target = folder === 'INBOX'
+            ? (folders.find((name) => name.toUpperCase() === 'INBOX' || mailboxRoles[name] === 'inbox') || 'INBOX')
+            : resolveFolderDestination(folder)
+        if (!folders.includes(target)) return
+        if (onSelectFolder) onSelectFolder(target)
+        else setSelectedFolder(target)
+    }
+    const jumpToFolderShortcutRef = useRef(jumpToFolderShortcut)
+    jumpToFolderShortcutRef.current = jumpToFolderShortcut
 
     const [shortcutComboMap, setShortcutComboMap] = useState(() => getActiveComboMap())
     useEffect(() => {
@@ -3559,14 +3724,28 @@ export function MailSection({
     }, [])
 
     useEffect(() => {
+        const registry = shortcutRegistryRef.current
         const onKeyDown = (event) => {
-            if (shortcutsBlocked || composeExitPrompt || event.defaultPrevented) return
+            if (shortcutsBlocked || composeExitPrompt || event.defaultPrevented
+                || document.querySelector('dialog[open]')) {
+                registry.reset()
+                return
+            }
+            // The chord matcher runs first so "G S" reaches Sent even though a
+            // bare S is also bound to "toggle star".
+            const hit = registry.match(event)
+            if (hit?.folder) {
+                event.preventDefault()
+                jumpToFolderShortcutRef.current(hit.folder)
+                return
+            }
             const actionId = matchShortcut(event, shortcutComboMap)
-            if (!actionId) return
-            const action = shortcutActionsRef.current[actionId]
-            if (!action) return
+            const action = actionId ? shortcutActionsRef.current[actionId] : null
+            const registryAction = hit?.action ? shortcutActionsRef.current[hit.action] : null
+            const run = action || registryAction
+            if (!run) return
             event.preventDefault()
-            action()
+            run()
         }
         window.addEventListener('keydown', onKeyDown)
         return () => window.removeEventListener('keydown', onKeyDown)
@@ -4227,8 +4406,10 @@ export function MailSection({
                                             )}
                                             {renderMailboxDisplaySettings()}
                                             {folderTree.length > 0 && renderFolderSection(t('Folders'), folderTree)}
+                                            {outboxSidebarNode}
                                             {labelTree.length > 0 && renderFolderSection(t('Labels'), labelTree, folderTree.length > 0)}
                                         </ul>
+                                        {folderMenuNode}
                                         {savedSearchesNode}
                                     </div>
                                 ) : !keyringBlocked && (
@@ -4279,8 +4460,10 @@ export function MailSection({
                                         )}
                                         {renderMailboxDisplaySettings()}
                                             {folderTree.length > 0 && renderFolderSection(t('Folders'), folderTree, false)}
+                                        {outboxSidebarNode}
                                         {labelTree.length > 0 && renderFolderSection(t('Labels'), labelTree, folderTree.length > 0)}
                                     </ul>
+                                    {folderMenuNode}
                                     {savedSearchesNode}
                                 </div>
                             ) : !keyringBlocked && (
@@ -4642,17 +4825,28 @@ export function MailSection({
                                 ) : loadingMails ? (
                                     <div className="db-loading"><div className="db-spinner" />{t('Loading...')}</div>
                                 ) : mails.length === 0 ? (
-                                    <div className="db-empty-state">
-                                        <div className="db-empty-icon">{listMode === 'search' ? <img alt="" src="/img/icons/search.svg" style={{ width: '240px', height: 'auto' }} /> : <img alt="" src="/img/icons/inbox.svg" style={{ width: '240px', height: 'auto' }} />}</div>
-                                        <div className="db-empty-text">
-                                            {listMode === 'search' ? (activeSearch?.failed ? null : t('No results found.')) : t('This folder is empty')}
-                                        </div>
-                                    </div>
+                                    listMode === 'search' ? (
+                                        activeSearch?.failed ? null : (
+                                            <EmptyState
+                                                icon={<img alt="" src="/img/icons/search.svg" style={{ width: '120px', height: 'auto' }} />}
+                                                title={t('No results found.')}
+                                                actionLabel={onClearSearch ? t('Clear search') : ''}
+                                                onAction={onClearSearch || null}
+                                            />
+                                        )
+                                    ) : (
+                                        <EmptyState
+                                            icon={<img alt="" src="/img/icons/inbox.svg" style={{ width: '120px', height: 'auto' }} />}
+                                            title={t('This folder is empty')}
+                                        />
+                                    )
                                 ) : visibleMails.length === 0 ? (
-                                    <div className="db-empty-state">
-                                        <div className="db-empty-icon"><img alt="" src="/img/icons/search.svg" style={{ width: '240px', height: 'auto' }} /></div>
-                                        <div className="db-empty-text">{t('No mails match the current filter.')}</div>
-                                    </div>
+                                    <EmptyState
+                                        icon={<img alt="" src="/img/icons/search.svg" style={{ width: '120px', height: 'auto' }} />}
+                                        title={t('No mails match the current filter.')}
+                                        actionLabel={activeFilter !== 'all' ? t('All') : ''}
+                                        onAction={activeFilter !== 'all' ? () => setActiveFilter('all') : null}
+                                    />
                                 ) : (
                                     <>
                                         <ul className="db-mail-list" data-cols={displayCols}>

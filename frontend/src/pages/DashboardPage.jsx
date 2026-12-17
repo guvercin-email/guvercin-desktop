@@ -17,7 +17,6 @@ import { subscribeNavigate } from '../utils/crossLinks.js'
 import { apiFetch } from '../utils/api'
 import CommandPalette from '../components/CommandPalette.jsx'
 import { setStoredThemePreference } from '../theme/themeManager.js'
-import { clearAccountSession } from '../utils/accountStorage.js'
 import { normalizeMailboxResponse } from '../utils/mailboxes'
 import { requestNewCompose } from '../utils/mailtoInbox.js'
 import { queueComposeSend } from '../utils/composeSend.js'
@@ -31,9 +30,16 @@ import { LayoutFrame, buildAdvancedSearchPayload, createDefaultAdvancedSearchDra
 import { MailSection } from './dashboard/MailSection.jsx'
 import './DashboardPage.css'
 import { uiLocale } from '../utils/uiLocale.js'
-import { confirmDialog } from '../utils/dialog.js'
+import { confirmDialog, promptDialog } from '../utils/dialog.js'
 import { notify } from '../utils/notify.js'
 import { intersectVisibleSelection, partitionDeleteKeys } from '../utils/mailSafety.js'
+import OutboxPanel from '../components/OutboxPanel.jsx'
+import ShortcutHelpModal from '../components/ShortcutHelpModal.jsx'
+import { listOutboxItems, summarizeOutboxCounts } from '../utils/outboxApi.js'
+import { createFolder, deleteFolder, emptyFolder, renameFolder } from '../utils/foldersApi.js'
+import { createReminderScheduler } from '../utils/reminderScheduler.js'
+import { OPEN_MAIL_DEEPLINK } from '../utils/multiAccountNotifications.js'
+import { clearAccountSession, hydrateAccountSession } from '../utils/accountStorage.js'
 
 // The non-mail sections and the settings overlay are each mounted only when the
 // user opens them, so they are split out of the dashboard bundle.
@@ -112,10 +118,9 @@ const DashboardPage = () => {
     }, [accountId, backendReachable, downloadingMail, t])
     const [accountForm, setAccountForm] = useState({})
     const [outboxOpen, setOutboxOpen] = useState(false)
-    const [outboxResult, setOutboxResult] = useState(null)
-    const outboxEntries = outboxResult?.accountId === accountId ? outboxResult.entries : null
-    const [outboxError, setOutboxError] = useState(false)
+    const [outboxCounts, setOutboxCounts] = useState(null)
     const outboxDialogRef = useRef(null)
+    const [shortcutHelpOpen, setShortcutHelpOpen] = useState(false)
     const [email, setEmail] = useState('')
 
     const [connected, setConnected] = useState(false)
@@ -454,9 +459,25 @@ const DashboardPage = () => {
         return () => window.removeEventListener('keydown', onKeyDown)
     }, [settingsPageOpen, isAdvancedSearchOpen, externalLinkPromptUrl])
 
+    // '?' opens the keyboard shortcut reference (ignored while typing).
     useEffect(() => {
         const onKeyDown = (event) => {
-            if (event.defaultPrevented || commandPaletteOpen || settingsPageOpen || isAdvancedSearchOpen || externalLinkPromptUrl) return
+            if (event.key !== '?' || event.defaultPrevented || event.isComposing || event.repeat
+                || event.ctrlKey || event.metaKey || event.altKey) return
+            if (commandPaletteOpen || settingsPageOpen || isAdvancedSearchOpen || externalLinkPromptUrl) return
+            const path = event.composedPath?.() || [event.target]
+            if (path.some((node) => node?.isContentEditable || node?.closest?.('input, textarea, select, [contenteditable]:not([contenteditable="false"])'))) return
+            if (document.querySelector('dialog[open]')) return
+            event.preventDefault()
+            setShortcutHelpOpen((open) => !open)
+        }
+        window.addEventListener('keydown', onKeyDown)
+        return () => window.removeEventListener('keydown', onKeyDown)
+    }, [commandPaletteOpen, settingsPageOpen, isAdvancedSearchOpen, externalLinkPromptUrl])
+
+    useEffect(() => {
+        const onKeyDown = (event) => {
+            if (event.defaultPrevented || commandPaletteOpen || settingsPageOpen || isAdvancedSearchOpen || externalLinkPromptUrl || shortcutHelpOpen || outboxOpen) return
             const actionId = matchShortcut(event, globalShortcutComboMap)
             if (!actionId) return
             const action = globalShortcutActionsRef.current[actionId]
@@ -466,7 +487,7 @@ const DashboardPage = () => {
         }
         window.addEventListener('keydown', onKeyDown)
         return () => window.removeEventListener('keydown', onKeyDown)
-    }, [globalShortcutComboMap, commandPaletteOpen, settingsPageOpen, isAdvancedSearchOpen, externalLinkPromptUrl])
+    }, [globalShortcutComboMap, commandPaletteOpen, settingsPageOpen, isAdvancedSearchOpen, externalLinkPromptUrl, shortcutHelpOpen, outboxOpen])
 
     useEffect(() => {
         const syncToolbarStyle = () => {
@@ -674,20 +695,6 @@ const DashboardPage = () => {
         }
     }, [accountId, backendReachable, remoteMailAvailable, ensureImapConnected, networkOnline, fetchMailboxCounts])
 
-    const cancelScheduledSend = async (entryId) => {
-        if (!(await confirmDialog(t('Cancel this scheduled message?')))) return
-        try {
-            const response = await apiFetch(`/api/offline/${accountId}/outbox/${entryId}/cancel`, { method: 'POST' })
-            if (!response.ok) throw new Error(t('Could not cancel the scheduled message.'))
-            setOutboxResult((current) => current?.accountId === accountId
-                ? { ...current, entries: current.entries.filter((entry) => entry.id !== entryId) }
-                : current)
-            await refreshStatus(accountId)
-        } catch (error) {
-            notify.error(error.message)
-        }
-    }
-
     const retryOfflineActions = async () => {
         try {
             const response = await apiFetch(`/api/offline/${accountId}/retry-actions`, { method: 'POST' })
@@ -699,35 +706,48 @@ const DashboardPage = () => {
         }
     }
 
-    useEffect(() => {
-        const dialog = outboxDialogRef.current
-        if (!outboxOpen || !accountId || !dialog) return
-        dialog.showModal()
-        const controller = new AbortController()
-        const refresh = async () => {
-            try {
-                const response = await apiFetch(`/api/offline/${accountId}/outbox`, {
-                    cache: 'no-store',
-                    signal: controller.signal,
-                })
-                if (!response.ok) throw new Error()
-                const entries = await response.json()
-                if (!controller.signal.aborted) {
-                    setOutboxResult({ accountId, entries })
-                    setOutboxError(false)
-                }
-            } catch {
-                if (!controller.signal.aborted) setOutboxError(true)
-            }
+    // Outbox badge: pending + scheduled + failed (+ uncertain) sends for the
+    // active account. Re-read whenever the offline queue depth changes, and on
+    // a slow timer so scheduled sends that went out drop off the badge.
+    const refreshOutboxCounts = useCallback(async (signal) => {
+        if (!accountId || !backendReachable) {
+            setOutboxCounts(null)
+            return
         }
-        void refresh()
-        const timer = window.setInterval(refresh, 5000)
+        try {
+            const items = await listOutboxItems(accountId)
+            if (signal?.aborted || accountIdRef.current !== accountId) return
+            setOutboxCounts({ accountId, ...summarizeOutboxCounts(items) })
+        } catch (error) {
+            if (!signal?.aborted) console.warn('[Outbox] Failed to load outbox counts:', error)
+        }
+    }, [accountId, backendReachable])
+
+    useEffect(() => {
+        const controller = new AbortController()
+        void refreshOutboxCounts(controller.signal)
+        const timer = window.setInterval(() => void refreshOutboxCounts(controller.signal), 30_000)
         return () => {
             controller.abort()
             window.clearInterval(timer)
-            dialog.close()
         }
-    }, [accountId, outboxOpen])
+    }, [refreshOutboxCounts, queueDepth, retryableFailures])
+
+    const activeOutboxCounts = outboxCounts?.accountId === accountId ? outboxCounts : null
+
+    useEffect(() => {
+        const dialog = outboxDialogRef.current
+        if (!outboxOpen || !dialog) return undefined
+        if (!dialog.open) dialog.showModal()
+        return () => {
+            if (dialog.open) dialog.close()
+        }
+    }, [outboxOpen])
+
+    const closeOutbox = useCallback(() => {
+        setOutboxOpen(false)
+        void refreshOutboxCounts()
+    }, [refreshOutboxCounts])
 
     const handleReconnectImap = useCallback(async () => {
         if (!accountId || !backendReachable || !networkOnline || connecting) return
@@ -1182,6 +1202,113 @@ const DashboardPage = () => {
     }, [handleSelectFolder])
 
 
+    // Background calendar / task reminders for every account. Calendar and
+    // Todo fire their own reminders while open, so a reminder whose section is
+    // on screen is acknowledged without a second toast.
+    const activeSectionRef = useRef(activeSection)
+    activeSectionRef.current = activeSection
+    const reminderAccountIdsRef = useRef([])
+    useEffect(() => {
+        if (!accountId) return undefined
+        reminderAccountIdsRef.current = [accountId]
+        let cancelled = false
+        void (async () => {
+            try {
+                const res = await apiFetch('/api/auth/accounts', { cache: 'no-store' })
+                const data = await res.json()
+                const ids = (Array.isArray(data?.accounts) ? data.accounts : [])
+                    .map((account) => account?.account_id)
+                    .filter((id) => id !== undefined && id !== null)
+                    .map(String)
+                if (!cancelled && ids.length) reminderAccountIdsRef.current = [...new Set([String(accountId), ...ids])]
+            } catch {
+                // Keep polling the active account only.
+            }
+        })()
+
+        const scheduler = createReminderScheduler({
+            getAccountIds: () => reminderAccountIdsRef.current,
+            onReminder: (reminder) => {
+                const isTask = reminder.kind === 'task'
+                if (activeSectionRef.current === (isTask ? 'todo' : 'calendar')) return
+                const parts = [reminder.title || t('Reminder')]
+                if (!reminder.allDay && Number.isFinite(Number(reminder.startMs))) {
+                    // startMs is "naive" local wall-clock time stored as UTC.
+                    parts.push(new Intl.DateTimeFormat(uiLocale(), {
+                        hour: '2-digit', minute: '2-digit', timeZone: 'UTC',
+                    }).format(new Date(Number(reminder.startMs))))
+                }
+                if (reminder.location) parts.push(reminder.location)
+                notify.info(parts.join(' · '), { title: t('Reminder'), duration: 10_000 })
+            },
+            onError: (error) => {
+                if (error?.name !== 'AbortError') console.warn('[Reminders] poll failed:', error?.message || error)
+            },
+        })
+        void scheduler.start()
+        return () => {
+            cancelled = true
+            scheduler.stop()
+        }
+    }, [accountId, t])
+
+    // Passive-account notification clicks (multiAccountNotifications.js):
+    // switch to that account, select the mailbox, then open the message.
+    const [pendingDeepLink, setPendingDeepLink] = useState(null)
+    useEffect(() => {
+        const onDeepLink = async (event) => {
+            const detail = event?.detail
+            if (!detail?.accountId || !detail.mailbox || !detail.uid) return
+            const targetId = String(detail.accountId)
+            setActiveSection('mail')
+            setSettingsPageOpen(false)
+            if (targetId !== String(accountIdRef.current ?? '')) {
+                try {
+                    const res = await apiFetch('/api/auth/accounts', { cache: 'no-store' })
+                    const data = await res.json()
+                    const account = (Array.isArray(data?.accounts) ? data.accounts : [])
+                        .find((candidate) => String(candidate?.account_id) === targetId)
+                    if (!account) return
+                    hydrateAccountSession(account)
+                } catch (error) {
+                    console.error('Failed to switch account for notification:', error)
+                    return
+                }
+                foldersLoadedRef.current = null
+                setConnected(false)
+                setFolders([])
+                setLabels([])
+                setMailboxRoles({})
+                setNoselectMailboxes([])
+                setInlineComposeSession(null)
+                setTabs([])
+                setActiveTabId(null)
+                setTabContents({})
+                setAccountId(targetId)
+                // Declared earlier in the component; the listener runs after render.
+                void fetchAccount(targetId)
+                void refreshStatus(targetId)
+            }
+            setPendingDeepLink({ ...detail, accountId: targetId })
+        }
+        const listener = (event) => { void onDeepLink(event) }
+        window.addEventListener(OPEN_MAIL_DEEPLINK, listener)
+        return () => window.removeEventListener(OPEN_MAIL_DEEPLINK, listener)
+    }, [refreshStatus])
+
+    useEffect(() => {
+        if (!pendingDeepLink || String(accountId) !== pendingDeepLink.accountId) return
+        const { mailbox, uid, uidValidity } = pendingDeepLink
+        setPendingDeepLink(null)
+        handleSelectFolder(mailbox)
+        void openMailRef.current?.({
+            id: uid,
+            uid,
+            mailbox,
+            ...(uidValidity ? { uid_validity: uidValidity } : {}),
+        })
+    }, [accountId, handleSelectFolder, pendingDeepLink])
+
     const executeAdvancedSearch = useCallback(async (options = {}) => {
         const { draftOverride, draft = advancedSearchDraft } = options
         if (!accountId || !backendReachable) return
@@ -1599,6 +1726,129 @@ const DashboardPage = () => {
             return false
         }
     }
+
+    // Folder management (create / rename / delete / empty) via the folders
+    // API. INBOX and SPECIAL-USE folders (and parents that contain one) are
+    // protected server-side; the UI hides those actions for them up front.
+    const isProtectedFolder = useCallback((name) => {
+        if (!name) return true
+        if (name.toUpperCase() === 'INBOX' || mailboxRoles[name]) return true
+        const prefix = `${name}/`
+        return folders.some((folder) => folder.startsWith(prefix) && mailboxRoles[folder])
+    }, [folders, mailboxRoles])
+
+    const canEmptyFolder = useCallback((name) => {
+        const role = mailboxRoles[name]
+        if (role === 'trash' || role === 'junk') return true
+        if (role) return false
+        const label = folderInfo(name || '').label
+        return label === 'Trash' || label === 'Spam' || label === 'Junk'
+    }, [mailboxRoles])
+
+    const folderActionsBlocked = !accountId || !backendReachable || !networkOnline
+
+    const runFolderAction = useCallback(async (action, successMessage) => {
+        if (!accountId || !backendReachable || !networkOnline) {
+            notify.warning(t('Mail server connection unavailable. Check account settings or reconnect.'))
+            return false
+        }
+        try {
+            if (!canUseRemoteMail) {
+                const ok = await ensureImapConnected({ force: true })
+                if (!ok) throw new Error(t('Mail server connection unavailable. Check account settings or reconnect.'))
+            }
+            await action()
+            notify.success(successMessage)
+            return true
+        } catch (error) {
+            notify.error(error?.message || t('An error occurred.'))
+            return false
+        } finally {
+            await loadFolders()
+        }
+    }, [accountId, backendReachable, canUseRemoteMail, ensureImapConnected, loadFolders, networkOnline, t])
+
+    const createFolderAction = useCallback(async (name) => {
+        const folderName = (name || '').trim()
+        if (!folderName) return false
+        if (folders.includes(folderName)) {
+            notify.info(t('Folder "{{name}}" already exists.', { name: folderName }))
+            return false
+        }
+        return runFolderAction(
+            () => createFolder(accountId, folderName),
+            t('Folder "{{name}}" created.', { name: folderName }),
+        )
+    }, [accountId, folders, runFolderAction, t])
+
+    const renameFolderAction = useCallback(async (name) => {
+        if (!name || isProtectedFolder(name)) return false
+        const slash = name.lastIndexOf('/')
+        const parent = slash >= 0 ? name.slice(0, slash + 1) : ''
+        const leaf = slash >= 0 ? name.slice(slash + 1) : name
+        const input = await promptDialog(t('New folder name:'), leaf)
+        const nextLeaf = (input || '').trim()
+        if (!nextLeaf || nextLeaf === leaf) return false
+        const nextName = `${parent}${nextLeaf}`
+        if (folders.includes(nextName)) {
+            notify.info(t('Folder "{{name}}" already exists.', { name: nextName }))
+            return false
+        }
+        const ok = await runFolderAction(
+            () => renameFolder(accountId, name, nextName),
+            t('Folder renamed to "{{name}}".', { name: nextLeaf }),
+        )
+        if (ok) {
+            const current = selectedFolderRef.current || ''
+            if (current === name || current.startsWith(`${name}/`)) {
+                handleSelectFolder(`${nextName}${current.slice(name.length)}`)
+            }
+        }
+        return ok
+    }, [accountId, folders, handleSelectFolder, isProtectedFolder, runFolderAction, t])
+
+    const deleteFolderAction = useCallback(async (name) => {
+        if (!name || isProtectedFolder(name)) return false
+        const label = folderInfo(name).label
+        if (!(await confirmDialog(t('Delete the folder "{{name}}" and all messages in it? This cannot be undone.', { name: label })))) return false
+        const ok = await runFolderAction(
+            () => deleteFolder(accountId, name),
+            t('Folder "{{name}}" deleted.', { name: label }),
+        )
+        if (ok) {
+            const current = selectedFolderRef.current || ''
+            if (current === name || current.startsWith(`${name}/`)) handleSelectFolder('INBOX')
+        }
+        return ok
+    }, [accountId, handleSelectFolder, isProtectedFolder, runFolderAction, t])
+
+    const emptyFolderAction = useCallback(async (name) => {
+        if (!name || !canEmptyFolder(name)) return false
+        const label = folderDisplayName(t, name, mailboxRoles[name])
+        if (!(await confirmDialog(t('Permanently delete every message in "{{name}}"? This cannot be undone.', { name: label })))) return false
+        const ok = await runFolderAction(
+            () => emptyFolder(accountId, name, true),
+            t('"{{name}}" emptied.', { name: label }),
+        )
+        if (ok && selectedFolderRef.current === name) {
+            setMails([])
+            setSelectedMail(null)
+            setMailContent(null)
+            void mailRefreshRef.current?.()
+        }
+        void fetchMailboxCounts()
+        return ok
+    }, [accountId, canEmptyFolder, fetchMailboxCounts, mailboxRoles, runFolderAction, setSelectedMail, t])
+
+    const folderActions = useMemo(() => ({
+        blocked: folderActionsBlocked,
+        isProtected: isProtectedFolder,
+        canEmpty: canEmptyFolder,
+        create: createFolderAction,
+        rename: renameFolderAction,
+        remove: deleteFolderAction,
+        empty: emptyFolderAction,
+    }), [canEmptyFolder, createFolderAction, deleteFolderAction, emptyFolderAction, folderActionsBlocked, isProtectedFolder, renameFolderAction])
 
     const sendComposedMail = async (composed) => {
         try {
@@ -2039,11 +2289,9 @@ const DashboardPage = () => {
                                         {t('Retry mail actions')}
                                     </button>
                                 )}
-                                <button type="button" className="db-sync-popover__action" onClick={() => {
-                                    setOutboxResult(null)
-                                    setOutboxError(false)
-                                    setOutboxOpen(true)
-                                }}>{t('Outbox')}</button>
+                                <button type="button" className="db-sync-popover__action" onClick={() => setOutboxOpen(true)}>
+                                    {t('Outbox')}{activeOutboxCounts?.total ? ` (${activeOutboxCounts.total})` : ''}
+                                </button>
                                 {lastError && <div className="db-sync-popover__error">{t('Error:')} {lastError}</div>}
                             </div>
                         </div>
@@ -2296,7 +2544,10 @@ const DashboardPage = () => {
                                 injectedAppsBar={appsBarNode}
                                 appLayout={appLayout}
                                 onExternalLink={handleExternalLink}
-                                shortcutsBlocked={commandPaletteOpen || settingsPageOpen || isAdvancedSearchOpen || !!externalLinkPromptUrl}
+                                shortcutsBlocked={commandPaletteOpen || settingsPageOpen || isAdvancedSearchOpen || !!externalLinkPromptUrl || shortcutHelpOpen || outboxOpen}
+                                outboxCounts={activeOutboxCounts}
+                                onOpenOutbox={() => setOutboxOpen(true)}
+                                folderActions={folderActions}
                                 refreshRef={mailRefreshRef}
                                 onApplySavedSearch={(query) => {
                                     const draft = { ...createDefaultAdvancedSearchDraft(), ...query }
@@ -2418,44 +2669,21 @@ const DashboardPage = () => {
             />
             {dashboardContent}
             {outboxOpen && (
-                <dialog ref={outboxDialogRef} className="db-compose-exit-panel" aria-label={t('Outbox')}
-                    onCancel={(event) => { event.preventDefault(); setOutboxOpen(false) }}>
-                    <div className="db-compose-exit-panel__header">
-                        <div className="db-compose-exit-panel__title">{t('Outbox')}</div>
-                    </div>
-                    <div className="db-compose-exit-panel__body">
-                        {outboxError && <p role="alert">{t('Could not load the outbox.')}</p>}
-                        {!outboxError && !outboxEntries && <p role="status">{t('Loading…')}</p>}
-                        {!outboxError && outboxEntries?.length === 0 && <p>{t('The outbox is empty.')}</p>}
-                        {!!outboxEntries?.length && (
-                            <ul style={{ maxHeight: '50vh', overflow: 'auto' }}>
-                                {outboxEntries.map((entry) => (
-                                    <li key={entry.id}>
-                                        <strong>{entry.subject || t('(no subject)')}</strong>
-                                        {entry.recipients && <div>{entry.recipients}</div>}
-                                        <div>{t(entry.status)} · {t('Attempts')}: {entry.attempt_count}</div>
-                                        {entry.scheduled_at && <div>{t('Scheduled time')}: {new Date(entry.scheduled_at).toLocaleString(uiLocale())}</div>}
-                                        {entry.next_retry_at && (!entry.scheduled_at || entry.last_error) &&
-                                            <div>{t('Next retry')}: {entry.next_retry_at} {t('UTC')}</div>}
-                                        {entry.can_cancel && <button type="button" className="db-advanced-search-btn"
-                                            onClick={() => cancelScheduledSend(entry.id)}>{t('Cancel scheduled send')}</button>}
-                                        {entry.last_error && <div>{entry.last_error}</div>}
-                                    </li>
-                                ))}
-                            </ul>
-                        )}
-                    </div>
-                    <div className="db-compose-exit-panel__actions">
-                        {outboxEntries?.some((entry) => entry.retryable) && (
-                            <button type="button" className="db-advanced-search-btn" onClick={retryOfflineActions}
-                                disabled={!networkOnline || !backendReachable}>{t('Retry mail actions')}</button>
-                        )}
-                        <button type="button" className="db-advanced-search-btn" onClick={() => setOutboxOpen(false)}>
-                            {t('Close')}
-                        </button>
-                    </div>
+                <dialog ref={outboxDialogRef} className="db-outbox-dialog" aria-label={t('Outbox')}
+                    onCancel={(event) => { event.preventDefault(); closeOutbox() }}>
+                    <OutboxPanel
+                        accountId={accountId}
+                        networkOnline={networkOnline}
+                        backendReachable={backendReachable}
+                        onClose={closeOutbox}
+                        onChanged={() => {
+                            void refreshOutboxCounts()
+                            if (accountId) void refreshStatus(accountId)
+                        }}
+                    />
                 </dialog>
             )}
+            {shortcutHelpOpen && <ShortcutHelpModal onClose={() => setShortcutHelpOpen(false)} />}
             {actionNotices.length > 0 && (
                 <div className="db-action-notices" aria-live="polite">
                     {actionNotices.map((notice) => (

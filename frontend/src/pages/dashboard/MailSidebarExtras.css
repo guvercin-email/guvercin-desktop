@@ -1,0 +1,32 @@
+.db-outbox-dialog {
+    padding: 0;
+    border: none;
+    background: transparent;
+    inline-size: min(720px, calc(100vw - 32px));
+    max-block-size: calc(100vh - 48px);
+}
+
+.db-outbox-dialog::backdrop {
+    background: rgba(15, 23, 42, 0.45);
+}
+
+.db-folder-item--outbox .db-folder-count-pill--failed {
+    background: var(--c-danger, #dc2626);
+    color: #ffffff;
+}
+
+.db-folder-item-content .db-folder-menu-btn {
+    opacity: 0;
+    flex-shrink: 0;
+    margin-inline-start: 4px;
+}
+
+.db-folder-item-content:hover .db-folder-menu-btn,
+.db-folder-item-content:focus-within .db-folder-menu-btn,
+.db-folder-menu-btn:focus-visible {
+    opacity: 1;
+}
+
+.db-folder-menu {
+    z-index: 1500;
+}
