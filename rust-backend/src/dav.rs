@@ -85,7 +85,24 @@ pub fn dav_client() -> Result<reqwest::Client, AppError> {
         .map_err(|e| AppError::BadRequest(format!("Could not initialize the DAV client: {e}")))
 }
 
+fn validate_dav_transport(url: &Url) -> Result<(), AppError> {
+    let loopback = match url.host() {
+        Some(url::Host::Domain(host)) => host == "localhost",
+        Some(url::Host::Ipv4(ip)) => ip == std::net::Ipv4Addr::LOCALHOST,
+        Some(url::Host::Ipv6(ip)) => ip == std::net::Ipv6Addr::LOCALHOST,
+        None => false,
+    };
+    if url.scheme() == "https" || (url.scheme() == "http" && loopback) {
+        Ok(())
+    } else {
+        Err(AppError::BadRequest(
+            "DAV requires HTTPS for servers outside localhost.".into(),
+        ))
+    }
+}
+
 fn validate_dav_target(configured: &Url, target: &Url) -> Result<(), AppError> {
+    validate_dav_transport(target)?;
     if configured.scheme() == "https" && target.scheme() == "http" {
         return Err(AppError::BadRequest(
             "DAV cannot downgrade from HTTPS to HTTP.".into(),
@@ -625,7 +642,34 @@ pub fn base_candidates(raw: &str, kind: DavKind) -> Result<Vec<Url>, AppError> {
         }
         push(url, &mut out);
     }
+    let base = out.first().ok_or_else(invalid)?;
+    validate_dav_target(base, base)?;
     Ok(out)
+}
+
+/// Use the saved password only for the origin and username that verified it.
+pub(crate) fn config_password(
+    supplied: Option<String>,
+    current: Option<DavConfig>,
+    url: &str,
+    username: &str,
+    kind: DavKind,
+) -> Result<String, AppError> {
+    let origin = base_candidates(url, kind)?[0].origin();
+    if let Some(password) = supplied.filter(|p| !p.is_empty()) {
+        return Ok(password);
+    }
+    if let Some(saved) = current {
+        if saved.username == username
+            && base_candidates(&saved.url, kind).is_ok_and(|bases| bases[0].origin() == origin)
+        {
+            return Ok(saved.password);
+        }
+    }
+    Err(AppError::BadRequest(format!(
+        "Enter the {} password for this server and username.",
+        kind.label()
+    )))
 }
 
 /// Follow one `<href>` inside a single-property PROPFIND response. `Err` means the
@@ -891,28 +935,8 @@ pub async fn put_resource(
     if is_dav_success(resp.status) {
         return Ok(resp.etag);
     }
-    // The ETag moved on (someone else wrote first) — take the remote's word for
-    // its current state and overwrite unconditionally, honouring the local edit.
-    if resp.status == StatusCode::PRECONDITION_FAILED && if_match.is_some() {
-        let retry = dav_request(
-            http,
-            cfg,
-            Method::PUT,
-            href,
-            None,
-            Some(content_type),
-            &[],
-            Some(payload.to_string()),
-        )
-        .await?;
-        if is_dav_success(retry.status) {
-            return Ok(retry.etag);
-        }
-        return Err(AppError::BadRequest(format!(
-            "{} rejected an item ({})",
-            cfg.kind.label(),
-            retry.status.as_u16()
-        )));
+    if resp.status == StatusCode::PRECONDITION_FAILED {
+        return Err(write_conflict(cfg.kind));
     }
     Err(AppError::BadRequest(format!(
         "{} rejected an item ({})",
@@ -921,16 +945,32 @@ pub async fn put_resource(
     )))
 }
 
-/// DELETE a resource, tolerating already-gone. On a precondition failure (the
-/// remote changed since we fetched its ETag) retry unconditionally, honouring the
-/// local tombstone.
+pub(crate) fn write_conflict(kind: DavKind) -> AppError {
+    AppError::BadRequest(format!(
+        "{} sync conflict: the remote resource changed or its version is unknown. Local changes were kept.",
+        kind.label()
+    ))
+}
+
+/// Require the version the local edit was based on to still match the remote.
+pub(crate) fn matching_etag<'a>(
+    kind: DavKind,
+    local: Option<&'a str>,
+    remote: Option<&str>,
+) -> Result<&'a str, AppError> {
+    local
+        .filter(|tag| *tag != "*" && !tag.is_empty() && Some(*tag) == remote)
+        .ok_or_else(|| write_conflict(kind))
+}
+
+/// DELETE a resource conditionally, tolerating already-gone.
 pub async fn delete_resource(
     http: &reqwest::Client,
     cfg: &DavConfig,
     href: &str,
-    if_match: Option<&str>,
+    if_match: &str,
 ) -> Result<(), AppError> {
-    let extra: Vec<(&str, &str)> = if_match.map(|e| vec![("If-Match", e)]).unwrap_or_default();
+    let extra = [("If-Match", if_match)];
     let resp = dav_request(http, cfg, Method::DELETE, href, None, None, &extra, None).await?;
     let gone = |s: StatusCode| s == StatusCode::NOT_FOUND || s == StatusCode::GONE;
     if is_dav_success(resp.status) || gone(resp.status) {
@@ -939,16 +979,8 @@ pub async fn delete_resource(
     if is_auth_status(resp.status) {
         return Err(cfg.kind.auth_error());
     }
-    if resp.status == StatusCode::PRECONDITION_FAILED && if_match.is_some() {
-        let retry = dav_request(http, cfg, Method::DELETE, href, None, None, &[], None).await?;
-        if is_dav_success(retry.status) || gone(retry.status) {
-            return Ok(());
-        }
-        return Err(AppError::BadRequest(format!(
-            "{} delete failed ({})",
-            cfg.kind.label(),
-            retry.status.as_u16()
-        )));
+    if resp.status == StatusCode::PRECONDITION_FAILED {
+        return Err(write_conflict(cfg.kind));
     }
     Err(AppError::BadRequest(format!(
         "{} delete failed ({})",
@@ -1202,6 +1234,117 @@ END:VEVENT</c:calendar-data>"#;
             username: "user".into(),
             password: "app-specific".into(),
         }
+    }
+
+    #[test]
+    fn saved_password_is_scoped_to_verified_origin_and_username() {
+        for kind in [DavKind::CalDav, DavKind::CardDav] {
+            let mut saved = cfg_for("https://dav.example.test/old/");
+            saved.kind = kind;
+            let resolve = |url, user| config_password(None, Some(saved.clone()), url, user, kind);
+            assert_eq!(
+                resolve("https://DAV.example.test:443/new/", "user").unwrap(),
+                saved.password
+            );
+            assert!(resolve("https://other.example.test/", "user").is_err());
+            assert!(resolve("https://dav.example.test:8443/", "user").is_err());
+            assert!(resolve("https://dav.example.test/", "other-user").is_err());
+            assert_eq!(
+                config_password(
+                    Some("fresh".into()),
+                    Some(saved),
+                    "https://other.example.test/",
+                    "other-user",
+                    kind,
+                )
+                .unwrap(),
+                "fresh"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn plain_http_discovery_rejects_non_loopback_before_sending_basic_auth() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let (requests, mut received) = tokio::sync::mpsc::unbounded_channel();
+        let app = Router::new().fallback(any(move |request: Request| {
+            let requests = requests.clone();
+            async move {
+                requests
+                    .send(request.headers().contains_key(header::AUTHORIZATION))
+                    .unwrap();
+                StatusCode::NOT_FOUND
+            }
+        }));
+        let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let http = reqwest::Client::builder()
+            .no_proxy()
+            .resolve("dav.example.test", addr)
+            .build()
+            .unwrap();
+        let url = format!("http://dav.example.test:{}/", addr.port());
+        for (kind, spec) in [
+            (DavKind::CalDav, &EVENT_CALENDARS),
+            (DavKind::CardDav, &ADDRESS_BOOKS),
+        ] {
+            let mut cfg = cfg_for(&url);
+            cfg.kind = kind;
+            assert!(matches!(
+                discover(&http, &cfg, spec).await,
+                Err(AppError::BadRequest(error)) if error.contains("requires HTTPS")
+            ));
+            assert!(received.try_recv().is_err());
+        }
+        for host in ["localhost", "127.0.0.1", "[::1]"] {
+            assert!(base_candidates(&format!("http://{host}/"), DavKind::CalDav).is_ok());
+        }
+        let local = cfg_for(&format!("http://{addr}/"));
+        dav_request(&http, &local, propfind(), &local.url, None, None, &[], None)
+            .await
+            .unwrap();
+        assert!(received.try_recv().unwrap());
+        server.abort();
+    }
+
+    #[tokio::test]
+    async fn precondition_failure_never_retries_put_or_delete_unconditionally() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}/resource", listener.local_addr().unwrap());
+        let (requests, mut received) = tokio::sync::mpsc::unbounded_channel();
+        let app = Router::new().fallback(any(move |request: Request| {
+            let requests = requests.clone();
+            async move {
+                let conditional = request.headers().contains_key(header::IF_MATCH)
+                    || request.headers().contains_key(header::IF_NONE_MATCH);
+                requests
+                    .send((request.method().clone(), conditional))
+                    .unwrap();
+                if conditional {
+                    StatusCode::PRECONDITION_FAILED
+                } else {
+                    StatusCode::NO_CONTENT
+                }
+            }
+        }));
+        let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let http = dav_client().unwrap();
+        let cfg = cfg_for(&url);
+        for etag in [Some("\"old\""), None] {
+            assert!(matches!(
+                put_resource(&http, &cfg, &url, ICAL_CT, "local edit", etag).await,
+                Err(AppError::BadRequest(error)) if error.contains("sync conflict")
+            ));
+        }
+        assert!(matches!(
+            delete_resource(&http, &cfg, &url, "\"old\"").await,
+            Err(AppError::BadRequest(error)) if error.contains("sync conflict")
+        ));
+        for method in [Method::PUT, Method::PUT, Method::DELETE] {
+            assert_eq!(received.try_recv().unwrap(), (method, true));
+        }
+        assert!(received.try_recv().is_err());
+        server.abort();
     }
 
     #[test]

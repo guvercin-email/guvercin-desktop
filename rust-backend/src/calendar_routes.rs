@@ -220,7 +220,7 @@ pub struct CalendarSummary {
 const DAY_MS: i64 = 86_400_000;
 
 /// Parse an ISO-local date or datetime as naive-UTC epoch millis.
-fn parse_iso_ms(s: &str) -> Option<i64> {
+pub(crate) fn parse_iso_ms(s: &str) -> Option<i64> {
     let s = s.trim();
     if s.is_empty() {
         return None;
@@ -494,7 +494,8 @@ async fn upsert_event(
             UPDATE events SET
                 calendar_id = ?, uid = ?, title = ?, location = ?, all_day = ?,
                 start_ms = ?, end_ms = ?, recurs = ?, recur_until_ms = ?,
-                event_json = ?, dirty = 1, local_updated_ms = ?, updated_at = CURRENT_TIMESTAMP
+                event_json = ?, dirty = 1, local_updated_ms = MAX(?, COALESCE(local_updated_ms, 0) + 1),
+                updated_at = CURRENT_TIMESTAMP
             WHERE event_id = ?
             "#,
         )
@@ -1138,24 +1139,34 @@ pub async fn sync_hard_delete(
     Ok(())
 }
 
-/// After pushing a local row to Google, record its remote identity and clear the
-/// dirty flag so it isn't pushed again.
-pub async fn sync_mark_pushed(
+/// Record the server's identity and version even if a newer local edit is pending.
+pub(crate) async fn sync_mark_pushed(
     pool: &SqlitePool,
     table: &str,
     id_col: &str,
-    id: i64,
+    snapshot: (i64, i64, &str),
     remote_id: &str,
     etag: Option<&str>,
     remote_ms: i64,
 ) -> Result<(), AppError> {
+    let (id, local_ms, payload) = snapshot;
+    let payload_col = match table {
+        "events" => "event_json",
+        "tasks" => "task_json",
+        "contacts" => "card_json",
+        _ => unreachable!("unknown sync table"),
+    };
     sqlx::query(&format!(
-        "UPDATE {table} SET remote_id = ?, etag = ?, remote_updated_ms = ?, local_updated_ms = ?, dirty = 0 WHERE {id_col} = ?"
+        "UPDATE {table} SET remote_id = ?, etag = ?, remote_updated_ms = ?,
+            dirty = CASE WHEN deleted = 0 AND COALESCE(local_updated_ms, 0) = ?
+                AND COALESCE({payload_col}, '') = ? THEN 0 ELSE dirty END
+         WHERE {id_col} = ?"
     ))
     .bind(remote_id)
     .bind(etag)
     .bind(remote_ms)
-    .bind(remote_ms)
+    .bind(local_ms)
+    .bind(payload)
     .bind(id)
     .execute(pool)
     .await?;
@@ -1383,37 +1394,37 @@ pub async fn delete_calendar(
     Path((account_id, calendar_id)): Path<(i64, i64)>,
 ) -> Result<Json<serde_json::Value>, AppError> {
     let pool = db::get_user_db_pool(&state, account_id).await?;
+    delete_calendar_in_db(&pool, calendar_id).await?;
+    Ok(Json(json!({ "status": "success" })))
+}
+
+async fn delete_calendar_in_db(pool: &SqlitePool, calendar_id: i64) -> Result<(), AppError> {
+    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
     let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM calendars")
-        .fetch_one(&pool)
-        .await
-        .unwrap_or(0);
+        .fetch_one(&mut *tx)
+        .await?;
     if count <= 1 {
         return Err(AppError::BadRequest(
             "You can't delete your only calendar.".into(),
         ));
     }
-    // Events cascade-delete via the foreign key (PRAGMA foreign_keys = ON).
     sqlx::query("DELETE FROM events WHERE calendar_id = ?")
         .bind(calendar_id)
-        .execute(&pool)
+        .execute(&mut *tx)
         .await?;
     sqlx::query("DELETE FROM calendars WHERE calendar_id = ?")
         .bind(calendar_id)
-        .execute(&pool)
+        .execute(&mut *tx)
         .await?;
-    // If we removed the default, promote another calendar.
-    let has_default: Option<i64> =
-        sqlx::query_scalar("SELECT calendar_id FROM calendars WHERE is_default = 1 LIMIT 1")
-            .fetch_optional(&pool)
-            .await?;
-    if has_default.is_none() {
-        let _ = sqlx::query(
-            "UPDATE calendars SET is_default = 1 WHERE calendar_id = (SELECT calendar_id FROM calendars ORDER BY calendar_id ASC LIMIT 1)",
-        )
-        .execute(&pool)
-        .await;
-    }
-    Ok(Json(json!({ "status": "success" })))
+    sqlx::query(
+        "UPDATE calendars SET is_default = 1
+         WHERE calendar_id = (SELECT MIN(calendar_id) FROM calendars)
+           AND NOT EXISTS (SELECT 1 FROM calendars WHERE is_default = 1)",
+    )
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(())
 }
 
 fn sanitize_color(input: &str) -> String {
@@ -2393,6 +2404,52 @@ pub fn new_uid() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn simultaneous_calendar_deletes_keep_one_calendar_and_its_children() {
+        let pool = sqlx::sqlite::SqlitePoolOptions::new()
+            .max_connections(2)
+            .connect("sqlite::memory:")
+            .await
+            .unwrap();
+        sqlx::raw_sql(
+            "CREATE TABLE calendars (calendar_id INTEGER PRIMARY KEY, is_default INTEGER);
+             CREATE TABLE events (calendar_id INTEGER);
+             INSERT INTO calendars VALUES (1, 1), (2, 0), (3, 0);
+             INSERT INTO events VALUES (1), (2), (3);",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        delete_calendar_in_db(&pool, 1).await.unwrap();
+        let default: i64 =
+            sqlx::query_scalar("SELECT calendar_id FROM calendars WHERE is_default = 1")
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(default, 2);
+
+        let (first, second) = tokio::join!(
+            delete_calendar_in_db(&pool, 2),
+            delete_calendar_in_db(&pool, 3),
+        );
+        let rejected = match (first, second) {
+            (Ok(()), Err(err)) | (Err(err), Ok(())) => err,
+            other => panic!("expected exactly one deletion: {other:?}"),
+        };
+        assert!(matches!(rejected, AppError::BadRequest(error) if error.contains("only calendar")));
+        let remaining: Vec<(i64, bool)> =
+            sqlx::query_as("SELECT calendar_id, is_default FROM calendars")
+                .fetch_all(&pool)
+                .await
+                .unwrap();
+        let children: Vec<i64> = sqlx::query_scalar("SELECT calendar_id FROM events")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+        assert_eq!(remaining, vec![(children[0], true)]);
+        assert_eq!(children.len(), 1);
+    }
 
     #[tokio::test]
     async fn event_search_folds_turkish_case() {

@@ -182,17 +182,12 @@ pub async fn carddav_put_config(
         return Ok(Json(json!({ "configured": false })));
     }
 
-    let password = match body.password {
-        Some(p) if !p.is_empty() => p,
-        _ => sqlx::query_scalar::<_, Option<String>>(
-            "SELECT carddav_password FROM accounts WHERE account_id = ?",
-        )
-        .bind(account_id)
-        .fetch_optional(&general)
-        .await?
-        .flatten()
-        .unwrap_or_default(),
+    let saved = if body.password.as_deref().is_none_or(str::is_empty) {
+        load_config(&state, account_id).await?
+    } else {
+        None
     };
+    let password = dav::config_password(body.password, saved, &url, &username, DavKind::CardDav)?;
     if username.is_empty() || password.is_empty() {
         return Err(AppError::BadRequest(
             "CardDAV needs a server URL, a username and a password.".into(),
@@ -582,12 +577,11 @@ async fn run_sync(
                 seen.insert(i);
                 let local = &locals[i];
                 if local.state.deleted {
-                    dav::delete_resource(http, cfg, &rc.href, local.etag.as_deref()).await?;
+                    let etag = dav::matching_etag(cfg.kind, local.etag.as_deref(), remote_etag)?;
+                    dav::delete_resource(http, cfg, &rc.href, etag).await?;
                     cal::sync_hard_delete(pool, "contacts", "contact_id", local.id).await?;
                     deleted_remote += 1;
                 } else if local.state.dirty {
-                    // Local wins; overwrite with the freshly-fetched ETag so a
-                    // genuine conflict can't 412 and wedge every later sync.
                     if let Ok(lcard) = serde_json::from_str::<con::ContactCard>(&local.card_json) {
                         let new_etag = dav::put_resource(
                             http,
@@ -595,20 +589,24 @@ async fn run_sync(
                             &rc.href,
                             dav::VCARD_CT,
                             &con::card_to_vcard(&lcard),
-                            remote_etag,
+                            Some(dav::matching_etag(
+                                cfg.kind,
+                                local.etag.as_deref(),
+                                remote_etag,
+                            )?),
                         )
                         .await?;
                         cal::sync_mark_pushed(
                             pool,
                             "contacts",
                             "contact_id",
-                            local.id,
+                            (local.id, local.state.local_updated_ms, &local.card_json),
                             &rc.href,
                             new_etag.as_deref(),
                             0,
                         )
                         .await?;
-                        sqlx::query("UPDATE contacts SET card_json = json_set(card_json, '$.addressBook', ?) WHERE contact_id = ?")
+                        sqlx::query("UPDATE contacts SET card_json = json_set(card_json, '$.addressBook', ?) WHERE contact_id = ? AND dirty = 0")
                             .bind(&rc.address_book).bind(local.id).execute(pool).await?;
                         pushed += 1;
                     }
@@ -677,13 +675,13 @@ async fn run_sync(
                         pool,
                         "contacts",
                         "contact_id",
-                        local.id,
+                        (local.id, local.state.local_updated_ms, &local.card_json),
                         href.as_str(),
                         new_etag.as_deref(),
                         0,
                     )
                     .await?;
-                    sqlx::query("UPDATE contacts SET card_json = json_set(card_json, '$.addressBook', ?) WHERE contact_id = ?")
+                    sqlx::query("UPDATE contacts SET card_json = json_set(card_json, '$.addressBook', ?) WHERE contact_id = ? AND dirty = 0")
                         .bind(target.as_str()).bind(local.id).execute(pool).await?;
                     pushed += 1;
                 }
