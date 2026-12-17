@@ -316,6 +316,13 @@ fn move_uid<T: Read + Write>(
     Ok(())
 }
 
+/// Permanently removes one message with a targeted `UID EXPUNGE`.
+///
+/// This is irreversible. Clients must route a normal "Delete" through a move
+/// to the Trash folder (`move_uid`) and only queue `QueuedMailAction::Delete`
+/// after an explicit, confirmed "Permanent Delete" (typically for messages
+/// already in Trash/Spam). The expunge is always scoped to `uid` so other
+/// `\Deleted` messages in the mailbox are never purged as a side effect.
 fn delete_uid<T: Read + Write>(session: &mut imap::Session<T>, uid: &str) -> Result<(), String> {
     let capabilities = session.capabilities().map_err(|error| error.to_string())?;
     if !capabilities.has_str("UIDPLUS") && !capabilities.has_str("IMAP4rev2") {
@@ -2193,6 +2200,75 @@ mod tests {
             assert!(super::delete_uid(&mut session, "42").is_err());
         });
         assert!(commands.is_empty());
+    }
+
+    #[test]
+    fn queued_trash_move_preserves_the_message_and_only_permanent_delete_expunges() {
+        use super::{apply_queued_mail_action, ImapSession, ImapState, QueuedMailAction};
+        for (capability, expected) in [
+            (
+                "IMAP4rev2",
+                vec!["SELECT \"INBOX\"", "UID MOVE 42 \"Trash\""],
+            ),
+            (
+                "UIDPLUS",
+                vec![
+                    "SELECT \"INBOX\"",
+                    "UID COPY 42 \"Trash\"",
+                    "UID STORE 42 +FLAGS.SILENT (\\Deleted)",
+                    "UID EXPUNGE 42",
+                ],
+            ),
+        ] {
+            let commands = record_imap_commands(capability, None, |session| {
+                let state = std::sync::Arc::new(ImapState::new());
+                state.insert_session(1, ImapSession::Plain(session));
+                apply_queued_mail_action(
+                    &state,
+                    1,
+                    "INBOX",
+                    "42",
+                    Some(7),
+                    QueuedMailAction::Move("Trash".into()),
+                )
+                .ok()
+                .unwrap();
+            });
+            assert_eq!(commands, expected, "trash move on {capability}");
+            // On UIDPLUS the source expunge only happens after the copy into
+            // Trash succeeded, so the message is never lost.
+            let copy = commands.iter().position(|cmd| cmd.contains("\"Trash\""));
+            let expunge = commands
+                .iter()
+                .position(|cmd| cmd.starts_with("UID EXPUNGE"));
+            assert!(expunge.is_none_or(|expunge| copy.is_some_and(|copy| copy < expunge)));
+        }
+
+        for capability in ["IMAP4rev2", "UIDPLUS"] {
+            let commands = record_imap_commands(capability, None, |session| {
+                let state = std::sync::Arc::new(ImapState::new());
+                state.insert_session(1, ImapSession::Plain(session));
+                apply_queued_mail_action(
+                    &state,
+                    1,
+                    "INBOX",
+                    "42",
+                    Some(7),
+                    QueuedMailAction::Delete,
+                )
+                .ok()
+                .unwrap();
+            });
+            assert_eq!(
+                commands,
+                [
+                    "SELECT \"INBOX\"",
+                    "UID STORE 42 +FLAGS.SILENT (\\Deleted)",
+                    "UID EXPUNGE 42",
+                ],
+                "permanent delete on {capability}"
+            );
+        }
     }
 
     #[test]

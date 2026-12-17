@@ -1,4 +1,5 @@
-import { promptDialog } from '../utils/dialog.js'
+import { confirmDialog, promptDialog } from '../utils/dialog.js'
+import { planMailDelete, resolveTrashMailbox } from '../utils/mailSafety.js'
 import CalendarInvitation from '../components/CalendarInvitation.jsx'
 import OfficeAttachmentPreview from '../components/OfficeAttachmentPreview.jsx'
 import MailReadingControls, { useMailReadingSettings } from '../components/MailReadingControls.jsx'
@@ -96,6 +97,7 @@ export default function DetachedMailWindow({ initialLabel = '' } = {}) {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
   const [folders, setFolders] = useState([])
+  const [mailboxRoles, setMailboxRoles] = useState({})
   const [isMoveMenuOpen, setIsMoveMenuOpen] = useState(false)
   const [movePopoverStyle, setMovePopoverStyle] = useState(null)
   const [headersPanel, setHeadersPanel] = useState({
@@ -411,12 +413,14 @@ export default function DetachedMailWindow({ initialLabel = '' } = {}) {
           const json = await res.json()
           const normalized = normalizeMailboxResponse(json)
           setFolders(normalized.allMailboxes)
+          if (Object.keys(normalized.roles).length > 0) setMailboxRoles(normalized.roles)
         }
         res = await apiFetch(`/api/mail/${accountId}/mailboxes`, { cache: 'no-store' })
         if (res.ok && active) {
           const json = await res.json()
           const normalized = normalizeMailboxResponse(json)
           setFolders(normalized.allMailboxes)
+          setMailboxRoles(normalized.roles)
         }
       } catch {
         // ignore folder loading errors
@@ -637,8 +641,20 @@ export default function DetachedMailWindow({ initialLabel = '' } = {}) {
     ].join('\n')
   }
 
+  // Normal Delete moves to Trash. Only messages already in Trash/Spam (or on
+  // an account without a Trash folder) are expunged, after confirmation.
   const handleDelete = async () => {
     if (isImported) return
+    const plan = planMailDelete({ sourceMailbox: mailbox || 'INBOX', folders, roles: mailboxRoles })
+    if (plan.type === 'move') {
+      if (await queueAction('move', { destination: plan.destination })) closeWindow()
+      return
+    }
+    const confirmed = await confirmDialog(
+      t('Permanently delete {{count}} messages? This cannot be undone.', { count: 1 }),
+      t('Permanently delete'),
+    )
+    if (!confirmed) return
     if (await queueAction('delete')) closeWindow()
   }
 
@@ -735,7 +751,7 @@ export default function DetachedMailWindow({ initialLabel = '' } = {}) {
                 </button>
               </li>
               <li>
-                <button className="db-submenu-main-btn" type="button" disabled={isImported} onClick={() => handleMove('Trash')}>
+                <button className="db-submenu-main-btn" type="button" disabled={isImported} onClick={() => handleMove(resolveTrashMailbox(folders, mailboxRoles) || 'Trash')}>
                   <span className="db-submenu-main-btn__icon"><img src="/img/icons/move-to-folder.svg" className="svg-icon-inline" alt={t('Move to Trash')}/></span>
                   <span className="db-submenu-main-btn__text">{t('Move to Trash')}</span>
                 </button>
@@ -879,7 +895,10 @@ export default function DetachedMailWindow({ initialLabel = '' } = {}) {
                         ) : (
                           <button type="button"
                             className="db-attachments__link"
-                            onClick={() => downloadApiFile(attachmentHref(mailContent.id, at.id), at.filename).catch(console.error)}
+                            onClick={() => downloadApiFile(attachmentHref(mailContent.id, at.id), at.filename).catch((error) => {
+                              console.error('Failed to download attachment:', error)
+                              window.alert(t('Failed to download attachment.'))
+                            })}
                           >
                             {t('Download')}
                           </button>
