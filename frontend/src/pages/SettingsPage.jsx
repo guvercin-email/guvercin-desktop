@@ -1998,12 +1998,15 @@ function LinksSettings({ searchQuery = '' }) {
 function EncryptedBackupCard({ searchQuery }) {
     const { t, i18n } = useTranslation()
     const id = useId()
+    const [mode, setMode] = useState('lightweight')
     const [exportPassphrase, setExportPassphrase] = useState('')
     const [confirmation, setConfirmation] = useState('')
     const [file, setFile] = useState(null)
     const [importPassphrase, setImportPassphrase] = useState('')
     const [summary, setSummary] = useState(null)
     const [busy, setBusy] = useState(false)
+
+    const formatCount = new Intl.NumberFormat(i18n.language)
 
     const handleExport = async (event) => {
         event.preventDefault()
@@ -2020,7 +2023,7 @@ function EncryptedBackupCard({ searchQuery }) {
             const response = await apiFetch('/api/auth/accounts')
             if (!response.ok) throw new Error(t('Unable to load accounts. Please try again.'))
             const { accounts } = await response.json()
-            const { blob, filename } = await exportBackup(exportPassphrase, snapshotBackupSettings(accounts))
+            const { blob, filename } = await exportBackup(exportPassphrase, snapshotBackupSettings(accounts), mode)
             if (isNativeDownloadAvailable()) {
                 if (await saveNativeDownload(blob, filename) === 'saved') {
                     notify.info(t('Encrypted backup saved.'))
@@ -2058,7 +2061,7 @@ function EncryptedBackupCard({ searchQuery }) {
         setBusy(true)
         setImportPassphrase('')
         try {
-            const { restored_accounts, missing_accounts } = await restoreBackup(importPassphrase, file)
+            const { restored_accounts, missing_accounts, incompatible_accounts = [] } = await restoreBackup(importPassphrase, file)
             if (missing_accounts.length) {
                 notify.warning(t('Accounts restored: {{restored}}. Accounts skipped because they are not set up on this device: {{skipped}}.', {
                     restored: restored_accounts.length,
@@ -2066,6 +2069,11 @@ function EncryptedBackupCard({ searchQuery }) {
                 }))
             } else {
                 notify.info(t('Backup restored. Accounts restored: {{count}}.', { count: restored_accounts.length }))
+            }
+            if (incompatible_accounts.length) {
+                notify.warning(t('Accounts skipped because the provider differs: {{accounts}}.', {
+                    accounts: incompatible_accounts.join(', '),
+                }))
             }
             setSummary(null)
         } catch (error) {
@@ -2082,9 +2090,20 @@ function EncryptedBackupCard({ searchQuery }) {
             <h3 id={`${id}-title`} style={{ margin: 0 }}>
                 <HighlightMatch text={t('Encrypted Profile Backup (.guvercin-backup)')} query={searchQuery} />
             </h3>
-            <p className="sp-section__desc">{t('Save profile settings to an encrypted file. Keep the passphrase to inspect or restore it later.')}</p>
+            <p className="sp-section__desc">{t('Save an encrypted backup of your profile. Keep the passphrase to inspect or restore it later.')}</p>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 240px), 1fr))', gap: 20 }}>
                 <form className="sp-server-form" onSubmit={handleExport}>
+                    <div className="sp-form-field">
+                        <label htmlFor={`${id}-mode`}>{t('Backup mode')}</label>
+                        <select id={`${id}-mode`} value={mode} disabled={busy} aria-describedby={`${id}-mode-description`}
+                            onChange={(event) => setMode(event.target.value)}>
+                            <option value="lightweight">{t('Lightweight backup')}</option>
+                            <option value="full">{t('Full backup')}</option>
+                        </select>
+                        <small id={`${id}-mode-description`}>{mode === 'full'
+                            ? t('Profile settings, cached email, calendar events, contacts, and tasks.')
+                            : t('Profile settings, rules, saved searches, identities, and signatures.')}</small>
+                    </div>
                     <div className="sp-form-field">
                         <label htmlFor={`${id}-export`}>{t('New backup passphrase')}</label>
                         <input id={`${id}-export`} type="password" autoComplete="new-password" required disabled={busy}
@@ -2117,6 +2136,7 @@ function EncryptedBackupCard({ searchQuery }) {
                         <div className="sp-form-message" style={{ border: '1px solid var(--c-border-1)' }}>
                             <div role="status">
                                 <strong>{t('Backup preview')}</strong>
+                                <div>{summary.mode === 'full' ? t('Full backup') : t('Lightweight backup')}</div>
                                 <div>{t('Created {{date}} · Format version {{version}}', {
                                     date: new Date(summary.created_at).toLocaleString(i18n.language),
                                     version: summary.version,
@@ -2128,6 +2148,20 @@ function EncryptedBackupCard({ searchQuery }) {
                                     identities: summary.identities_count,
                                     signatures: summary.signatures_count,
                                 })}</div>
+                                {summary.mode === 'full' && (
+                                    <>
+                                        <div>{t('Messages: {{messages}} · Calendar events: {{events}} · Contacts: {{contacts}} · Tasks: {{tasks}}', {
+                                            messages: formatCount.format(summary.message_count),
+                                            events: formatCount.format(summary.calendar_count),
+                                            contacts: formatCount.format(summary.contact_count),
+                                            tasks: formatCount.format(summary.task_count),
+                                        })}</div>
+                                        <div>{t('Compressed payload: {{payload}} bytes · Uncompressed: {{uncompressed}} bytes', {
+                                            payload: formatCount.format(summary.payload_bytes),
+                                            uncompressed: formatCount.format(summary.uncompressed_bytes),
+                                        })}</div>
+                                    </>
+                                )}
                             </div>
                             <p>{t('Restore merges backup data into matching accounts on this device. Enter the backup passphrase again to restore.')}</p>
                             <button type="button" className="sp-save-btn" disabled={busy || !importPassphrase} onClick={handleRestore}>

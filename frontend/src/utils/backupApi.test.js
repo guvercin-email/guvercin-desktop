@@ -16,21 +16,25 @@ function mockFetch(t, respond) {
 }
 
 test('exports encrypted bytes and inspects the same backup file', async (t) => {
-    const summary = { account_count: 1, rules_count: 2, version: 1, created_at: '2026-12-17T00:00:00Z' }
-    const bytes = Uint8Array.from({ length: 0x6000 + 5 }, (_, i) => i % 256)
+    const summary = {
+        mode: 'full', version: 2, created_at: '2026-12-17T00:00:00Z',
+        account_count: 1, rules_count: 2, message_count: 18, calendar_count: 3,
+        contact_count: 5, task_count: 9, payload_bytes: 1234, uncompressed_bytes: 64000,
+    }
+    const bytes = Uint8Array.from({ length: 0x12000 + 5 }, (_, i) => i % 256)
     const backup_base64 = Buffer.from(bytes).toString('base64')
     const filename = 'Guvercin.guvercin-backup'
     const calls = mockFetch(t, path => Response.json(
         path.endsWith('/export') ? { filename, backup_base64, summary } : summary,
     ))
     const snapshot = { theme: 'dark' }
-    const exported = await exportBackup('a passphrase', snapshot)
+    const exported = await exportBackup('a passphrase', snapshot, 'full')
     assert.equal(exported.filename, filename)
     assert.deepEqual(exported.summary, summary)
     assert.deepEqual(new Uint8Array(await exported.blob.arrayBuffer()), bytes)
     assert.deepEqual(await inspectBackup('a passphrase', exported.blob), summary)
     assert.deepEqual(calls, [
-        ['/api/backup/export', { passphrase: 'a passphrase', client_settings: snapshot }],
+        ['/api/backup/export', { passphrase: 'a passphrase', client_settings: snapshot, mode: 'full' }],
         ['/api/backup/inspect', { passphrase: 'a passphrase', backup_base64 }],
     ])
 })
@@ -76,6 +80,7 @@ test('reports backend errors and rejects oversized files before upload', async (
     await assert.rejects(inspectBackup('wrong', 'AP8='), /authenticate/)
     response = () => new Response('oops', { status: 500 })
     await assert.rejects(exportBackup('phrase'), /\(500\)/)
-    await assert.rejects(restoreBackup('phrase', new Uint8Array(8 * 1024 * 1024 + 1)), /too large/)
+    await assert.rejects(restoreBackup('phrase', new Uint8Array(64 * 1024 * 1024 + 1)), /too large/)
     assert.equal(calls.length, 2)
+    assert.deepEqual(calls[1], ['/api/backup/export', { passphrase: 'phrase', mode: 'lightweight' }])
 })

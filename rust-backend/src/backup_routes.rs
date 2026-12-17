@@ -1,4 +1,4 @@
-//! Authenticated local API for lightweight profile backups.
+//! Authenticated local API for encrypted profile backups.
 
 use std::{collections::HashMap, sync::Arc};
 
@@ -10,6 +10,7 @@ use axum::{
     Json, Router,
 };
 use base64::{engine::general_purpose::STANDARD, Engine};
+use futures_util::TryStreamExt;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sqlx::{Sqlite, SqlitePool, Transaction};
@@ -17,8 +18,8 @@ use zeroize::Zeroizing;
 
 use crate::{
     backup::{
-        self, Account, AccountConfig, BackupError, Identity, Manifest, Rule, SavedSearch,
-        Signature, Summary,
+        self, Account, AccountConfig, BackupError, Cache, Identity, Manifest, Mode, Rule,
+        SavedSearch, Signature, Summary,
     },
     db::{self, AppState},
     error::AppError,
@@ -47,6 +48,8 @@ async fn no_store(mut response: Response) -> Response {
 struct ExportRequest {
     passphrase: String,
     client_settings: Option<Value>,
+    #[serde(default)]
+    mode: Mode,
 }
 
 #[derive(Deserialize)]
@@ -67,6 +70,8 @@ struct RestoreResponse {
     summary: Summary,
     restored_accounts: Vec<MatchedAccount>,
     missing_accounts: Vec<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    incompatible_accounts: Vec<String>,
     client_settings: Option<Value>,
 }
 
@@ -130,7 +135,7 @@ async fn export(
 ) -> Result<Json<ExportResponse>, RouteError> {
     let passphrase = Zeroizing::new(request.passphrase);
     backup::validate_passphrase(&passphrase)?;
-    backup::validate_settings(request.client_settings.as_ref())?;
+    backup::validate_mode_settings(request.client_settings.as_ref(), request.mode)?;
     let general = state.require_general_pool().await?;
     let rows = sqlx::query_as(
         "SELECT account_id, email_address AS email FROM accounts
@@ -140,6 +145,7 @@ async fn export(
     .await?;
 
     let mut accounts = Vec::new();
+    let mut remaining = backup::MAX_UNCOMPRESSED_BYTES;
     for MatchedAccount { account_id, .. } in rows {
         // Explicit projection keeps account secrets out of the backup process.
         let config = sqlx::query_as(
@@ -152,19 +158,19 @@ async fn export(
         .fetch_one(&general)
         .await?;
         let pool = db::get_user_db_pool(&state, account_id).await?;
-        accounts.push(read_account(&pool, config).await?);
+        accounts.push(read_account(&pool, config, request.mode, &mut remaining).await?);
     }
 
     let now = chrono::Utc::now();
     let manifest = Manifest {
-        version: backup::VERSION,
+        version: request.mode.version(),
         created_at: now.to_rfc3339(),
         accounts,
         client_settings: request.client_settings,
     };
-    let summary = manifest.summary();
-    let backup_base64 = tokio::task::spawn_blocking(move || {
-        backup::encrypt(&passphrase, &manifest).map(|bytes| STANDARD.encode(bytes))
+    let (backup_base64, summary) = tokio::task::spawn_blocking(move || {
+        backup::encrypt(&passphrase, &manifest)
+            .map(|(bytes, summary)| (STANDARD.encode(bytes), summary))
     })
     .await
     .map_err(|_| RouteError::Worker)??;
@@ -175,27 +181,35 @@ async fn export(
     }))
 }
 
-async fn open_backup(request: ImportRequest) -> Result<Manifest, RouteError> {
+async fn open_backup(request: ImportRequest) -> Result<(Manifest, Summary), RouteError> {
     let passphrase = Zeroizing::new(request.passphrase);
     tokio::task::spawn_blocking(move || {
         let bytes = STANDARD
             .decode(request.backup_base64)
             .map_err(|_| AppError::BadRequest("Invalid backup base64.".into()))?;
-        Ok(backup::decrypt(&passphrase, &bytes)?)
+        let (manifest, summary) = backup::decrypt(&passphrase, &bytes)?;
+        for cache in manifest
+            .accounts
+            .iter()
+            .filter_map(|account| account.cache.as_ref())
+        {
+            validate_cache(cache)?;
+        }
+        Ok((manifest, summary))
     })
     .await
     .map_err(|_| RouteError::Worker)?
 }
 
 async fn inspect(Json(request): Json<ImportRequest>) -> Result<Json<Summary>, RouteError> {
-    Ok(Json(open_backup(request).await?.summary()))
+    Ok(Json(open_backup(request).await?.1))
 }
 
 async fn restore(
     State(state): State<Arc<AppState>>,
     Json(request): Json<ImportRequest>,
 ) -> Result<Json<RestoreResponse>, RouteError> {
-    let manifest = open_backup(request).await?;
+    let (manifest, summary) = open_backup(request).await?;
     let mut accounts = HashMap::new();
     for account in &manifest.accounts {
         if accounts
@@ -205,8 +219,8 @@ async fn restore(
             return Err(BackupError::Manifest.into());
         }
     }
-    let rows: Vec<MatchedAccount> = sqlx::query_as(
-        "SELECT account_id, email_address AS email FROM accounts
+    let rows: Vec<(i64, String, String)> = sqlx::query_as(
+        "SELECT account_id, email_address, provider_type FROM accounts
          WHERE email_address IS NOT NULL ORDER BY account_id",
     )
     .fetch_all(&state.require_general_pool().await?)
@@ -216,13 +230,21 @@ async fn restore(
     // so commits are atomic per account. Retrying the merge is safe.
     let mut staged = Vec::new();
     let mut restored_accounts = Vec::new();
-    for row in rows {
-        if let Some(account) = accounts.remove(row.email.as_str()) {
-            let pool = db::get_user_db_pool(&state, row.account_id).await?;
+    let mut incompatible_accounts = Vec::new();
+    for (account_id, email, provider) in rows {
+        if let Some(account) = accounts.remove(email.as_str()) {
+            if account.cache.is_some() && account.config.provider != provider {
+                incompatible_accounts.push(email);
+                continue;
+            }
+            let pool = db::get_user_db_pool(&state, account_id).await?;
             let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
             merge_account(&mut tx, account).await?;
+            if let Some(cache) = &account.cache {
+                merge_cache(&mut tx, cache).await?;
+            }
             staged.push(tx);
-            restored_accounts.push(row);
+            restored_accounts.push(MatchedAccount { account_id, email });
         }
     }
     for tx in staged {
@@ -231,15 +253,21 @@ async fn restore(
     let mut missing_accounts: Vec<_> = accounts.into_keys().map(str::to_owned).collect();
     missing_accounts.sort_unstable();
     Ok(Json(RestoreResponse {
-        summary: manifest.summary(),
+        summary,
         restored_accounts,
         missing_accounts,
+        incompatible_accounts,
         // Client preferences live in the frontend. The caller applies the snapshot.
         client_settings: manifest.client_settings,
     }))
 }
 
-async fn read_account(pool: &SqlitePool, config: AccountConfig) -> Result<Account, RouteError> {
+async fn read_account(
+    pool: &SqlitePool,
+    config: AccountConfig,
+    mode: Mode,
+    remaining: &mut usize,
+) -> Result<Account, RouteError> {
     let mut tx = pool.begin().await?;
     let rows: Vec<(String, bool, String, String, bool)> = sqlx::query_as(
         "SELECT name, enabled, expression, actions_json, stop_processing
@@ -286,6 +314,11 @@ async fn read_account(pool: &SqlitePool, config: AccountConfig) -> Result<Accoun
     )
     .fetch_all(&mut *tx)
     .await?;
+    let cache = if mode == Mode::Full {
+        Some(read_cache(&mut tx, remaining).await?)
+    } else {
+        None
+    };
     tx.commit().await?;
     Ok(Account {
         config,
@@ -293,7 +326,270 @@ async fn read_account(pool: &SqlitePool, config: AccountConfig) -> Result<Accoun
         saved_searches,
         identities,
         signatures,
+        cache,
     })
+}
+
+// This is the v2 schema, independent of future database migrations. The
+// projections exclude credential stores, sync queues, and machine-local paths.
+// local_mail_cache is the offline mail store; emails is its legacy index.
+struct CacheTable {
+    name: &'static str,
+    columns: &'static str,
+    id: Option<&'static str>,
+    parents: &'static [(&'static str, &'static str)],
+    filter: &'static str,
+    matches: &'static str,
+}
+
+const CACHE_TABLES: &[CacheTable] = &[
+    CacheTable {
+        name: "folders",
+        columns: "path_by_name path_by_id name type is_visible",
+        id: None,
+        parents: &[],
+        filter: "1",
+        matches: "local.path_by_name = incoming.path_by_name OR local.path_by_id = incoming.path_by_id",
+    },
+    CacheTable {
+        name: "local_mail_cache",
+        columns: "uid folder uid_validity message_id in_reply_to references_value sender_name
+            sender_address recipient_to subject seen flagged date_value date_ms size_bytes
+            importance_value content_type category labels_json cc_value bcc_value plain_body
+            html_body raw_rfc822 draft_send_options created_at updated_at",
+        id: None,
+        parents: &[],
+        filter: "1",
+        matches: "local.uid = incoming.uid AND local.folder = incoming.folder",
+    },
+    CacheTable {
+        name: "calendars",
+        columns: "name color is_visible is_default sort_order created_at remote_id",
+        id: Some("calendar_id"),
+        parents: &[],
+        filter: "1",
+        matches: "local.remote_id = incoming.remote_id OR
+            (local.name = incoming.name AND (local.remote_id IS NULL OR incoming.remote_id IS NULL))",
+    },
+    CacheTable {
+        name: "events",
+        columns: "calendar_id uid title location all_day start_ms end_ms recurs recur_until_ms
+            event_json created_at updated_at remote_id etag remote_updated_ms",
+        id: Some("event_id"),
+        parents: &[("calendar_id", "calendars")],
+        filter: "deleted = 0",
+        matches: "local.calendar_id IS incoming.calendar_id AND (
+            local.remote_id = incoming.remote_id OR (local.uid = incoming.uid AND incoming.uid <> '') OR
+            (NULLIF(incoming.uid, '') IS NULL AND NULLIF(local.uid, '') IS NULL
+                AND local.remote_id IS incoming.remote_id AND local.title IS incoming.title
+                AND local.start_ms = incoming.start_ms AND local.end_ms = incoming.end_ms
+                AND local.event_json IS incoming.event_json))",
+    },
+    CacheTable {
+        name: "calendar_occurrence_moves",
+        columns: "event_id occurrence_start start_ms end_ms override_json is_deleted revision",
+        id: None,
+        parents: &[("event_id", "events")],
+        filter: "event_id IN (SELECT event_id FROM events WHERE deleted = 0)",
+        matches: "local.event_id = incoming.event_id AND local.occurrence_start = incoming.occurrence_start",
+    },
+    CacheTable {
+        name: "contacts",
+        columns: "name display_name mail_address phone_number_country_code phone_number fax_number
+            website last_contact_time created_at updated_at avatar_data uid first_name last_name
+            company job_title is_favorite categories card_json remote_id etag remote_updated_ms",
+        id: Some("contact_id"),
+        parents: &[],
+        filter: "deleted = 0",
+        matches: "local.remote_id = incoming.remote_id OR (local.uid = incoming.uid AND incoming.uid <> '') OR
+            (NULLIF(incoming.uid, '') IS NULL AND local.remote_id IS incoming.remote_id AND (
+                (incoming.mail_address <> '' AND local.mail_address = incoming.mail_address COLLATE NOCASE) OR
+                (local.mail_address IS incoming.mail_address AND local.display_name IS incoming.display_name
+                    AND local.phone_number IS incoming.phone_number AND local.card_json IS incoming.card_json)))",
+    },
+    CacheTable {
+        name: "contact_lists",
+        columns: "name created_at",
+        id: Some("list_id"),
+        parents: &[],
+        filter: "1",
+        matches: "local.name = incoming.name",
+    },
+    CacheTable {
+        name: "contact_list_members",
+        columns: "list_id contact_id",
+        id: None,
+        parents: &[("list_id", "contact_lists"), ("contact_id", "contacts")],
+        filter: "contact_id IN (SELECT contact_id FROM contacts WHERE deleted = 0)",
+        matches: "local.list_id = incoming.list_id AND local.contact_id = incoming.contact_id",
+    },
+    CacheTable {
+        name: "task_lists",
+        columns: "name color is_default sort_order created_at remote_id",
+        id: Some("list_id"),
+        parents: &[],
+        filter: "1",
+        matches: "local.remote_id = incoming.remote_id OR
+            (local.name = incoming.name AND (local.remote_id IS NULL OR incoming.remote_id IS NULL))",
+    },
+    CacheTable {
+        name: "tasks",
+        columns: "list_id uid title notes due_ms has_due_time priority completed completed_at starred
+            position task_json created_at updated_at remote_id etag remote_updated_ms",
+        id: None,
+        parents: &[("list_id", "task_lists")],
+        filter: "deleted = 0",
+        matches: "local.list_id IS incoming.list_id AND (
+            local.remote_id = incoming.remote_id OR (local.uid = incoming.uid AND incoming.uid <> '') OR
+            (NULLIF(incoming.uid, '') IS NULL AND NULLIF(local.uid, '') IS NULL
+                AND local.remote_id IS incoming.remote_id AND local.title IS incoming.title
+                AND local.notes IS incoming.notes AND local.due_ms IS incoming.due_ms
+                AND local.task_json IS incoming.task_json))",
+    },
+];
+
+fn blob_column(column: &str) -> bool {
+    matches!(column, "avatar_data" | "raw_rfc822")
+}
+
+impl CacheTable {
+    fn columns(&self) -> impl Iterator<Item = &str> {
+        self.columns.split_whitespace()
+    }
+}
+
+async fn read_cache(
+    tx: &mut Transaction<'_, Sqlite>,
+    remaining: &mut usize,
+) -> Result<Cache, RouteError> {
+    let mut cache = Cache::new();
+    for table in CACHE_TABLES {
+        let fields = table
+            .id
+            .into_iter()
+            .chain(table.columns())
+            .map(|column| {
+                if blob_column(column) {
+                    format!("'{column}', CASE WHEN {column} IS NOT NULL THEN hex({column}) END")
+                } else {
+                    format!("'{column}', {column}")
+                }
+            })
+            .collect::<Vec<_>>()
+            .join(", ");
+        let query = format!(
+            "SELECT json_object({fields}) FROM {} WHERE {}",
+            table.name, table.filter
+        );
+        let mut rows = sqlx::query_scalar::<_, String>(&query).fetch(&mut **tx);
+        let mut snapshot = Vec::new();
+        while let Some(row) = rows.try_next().await? {
+            *remaining = remaining
+                .checked_sub(row.len() + 1)
+                .ok_or(BackupError::TooLarge)?;
+            snapshot.push(serde_json::from_str(&row).map_err(|_| BackupError::Manifest)?);
+        }
+        cache.insert(table.name.into(), snapshot);
+    }
+    Ok(cache)
+}
+
+fn validate_cache(cache: &Cache) -> Result<(), BackupError> {
+    if cache.len() != CACHE_TABLES.len() {
+        return Err(BackupError::Manifest);
+    }
+    for table in CACHE_TABLES {
+        let rows = cache.get(table.name).ok_or(BackupError::Manifest)?;
+        let columns: Vec<_> = table.id.into_iter().chain(table.columns()).collect();
+        for row in rows {
+            let fields = row.as_object().ok_or(BackupError::Manifest)?;
+            if fields.len() != columns.len()
+                || !columns.iter().all(|column| {
+                    fields.get(*column).is_some_and(|value| {
+                        (value.is_null() || value.is_number() || value.is_string())
+                            && (!blob_column(column)
+                                || value.is_null()
+                                || value.as_str().is_some_and(|hex| {
+                                    hex.len() % 2 == 0
+                                        && hex.bytes().all(|byte| byte.is_ascii_hexdigit())
+                                }))
+                    })
+                })
+            {
+                return Err(BackupError::Manifest);
+            }
+        }
+    }
+    Ok(())
+}
+
+async fn merge_cache(tx: &mut Transaction<'_, Sqlite>, cache: &Cache) -> Result<(), RouteError> {
+    let mut ids = HashMap::new();
+    for table in CACHE_TABLES {
+        let name = table.name;
+        let columns = table.columns().collect::<Vec<_>>().join(", ");
+        let fields = table.columns().map(|column| {
+            let field = format!("json_extract(?1, '$.{column}')");
+            if blob_column(column) {
+                format!("unhex({field}) AS {column}")
+            } else if column == "is_default" {
+                format!("({field} AND NOT EXISTS(SELECT 1 FROM {name} WHERE is_default = 1)) AS {column}")
+            } else {
+                format!("{field} AS {column}")
+            }
+        }).collect::<Vec<_>>().join(", ");
+        let incoming = format!("WITH incoming AS (SELECT {fields})");
+        let condition = table.matches;
+        let identity = table.id.unwrap_or("rowid");
+        let find = format!(
+            "{incoming} SELECT local.{identity} FROM {name} local, incoming
+             WHERE {condition} ORDER BY local.{identity} LIMIT 1"
+        );
+        let insert = format!(
+            "{incoming} INSERT INTO {name} ({columns}) SELECT {columns} FROM incoming RETURNING {identity}"
+        );
+        'rows: for source in &cache[name] {
+            let mut row = source.clone();
+            for &(column, parent) in table.parents {
+                if source[column].is_null() {
+                    continue;
+                }
+                let old_id = source[column].as_i64().ok_or(BackupError::Manifest)?;
+                let (new_id, inserted) = ids.get(&(parent, old_id)).ok_or(BackupError::Manifest)?;
+                // Recurrence changes belong to the backed-up event revision.
+                if parent == "events" && !inserted {
+                    continue 'rows;
+                }
+                row[column] = Value::from(*new_id);
+            }
+
+            let row = row.to_string();
+            let existing = sqlx::query_scalar::<_, i64>(&find)
+                .bind(&row)
+                .fetch_optional(&mut **tx)
+                .await?;
+            let (destination, inserted) = match existing {
+                Some(id) => (id, false),
+                None => (
+                    sqlx::query_scalar::<_, i64>(&insert)
+                        .bind(&row)
+                        .fetch_one(&mut **tx)
+                        .await?,
+                    true,
+                ),
+            };
+            if let Some(id) = table.id {
+                let source_id = source[id].as_i64().ok_or(BackupError::Manifest)?;
+                if ids
+                    .insert((name, source_id), (destination, inserted))
+                    .is_some()
+                {
+                    return Err(BackupError::Manifest.into());
+                }
+            }
+        }
+    }
+    Ok(())
 }
 
 fn search_query(query: &Value) -> Result<Value, BackupError> {
@@ -483,6 +779,195 @@ mod tests {
         .await
         .unwrap();
         db::get_user_db_pool(state, id).await.unwrap()
+    }
+
+    #[tokio::test]
+    async fn full_backup_restores_cache_and_preserves_local_rows_and_secrets() {
+        let dir = TestDir(std::env::temp_dir().join(format!(
+            "guvercin-full-backup-{:016x}",
+            rand::random::<u64>()
+        )));
+        let source = dir.state("source").await;
+        let source_pool = insert_account(&source, 5, "alice@example.test", "source-oauth").await;
+        insert_account(&source, 6, "missing@example.test", "missing-oauth").await;
+        insert_account(&source, 7, "provider@example.test", "other-oauth").await;
+        sqlx::raw_sql(
+            r#"CREATE TABLE local_secrets (password TEXT, oauth_token TEXT, encryption_key TEXT);
+               INSERT INTO local_secrets VALUES ('pool-password', 'pool-oauth', 'pool-encryption-key');
+               INSERT INTO local_mail_cache (uid, folder, uid_validity, subject, plain_body, raw_rfc822)
+                   VALUES ('1', 'INBOX', 7, 'Conflicting message', 'Source body', NULL),
+                          ('2', 'INBOX', 7, 'Saved message', 'Saved body', X'0001FF');
+               INSERT INTO calendars (calendar_id, name, is_default) VALUES (4, 'Work', 1), (5, 'Personal', 0);
+               INSERT INTO events (event_id, calendar_id, uid, title, event_json, deleted)
+                   VALUES (8, 4, 'event', 'Meeting', '{"title":"Meeting"}', 0),
+                          (9, 5, 'deleted-event', 'Deleted event', NULL, 1);
+               INSERT INTO calendar_occurrence_moves (event_id, occurrence_start, start_ms, end_ms)
+                   VALUES (8, 100, 200, 300);
+               INSERT INTO contacts (contact_id, uid, display_name, mail_address, avatar_data)
+                   VALUES (10, 'contact', 'Alice', 'alice@example.test', X'BEEF');
+               INSERT INTO contact_lists (list_id, name) VALUES (9, 'Friends');
+               INSERT INTO contact_list_members (list_id, contact_id) VALUES (9, 10);
+               INSERT INTO task_lists (list_id, name, is_default) VALUES (3, 'To do', 1);
+               INSERT INTO tasks (list_id, uid, title, notes, completed) VALUES (3, 'task', 'Follow up', 'Notes', 1);"#,
+        )
+        .execute(&source_pool)
+        .await
+        .unwrap();
+        let source_app = app(source);
+        let (status, exported) = call(
+            &source_app,
+            "export",
+            json!({"passphrase":"full phrase", "mode":"full", "client_settings":{"theme":"dark"}}),
+            true,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{exported}");
+        let mut bytes = STANDARD
+            .decode(exported["backup_base64"].as_str().unwrap())
+            .unwrap();
+        let plain = backup::tests::manifest_json("full phrase", &bytes);
+        for forbidden in [
+            "full phrase",
+            "source-oauth",
+            "missing-oauth",
+            "other-oauth",
+            "source-caldav",
+            "source-carddav",
+            "pool-password",
+            "pool-oauth",
+            "pool-encryption-key",
+            "local_secrets",
+            "password",
+            "oauth_token",
+            "encryption_key",
+        ] {
+            assert!(
+                !plain.contains(forbidden),
+                "Found {forbidden} in the full backup"
+            );
+        }
+
+        let target = dir.state("target").await;
+        let target_pool = insert_account(&target, 31, "alice@example.test", "target-oauth").await;
+        insert_account(&target, 32, "provider@example.test", "other-target-oauth").await;
+        let general = target.require_general_pool().await.unwrap();
+        sqlx::query("UPDATE accounts SET provider_type = 'imap' WHERE account_id = 32")
+            .execute(&general)
+            .await
+            .unwrap();
+        sqlx::raw_sql(
+            r#"INSERT INTO local_mail_cache (uid, folder, uid_validity, plain_body) VALUES ('1', 'INBOX', 8, 'Local body');
+               INSERT INTO calendars (calendar_id, name, is_default) VALUES (4, 'Unrelated', 0), (88, 'Work', 1);
+               INSERT INTO events (event_id, calendar_id, uid, title) VALUES (8, 4, 'local', 'Local');
+               INSERT INTO contacts (contact_id, uid, display_name) VALUES (10, 'local', 'Local');
+               INSERT INTO contact_lists (list_id, name) VALUES (9, 'Local list');
+               INSERT INTO task_lists (list_id, name, is_default) VALUES (3, 'Unrelated', 1);"#,
+        )
+        .execute(&target_pool)
+        .await
+        .unwrap();
+        let destination = app(target);
+        let request = json!({"passphrase":"full phrase","backup_base64":exported["backup_base64"]});
+        let (status, summary) = call(&destination, "inspect", request.clone(), true).await;
+        assert_eq!(status, StatusCode::OK, "{summary}");
+        assert_eq!(summary, exported["summary"]);
+        for (key, expected) in [
+            ("version", 2),
+            ("account_count", 3),
+            ("message_count", 2),
+            ("calendar_count", 1),
+            ("contact_count", 1),
+            ("task_count", 1),
+        ] {
+            assert_eq!(summary[key], expected);
+        }
+        assert_eq!(summary["mode"], "full");
+        assert_eq!(summary["uncompressed_bytes"], plain.len());
+        assert!(summary["payload_bytes"].as_u64() < summary["uncompressed_bytes"].as_u64());
+
+        let truncated = STANDARD.encode(&bytes[..bytes.len() - 1]);
+        let last = bytes.last_mut().unwrap();
+        *last ^= 1;
+        for bad in [
+            json!({"passphrase":"wrong","backup_base64":request["backup_base64"]}),
+            json!({"passphrase":"full phrase","backup_base64":truncated}),
+            json!({"passphrase":"full phrase","backup_base64":STANDARD.encode(&bytes)}),
+        ] {
+            assert_eq!(
+                call(&destination, "restore", bad, true).await.0,
+                StatusCode::BAD_REQUEST
+            );
+        }
+        let messages: i64 = sqlx::query_scalar("SELECT count(*) FROM local_mail_cache")
+            .fetch_one(&target_pool)
+            .await
+            .unwrap();
+        assert_eq!(messages, 1);
+
+        for _ in 0..2 {
+            let (status, restored) = call(&destination, "restore", request.clone(), true).await;
+            assert_eq!(status, StatusCode::OK, "{restored}");
+            assert_eq!(restored["summary"], summary);
+            assert_eq!(
+                restored["restored_accounts"],
+                json!([{"account_id":31,"email":"alice@example.test"}])
+            );
+            assert_eq!(
+                restored["missing_accounts"],
+                json!(["missing@example.test"])
+            );
+            assert_eq!(
+                restored["incompatible_accounts"],
+                json!(["provider@example.test"])
+            );
+        }
+
+        let mail: Vec<(String, i64, String, Option<Vec<u8>>)> = sqlx::query_as(
+            "SELECT uid, uid_validity, plain_body, raw_rfc822 FROM local_mail_cache ORDER BY uid",
+        )
+        .fetch_all(&target_pool)
+        .await
+        .unwrap();
+        assert_eq!(
+            mail,
+            [
+                ("1".into(), 8, "Local body".into(), None),
+                ("2".into(), 7, "Saved body".into(), Some(vec![0, 1, 255])),
+            ]
+        );
+        let events: Vec<(i64, String, i64)> = sqlx::query_as(
+            "SELECT calendar_id, title, calendar_occurrence_moves.start_ms
+             FROM events JOIN calendar_occurrence_moves USING(event_id)",
+        )
+        .fetch_all(&target_pool)
+        .await
+        .unwrap();
+        assert_eq!(events, [(88, "Meeting".into(), 200)]);
+        let contacts: Vec<(String, Vec<u8>, String)> = sqlx::query_as(
+            "SELECT display_name, avatar_data, contact_lists.name FROM contacts
+             JOIN contact_list_members USING(contact_id) JOIN contact_lists USING(list_id)",
+        )
+        .fetch_all(&target_pool)
+        .await
+        .unwrap();
+        assert_eq!(
+            contacts,
+            [("Alice".into(), vec![0xbe, 0xef], "Friends".into())]
+        );
+        let tasks: Vec<(String, i64, String, bool)> = sqlx::query_as(
+            "SELECT task_lists.name, task_lists.is_default, tasks.notes, tasks.completed
+             FROM tasks JOIN task_lists USING(list_id)",
+        )
+        .fetch_all(&target_pool)
+        .await
+        .unwrap();
+        assert_eq!(tasks, [("To do".into(), 0, "Notes".into(), true)]);
+        let token: String =
+            sqlx::query_scalar("SELECT auth_token FROM accounts WHERE account_id = 31")
+                .fetch_one(&general)
+                .await
+                .unwrap();
+        assert_eq!(token, "target-oauth");
     }
 
     #[tokio::test]

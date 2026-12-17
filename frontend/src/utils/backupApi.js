@@ -4,7 +4,7 @@ import { getGeneralSettings, saveGeneralSettings } from './generalSettings.js'
 import { getNotificationSettings, saveNotificationSettings } from './notificationSettings.js'
 import { getUIPreferences, saveUIPreferences } from './uiPreferences.js'
 
-const MAX_BACKUP_BYTES = 8 * 1024 * 1024
+const MAX_BACKUP_BYTES = 64 * 1024 * 1024
 const preferences = {
     compose: [getComposeSettings, saveComposeSettings],
     general: [getGeneralSettings, saveGeneralSettings],
@@ -51,12 +51,16 @@ export function snapshotBackupSettings(accounts) {
     }
 }
 
-export async function exportBackup(passphrase, clientSettings) {
+export async function exportBackup(passphrase, clientSettings, mode = 'lightweight') {
     const { filename, backup_base64, summary } = await request('export', {
-        passphrase, client_settings: clientSettings,
+        passphrase, client_settings: clientSettings, mode,
     })
-    const bytes = Uint8Array.from(atob(backup_base64), char => char.charCodeAt(0))
-    return { filename, blob: new Blob([bytes], { type: 'application/octet-stream' }), summary }
+    const chunks = []
+    for (let offset = 0; offset < backup_base64.length; offset += 0x10000) {
+        const decoded = atob(backup_base64.slice(offset, offset + 0x10000))
+        chunks.push(Uint8Array.from(decoded, char => char.charCodeAt(0)))
+    }
+    return { filename, blob: new Blob(chunks, { type: 'application/octet-stream' }), summary }
 }
 
 export async function inspectBackup(passphrase, file) {
