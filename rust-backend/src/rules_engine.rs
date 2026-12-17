@@ -293,6 +293,34 @@ async fn delete_rule(pool: &SqlitePool, id: i64) -> Result<(), AppError> {
     Ok(())
 }
 
+/// Columns of `local_mail_cache` that [`facts_from_row`] reads.
+pub(crate) const FACT_COLUMNS: &str = "uid, uid_validity, folder, sender_name, sender_address, \
+     recipient_to, cc_value, subject, plain_body, html_body, seen, date_ms, content_type";
+
+/// Builds the facts of one cached message selected with [`FACT_COLUMNS`].
+pub(crate) fn facts_from_row(row: &sqlx::sqlite::SqliteRow) -> Result<MailFacts, sqlx::Error> {
+    let text = |column| -> Result<String, sqlx::Error> {
+        Ok(row
+            .try_get::<Option<String>, _>(column)?
+            .unwrap_or_default())
+    };
+    let body = [text("plain_body")?, text("html_body")?].join("\n");
+    Ok(MailFacts {
+        folder: text("folder")?,
+        sender_name: decode_header_value(&text("sender_name")?),
+        sender_address: text("sender_address")?,
+        to: decode_header_value(&text("recipient_to")?),
+        cc: decode_header_value(&text("cc_value")?),
+        subject: decode_header_value(&text("subject")?),
+        body: (!body.trim().is_empty()).then_some(body),
+        seen: row.try_get::<Option<bool>, _>("seen")?.unwrap_or(false),
+        date_ms: row
+            .try_get::<Option<i64>, _>("date_ms")?
+            .filter(|&value| value > 0),
+        content_type: text("content_type")?,
+    })
+}
+
 #[derive(Debug, Default, Deserialize)]
 pub struct PreviewRequest {
     /// An unsaved rule to try on its own; otherwise the saved rules run.
@@ -346,8 +374,7 @@ async fn preview_rules(
         .min(MAX_PREVIEW_LIMIT);
 
     let rows = sqlx::query(&format!(
-        "SELECT uid, uid_validity, folder, sender_name, sender_address, recipient_to,
-                cc_value, subject, plain_body, html_body, seen, date_ms, content_type
+        "SELECT {FACT_COLUMNS}
          FROM local_mail_cache
          WHERE folder = ? AND {VISIBLE_CACHED_MAIL}
          ORDER BY date_ms DESC, CAST(uid AS INTEGER) DESC
@@ -360,30 +387,11 @@ async fn preview_rules(
 
     let mut matches = Vec::new();
     for row in &rows {
-        let text = |column| -> Result<String, sqlx::Error> {
-            Ok(row
-                .try_get::<Option<String>, _>(column)?
-                .unwrap_or_default())
-        };
-        let body = [text("plain_body")?, text("html_body")?].join("\n");
-        let mail = MailFacts {
-            folder: text("folder")?,
-            sender_name: decode_header_value(&text("sender_name")?),
-            sender_address: text("sender_address")?,
-            to: decode_header_value(&text("recipient_to")?),
-            cc: decode_header_value(&text("cc_value")?),
-            subject: decode_header_value(&text("subject")?),
-            body: (!body.trim().is_empty()).then_some(body),
-            seen: row.try_get::<Option<bool>, _>("seen")?.unwrap_or(false),
-            date_ms: row
-                .try_get::<Option<i64>, _>("date_ms")?
-                .filter(|&value| value > 0),
-            content_type: text("content_type")?,
-        };
+        let mail = facts_from_row(row)?;
         let outcome = evaluate(&rules, &mail);
         if !outcome.rule_ids.is_empty() {
             matches.push(PreviewMatch {
-                uid: text("uid")?,
+                uid: row.try_get::<Option<String>, _>("uid")?.unwrap_or_default(),
                 uid_validity: row.try_get("uid_validity")?,
                 folder: mail.folder,
                 sender_address: mail.sender_address,
@@ -446,6 +454,14 @@ pub(crate) fn routes() -> Router<Arc<MailAppState>> {
     Router::new()
         .route("/api/rules/{account_id}", get(list).post(create))
         .route("/api/rules/{account_id}/preview", post(preview))
+        .route(
+            "/api/offline/{account_id}/rules/apply",
+            post(crate::offline_routes::apply_rule_to_mailbox),
+        )
+        .route(
+            "/api/offline/{account_id}/rules/activity",
+            get(crate::offline_routes::get_rule_activity),
+        )
         .route(
             "/api/rules/{account_id}/{rule_id}",
             put(replace).delete(remove),
