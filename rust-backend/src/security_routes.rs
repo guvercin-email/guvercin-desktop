@@ -1,9 +1,15 @@
+#[allow(dead_code)]
+#[path = "diagnostics.rs"]
+pub mod diagnostics;
+
 use std::{path::PathBuf, sync::Arc};
 
 use axum::{
     extract::{Json, State},
-    http::StatusCode,
+    http::{header, HeaderValue, StatusCode},
     response::IntoResponse,
+    routing::get,
+    Router,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -124,10 +130,35 @@ pub async fn put_security_settings(
             .into_response(),
         Err(e) => (
             StatusCode::INTERNAL_SERVER_ERROR,
-            Json(json!({ "status": "error", "message": e.to_string() })),
+            Json(json!({
+                "status": "error",
+                "message": diagnostics::redact_sensitive_text(&e.to_string()),
+            })),
         )
             .into_response(),
     }
+}
+
+#[allow(dead_code)]
+pub fn routes() -> Router<Arc<AppState>> {
+    Router::new()
+        .route(
+            "/api/security/settings",
+            get(get_security_settings).put(put_security_settings),
+        )
+        .route("/api/security/diagnostics", get(get_diagnostics))
+}
+
+#[allow(dead_code)]
+pub async fn get_diagnostics(
+    State(state): State<Arc<AppState>>,
+) -> Result<impl IntoResponse, AppError> {
+    let bundle = diagnostics::collect_diagnostics(&state).await?;
+    Ok((
+        StatusCode::OK,
+        [(header::CACHE_CONTROL, HeaderValue::from_static("no-store"))],
+        Json(bundle),
+    ))
 }
 
 /* ─── AppError compat ────────────────────────────────────────────── */
@@ -135,7 +166,10 @@ impl From<AppError> for (StatusCode, Json<serde_json::Value>) {
     fn from(e: AppError) -> Self {
         (
             StatusCode::INTERNAL_SERVER_ERROR,
-            Json(json!({ "status": "error", "message": e.to_string() })),
+            Json(json!({
+                "status": "error",
+                "message": diagnostics::redact_sensitive_text(&e.to_string()),
+            })),
         )
     }
 }
