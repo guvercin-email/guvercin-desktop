@@ -684,7 +684,7 @@
 }
 
 .cv-actions .cv-send-btn {
-    margin-left: auto;
+    margin-inline-start: auto;
 }
 
 .cv-editor-loading { flex: 1; min-height: 200px; }

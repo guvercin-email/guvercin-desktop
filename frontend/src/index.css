@@ -7,6 +7,63 @@
 @import '@fontsource/inter/700.css';
 @import url('./fonts.css');
 
+:root {
+  /* Semantic token aliases & safe defaults (overridden by themeManager.js at runtime) */
+  --c-bg-2: var(--c-surface-2, #fffdf7);
+  --c-bg-3: var(--c-surface-3, #f7f0e3);
+  --c-bg-hover: var(--overlay-hover-1, rgba(35, 29, 17, 0.07));
+  --c-primary-muted: var(--c-primary-soft, rgba(254, 205, 1, 0.18));
+  --c-primary-dark: var(--c-primary-hover, #e3b900);
+  --c-accent: var(--c-accent-2, #2596be);
+  --c-status-danger: var(--c-danger, #e53935);
+  --c-warning: var(--c-status-warning, #ff8f00);
+  --c-focus-ring: var(--c-accent-2, #2596be);
+
+  /* Legacy/inline style aliases */
+  --border-color: var(--c-border-1, rgba(93, 75, 38, 0.14));
+  --border: var(--c-border-1, rgba(93, 75, 38, 0.14));
+  --bg-primary: var(--c-bg, #f4efe4);
+  --bg-secondary: var(--c-surface-2, #fffdf7);
+  --sp-bg-secondary: var(--c-surface-2, #fffdf7);
+  --surface: var(--c-surface-1, rgba(255, 252, 244, 0.88));
+  --hover: var(--overlay-hover-1, rgba(35, 29, 17, 0.07));
+  --brand-accent: var(--c-primary, #fecd01);
+  --text-color: var(--c-text-1, #2c2f33);
+  --text: var(--c-text-1, #2c2f33);
+  --text-muted: var(--c-text-2, #555b63);
+  --text-tertiary: var(--c-text-3, #838a93);
+
+  /* Runtime layout & reading defaults */
+  --db-list-min: 380px;
+  --mail-reading-font-size: 15px;
+  --mail-reading-zoom: 1;
+}
+
+:root[data-theme='dark'] {
+  --c-bg-2: var(--c-surface-2, #22272f);
+  --c-bg-3: var(--c-surface-3, #2b313b);
+  --c-bg-hover: var(--overlay-hover-1, rgba(255, 255, 255, 0.06));
+  --c-primary-muted: var(--c-primary-soft, rgba(214, 177, 74, 0.14));
+  --c-primary-dark: var(--c-primary-hover, #edcf84);
+  --c-accent: var(--c-accent-2, #2f88a6);
+  --c-status-danger: var(--c-danger, #ff6d6d);
+  --c-warning: var(--c-status-warning, #ff8f00);
+  --c-focus-ring: var(--c-primary, #d6b14a);
+
+  --border-color: var(--c-border-1, rgba(229, 218, 190, 0.10));
+  --border: var(--c-border-1, rgba(229, 218, 190, 0.10));
+  --bg-primary: var(--c-bg, #121417);
+  --bg-secondary: var(--c-surface-2, #22272f);
+  --sp-bg-secondary: var(--c-surface-2, #22272f);
+  --surface: var(--c-surface-1, rgba(30, 33, 39, 0.86));
+  --hover: var(--overlay-hover-1, rgba(255, 255, 255, 0.06));
+  --brand-accent: var(--c-primary, #d6b14a);
+  --text-color: var(--c-text-1, #ede9df);
+  --text: var(--c-text-1, #ede9df);
+  --text-muted: var(--c-text-2, #c6c1b5);
+  --text-tertiary: var(--c-text-3, #928d81);
+}
+
 *,
 *::before,
 *::after {
@@ -192,4 +249,46 @@ body {
 .startup-router button:hover {
   transform: translateY(-2px);
   box-shadow: var(--shadow-2);
+}
+
+/* Global accessible keyboard focus rings */
+:where(
+  a[href],
+  button,
+  input,
+  select,
+  textarea,
+  summary,
+  [role='button'],
+  [role='tab'],
+  [role='menuitem'],
+  [tabindex]:not([tabindex='-1'])
+):focus-visible {
+  outline: 2px solid var(--c-focus-ring);
+  outline-offset: 2px;
+}
+
+:where(input, select, textarea):focus-visible {
+  outline-offset: 0;
+}
+
+/* RTL helper for directional icons */
+[dir='rtl'] .rtl-flip {
+  transform: scaleX(-1);
+}
+
+/* Global reduced-motion support */
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto !important;
+  }
+
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }

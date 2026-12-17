@@ -2,7 +2,7 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  margin-left: 12px;
+  margin-inline-start: 12px;
   min-width: 0;
   cursor: default;
   user-select: none;
