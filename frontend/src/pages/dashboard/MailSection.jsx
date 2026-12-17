@@ -2857,8 +2857,8 @@ export function MailSection({
         const isDroppable = isDroppableLabel || isDroppableFolder
 
         return (
-            <div key={node.fullPath} className="db-folder-node">
-                <li className={`db-folder-item ${isSelected ? 'selected' : ''}`} style={{ paddingLeft: `${depth * 12}px` }}>
+            <li key={node.fullPath} className="db-folder-node">
+                <div className={`db-folder-item ${isSelected ? 'selected' : ''}`} style={{ paddingLeft: `${depth * 12}px` }}>
                     <div
                         className={`db-folder-item-content${isDroppable ? ' dnd-target' : ''}${dragOverTarget === node.fullPath ? ' dnd-over' : ''}`}
                         onClick={() => (onSelectFolder ? onSelectFolder(node.fullPath) : setSelectedFolder(node.fullPath))}
@@ -2939,18 +2939,18 @@ export function MailSection({
                             </button>
                         )}
                     </div>
-                </li>
+                </div>
                 {hasChildren && isExpanded && (
-                    <div className="db-folder-children">
+                    <ul className="db-folder-children">
                         {node.children.map(child => renderFolderItem(child, depth + 1))}
-                    </div>
+                    </ul>
                 )}
-            </div>
+            </li>
         )
     }
 
     const renderFolderSection = (title, nodes, withDivider = false) => (
-        <div className={`db-folder-section${withDivider ? ' db-folder-section--divided' : ''}`}>
+        <li className={`db-folder-section${withDivider ? ' db-folder-section--divided' : ''}`}>
             <div className="db-folder-section__header">
                 <span>{title}</span>
                 {title === t('Folders') && (
@@ -2985,8 +2985,10 @@ export function MailSection({
                     </button>
                 )}
             </div>
-            {nodes.map((node) => renderFolderItem(node))}
-        </div>
+            <ul className="db-folder-children" aria-label={title}>
+                {nodes.map((node) => renderFolderItem(node))}
+            </ul>
+        </li>
     )
 
     const handleNewMail = async () => {
@@ -4548,7 +4550,7 @@ export function MailSection({
                                                     </div>
                                                 </li>
                                             )}
-                                            {renderMailboxDisplaySettings()}
+                                            <li>{renderMailboxDisplaySettings()}</li>
                                             {folderTree.length > 0 && renderFolderSection(t('Folders'), folderTree)}
                                             {outboxSidebarNode}
                                             {mailToolsSidebarNode}
@@ -4603,7 +4605,7 @@ export function MailSection({
                                                 </div>
                                             </li>
                                         )}
-                                        {renderMailboxDisplaySettings()}
+                                        <li>{renderMailboxDisplaySettings()}</li>
                                             {folderTree.length > 0 && renderFolderSection(t('Folders'), folderTree, false)}
                                         {outboxSidebarNode}
                                         {mailToolsSidebarNode}

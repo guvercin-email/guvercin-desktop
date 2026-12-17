@@ -1463,6 +1463,12 @@ body.resizing * {
   justify-content: center;
 }
 
+.db-folder-children {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
 .db-folder-node {
   display: flex;
   flex-direction: column;

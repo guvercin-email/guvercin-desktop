@@ -300,6 +300,23 @@
   white-space: nowrap;
 }
 
+.sp-tree__parent--expandable {
+  padding-block: 0;
+  padding-inline-start: 0;
+}
+
+button.sp-tree__parent-label {
+  padding-block: 12px;
+  padding-inline: 10px 0;
+  border: 0;
+  border-radius: inherit;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
 /* Chevron expand button */
 .sp-tree__chevron {
   background: none;

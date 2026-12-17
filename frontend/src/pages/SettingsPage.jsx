@@ -692,10 +692,10 @@ function ToolbarPreviewButton({ styleValue, icon, label }) {
     const showIcon = styleValue !== 'text_small'
     const showLabel = styleValue !== 'icon_small' && styleValue !== 'icon_large'
     return (
-        <button type="button" className={`sp-toolbar-preview__btn sp-toolbar-preview__btn--${styleValue}`} tabIndex={-1}>
+        <span className={`sp-toolbar-preview__btn sp-toolbar-preview__btn--${styleValue}`}>
             {showIcon && <span className="sp-toolbar-preview__icon">{icon}</span>}
             {showLabel && <span className="sp-toolbar-preview__label">{label}</span>}
-        </button>
+        </span>
     )
 }
 
@@ -774,10 +774,10 @@ function ToolbarSettings({
                             onChange={(e) => setToolbarStyleDraft(e.target.value)}
                         />
                         <div className="sp-toolbar-style-card__label">{t(option.label)}</div>
-                        <div className="sp-toolbar-preview">
-                            <ToolbarPreviewButton styleValue={option.value} icon={<img src="/img/icons/mail.svg" className="svg-icon-inline" />} label={t('New')} />
-                            <ToolbarPreviewButton styleValue={option.value} icon={<img src="/img/icons/move-to-folder.svg" className="svg-icon-inline" />} label={t('Move')} />
-                            <ToolbarPreviewButton styleValue={option.value} icon={<img src="/img/icons/label.svg" className="svg-icon-inline" />} label={t('Label')} />
+                        <div className="sp-toolbar-preview" aria-hidden="true">
+                            <ToolbarPreviewButton styleValue={option.value} icon={<img src="/img/icons/mail.svg" className="svg-icon-inline" alt="" />} label={t('New')} />
+                            <ToolbarPreviewButton styleValue={option.value} icon={<img src="/img/icons/move-to-folder.svg" className="svg-icon-inline" alt="" />} label={t('Move')} />
+                            <ToolbarPreviewButton styleValue={option.value} icon={<img src="/img/icons/label.svg" className="svg-icon-inline" alt="" />} label={t('Label')} />
                         </div>
                     </label>
                 ))}
@@ -4512,16 +4512,10 @@ function SettingsPage(props) {
                         )}
                         {filteredCategories.map((cat) => (
                             <div key={cat.id} className="sp-tree__group">
-                                <div
-                                    className={`sp-tree__parent ${selected === cat.id ? 'active' : ''}`}
-                                    onClick={() => handleSelectParent(cat.id)}
-                                    role="button"
-                                    tabIndex={0}
-                                    onKeyDown={(e) => e.key === 'Enter' && handleSelectParent(cat.id)}
-                                >
-                                    <span className="sp-tree__parent-label">
+                                <div className={`sp-tree__parent sp-tree__parent--expandable ${selected === cat.id ? 'active' : ''}`}>
+                                    <button type="button" className="sp-tree__parent-label" onClick={() => handleSelectParent(cat.id)}>
                                         <HighlightMatch text={t(cat.label)} query={searchQuery} />
-                                    </span>
+                                    </button>
                                     <button
                                         type="button"
                                         className={`sp-tree__chevron ${expanded[cat.id] ? 'expanded' : ''}`}

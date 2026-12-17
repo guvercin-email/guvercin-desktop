@@ -15,7 +15,8 @@
     "app:build": "tauri build",
     "check:translations": "node ../scripts/check-translations.mjs",
     "check:egress": "node ../scripts/check-egress.mjs",
-    "check:theme-tokens": "node ../scripts/check-theme-tokens.mjs"
+    "check:theme-tokens": "node ../scripts/check-theme-tokens.mjs",
+    "test:e2e": "playwright test"
   },
   "engines": {
     "node": "^20.19.0 || ^22.12.0 || >=24"
@@ -51,9 +52,11 @@
     "react-router-dom": "^7.18.7"
   },
   "devDependencies": {
+    "@axe-core/playwright": "~4.13.0",
     "@babel/core": "^7.29.0",
     "@babel/preset-react": "^7.28.5",
     "@eslint/js": "^10.0.1",
+    "@playwright/test": "^1.66.0",
     "@tauri-apps/api": "~2.13",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",

@@ -2217,6 +2217,7 @@ const DashboardPage = () => {
                 <DemoBadge />
                 <button
                     className="db-logo-btn"
+                    aria-label="guvercin"
                     style={{
                         padding: 0,
                         height: '40px',
@@ -2231,7 +2232,7 @@ const DashboardPage = () => {
                         variant. CSS picks one per theme. */}
                     <img
                         src="/img/logo/guvercin-notext-nobackground-light.svg"
-                        alt="guvercin"
+                        alt=""
                         className="db-logo-img db-logo-img--light"
                     />
                     <img

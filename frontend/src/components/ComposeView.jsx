@@ -155,12 +155,13 @@ function splitRecipientDraft(value) {
 
 function SegmentSwitch({ value, options, onChange }) {
     return (
-        <div className="cv-segment" role="tablist">
+        <div className="cv-segment" role="group">
             {options.map((option) => (
                 <button
                     key={option.value}
                     type="button"
                     className={`cv-segment__item ${value === option.value ? 'is-active' : ''}`}
+                    aria-pressed={value === option.value}
                     onClick={() => onChange(option.value)}
                 >
                     {option.label}

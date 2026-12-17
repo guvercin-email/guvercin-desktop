@@ -1,0 +1,101 @@
+import { expect, test } from '@playwright/test'
+import { openCompose, openInbox, openRoadmapMessage, openSettings, roadmapSubject } from './demo.mjs'
+
+const browserErrors = new WeakMap()
+
+test.beforeEach(async ({ page }) => {
+  const errors = []
+  browserErrors.set(page, errors)
+  page.on('pageerror', (error) => errors.push(`Uncaught: ${error.stack || error.message}`))
+  page.on('console', (message) => {
+    if (message.type() === 'error') errors.push(`Console: ${message.text()} ${JSON.stringify(message.location())}`)
+  })
+  await openInbox(page)
+})
+
+test.afterEach(({ page }) => {
+  expect(browserErrors.get(page), 'Demo browser errors').toEqual([])
+})
+
+test('reads HTML mail and toggles the conversation and color scheme', async ({ page }) => {
+  const frame = await openRoadmapMessage(page)
+  await expect(page.locator('.db-mail-content-subject')).toHaveText(roadmapSubject)
+  const conversation = page.getByRole('button', { name: 'Conversation', exact: true })
+  await conversation.click()
+  const strip = page.getByRole('region', { name: 'Conversation', exact: true })
+  await expect(conversation).toHaveAttribute('aria-pressed', 'true')
+  await expect(strip.getByText('Conversation across folders')).toBeVisible()
+  await expect(strip.getByText('Sent', { exact: true })).toBeVisible()
+  await conversation.click()
+  await expect(conversation).toHaveAttribute('aria-pressed', 'false')
+  await expect(strip).toBeHidden()
+
+  await expect(frame).toHaveCSS('color-scheme', 'dark')
+  await page.getByRole('button', { name: 'View in light mode' }).click()
+  await expect(frame).toHaveCSS('color-scheme', 'light')
+  await page.getByRole('button', { name: 'Adapt to dark mode' }).click()
+  await expect(frame).toHaveCSS('color-scheme', 'dark')
+})
+
+for (const name of ['Outbox', 'Attachments', 'Waiting for reply', 'Import mail']) {
+  test(`${name} dialog takes focus and closes on Escape`, async ({ page }) => {
+    const trigger = page.getByRole('button', { name: new RegExp(`^${name}( \\d+)?$`) })
+    await trigger.press('Enter')
+    const dialog = page.getByRole('dialog', { name, exact: true })
+    await expect(dialog).toBeVisible()
+    await expect(dialog.locator(':focus')).toBeFocused()
+    await page.keyboard.press('Escape')
+    await expect(dialog).toBeHidden()
+    if (name === 'Outbox') {
+      // The native Outbox dialog returns keyboard control to the inbox.
+      await page.keyboard.press('Tab')
+      await expect(page.locator(':focus')).toBeFocused()
+    } else {
+      await expect(trigger).toBeFocused()
+    }
+  })
+}
+
+test('opens keyboard help with ? and closes it with Escape', async ({ page }) => {
+  await page.keyboard.press('?')
+  const dialog = page.getByRole('dialog', { name: 'Keyboard Shortcuts' })
+  await expect(dialog.getByText('Next message', { exact: true })).toBeVisible()
+  await expect(dialog.getByRole('button', { name: 'Close', exact: true })).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(dialog).toBeHidden()
+})
+
+test('writes and discards a draft', async ({ page }) => {
+  const compose = await openCompose(page)
+  const subject = compose.getByPlaceholder('Subject', { exact: true })
+  const editor = compose.locator('.ProseMirror')
+  await compose.getByPlaceholder('recipient@example.com').fill('priya@example.com')
+  await compose.getByPlaceholder('recipient@example.com').press('Enter')
+  await subject.fill('Roadmap follow-up')
+  await editor.fill('I will send the updated deck on Thursday.')
+  await expect(editor).toHaveText('I will send the updated deck on Thursday.')
+
+  await compose.getByRole('button', { name: 'Discard', exact: true }).click()
+  const confirmation = page.getByRole('dialog', { name: 'Leave message' })
+  await confirmation.getByRole('button', { name: 'Discard', exact: true }).click()
+  await expect(compose).toBeHidden()
+  await expect(confirmation).toBeHidden()
+  await expect(page.getByRole('button', { name: 'New Mail', exact: true })).toBeVisible()
+})
+
+test('finds PGP, Backup, Ollama, and Diagnostics cards in Settings', async ({ page }) => {
+  const settings = await openSettings(page)
+  const search = settings.getByRole('textbox', { name: 'Search settings…' })
+  for (const [query, heading] of [
+    ['PGP', 'OpenPGP Public Keys'],
+    ['Backup', 'Encrypted Profile Backup (.guvercin-backup)'],
+    ['Ollama', 'Local AI (Ollama — Offline Only)'],
+    ['Diagnostics', 'Local Diagnostics'],
+  ]) {
+    await search.fill(query)
+    await expect(settings.getByRole('heading', { name: 'Search Results' })).toBeVisible()
+    await expect(settings.getByRole('heading', { name: heading, exact: true })).toBeVisible()
+  }
+  await settings.getByRole('button', { name: 'Close settings' }).click()
+  await expect(settings).toBeHidden()
+})
