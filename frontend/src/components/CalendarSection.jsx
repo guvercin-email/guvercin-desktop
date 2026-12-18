@@ -72,6 +72,13 @@ function withTimeZoneObservances(card) {
   return { ...card, zoneObservances }
 }
 
+function readStorage(key) {
+  try { return globalThis.localStorage?.getItem(key) ?? null } catch { return null }
+}
+function writeStorage(key, value) {
+  try { globalThis.localStorage?.setItem(key, value) } catch { /* ignore storage errors */ }
+}
+
 export default function CalendarSection({ accountId, toolbarStyle = 'icon_text_small', searchQuery }) {
   const { t, i18n } = useTranslation()
   const locale = i18n.language || 'en'
@@ -80,8 +87,8 @@ export default function CalendarSection({ accountId, toolbarStyle = 'icon_text_s
   const [calendars, setCalendars] = useState([])
   const [events, setEvents] = useState([])
   const [loading, setLoading] = useState(false)
-  const [view, setView] = useState(() => localStorage.getItem('calendar_view') || 'month')
-  const [weekStart, setWeekStart] = useState(() => localStorage.getItem('calendar_week_start') === '0' ? 0 : 1)
+  const [view, setView] = useState(() => readStorage('calendar_view') || 'month')
+  const [weekStart, setWeekStart] = useState(() => readStorage('calendar_week_start') === '0' ? 0 : 1)
   const [cursor, setCursor] = useState(() => startOfDay(new Date()))
   // Search is driven entirely by the app navbar (searchQuery prop).
   const search = searchQuery || ''
@@ -121,6 +128,8 @@ export default function CalendarSection({ accountId, toolbarStyle = 'icon_text_s
       clearTimeout(syncTimerRef.current)
       syncTimerRef.current = null
     }
+    setCalendars([])
+    setEvents([])
     setSelected(null)
     setDraft(null)
     setCalendarToShare(null)
@@ -130,7 +139,7 @@ export default function CalendarSection({ accountId, toolbarStyle = 'icon_text_s
     setCaldavOpen(false)
   }, [accountId])
 
-  useEffect(() => { localStorage.setItem('calendar_view', view) }, [view])
+  useEffect(() => { writeStorage('calendar_view', view) }, [view])
 
   const visibleCalIds = useMemo(
     () => calendars.filter((c) => c.isVisible).map((c) => c.calendarId),
@@ -178,6 +187,11 @@ export default function CalendarSection({ accountId, toolbarStyle = 'icon_text_s
   const reloadEvents = useCallback(async ({ silent = false } = {}) => {
     if (!accountId) return
     const reqId = ++eventsReqIdRef.current
+    if (calendars.length > 0 && visibleCalIds.length === 0) {
+      setEvents([])
+      if (!silent) setLoading(false)
+      return
+    }
     if (!silent) setLoading(true)
     try {
       const from = naiveMsLocal(range.start)
@@ -199,7 +213,7 @@ export default function CalendarSection({ accountId, toolbarStyle = 'icon_text_s
     } finally {
       if (!silent && reqId === eventsReqIdRef.current) setLoading(false)
     }
-  }, [accountId, range, search, visibleCalIds, pushToast])
+  }, [accountId, calendars.length, range, search, visibleCalIds, pushToast])
 
   useEffect(() => { reloadCalendars() }, [reloadCalendars])
   useEffect(() => {
@@ -337,6 +351,8 @@ export default function CalendarSection({ accountId, toolbarStyle = 'icon_text_s
       card.start = formatIsoLocalDateTime(base)
       card.end = formatIsoLocalDateTime(new Date(base.getTime() + 3600000))
     }
+    setCalendars([])
+    setEvents([])
     setSelected(null)
     setDraft(normalizeEvent(card))
     setDraftMode('create')
@@ -356,6 +372,8 @@ export default function CalendarSection({ accountId, toolbarStyle = 'icon_text_s
       card.start = formatIsoLocalDateTime(s)
       card.end = formatIsoLocalDateTime(new Date(s.getTime() + 3600000))
     }
+    setCalendars([])
+    setEvents([])
     setSelected(null)
     setDraft(normalizeEvent(card))
     setDraftMode('create')
@@ -407,12 +425,28 @@ export default function CalendarSection({ accountId, toolbarStyle = 'icon_text_s
       pushToast(t('Choose a valid time zone.'), 'error')
       return
     }
-    if (!draft.allDay && draft.timeZone && draft.end) {
-      const startsAt = instantForWallTime(draft.start, draft.timeZone)
-      const endsAt = instantForWallTime(draft.end, draft.endTimeZone || draft.timeZone)
-      if (startsAt === null || endsAt === null || endsAt <= startsAt) {
-        pushToast(t('The event must end after it starts.'), 'error')
-        return
+    if (draft.end) {
+      if (draft.allDay) {
+        const startsAt = parseIsoLocal(draft.start)
+        const endsAt = parseIsoLocal(draft.end)
+        if (!startsAt || !endsAt || endsAt < startsAt) {
+          pushToast(t('The event must end after it starts.'), 'error')
+          return
+        }
+      } else if (draft.timeZone) {
+        const startsAt = instantForWallTime(draft.start, draft.timeZone)
+        const endsAt = instantForWallTime(draft.end, draft.endTimeZone || draft.timeZone)
+        if (startsAt === null || endsAt === null || endsAt <= startsAt) {
+          pushToast(t('The event must end after it starts.'), 'error')
+          return
+        }
+      } else {
+        const startsAt = parseIsoLocal(draft.start)
+        const endsAt = parseIsoLocal(draft.end)
+        if (!startsAt || !endsAt || endsAt <= startsAt) {
+          pushToast(t('The event must end after it starts.'), 'error')
+          return
+        }
       }
     }
     setSaving(true)
@@ -432,7 +466,9 @@ export default function CalendarSection({ accountId, toolbarStyle = 'icon_text_s
       await refreshAll()
       syncSoonRef.current()
       setDraft(null)
-      setSelected(null)
+      setCalendars([])
+    setEvents([])
+    setSelected(null)
       void rec
     } catch (e) {
       pushToast(e.message || 'Save failed', 'error')
@@ -465,7 +501,9 @@ export default function CalendarSection({ accountId, toolbarStyle = 'icon_text_s
         await updateEvent(accountId, event.id, targetCard)
       }
       syncSoonRef.current()
-      setSelected(null)
+      setCalendars([])
+    setEvents([])
+    setSelected(null)
       await refreshAll()
       pushToast(t('Event saved'))
     } catch (error) {
@@ -487,7 +525,9 @@ export default function CalendarSection({ accountId, toolbarStyle = 'icon_text_s
         await deleteEvent(accountId, target.id)
       }
       syncSoonRef.current()
-      setSelected(null)
+      setCalendars([])
+    setEvents([])
+    setSelected(null)
       setDraft(null)
       await refreshAll()
       pushToast(t('Event deleted'))
@@ -779,14 +819,14 @@ export default function CalendarSection({ accountId, toolbarStyle = 'icon_text_s
             <span>{t('Week starts on')}</span>
             <select className="cal-select" value={weekStart} onChange={(e) => {
               const value = Number(e.target.value)
-              localStorage.setItem('calendar_week_start', String(value))
+              writeStorage('calendar_week_start', String(value))
               setWeekStart(value)
             }}>
               <option value={1}>{t('Monday')}</option>
               <option value={0}>{t('Sunday')}</option>
             </select>
           </label>
-          <MiniMonth weekStart={weekStart} cursor={cursor} locale={locale} onPick={(d) => setCursor(startOfDay(d))} />
+          <MiniMonth weekStart={weekStart} cursor={cursor} locale={locale} t={t} onPick={(d) => setCursor(startOfDay(d))} />
 
           <div className="cal-cals-head">
             <span>{t('Calendars')}</span>
@@ -1083,7 +1123,7 @@ function CalDavSettings({ t, accountId, onClose, onChanged, pushToast }) {
 
 // ─────────────────────────── Mini month ───────────────────────────
 
-function MiniMonth({ weekStart, cursor, locale, onPick }) {
+function MiniMonth({ weekStart, cursor, locale, t, onPick }) {
   const [month, setMonth] = useState(() => new Date(cursor.getFullYear(), cursor.getMonth(), 1))
   useEffect(() => { setMonth(new Date(cursor.getFullYear(), cursor.getMonth(), 1)) }, [cursor])
 
@@ -1094,9 +1134,9 @@ function MiniMonth({ weekStart, cursor, locale, onPick }) {
   return (
     <div className="cal-mini">
       <div className="cal-mini-head">
-        <button onClick={() => setMonth(addMonths(month, -1))}>‹</button>
+        <button type="button" aria-label={t('Previous')} title={t('Previous')} onClick={() => setMonth(addMonths(month, -1))}>‹</button>
         <span>{month.toLocaleDateString(locale, { month: 'long', year: 'numeric' })}</span>
-        <button onClick={() => setMonth(addMonths(month, 1))}>›</button>
+        <button type="button" aria-label={t('Next')} title={t('Next')} onClick={() => setMonth(addMonths(month, 1))}>›</button>
       </div>
       <div className="cal-mini-grid">
         {dow.map((d, i) => <div key={`h${i}`} className="cal-mini-dow">{d}</div>)}
@@ -1134,8 +1174,13 @@ function MonthView({ weekStart, cursor, events, locale, t, onDayClick, onEventCl
   const byDay = useMemo(() => {
     const map = new Map()
     for (const ev of events) {
-      const s = startOfDay(eventStart(ev))
-      const e = startOfDay(eventEnd(ev))
+      const startDt = eventStart(ev)
+      const endDt = eventEnd(ev)
+      const s = startOfDay(startDt)
+      let e = startOfDay(endDt)
+      if (!ev.card.allDay && endDt > startDt && endDt.getHours() === 0 && endDt.getMinutes() === 0 && endDt.getSeconds() === 0 && endDt.getMilliseconds() === 0) {
+        e = addDays(e, -1)
+      }
       let d = new Date(s)
       let guard = 0
       while (d <= e && guard < 60) {
@@ -1321,7 +1366,7 @@ function TimeGridView({ weekStart, days, cursor, events, locale, t, onSlotClick,
                 const height = Math.max(0.5, (sameDay(s, e) ? endH : 24) - (s.getHours() + s.getMinutes() / 60)) * HOUR_PX
                 return (
                   <button key={ev.instanceKey} className="cal-event" {...dragProps(ev)}
-                    style={{ top, height: Math.max(height, 18), left: `${left}%`, width: `calc(${width}% - 3px)`, background: eventColor(ev) }}
+                    style={{ top, height: Math.max(height, 18), insetInlineStart: `${left}%`, width: `calc(${width}% - 3px)`, background: eventColor(ev) }}
                     onClick={(e2) => { e2.stopPropagation(); onEventClick(ev) }} title={ev.card.title}>
                     <span className="cal-event-time">
                       {s.toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' })}
@@ -1798,7 +1843,7 @@ function ColorDot({ color, onPick }) {
       {open && (
         <span className="cal-colorpop" onMouseLeave={() => setOpen(false)}>
           {CALENDAR_COLORS.map((c) => (
-            <button key={c} type="button" className="cal-colorpop-swatch" style={{ background: c }}
+            <button key={c} type="button" className="cal-colorpop-swatch" aria-label={c} style={{ background: c }}
               onClick={(e) => { e.preventDefault(); onPick(clampColor(c)); setOpen(false) }} />
           ))}
         </span>

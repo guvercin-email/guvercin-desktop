@@ -54,7 +54,8 @@
   padding: 7px 9px; cursor: pointer; text-align: start; font: inherit; border-radius: 8px;
 }
 .td-list-row-actions { display: none; gap: 2px; padding-inline-end: 4px; }
-.td-list-row:hover .td-list-row-actions { display: inline-flex; }
+.td-list-row:hover .td-list-row-actions,
+.td-list-row:focus-within .td-list-row-actions { display: inline-flex; }
 .td-list-row-actions button { border: none; background: transparent; color: var(--c-text-3); cursor: pointer; font-size: 12px; width: 20px; height: 20px; border-radius: 5px; }
 .td-list-row-actions button:hover { background: var(--c-surface-2); color: var(--c-text-1); }
 
@@ -183,6 +184,7 @@
 .td-labeled { display: flex; flex-direction: column; gap: 4px; }
 .td-labeled > span { font-size: 12px; color: var(--c-text-3); }
 .td-datetime { display: flex; gap: 6px; }
+.td-datetime .td-input { min-width: 0; }
 .td-check.td-check--sm.td-check--ghost { pointer-events: none; }
 
 /* Prominent "important" toggle in the editor */
@@ -212,7 +214,11 @@
 
 .td-form-section { border-top: 1px solid var(--c-border-1); padding-top: 12px; display: flex; flex-direction: column; gap: 8px; }
 .td-form-section-title { font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--c-text-3); font-weight: 700; }
-.td-subrow { display: grid; grid-template-columns: 20px 1fr 30px; gap: 8px; align-items: center; }
+.td-subrow { display: flex; align-items: center; gap: 8px; }
+.td-subrow > input[type="checkbox"] { width: 16px; height: 16px; margin: 0; flex: none; accent-color: var(--c-primary); }
+.td-subrow > .td-input { flex: 1; min-width: 0; }
+.td-subrow > .td-icon-btn,
+.td-subrow > .td-add-btn { flex: none; }
 .td-subrow--add .td-input { border-style: dashed; }
 .td-icon-btn { border: 1px solid var(--c-border-2); background: var(--c-surface-2); color: var(--c-text-3); border-radius: 8px; height: 30px; width: 30px; cursor: pointer; font-size: 12px; }
 .td-icon-btn:hover { color: var(--c-danger); border-color: var(--c-danger); }
@@ -222,8 +228,8 @@
 
 /* Toasts */
 .td-toasts { position: absolute; bottom: 18px; left: 50%; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 8px; z-index: 60; pointer-events: none; }
-.td-toast { display: flex; align-items: center; gap: 12px; background: var(--c-button-dark-bg); color: var(--c-text-inverse); padding-block: 9px; padding-inline: 16px 10px; border-radius: 999px; font-size: 13px; box-shadow: 0 6px 20px rgba(0,0,0,0.25); pointer-events: auto; max-width: 460px; animation: td-toast-in 0.18s ease; }
-.td-toast--error { background: var(--c-danger); color: #fff; }
+.td-toast { display: flex; align-items: center; gap: 12px; background: var(--c-button-dark-bg); color: var(--c-text-inverse); padding-block: 9px; padding-inline: 16px 10px; border-radius: 999px; font-size: 13px; box-shadow: 0 6px 20px rgba(0,0,0,0.25); pointer-events: auto; max-width: min(460px, calc(100vw - 32px)); animation: td-toast-in 0.18s ease; }
+.td-toast--error { background: var(--c-danger); color: var(--c-text-inverse); }
 .td-toast-text { line-height: 1.4; }
 .td-toast-close { border: none; background: rgba(255,255,255,0.18); color: inherit; width: 20px; height: 20px; border-radius: 50%; cursor: pointer; font-size: 11px; line-height: 1; flex-shrink: 0; }
 .td-toast-close:hover { background: rgba(255,255,255,0.32); }

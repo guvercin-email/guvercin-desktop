@@ -78,11 +78,18 @@ function slugifyFilename(name) {
 
 const icon = (name) => <img src={`/img/icons/${name}.svg`} className="svg-icon-inline" alt="" />
 
+function readStorage(key) {
+  try { return globalThis.localStorage?.getItem(key) ?? null } catch { return null }
+}
+function writeStorage(key, value) {
+  try { globalThis.localStorage?.setItem(key, value) } catch { /* ignore storage errors */ }
+}
+
 export default function ContactsSection({ accountId, toolbarStyle = 'icon_text_small', searchQuery }) {
   const { t, i18n } = useTranslation()
   const { networkOnline } = useOfflineSync()
   const [sortOrder, setSortOrder] = useState(() =>
-    localStorage.getItem('contacts_sort_order') === 'desc' ? 'desc' : 'asc',
+    readStorage('contacts_sort_order') === 'desc' ? 'desc' : 'asc',
   )
   const [contacts, setContacts] = useState([])
   const [lists, setLists] = useState([])
@@ -138,6 +145,9 @@ export default function ContactsSection({ accountId, toolbarStyle = 'icon_text_s
       clearTimeout(syncTimerRef.current)
       syncTimerRef.current = null
     }
+    setContacts([])
+    setLists([])
+    setCounts({ total: 0, favorites: 0 })
     setActiveList(null)
     setShowFavorites(false)
     setSelectedId(null)
@@ -260,8 +270,9 @@ export default function ContactsSection({ accountId, toolbarStyle = 'icon_text_s
     )
     for (const c of sorted) {
       const name = displayNameOf(c.card)
-      const letter = (name[0] || '#').toUpperCase()
-      const key = /[A-Z]/.test(letter) ? letter : '#'
+      const firstChar = Array.from(name)[0] || ''
+      const letter = firstChar ? firstChar.toLocaleUpperCase(i18n.language || 'en') : '#'
+      const key = /\p{L}/u.test(letter) ? letter : '#'
       if (!groups.has(key)) groups.set(key, [])
       groups.get(key).push(c)
     }
@@ -326,7 +337,7 @@ export default function ContactsSection({ accountId, toolbarStyle = 'icon_text_s
     if (!await confirmDialog(t('Delete this contact?'))) return
     try {
       await deleteContact(accountId, target.id)
-      if (selectedId === target.id) { setSelectedId(null); setMode('view') }
+      if (selectedId === target.id) { setSelectedId(null); setMode('view'); setDraft(null) }
       await refreshAll()
       syncSoonRef.current()
       pushToast(t('Contact deleted'))
@@ -537,6 +548,9 @@ export default function ContactsSection({ accountId, toolbarStyle = 'icon_text_s
   const selectBook = (href) => {
     setBookSelection({ accountId, href })
     setShowFavorites(false)
+    setContacts([])
+    setLists([])
+    setCounts({ total: 0, favorites: 0 })
     setActiveList(null)
     setSelectedId(null)
   }
@@ -659,7 +673,7 @@ export default function ContactsSection({ accountId, toolbarStyle = 'icon_text_s
           <label className="cs-count cs-sort">
             {t('Sort contacts')}
             <select className="cs-select cs-sort-select" value={sortOrder} onChange={(e) => {
-              localStorage.setItem('contacts_sort_order', e.target.value)
+              writeStorage('contacts_sort_order', e.target.value)
               setSortOrder(e.target.value)
             }}>
               <option value="asc">{t('Name (A–Z)')}</option>
@@ -669,7 +683,7 @@ export default function ContactsSection({ accountId, toolbarStyle = 'icon_text_s
 
           <div className="cs-list">
             {!loading && contacts.length === 0 && (
-              <EmptyState compact title={search || showFavorites || activeList != null
+              <EmptyState compact title={search || showFavorites || activeList != null || activeBook != null
                 ? t('No matching contacts.')
                 : t('No contacts yet. Add one or import a .vcf file.')} />
             )}

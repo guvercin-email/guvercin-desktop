@@ -2273,7 +2273,7 @@ body.resizing * {
   padding: 6px 12px;
   border-radius: 20px;
   background: var(--c-primary);
-  color: #ffffff;
+  color: var(--c-primary-contrast);
   font-size: 13px;
   font-weight: 600;
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);

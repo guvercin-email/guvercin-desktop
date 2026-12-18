@@ -170,7 +170,7 @@
 }
 
 .vml-error button {
-    margin-left: 6px;
+    margin-inline-start: 6px;
     padding: 2px 10px;
     border: 1px solid var(--c-border-2, #d1d5db);
     border-radius: 6px;

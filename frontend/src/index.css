@@ -461,7 +461,7 @@ body {
 
   blockquote {
     break-inside: auto;
-    border-left: 2px solid #c9c9c9 !important;
+    border-inline-start: 2px solid #c9c9c9 !important;
   }
 
   img {

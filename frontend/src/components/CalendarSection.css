@@ -176,7 +176,8 @@
 .cal-cal-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cal-cal-count { font-size: 11px; color: var(--c-text-3); }
 .cal-cal-actions { display: none; gap: 2px; padding-inline-end: 6px; }
-.cal-cal-row:hover .cal-cal-actions { display: inline-flex; }
+.cal-cal-row:hover .cal-cal-actions,
+.cal-cal-row:focus-within .cal-cal-actions { display: inline-flex; }
 .cal-cal-actions button {
   border: none; background: transparent; color: var(--c-text-3);
   cursor: pointer; font-size: 12px; width: 20px; height: 20px; border-radius: 5px;
@@ -509,10 +510,10 @@
   display: flex; align-items: center; gap: 12px;
   background: var(--c-button-dark-bg); color: var(--c-text-inverse);
   padding-block: 9px; padding-inline: 16px 10px; border-radius: 999px; font-size: 13px;
-  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.25); pointer-events: auto; max-width: 460px;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.25); pointer-events: auto; max-width: min(460px, calc(100vw - 32px));
   animation: cal-toast-in 0.18s ease;
 }
-.cal-toast--error { background: var(--c-danger); color: #fff; }
+.cal-toast--error { background: var(--c-danger); color: var(--c-text-inverse); }
 .cal-toast-text { line-height: 1.4; }
 .cal-toast-close {
   border: none; background: rgba(255, 255, 255, 0.18); color: inherit;

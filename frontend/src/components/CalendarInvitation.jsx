@@ -20,8 +20,9 @@ export default function CalendarInvitation({ attachment, href, accountId, email 
     const [opened, setOpened] = useState(false)
     const [status, setStatus] = useState({})
     const { content_type: type, data_base64: base64, filename, size } = attachment
+    const mimeType = String(type || '').split(';')[0].trim().toLowerCase()
     const available = accountId && email && (base64 || href) && size > 0 && size <= 262144
-        && (type === 'text/calendar' || /\.ics$/i.test(filename))
+        && (mimeType === 'text/calendar' || /\.ics$/i.test(filename || ''))
     useEffect(() => {
         if (!available || !opened) return
         const controller = new AbortController()

@@ -874,15 +874,15 @@ button.sp-tree__parent-label {
 }
 
 .sp-form-message--success {
-  background: color-mix(in srgb, #22c55e 12%, transparent);
-  border: 1px solid color-mix(in srgb, #22c55e 30%, transparent);
-  color: #16a34a;
+  background: var(--c-success-bg);
+  border: 1px solid var(--c-success);
+  color: var(--c-success-text);
 }
 
 .sp-form-message--error {
-  background: color-mix(in srgb, #ef4444 12%, transparent);
-  border: 1px solid color-mix(in srgb, #ef4444 30%, transparent);
-  color: #dc2626;
+  background: var(--c-danger-bg);
+  border: 1px solid var(--c-danger);
+  color: var(--c-danger-text);
 }
 
 /* ─── Offline toggle row ────────────────────────────────────────── */
@@ -1352,7 +1352,7 @@ button.sp-tree__parent-label {
 
 .sp-order-item__actions button:hover:not(:disabled) {
   background: var(--c-primary);
-  color: white;
+  color: var(--c-primary-contrast);
   border-color: var(--c-primary);
 }
 
@@ -1448,7 +1448,7 @@ button.sp-tree__parent-label {
 .sp-dock__btn--primary {
   background: var(--c-primary);
   border-color: var(--c-primary);
-  color: #fff;
+  color: var(--c-primary-contrast);
 }
 
 .sp-dock__btn--primary:hover:not(:disabled) {
@@ -1647,7 +1647,7 @@ button.sp-tree__parent-label {
 
 .ls-item {
     background: linear-gradient(135deg, var(--c-primary), var(--c-primary-dark, var(--c-primary)));
-    color: white;
+    color: var(--c-primary-contrast);
     padding: 6px 10px;
     border-radius: 8px;
     font-size: 11.5px;

@@ -49,7 +49,7 @@ function createStore() {
       createdAt: null,
       updatedAt: null,
     })),
-    contactLists: CONTACT_LISTS.map((name) => ({ listId: id(), name })),
+    contactLists: CONTACT_LISTS.map((name) => ({ list_id: id(), name })),
 
     tasks: TASKS.map((card) => ({
       id: id(),

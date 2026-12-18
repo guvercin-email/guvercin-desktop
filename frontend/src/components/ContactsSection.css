@@ -125,7 +125,8 @@
   gap: 2px;
   padding-inline-end: 4px;
 }
-.cs-list-row:hover .cs-list-row-actions { display: inline-flex; }
+.cs-list-row:hover .cs-list-row-actions,
+.cs-list-row:focus-within .cs-list-row-actions { display: inline-flex; }
 .cs-list-row-actions button {
   border: none;
   background: transparent;
@@ -284,7 +285,7 @@
 
 .cs-field { display: flex; gap: 14px; padding: 4px 0; }
 .cs-field-label { width: 120px; min-width: 120px; color: var(--c-text-3); font-size: 13px; }
-.cs-field-value { font-size: 14px; color: var(--c-text-1); }
+.cs-field-value { font-size: 14px; color: var(--c-text-1); min-width: 0; overflow-wrap: anywhere; }
 .cs-field-value a { color: var(--c-accent-2); text-decoration: none; }
 .cs-field-value a:hover { text-decoration: underline; }
 .cs-multiline { white-space: pre-line; }
@@ -387,10 +388,10 @@
   font-size: 13px;
   box-shadow: 0 6px 20px rgba(0, 0, 0, 0.25);
   pointer-events: auto;
-  max-width: 460px;
+  max-width: min(460px, calc(100vw - 32px));
   animation: cs-toast-in 0.18s ease;
 }
-.cs-toast--error { background: var(--c-danger); color: #fff; }
+.cs-toast--error { background: var(--c-danger); color: var(--c-text-inverse); }
 .cs-toast-text { line-height: 1.4; }
 .cs-toast-close {
   border: none;
