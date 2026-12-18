@@ -109,6 +109,7 @@ impl reqwest::dns::Resolve for PublicDns {
 fn public_client() -> reqwest::ClientBuilder {
     reqwest::Client::builder()
         .no_proxy()
+        .referer(false)
         .dns_resolver(Arc::new(PublicDns))
         .timeout(Duration::from_secs(12))
         .user_agent("guvercin/1.0")
@@ -187,7 +188,7 @@ pub enum FetchError {
 /// Sends a GET to a public destination. IP literals never reach the DNS
 /// resolver, so the URL itself is checked here too.
 pub async fn get(url: reqwest::Url) -> Result<reqwest::Response, FetchError> {
-    if !is_public_image_url(&url) {
+    if !is_public_image_url(&url) || is_tracking_pixel_url(&url) {
         return Err(FetchError::Blocked);
     }
     let response = client()
@@ -195,7 +196,7 @@ pub async fn get(url: reqwest::Url) -> Result<reqwest::Response, FetchError> {
         .get(url)
         .send()
         .await
-        .map_err(|e| FetchError::Request(e.to_string()))?;
+        .map_err(|e| FetchError::Request(e.without_url().to_string()))?;
     if !response.status().is_success() {
         return Err(FetchError::Status(response.status()));
     }
@@ -216,7 +217,7 @@ pub async fn read_limited(
     while let Some(chunk) = response
         .chunk()
         .await
-        .map_err(|e| FetchError::Request(e.to_string()))?
+        .map_err(|e| FetchError::Request(e.without_url().to_string()))?
     {
         if chunk.len() > max - bytes.len() {
             return Err(FetchError::TooLarge);
@@ -310,6 +311,49 @@ mod tests {
         ] {
             assert!(!tracked(url), "{url}");
         }
+    }
+
+    #[tokio::test]
+    async fn tracking_hosts_are_blocked_before_the_first_request() {
+        let url = reqwest::Url::parse("https://mailtrack.io/trace").unwrap();
+        assert!(matches!(get(url).await, Err(FetchError::Blocked)));
+    }
+
+    #[tokio::test]
+    async fn redirect_does_not_forward_the_original_url() {
+        use axum::{http::HeaderMap, response::Redirect, routing::get, Router};
+
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let app = Router::new()
+            .route("/original", get(|| async { Redirect::temporary("/next") }))
+            .route(
+                "/next",
+                get(|headers: HeaderMap| async move {
+                    assert!(!headers.contains_key(reqwest::header::REFERER));
+                    reqwest::StatusCode::NO_CONTENT
+                }),
+            );
+        let task = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        // Permit local redirects in this fixture while keeping the production client options.
+        let response = public_client()
+            .build()
+            .unwrap()
+            .get(format!("http://{address}/original?account=fixture"))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status(), reqwest::StatusCode::NO_CONTENT);
+        task.abort();
+    }
+
+    #[tokio::test]
+    async fn request_errors_exclude_the_original_url() {
+        let url = reqwest::Url::parse("http://localhost/?private=fixture").unwrap();
+        let Err(FetchError::Request(message)) = get(url).await else {
+            panic!("expected a rejected DNS lookup");
+        };
+        assert!(!message.contains("private=fixture"));
     }
 
     #[test]

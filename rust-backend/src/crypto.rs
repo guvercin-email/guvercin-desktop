@@ -26,23 +26,23 @@ pub struct CryptoManager {
 
 impl CryptoManager {
     pub fn from_raw(raw: Vec<u8>) -> Result<Self> {
+        let raw = Zeroizing::new(raw);
         if raw.is_empty() {
             bail!("master key is empty");
         }
         if raw.len() != MASTER_KEY_LEN {
             bail!("stored master key has invalid length");
         }
-        Ok(Self {
-            master_key: Zeroizing::new(raw),
-        })
+        Ok(Self { master_key: raw })
     }
 
     pub async fn create_and_store() -> std::result::Result<Self, crate::keystore::KeyStoreError> {
-        let mut raw = vec![0u8; MASTER_KEY_LEN];
-        rand::thread_rng().fill_bytes(&mut raw);
-        crate::keystore::store_master_key(&raw).await?;
-
-        Self::from_raw(raw).map_err(|e| crate::keystore::KeyStoreError::Other(e.to_string()))
+        let mut master_key = Zeroizing::new(vec![0u8; MASTER_KEY_LEN]);
+        rand::rngs::OsRng
+            .try_fill_bytes(&mut master_key)
+            .map_err(|e| crate::keystore::KeyStoreError::Other(e.to_string()))?;
+        crate::keystore::store_master_key(&master_key).await?;
+        Ok(Self { master_key })
     }
 
     pub fn derive_key(&self, context: &[u8]) -> Result<Zeroizing<[u8; 32]>> {
@@ -135,7 +135,7 @@ pub async fn decrypt_file_to_bytes(key: &[u8; 32], path: &Path) -> Result<Vec<u8
     let mut counter: u64 = 0;
     let mut out = Vec::new();
     let mut next = read_frame(&mut file, chunk_size + FILE_TAG_LEN).await?;
-    if version != FILE_VERSION_V1 && next.is_none() {
+    if next.is_none() {
         bail!("encrypted file is truncated");
     }
     while let Some(ciphertext) = next {
@@ -304,6 +304,16 @@ mod tests {
 
         encrypt_bytes_to_file(&KEY, &[], &path).await.unwrap();
         assert!(decrypt_file_to_bytes(&KEY, &path).await.unwrap().is_empty());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[tokio::test]
+    async fn version_one_requires_at_least_one_authenticated_frame() {
+        let dir = scratch();
+        let path = dir.join("avatar");
+        let header = header_bytes(FILE_VERSION_V1, DEFAULT_CHUNK_SIZE, &[0; FILE_NONCE_LEN]);
+        std::fs::write(&path, header).unwrap();
+        assert!(decrypt_file_to_bytes(&KEY, &path).await.is_err());
         std::fs::remove_dir_all(dir).unwrap();
     }
 

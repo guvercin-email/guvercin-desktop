@@ -26,7 +26,7 @@ use std::time::Duration;
 use base64::Engine;
 use serde::{Deserialize, Serialize};
 use sha1::{Digest, Sha1};
-use tokio::io::AsyncWriteExt;
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
 
 /// Largest armored text the parser accepts.
 pub const MAX_ARMOR_BYTES: usize = 1024 * 1024;
@@ -541,6 +541,22 @@ pub struct GpgOutput {
     pub status: Vec<String>,
 }
 
+impl GpgOutput {
+    fn verification(&self) -> Verification {
+        let verification = Verification::from_status(&self.status);
+        if self.success || verification.result != SignatureStatus::Good {
+            return verification;
+        }
+        Verification {
+            result: SignatureStatus::Error,
+            key_id: None,
+            fingerprint: None,
+            primary_fingerprint: None,
+            signer_user_id: None,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum StatusFd {
     /// The command writes no payload, so status lines take stdout.
@@ -607,6 +623,20 @@ fn status_lines(text: &str) -> Vec<String> {
         .filter_map(|line| line.strip_prefix("[GNUPG:] "))
         .map(str::to_owned)
         .collect()
+}
+
+const MAX_GPG_PAYLOAD: u64 = 32 * 1024 * 1024;
+const MAX_GPG_STATUS: u64 = 1024 * 1024;
+
+async fn read_gpg_output(reader: impl AsyncRead + Unpin, max: u64) -> std::io::Result<Vec<u8>> {
+    let mut bytes = Vec::new();
+    reader.take(max + 1).read_to_end(&mut bytes).await?;
+    if bytes.len() as u64 > max {
+        return Err(std::io::Error::other(
+            "GnuPG output exceeded its size limit",
+        ));
+    }
+    Ok(bytes)
 }
 
 impl Gpg {
@@ -682,29 +712,44 @@ impl Gpg {
             .ok_or_else(|| GpgError::Spawn("stdin is unavailable".into()))?;
         // Drain output and write stdin together. The deadline covers both,
         // and cancellation drops the writer and child in the same scope.
-        let output = tokio::time::timeout(GPG_TIMEOUT, async {
-            let (output, ()) = tokio::join!(child.wait_with_output(), async move {
-                let _ = stdin.write_all(input).await;
-                let _ = stdin.shutdown().await;
-            });
-            output
+        let stdout = child
+            .stdout
+            .take()
+            .ok_or_else(|| GpgError::Spawn("stdout is unavailable".into()))?;
+        let stderr = child
+            .stderr
+            .take()
+            .ok_or_else(|| GpgError::Spawn("stderr is unavailable".into()))?;
+        let stdout_limit = match status_fd {
+            StatusFd::Stdout => MAX_GPG_STATUS,
+            StatusFd::Stderr => MAX_GPG_PAYLOAD,
+        };
+        let (status, stdout, stderr, ()) = tokio::time::timeout(GPG_TIMEOUT, async {
+            tokio::try_join!(
+                child.wait(),
+                read_gpg_output(stdout, stdout_limit),
+                read_gpg_output(stderr, MAX_GPG_STATUS),
+                async move {
+                    let _ = stdin.write_all(input).await;
+                    let _ = stdin.shutdown().await;
+                    Ok(())
+                },
+            )
         })
         .await
         .map_err(|_| GpgError::Timeout)?
-        .map_err(|error| GpgError::Spawn(error.to_string()))?;
+        .map_err(|error| GpgError::Failed(error.to_string()))?;
 
-        let stdout_text = String::from_utf8_lossy(&output.stdout);
-        let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
         Ok(match status_fd {
             StatusFd::Stdout => GpgOutput {
-                success: output.status.success(),
-                status: status_lines(&stdout_text),
+                success: status.success(),
+                status: status_lines(&String::from_utf8_lossy(&stdout)),
                 stdout: Vec::new(),
             },
             StatusFd::Stderr => GpgOutput {
-                success: output.status.success(),
-                status: status_lines(&stderr),
-                stdout: output.stdout,
+                success: status.success(),
+                status: status_lines(&String::from_utf8_lossy(&stderr)),
+                stdout,
             },
         })
     }
@@ -791,7 +836,7 @@ impl Gpg {
                 StatusFd::Stdout,
             )
             .await?;
-        Ok(Verification::from_status(&output.status))
+        Ok(output.verification())
     }
 
     /// Clearsigns `text` with one of the user's own secret keys. gpg-agent
@@ -896,6 +941,8 @@ pub struct Verification {
     pub result: SignatureStatus,
     pub key_id: Option<String>,
     pub fingerprint: Option<String>,
+    #[serde(skip)]
+    pub(crate) primary_fingerprint: Option<String>,
     pub signer_user_id: Option<String>,
 }
 
@@ -907,6 +954,7 @@ impl Verification {
             result: SignatureStatus::NoSignature,
             key_id: None,
             fingerprint: None,
+            primary_fingerprint: None,
             signer_user_id: None,
         };
         let rank = |status: &SignatureStatus| match status {
@@ -917,6 +965,7 @@ impl Verification {
             SignatureStatus::RevokedKey => 4,
             SignatureStatus::Bad => 5,
         };
+        let mut selected_signature = false;
         for line in status {
             let mut words = line.splitn(3, ' ');
             let keyword = words.next().unwrap_or_default();
@@ -939,21 +988,34 @@ impl Verification {
                         SignatureStatus::Error
                     }
                 }
+                "NEWSIG" => {
+                    selected_signature = false;
+                    continue;
+                }
                 "VALIDSIG" => {
                     if let Some(fingerprint) = key_id.as_deref().and_then(normalize_fingerprint) {
-                        if verification
-                            .key_id
-                            .as_deref()
-                            .is_some_and(|id| fingerprint.ends_with(id))
+                        if selected_signature
+                            && verification
+                                .key_id
+                                .as_deref()
+                                .is_some_and(|id| fingerprint.ends_with(id))
                         {
                             verification.fingerprint = Some(fingerprint);
+                            // VALIDSIG has nine mandatory fields before the optional
+                            // primary fingerprint, which identifies the stored certificate.
+                            verification.primary_fingerprint = line
+                                .split_whitespace()
+                                .nth(10)
+                                .and_then(normalize_fingerprint);
                         }
                     }
                     continue;
                 }
                 _ => continue,
             };
-            if rank(&result) >= rank(&verification.result) {
+            selected_signature = rank(&result) >= rank(&verification.result);
+            if selected_signature {
+                verification.primary_fingerprint = None;
                 verification.result = result.clone();
                 verification.key_id = key_id;
                 verification.signer_user_id = match result {
@@ -978,6 +1040,25 @@ impl Verification {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn gpg_pipes_enforce_their_read_limit() {
+        assert_eq!(read_gpg_output(&b"1234"[..], 4).await.unwrap(), b"1234");
+        assert!(read_gpg_output(&b"12345"[..], 4).await.is_err());
+    }
+
+    #[test]
+    fn verification_does_not_report_success_when_gpg_fails() {
+        let mut output = GpgOutput {
+            status: vec!["GOODSIG AABBCCDDEEFF0011 Test Signer".into()],
+            ..GpgOutput::default()
+        };
+        let failed = output.verification();
+        assert_eq!(failed.result, SignatureStatus::Error);
+        assert!(failed.signer_user_id.is_none());
+        output.success = true;
+        assert_eq!(output.verification().result, SignatureStatus::Good);
+    }
 
     pub const ADA_PUBLIC: &str = include_str!("testdata/pgp/ada_public.asc");
     pub const BOB_PUBLIC: &str = include_str!("testdata/pgp/bob_public.asc");

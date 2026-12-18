@@ -21,7 +21,7 @@ use axum::{
 };
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use sqlx::{Row, SqlitePool};
+use sqlx::{Row, SqliteConnection, SqlitePool};
 
 use crate::{db, db::AppState, error::AppError, offline_search_helpers::fold_for_search};
 
@@ -249,7 +249,7 @@ const SELECT_COLS: &str =
     "contact_id, name, display_name, mail_address, website, card_json, created_at, updated_at";
 
 async fn upsert_card(
-    pool: &SqlitePool,
+    conn: &mut SqliteConnection,
     id: Option<i64>,
     card: &ContactCard,
 ) -> Result<i64, AppError> {
@@ -302,7 +302,7 @@ async fn upsert_card(
         .bind(&card_json)
         .bind(now_ms)
         .bind(id)
-        .execute(pool)
+        .execute(conn)
         .await?;
         Ok(id)
     } else {
@@ -329,7 +329,7 @@ async fn upsert_card(
         .bind(&categories_json)
         .bind(&card_json)
         .bind(now_ms)
-        .execute(pool)
+        .execute(conn)
         .await?;
         Ok(res.last_insert_rowid())
     }
@@ -374,7 +374,22 @@ pub async fn sync_write_contact(
         .find(|v| !v.is_empty())
         .unwrap_or("")
         .to_string();
-    if let Some(id) = id {
+    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
+    let reconcile_categories = if card.address_book.is_none() {
+        false
+    } else if !card.categories.is_empty() {
+        true
+    } else if let Some(id) = id {
+        sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM contacts WHERE contact_id = ? AND categories NOT IN ('', '[]'))",
+        )
+        .bind(id)
+        .fetch_one(&mut *tx)
+        .await?
+    } else {
+        false
+    };
+    let id = if let Some(id) = id {
         sqlx::query(
             r#"
             UPDATE contacts SET
@@ -404,9 +419,9 @@ pub async fn sync_write_contact(
         .bind(remote_ms)
         .bind(remote_ms)
         .bind(id)
-        .execute(pool)
+        .execute(&mut *tx)
         .await?;
-        Ok(id)
+        id
     } else {
         let res = sqlx::query(
             r#"
@@ -421,9 +436,16 @@ pub async fn sync_write_contact(
         .bind(&card.uid).bind(&card.name.first).bind(&card.name.last).bind(&card.organization.company)
         .bind(&card.organization.job_title).bind(card.is_favorite as i64).bind(&categories_json).bind(&card_json)
         .bind(remote_id).bind(etag).bind(remote_ms).bind(remote_ms)
-        .execute(pool).await?;
-        Ok(res.last_insert_rowid())
+        .execute(&mut *tx).await?;
+        res.last_insert_rowid()
+    };
+    // CardDAV supplies vCard categories. Google People records don't carry our
+    // local list memberships, which should survive a Google refresh.
+    if reconcile_categories {
+        reconcile_membership(&mut tx, id, &card.categories).await?;
     }
+    tx.commit().await?;
+    Ok(id)
 }
 
 // ─────────────────────────── Backend preference ───────────────────────────
@@ -585,7 +607,7 @@ async fn attach_categories(
 /// Reconcile a contact's list membership to exactly the given (case-insensitive,
 /// de-duplicated) list names, auto-creating any list that does not exist yet.
 async fn reconcile_membership(
-    pool: &SqlitePool,
+    conn: &mut SqliteConnection,
     contact_id: i64,
     names: &[String],
 ) -> Result<(), AppError> {
@@ -597,14 +619,14 @@ async fn reconcile_membership(
             continue;
         }
         seen.push(name.to_string());
-        let id = get_or_create_list(pool, name).await?;
+        let id = get_or_create_list(conn, name).await?;
         ids.push(id);
     }
 
     // Rebuild membership for this contact from scratch.
     sqlx::query("DELETE FROM contact_list_members WHERE contact_id = ?")
         .bind(contact_id)
-        .execute(pool)
+        .execute(&mut *conn)
         .await?;
     for list_id in ids {
         sqlx::query(
@@ -612,27 +634,39 @@ async fn reconcile_membership(
         )
         .bind(list_id)
         .bind(contact_id)
-        .execute(pool)
+        .execute(&mut *conn)
         .await?;
     }
     Ok(())
 }
 
-async fn get_or_create_list(pool: &SqlitePool, name: &str) -> Result<i64, AppError> {
+async fn get_or_create_list(conn: &mut SqliteConnection, name: &str) -> Result<i64, AppError> {
     if let Some(id) = sqlx::query_scalar::<_, i64>(
         "SELECT list_id FROM contact_lists WHERE LOWER(name) = LOWER(?) LIMIT 1",
     )
     .bind(name)
-    .fetch_optional(pool)
+    .fetch_optional(&mut *conn)
     .await?
     {
         return Ok(id);
     }
     let res = sqlx::query("INSERT INTO contact_lists (name) VALUES (?)")
         .bind(name)
-        .execute(pool)
+        .execute(&mut *conn)
         .await?;
     Ok(res.last_insert_rowid())
+}
+
+async fn save_card(
+    pool: &SqlitePool,
+    id: Option<i64>,
+    card: &ContactCard,
+) -> Result<i64, AppError> {
+    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
+    let id = upsert_card(&mut tx, id, card).await?;
+    reconcile_membership(&mut tx, id, &card.categories).await?;
+    tx.commit().await?;
+    Ok(id)
 }
 
 pub async fn create_contact(
@@ -645,8 +679,7 @@ pub async fn create_contact(
     if card.uid.trim().is_empty() {
         card.uid = new_uid();
     }
-    let id = upsert_card(&pool, None, &card).await?;
-    reconcile_membership(&pool, id, &card.categories).await?;
+    let id = save_card(&pool, None, &card).await?;
     let mut rec = fetch_record(&pool, id)
         .await?
         .ok_or_else(|| AppError::BadRequest("Failed to load created contact".into()))?;
@@ -671,8 +704,7 @@ pub async fn update_contact(
             existing.card.uid.clone()
         };
     }
-    upsert_card(&pool, Some(contact_id), &card).await?;
-    reconcile_membership(&pool, contact_id, &card.categories).await?;
+    save_card(&pool, Some(contact_id), &card).await?;
     let mut rec = fetch_record(&pool, contact_id)
         .await?
         .ok_or_else(|| AppError::BadRequest("Failed to load updated contact".into()))?;
@@ -735,30 +767,29 @@ pub async fn import_contacts(
             skipped += 1;
             continue;
         }
+        if body.merge {
+            if let Some(id) = find_existing_id(&pool, &card).await {
+                if let Some(existing) = fetch_record(&pool, id).await? {
+                    if card.address_book.is_none() {
+                        card.address_book = existing.card.address_book;
+                    }
+                    if card.uid.trim().is_empty() {
+                        card.uid = existing.card.uid;
+                    }
+                    if card.uid.trim().is_empty() {
+                        card.uid = new_uid();
+                    }
+                    save_card(&pool, Some(id), &card).await?;
+                    updated += 1;
+                    continue;
+                }
+            }
+        }
         if card.uid.trim().is_empty() {
             card.uid = new_uid();
         }
-
-        let existing_id: Option<i64> = if body.merge {
-            find_existing_id(&pool, &card).await
-        } else {
-            None
-        };
-
-        if let Some(id) = existing_id {
-            if card.address_book.is_none() {
-                card.address_book = fetch_record(&pool, id)
-                    .await?
-                    .and_then(|record| record.card.address_book);
-            }
-            upsert_card(&pool, Some(id), &card).await?;
-            reconcile_membership(&pool, id, &card.categories).await?;
-            updated += 1;
-        } else {
-            let id = upsert_card(&pool, None, &card).await?;
-            reconcile_membership(&pool, id, &card.categories).await?;
-            imported += 1;
-        }
+        save_card(&pool, None, &card).await?;
+        imported += 1;
     }
 
     Ok(Json(ImportResult {
@@ -993,17 +1024,19 @@ pub async fn create_list(
     if name.is_empty() {
         return Err(AppError::BadRequest("List name cannot be empty.".into()));
     }
+    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
     let existing: Option<i64> =
         sqlx::query_scalar("SELECT list_id FROM contact_lists WHERE LOWER(name) = LOWER(?)")
             .bind(name)
-            .fetch_optional(&pool)
+            .fetch_optional(&mut *tx)
             .await?;
     if existing.is_some() {
         return Err(AppError::BadRequest(
             "A list with that name already exists.".into(),
         ));
     }
-    let id = get_or_create_list(&pool, name).await?;
+    let id = get_or_create_list(&mut tx, name).await?;
+    tx.commit().await?;
     Ok(Json(ContactList {
         list_id: id,
         name: name.to_string(),
@@ -1110,18 +1143,13 @@ struct VProp {
 }
 
 fn parse_prop_line(line: &str) -> Option<VProp> {
-    let colon = line.find(':')?;
-    let (head, value) = line.split_at(colon);
-    let value = &value[1..];
+    use crate::calendar_routes::property_delimiter;
 
-    // Strip an optional grouping prefix ("item1.EMAIL").
-    let head = match head.rsplit_once('.') {
-        Some((_group, rest)) if !rest.is_empty() => rest,
-        _ => head,
-    };
-
-    let mut parts = head.split(';');
-    let name = parts.next().unwrap_or("").trim().to_ascii_uppercase();
+    let (head, value) = line.split_once(property_delimiter(':'))?;
+    let mut parts = head.split(property_delimiter(';'));
+    let name = parts.next()?.trim();
+    // A group prefix belongs to the property name, not its parameters.
+    let name = name.rsplit('.').next()?.to_ascii_uppercase();
     if name.is_empty() {
         return None;
     }
@@ -1395,7 +1423,7 @@ fn apply_prop(card: &mut ContactCard, prop: &VProp) {
                 .filter(|s| !s.is_empty())
                 .collect();
         }
-        "UID" => card.uid = value.trim().to_string(),
+        "UID" => card.uid = unescape_text(value.trim()),
         "PHOTO" => {
             // Only keep inline base64 photos; ignore URI references.
             let is_uri = prop
@@ -1462,6 +1490,7 @@ fn escape_text(value: &str) -> String {
     value
         .replace('\\', "\\\\")
         .replace('\n', "\\n")
+        .replace('\r', "")
         .replace(',', "\\,")
         .replace(';', "\\;")
 }
@@ -1705,7 +1734,7 @@ pub fn card_to_vcard(card: &ContactCard) -> String {
     } else {
         card.uid.trim().to_string()
     };
-    push_line(&mut out, format!("UID:{uid}"));
+    push_line(&mut out, format!("UID:{}", escape_text(&uid)));
 
     push_line(&mut out, "END:VCARD".to_string());
     out
@@ -1721,13 +1750,24 @@ fn parse_data_url(photo: &str) -> Option<(String, String)> {
     if !meta.to_ascii_lowercase().contains("base64") {
         return None;
     }
-    let mime = meta.split(';').next().unwrap_or("image/jpeg");
-    let subtype = mime.split('/').nth(1).unwrap_or("jpeg").to_string();
-    let cleaned: String = data.split_whitespace().collect();
-    if cleaned.is_empty() {
+    let (kind, subtype) = meta.split(';').next()?.split_once('/')?;
+    if !kind.eq_ignore_ascii_case("image")
+        || subtype.is_empty()
+        || !subtype
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'-' | b'.'))
+    {
         return None;
     }
-    Some((subtype, cleaned))
+    let cleaned: String = data.split_whitespace().collect();
+    if cleaned.is_empty()
+        || !cleaned
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'/' | b'='))
+    {
+        return None;
+    }
+    Some((subtype.to_owned(), cleaned))
 }
 
 #[cfg(test)]
@@ -1804,7 +1844,7 @@ mod tests {
         });
         card.is_favorite = true;
 
-        let id = upsert_card(&pool, None, &card).await.unwrap();
+        let id = save_card(&pool, None, &card).await.unwrap();
         let rec = fetch_record(&pool, id).await.unwrap().unwrap();
         assert_eq!(rec.card.name.first, "Ada");
         assert_eq!(rec.card.emails[0].value, "ada@math.test");
@@ -1824,7 +1864,7 @@ mod tests {
 
         // Update in place.
         card.organization.company = "Analytical Engines".into();
-        upsert_card(&pool, Some(id), &card).await.unwrap();
+        save_card(&pool, Some(id), &card).await.unwrap();
         let rec = fetch_record(&pool, id).await.unwrap().unwrap();
         assert_eq!(rec.card.organization.company, "Analytical Engines");
 
@@ -1834,11 +1874,107 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn merging_a_vcard_without_uid_preserves_the_existing_uid() {
+        let dir = std::env::temp_dir().join(format!(
+            "guvercin-contact-merge-{:016x}",
+            rand::random::<u64>()
+        ));
+        tokio::fs::create_dir(&dir).await.unwrap();
+        tokio::fs::write(
+            dir.join("security_settings.json"),
+            r#"{"data_encrypted":false}"#,
+        )
+        .await
+        .unwrap();
+        let state = Arc::new(AppState::initialize(Some(dir.clone())).await.unwrap());
+        let pool = db::get_user_db_pool(&state, 1).await.unwrap();
+        let card = parse_vcards(concat!(
+            "BEGIN:VCARD\r\nUID:remote-uid\r\nFN:Before\r\n",
+            "EMAIL:mail@example.test\r\nEND:VCARD\r\n"
+        ))
+        .remove(0);
+        let id = save_card(&pool, None, &card).await.unwrap();
+
+        let Json(result) = import_contacts(
+            State(state.clone()),
+            Path(1),
+            Json(ImportBody {
+                vcf: "BEGIN:VCARD\r\nFN:After\r\nEMAIL:mail@example.test\r\nEND:VCARD\r\n".into(),
+                merge: true,
+                address_book: None,
+            }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(result.updated, 1);
+        let updated = fetch_record(&pool, id).await.unwrap().unwrap();
+        assert_eq!(updated.card.display_name, "After");
+        assert_eq!(updated.card.uid, "remote-uid");
+        drop((state, pool));
+        tokio::fs::remove_dir_all(dir).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn local_contact_update_rolls_back_when_membership_cannot_be_saved() {
+        let pool = test_pool().await;
+        let mut card = ContactCard {
+            display_name: "Before".into(),
+            categories: vec!["Original".into()],
+            ..Default::default()
+        };
+        let id = save_card(&pool, None, &card).await.unwrap();
+        sqlx::query(
+            "CREATE TRIGGER reject_category BEFORE INSERT ON contact_list_members
+                      BEGIN SELECT RAISE(ABORT, 'fixture'); END",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        card.display_name = "After".into();
+        card.categories = vec!["New".into()];
+        assert!(save_card(&pool, Some(id), &card).await.is_err());
+        let mut record = fetch_record(&pool, id).await.unwrap().unwrap();
+        attach_categories(&pool, std::slice::from_mut(&mut record))
+            .await
+            .unwrap();
+        assert_eq!(record.card.display_name, "Before");
+        assert_eq!(record.card.categories, ["Original"]);
+    }
+
+    #[tokio::test]
+    async fn carddav_pull_reconciles_vcard_categories() {
+        let pool = test_pool().await;
+        let mut card = ContactCard {
+            address_book: Some("https://example.test/addressbook/".into()),
+            categories: vec!["Remote".into()],
+            ..Default::default()
+        };
+        let id = sync_write_contact(&pool, None, &card, "remote", None, 0)
+            .await
+            .unwrap();
+        let mut record = fetch_record(&pool, id).await.unwrap().unwrap();
+        attach_categories(&pool, std::slice::from_mut(&mut record))
+            .await
+            .unwrap();
+        assert_eq!(record.card.categories, ["Remote"]);
+
+        card.categories.clear();
+        sync_write_contact(&pool, Some(id), &card, "remote", Some("new"), 0)
+            .await
+            .unwrap();
+        let mut record = fetch_record(&pool, id).await.unwrap().unwrap();
+        attach_categories(&pool, std::slice::from_mut(&mut record))
+            .await
+            .unwrap();
+        assert!(record.card.categories.is_empty());
+    }
+
+    #[tokio::test]
     async fn import_export_roundtrip_through_db() {
         let pool = test_pool().await;
         let vcf = "BEGIN:VCARD\r\nVERSION:3.0\r\nFN:Grace Hopper\r\nN:Hopper;Grace;;;\r\nEMAIL;TYPE=WORK:grace@navy.test\r\nTEL;TYPE=CELL:+1555\r\nEND:VCARD\r\n";
         for card in parse_vcards(vcf) {
-            upsert_card(&pool, None, &card).await.unwrap();
+            save_card(&pool, None, &card).await.unwrap();
         }
         let rows = sqlx::query(&format!("SELECT {SELECT_COLS} FROM contacts"))
             .fetch_all(&pool)
@@ -1861,10 +1997,7 @@ mod tests {
         let mut card = ContactCard::default();
         card.name.first = "Bob".into();
         card.categories = vec!["Friends".into(), "VIP".into(), "friends".into()]; // dup, diff case
-        let id = upsert_card(&pool, None, &card).await.unwrap();
-        reconcile_membership(&pool, id, &card.categories)
-            .await
-            .unwrap();
+        let id = save_card(&pool, None, &card).await.unwrap();
 
         // De-duplicated to two lists.
         let list_count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM contact_lists")
@@ -1907,7 +2040,8 @@ mod tests {
         assert!(!rec.card.categories.iter().any(|c| c == "VIP"));
 
         // Removing all categories clears membership.
-        reconcile_membership(&pool, id, &[]).await.unwrap();
+        card.categories.clear();
+        save_card(&pool, Some(id), &card).await.unwrap();
         let member_count: i64 =
             sqlx::query_scalar("SELECT COUNT(*) FROM contact_list_members WHERE contact_id = ?")
                 .bind(id)
@@ -1915,6 +2049,33 @@ mod tests {
                 .await
                 .unwrap();
         assert_eq!(member_count, 0);
+    }
+
+    #[test]
+    fn vcard_property_groups_and_quoted_parameters_are_parsed_independently() {
+        let card = parse_vcards(concat!(
+            "BEGIN:VCARD\r\nVERSION:3.0\r\n",
+            "item1.EMAIL;X-ABLABEL=\"a.b;c:d\";TYPE=WORK:ada@example.test\r\n",
+            "END:VCARD\r\n"
+        ))
+        .remove(0);
+        assert_eq!(card.emails[0].label, "work");
+        assert_eq!(card.emails[0].value, "ada@example.test");
+    }
+
+    #[test]
+    fn vcard_serialization_keeps_uid_and_photo_inside_their_fields() {
+        let card = ContactCard {
+            uid: "uid\r\nFN:another name".into(),
+            display_name: "Original".into(),
+            photo: "data:image/png\r\nFN:injected;base64,abcd".into(),
+            ..Default::default()
+        };
+        let encoded = card_to_vcard(&card);
+        assert!(!encoded.contains("PHOTO;"));
+        let parsed = parse_vcards(&encoded).remove(0);
+        assert_eq!(parsed.uid, "uid\nFN:another name");
+        assert_eq!(parsed.display_name, "Original");
     }
 
     #[test]
@@ -2012,7 +2173,7 @@ mod tests {
                 label: "work".into(),
                 value: email.into(),
             });
-            upsert_card(&pool, None, &card).await.unwrap();
+            save_card(&pool, None, &card).await.unwrap();
         }
 
         for (search, expected) in [

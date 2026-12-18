@@ -140,26 +140,25 @@ async fn export(
     backup::validate_passphrase(&passphrase)?;
     backup::validate_mode_settings(request.client_settings.as_ref(), request.mode)?;
     let general = state.require_general_pool().await?;
-    let rows = sqlx::query_as(
-        "SELECT account_id, email_address AS email FROM accounts
-         WHERE email_address IS NOT NULL ORDER BY account_id",
+    #[derive(sqlx::FromRow)]
+    struct ExportAccount {
+        account_id: i64,
+        #[sqlx(flatten)]
+        config: AccountConfig,
+    }
+    // Explicit projection keeps account secrets out of the backup process.
+    let rows = sqlx::query_as::<_, ExportAccount>(
+        "SELECT account_id, email_address AS email, provider_type AS provider, display_name,
+                imap_host, imap_port, ssl_mode AS imap_security,
+                smtp_host, smtp_port, smtp_ssl_mode AS smtp_security
+         FROM accounts WHERE email_address IS NOT NULL ORDER BY account_id",
     )
     .fetch_all(&general)
     .await?;
 
     let mut accounts = Vec::new();
     let mut remaining = backup::MAX_UNCOMPRESSED_BYTES;
-    for MatchedAccount { account_id, .. } in rows {
-        // Explicit projection keeps account secrets out of the backup process.
-        let config = sqlx::query_as(
-            "SELECT email_address AS email, provider_type AS provider, display_name,
-                    imap_host, imap_port, ssl_mode AS imap_security,
-                    smtp_host, smtp_port, smtp_ssl_mode AS smtp_security
-             FROM accounts WHERE account_id = ?",
-        )
-        .bind(account_id)
-        .fetch_one(&general)
-        .await?;
+    for ExportAccount { account_id, config } in rows {
         let pool = db::get_user_db_pool(&state, account_id).await?;
         accounts.push(read_account(&pool, config, request.mode, &mut remaining).await?);
     }
@@ -213,15 +212,11 @@ async fn restore(
     Json(request): Json<ImportRequest>,
 ) -> Result<Json<RestoreResponse>, RouteError> {
     let (manifest, summary) = open_backup(request).await?;
-    let mut accounts = HashMap::new();
-    for account in &manifest.accounts {
-        if accounts
-            .insert(account.config.email.as_str(), account)
-            .is_some()
-        {
-            return Err(BackupError::Manifest.into());
-        }
-    }
+    let mut accounts: HashMap<_, _> = manifest
+        .accounts
+        .iter()
+        .map(|account| (account.config.email.as_str(), account))
+        .collect();
     let rows: Vec<(i64, String, String)> = sqlx::query_as(
         "SELECT account_id, email_address, provider_type FROM accounts
          WHERE email_address IS NOT NULL ORDER BY account_id",

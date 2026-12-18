@@ -162,22 +162,20 @@ fn row_to_record(row: &sqlx::sqlite::SqliteRow) -> TaskRecord {
 }
 
 async fn ensure_default_list(pool: &SqlitePool) -> Result<i64, AppError> {
-    if let Some(id) = sqlx::query_scalar::<_, i64>(
-        "SELECT list_id FROM task_lists ORDER BY is_default DESC, list_id ASC LIMIT 1",
-    )
-    .fetch_optional(pool)
-    .await?
+    let select = "SELECT list_id FROM task_lists ORDER BY is_default DESC, list_id ASC LIMIT 1";
+    if let Some(id) = sqlx::query_scalar::<_, i64>(select)
+        .fetch_optional(pool)
+        .await?
     {
         return Ok(id);
     }
-    let res = sqlx::query(
-        "INSERT INTO task_lists (name, color, is_default, sort_order) VALUES (?, ?, 1, 0)",
+    sqlx::query(
+        "INSERT INTO task_lists (name, color, is_default, sort_order)
+         SELECT 'Tasks', '#246bce', 1, 0 WHERE NOT EXISTS (SELECT 1 FROM task_lists)",
     )
-    .bind("Tasks")
-    .bind("#246bce")
     .execute(pool)
     .await?;
-    Ok(res.last_insert_rowid())
+    Ok(sqlx::query_scalar(select).fetch_one(pool).await?)
 }
 
 async fn resolve_list_id(pool: &SqlitePool, requested: Option<i64>) -> Result<i64, AppError> {
@@ -292,7 +290,10 @@ pub async fn sync_write_task(
             r#"
             UPDATE tasks SET
                 list_id = ?, uid = ?, title = ?, notes = ?, due_ms = ?, has_due_time = ?,
-                priority = ?, completed = ?, starred = ?, task_json = ?, completed_at = ?,
+                priority = ?, completed = ?, starred = ?, task_json = ?,
+                completed_at = CASE WHEN ? IS NULL THEN NULL
+                                    WHEN completed = 1 THEN COALESCE(completed_at, ?)
+                                    ELSE ? END,
                 remote_id = ?, etag = ?, remote_updated_ms = ?, local_updated_ms = ?,
                 dirty = 0, deleted = 0, updated_at = CURRENT_TIMESTAMP
             WHERE task_id = ?
@@ -308,6 +309,8 @@ pub async fn sync_write_task(
         .bind(card.completed as i64)
         .bind(card.starred as i64)
         .bind(&task_json)
+        .bind(&completed_at)
+        .bind(&completed_at)
         .bind(&completed_at)
         .bind(remote_id)
         .bind(etag)
@@ -835,6 +838,67 @@ mod tests {
         }
         pool.close().await;
         std::fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[tokio::test]
+    async fn concurrent_default_list_resolution_and_task_completion_are_stable() {
+        let dir =
+            std::env::temp_dir().join(format!("guvercin-task-sync-{:016x}", rand::random::<u64>()));
+        tokio::fs::create_dir(&dir).await.unwrap();
+        tokio::fs::write(
+            dir.join("security_settings.json"),
+            r#"{"data_encrypted":false}"#,
+        )
+        .await
+        .unwrap();
+        let state = AppState::initialize(Some(dir.clone())).await.unwrap();
+        let pool = db::get_user_db_pool(&state, 1).await.unwrap();
+        let defaults =
+            futures_util::future::join_all((0..8).map(|_| ensure_default_list(&pool))).await;
+        let list = defaults[0].as_ref().copied().unwrap();
+        assert!(defaults.into_iter().all(|result| result.unwrap() == list));
+        let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM task_lists")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(count, 1);
+
+        let mut card = TaskCard {
+            list_id: Some(list),
+            completed: true,
+            ..Default::default()
+        };
+        let id = sync_write_task(&pool, None, &card, "remote", Some("1"), 10)
+            .await
+            .unwrap();
+        let old_completion = "2025-01-01T10:00:00Z";
+        sqlx::query("UPDATE tasks SET completed_at = ? WHERE task_id = ?")
+            .bind(old_completion)
+            .bind(id)
+            .execute(&pool)
+            .await
+            .unwrap();
+        sync_write_task(&pool, Some(id), &card, "remote", Some("2"), 20)
+            .await
+            .unwrap();
+        let completed_at = async || {
+            sqlx::query_scalar::<_, Option<String>>(
+                "SELECT completed_at FROM tasks WHERE task_id = ?",
+            )
+            .bind(id)
+            .fetch_one(&pool)
+            .await
+            .unwrap()
+        };
+        assert_eq!(completed_at().await.as_deref(), Some(old_completion));
+
+        card.completed = false;
+        sync_write_task(&pool, Some(id), &card, "remote", Some("3"), 30)
+            .await
+            .unwrap();
+        assert!(completed_at().await.is_none());
+        drop((state, pool));
+        tokio::fs::remove_dir_all(dir).await.unwrap();
     }
 
     #[tokio::test]

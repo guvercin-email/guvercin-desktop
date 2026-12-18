@@ -5,6 +5,8 @@
 //! is AAD. V1 contains JSON directly. V2 contains compressed JSON (one LZ4 block) and
 //! uses the same PBKDF2-HMAC-SHA256 parameters.
 
+use std::collections::HashSet;
+
 use chacha20poly1305::{
     aead::{AeadInPlace, KeyInit},
     ChaCha20Poly1305, Nonce,
@@ -227,6 +229,7 @@ pub(crate) fn validate_mode_settings(
                     "credential",
                     "apikey",
                     "privatekey",
+                    "authorization",
                 ]
                 .iter()
                 .any(|word| normalized.contains(word))
@@ -481,11 +484,12 @@ fn validate_manifest(manifest: &Manifest, version: u8) -> Result<(), BackupError
     if manifest.version != version {
         return Err(BackupError::Version);
     }
+    let mut emails = HashSet::new();
     if chrono::DateTime::parse_from_rfc3339(&manifest.created_at).is_err()
-        || manifest
-            .accounts
-            .iter()
-            .any(|account| account.cache.is_some() != (version == FULL_VERSION))
+        || manifest.accounts.iter().any(|account| {
+            account.cache.is_some() != (version == FULL_VERSION)
+                || !emails.insert(account.config.email.as_str())
+        })
     {
         return Err(BackupError::Manifest);
     }
@@ -611,12 +615,32 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn an_archive_cannot_have_two_records_for_one_account() {
+        let account = json!({
+            "config": {"email": "alice@example.test", "provider": "imap"},
+            "rules": [], "saved_searches": [], "identities": [], "signatures": []
+        });
+        let manifest: Manifest = serde_json::from_value(json!({
+            "version": VERSION,
+            "created_at": "2026-01-01T00:00:00Z",
+            "accounts": [account, account]
+        }))
+        .unwrap();
+        assert!(matches!(
+            validate_manifest(&manifest, VERSION),
+            Err(BackupError::Manifest)
+        ));
+    }
+
+    #[test]
     fn rejects_credential_fields_in_nested_client_settings() {
         for key in [
             "password",
             "OAuthAccessToken",
             "client_secret",
             "api-key",
+            "Authorization",
+            "Proxy-Authorization",
             "__proto__",
         ] {
             let settings = json!({"preferences": [{ key: "example" }]});

@@ -237,7 +237,7 @@ fn preceded_by_authorization_header(input: &str, idx: usize) -> bool {
     };
     let header_name = before_colon.trim_end_matches([' ', '\t', '"', '\'']);
     header_name.len() >= 13
-        && header_name[header_name.len() - 13..].eq_ignore_ascii_case("authorization")
+        && header_name.as_bytes()[header_name.len() - 13..].eq_ignore_ascii_case(b"authorization")
 }
 
 fn redact_auth_headers(input: &str) -> String {
@@ -603,6 +603,18 @@ mod tests {
         assert!(!sanitized.contains("ya29.a0AfB_byC1234567890_secret"));
         assert!(!sanitized.contains("tok_abc123"));
         assert!(!sanitized.contains("ref_xyz789"));
+    }
+
+    #[test]
+    fn basic_auth_redaction_accepts_unicode_before_the_separator() {
+        assert_eq!(
+            redact_sensitive_text("🕊xxxxxxxxxxxx: Basic word"),
+            "🕊xxxxxxxxxxxx: Basic word"
+        );
+        assert_eq!(
+            redact_sensitive_text("🕊 Authorization: Basic aaaa"),
+            "🕊 Authorization: Basic [REDACTED]"
+        );
     }
 
     #[test]
