@@ -28,10 +28,11 @@ function requireOutboxId(outboxId) {
     return encodeURIComponent(String(outboxId))
 }
 
-async function request(path, { method = 'GET', body } = {}) {
+async function request(path, { method = 'GET', body, signal } = {}) {
     const response = await apiFetch(path, {
         method,
         cache: 'no-store',
+        signal,
         ...(body !== undefined && {
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(body),
@@ -275,10 +276,11 @@ function createGuardError(code, message) {
 /**
  * Lists all active outbox entries for an account.
  */
-export async function listOutboxItems(accountId) {
+export async function listOutboxItems(accountId, { signal } = {}) {
     const encodedAccount = requireAccountId(accountId)
-    const data = await request(`/api/offline/${encodedAccount}/outbox`)
-    return Array.isArray(data) ? data : []
+    const data = await request(`/api/offline/${encodedAccount}/outbox`, { signal })
+    if (!Array.isArray(data)) throw new Error('Invalid outbox response.')
+    return data
 }
 
 /**
@@ -305,17 +307,15 @@ export async function retryOutboxItem(accountId, itemOrId, options = {}) {
         }
     }
 
-    const payload = {}
-    if (outboxId !== null && outboxId !== undefined && String(outboxId).trim() !== '') {
-        payload.outbox_id = outboxId
-    }
+    requireOutboxId(outboxId)
+    const payload = { outbox_id: outboxId }
     if (options.confirmDuplicateSend === true) {
         payload.confirm_duplicate_send = true
     }
 
     return request(`/api/offline/${encodedAccount}/retry-actions`, {
         method: 'POST',
-        body: Object.keys(payload).length > 0 ? payload : undefined,
+        body: payload,
     })
 }
 

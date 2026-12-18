@@ -34,6 +34,7 @@ function normalizeAttachment(attachment = {}) {
         ? attachment.data_base64
         : '',
     disposition,
+    ...(attachment?.strippedFromRecovery === true ? { strippedFromRecovery: true } : {}),
     contentId: typeof attachment?.contentId === 'string' && attachment.contentId.trim()
       ? attachment.contentId.trim()
       : typeof attachment?.content_id === 'string' && attachment.content_id.trim()
@@ -241,6 +242,22 @@ export function getComposeTitle(draft) {
   return subject || 'New Message'
 }
 
+function getComposePayloadAttachments(attachments) {
+  const missing = attachments.find((attachment) => attachment.strippedFromRecovery && !attachment.base64)
+  if (missing) {
+    throw new Error(`Reattach or remove "${missing.name}". Its contents were unavailable in the recovered draft.`)
+  }
+  return attachments
+    .filter((attachment) => attachment.base64 && attachment.name)
+    .map((attachment) => ({
+      filename: attachment.name,
+      content_type: attachment.mimeType,
+      data_base64: attachment.base64,
+      disposition: attachment.disposition,
+      content_id: attachment.contentId || null,
+    }))
+}
+
 function buildComposePayload(draft = {}, fromAddress = '') {
   const normalized = normalizeComposeDraft(draft)
   const to = validateComposeRecipientList(normalized.toRecipients)
@@ -266,15 +283,7 @@ function buildComposePayload(draft = {}, fromAddress = '') {
     ...(normalized.requestDeliveryReceipt ? { request_delivery_receipt: true } : {}),
     ...(normalized.requestReadReceipt ? { request_read_receipt: true } : {}),
     ...(normalized.scheduledSendAt ? { scheduled_send_at: normalized.scheduledSendAt } : {}),
-    attachments: normalized.attachments
-      .filter((attachment) => attachment.base64 && attachment.name)
-      .map((attachment) => ({
-        filename: attachment.name,
-        content_type: attachment.mimeType,
-        data_base64: attachment.base64,
-        disposition: attachment.disposition,
-        content_id: attachment.contentId || null,
-      })),
+    attachments: getComposePayloadAttachments(normalized.attachments),
   }
 }
 
@@ -300,15 +309,7 @@ export function buildDraftSavePayload(draft = {}, fromAddress = '') {
     format: normalized.format,
     body_text: plainBody,
     body_html: bodyHtml,
-    attachments: normalized.attachments
-      .filter((attachment) => attachment.base64 && attachment.name)
-      .map((attachment) => ({
-        filename: attachment.name,
-        content_type: attachment.mimeType,
-        data_base64: attachment.base64,
-        disposition: attachment.disposition,
-        content_id: attachment.contentId || null,
-      })),
+    attachments: getComposePayloadAttachments(normalized.attachments),
     draft_id: normalized.draftId || null,
     // Reply/forward context rides along with the save request; the server's
     // draft format does not carry it, so it is also kept locally per draft id

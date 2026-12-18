@@ -619,7 +619,9 @@ export function sanitizeMailHtml(html, options = {}) {
         const currentSrc = img.getAttribute('src')
         const srcset = img.getAttribute('srcset')
         if ((!currentSrc || String(currentSrc).trim() === '') && srcset) {
-          const first = String(srcset).split(',')[0].trim().split(/\s+/)[0]
+          // In a srcset candidate the URL ends at whitespace. A comma inside
+          // it can be part of a data URL or an ordinary URL path.
+          const first = srcset.trim().split(/\s+/, 1)[0].replace(/,+$/, '')
           if (first && !/^\s*javascript\s*:/i.test(first)) {
             img.setAttribute('src', first)
           }
@@ -675,7 +677,18 @@ export function sanitizeMailHtml(html, options = {}) {
       'html,body{color-scheme:normal !important;background:transparent !important}' +
       `html,body,body *{background-color:transparent !important;background-image:none !important;color:${textColor} !important}` +
       'a,a *{color:inherit !important;text-decoration:underline}'
-    if (!options.forPrint) head.appendChild(baseStyle)
+    if (!options.forPrint) {
+      // Sender inline !important declarations otherwise survive the reader
+      // palette and can leave light text on a light canvas (or vice versa).
+      for (const element of doc.querySelectorAll('[style]')) {
+        for (const property of ['color', 'background', 'background-color', 'background-image', 'color-scheme', '-webkit-text-fill-color']) {
+          if (element.style.getPropertyPriority(property) === 'important' || property === '-webkit-text-fill-color') {
+            element.style.removeProperty(property)
+          }
+        }
+      }
+      head.appendChild(baseStyle)
+    }
     const policy = doc.createElement('meta')
     policy.httpEquiv = 'Content-Security-Policy'
     policy.content = "default-src 'none'; style-src 'unsafe-inline'; img-src data: blob:; base-uri 'none'; form-action 'none'"
@@ -728,29 +741,32 @@ export async function getLinkClickBehavior(url) {
   return v === 'ask' || v === 'open' || v === 'copy' ? v : 'ask'
 }
 
-export async function setLinkClickBehavior(value) {
+export async function setLinkClickBehavior(value, { throwOnError = false } = {}) {
   const v = value === 'open' || value === 'copy' || value === 'ask' ? value : 'ask'
   if (isProbablyTauri()) {
-    await tryInvoke('set_link_click_behavior', { behavior: v })
+    const write = throwOnError ? invoke : tryInvoke
+    await write('set_link_click_behavior', { behavior: v })
     return
   }
   window.localStorage?.setItem(WEB_FALLBACK_KEY, v)
 }
 
-export async function setDomainLinkBehavior(domain, value) {
+export async function setDomainLinkBehavior(domain, value, { throwOnError = false } = {}) {
   const v = value === 'open' || value === 'copy' || value === 'ask' ? value : 'ask'
   if (!domain) return
   if (isProbablyTauri()) {
-    await tryInvoke('set_domain_link_behavior', { domain, behavior: v })
+    const write = throwOnError ? invoke : tryInvoke
+    await write('set_domain_link_behavior', { domain, behavior: v })
     return
   }
   window.localStorage?.setItem(`${WEB_FALLBACK_KEY}_domain_${domain}`, v)
 }
 
-export async function removeDomainLinkBehavior(domain) {
+export async function removeDomainLinkBehavior(domain, { throwOnError = false } = {}) {
   if (!domain) return
   if (isProbablyTauri()) {
-    await tryInvoke('remove_domain_link_behavior', { domain })
+    const write = throwOnError ? invoke : tryInvoke
+    await write('remove_domain_link_behavior', { domain })
     return
   }
   window.localStorage?.removeItem(`${WEB_FALLBACK_KEY}_domain_${domain}`)
@@ -773,22 +789,27 @@ export async function getAllDomainLinkBehaviors() {
   return results
 }
 
-export async function openExternalUrl(url) {
+export async function openExternalUrl(url, { throwOnError = false } = {}) {
   const normalized = stripTrackingParams(normalizeExternalUrl(url))
-  if (!normalized) return
+  if (!normalized) {
+    if (throwOnError) throw new Error('Invalid external URL.')
+    return
+  }
 
   if (isProbablyTauri()) {
-    await tryInvoke('open_external_url', { url: normalized })
+    const open = throwOnError ? invoke : tryInvoke
+    await open('open_external_url', { url: normalized })
     return
   }
 
   window.open(normalized, '_blank', 'noopener,noreferrer')
 }
 
-export async function copyTextToClipboard(text) {
+export async function copyTextToClipboard(text, { throwOnError = false } = {}) {
   const t = String(text ?? '')
   if (isProbablyTauri()) {
-    await tryInvoke('copy_to_clipboard', { text: t })
+    const copy = throwOnError ? invoke : tryInvoke
+    await copy('copy_to_clipboard', { text: t })
     return
   }
 
@@ -803,9 +824,13 @@ export async function copyTextToClipboard(text) {
   el.style.position = 'fixed'
   el.style.left = '-9999px'
   document.body.appendChild(el)
-  el.select()
-  document.execCommand('copy')
-  el.remove()
+  try {
+    el.select()
+    const copied = document.execCommand('copy')
+    if (!copied && throwOnError) throw new Error('Clipboard copy failed.')
+  } finally {
+    el.remove()
+  }
 }
 
 /**

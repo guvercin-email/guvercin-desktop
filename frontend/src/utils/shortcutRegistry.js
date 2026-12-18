@@ -18,7 +18,7 @@ export const FOLDER_SHORTCUTS = Object.freeze({
   'g a': 'Archive',
 })
 
-function isEditingEvent(event) {
+export function isEditingEvent(event) {
   const path = event.composedPath?.() ?? []
   const target = path[0] ?? event.target
   const element = target?.nodeType === 3 ? target.parentElement : target
@@ -27,7 +27,7 @@ function isEditingEvent(event) {
 
   let editable
   for (const node of path.length > 0 ? path : [element]) {
-    if (node?.closest?.('input, textarea, select')) return true
+    if (['INPUT', 'TEXTAREA', 'SELECT'].includes(node?.tagName) || node?.closest?.('input, textarea, select')) return true
 
     if (editable === undefined) {
       const host = node?.closest?.('[contenteditable="" i], [contenteditable="true" i], [contenteditable="plaintext-only" i], [contenteditable="false" i]')

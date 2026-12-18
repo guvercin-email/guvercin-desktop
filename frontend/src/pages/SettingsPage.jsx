@@ -52,6 +52,7 @@ import {
     saveGeneralSettings,
     applyMailSyncInterval,
     getLaunchAtLogin,
+    setLaunchAtLogin as saveLaunchAtLogin,
     getAvailableLanguages,
 } from '../utils/generalSettings.js'
 import {
@@ -1457,7 +1458,7 @@ function LinksSettings({ searchQuery = '' }) {
         setPersistError(null)
         try {
             // Save global default
-            await setLinkClickBehavior(behavior)
+            await setLinkClickBehavior(behavior, { throwOnError: true })
             
             // Domain rules are saved one at a time: the backend only exposes
             // set_domain_link_behavior / removeDomainLinkBehavior per domain,
@@ -1467,13 +1468,13 @@ function LinksSettings({ searchQuery = '' }) {
             // Remove domains that are no longer in the list
             for (const d of oldDomains) {
                 if (!domainBehaviors[d]) {
-                    await removeDomainLinkBehavior(d)
+                    await removeDomainLinkBehavior(d, { throwOnError: true })
                 }
             }
             
             // Set all current domains
             for (const [d, val] of Object.entries(domainBehaviors)) {
-                await setDomainLinkBehavior(d, val)
+                await setDomainLinkBehavior(d, val, { throwOnError: true })
             }
             
             behaviorBaselineRef.current = behavior
@@ -2740,6 +2741,7 @@ function GeneralBehaviorSettings({ searchQuery = '' }) {
     const [settings, setSettings] = useState(() => getGeneralSettings())
     const [launchAtLogin, setLaunchAtLogin] = useState(false)
     const [launchLoading, setLaunchLoading] = useState(true)
+    const [launchSaving, setLaunchSaving] = useState(false)
     const [saving, setSaving] = useState(false)
     const [message, setMessage] = useState(null)
     const baselineRef = useRef(null)
@@ -2750,10 +2752,13 @@ function GeneralBehaviorSettings({ searchQuery = '' }) {
         setSettings(loaded)
         setMessage(null)
 
+        let active = true
         getLaunchAtLogin().then(enabled => {
+            if (!active) return
             setLaunchAtLogin(enabled)
             setLaunchLoading(false)
-        }).catch(() => setLaunchLoading(false))
+        })
+        return () => { active = false }
     }, [])
 
     const settingsRef = useRef(settings)
@@ -2764,11 +2769,14 @@ function GeneralBehaviorSettings({ searchQuery = '' }) {
     const update = (patch) => setSettings((prev) => ({ ...prev, ...patch }))
 
     const handleLaunchToggle = async (enabled) => {
-        setLaunchAtLogin(enabled)
-        const success = await setLaunchAtLogin(enabled)
-        if (!success) {
-            setLaunchAtLogin(!enabled)
-            setMessage({ type: 'error', text: t('Could not change launch at login setting.') })
+        setLaunchSaving(true)
+        setMessage(null)
+        try {
+            const success = await saveLaunchAtLogin(enabled)
+            if (success) setLaunchAtLogin(enabled)
+            else setMessage({ type: 'error', text: t('Could not change launch at login setting.') })
+        } finally {
+            setLaunchSaving(false)
         }
     }
 
@@ -2819,6 +2827,7 @@ function GeneralBehaviorSettings({ searchQuery = '' }) {
                         type="button"
                         role="switch"
                         aria-checked={launchAtLogin}
+                        disabled={launchSaving}
                         className={`sp-toggle ${launchAtLogin ? 'on' : ''}`}
                         onClick={() => void handleLaunchToggle(!launchAtLogin)}
                     >

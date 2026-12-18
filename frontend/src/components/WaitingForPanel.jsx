@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import EmptyState from './common/EmptyState.jsx'
 import {
@@ -23,7 +23,11 @@ const DEFAULT_API = {
 // Sent messages still waiting for a reply, split into overdue and waiting.
 // onNudge(item) lets the host open a follow-up compose for the message;
 // onOpen(item) lets it show the original sent message.
-export default function WaitingForPanel({
+export default function WaitingForPanel(props) {
+    return <AccountWaitingPanel key={props.accountId} {...props} />
+}
+
+function AccountWaitingPanel({
     accountId,
     api = DEFAULT_API,
     onNudge,
@@ -38,35 +42,55 @@ export default function WaitingForPanel({
     const [error, setError] = useState('')
     const [nowMs, setNowMs] = useState(() => Date.now())
 
+    const loadRef = useRef(null)
+    const actionRef = useRef(null)
+
+    useLayoutEffect(() => () => {
+        loadRef.current?.abort()
+        actionRef.current?.abort()
+    }, [])
+
     const load = useCallback(async () => {
         if (!accountId) {
-            setItems([])
             setLoading(false)
             return
         }
+        if (actionRef.current) return
+        loadRef.current?.abort()
+        const controller = new AbortController()
+        loadRef.current = controller
         setLoading(true)
         try {
-            setItems(await api.listWaiting(accountId))
+            const nextItems = await api.listWaiting(accountId, undefined, { signal: controller.signal })
+            if (controller.signal.aborted) return
+            setItems(nextItems)
             setNowMs(Date.now())
             setError('')
         } catch (err) {
+            if (controller.signal.aborted) return
             console.warn('[WaitingForPanel] Failed to load waiting items:', err)
             setError(err?.message || t('Could not load messages waiting for a reply.'))
         } finally {
-            setLoading(false)
+            if (!controller.signal.aborted) setLoading(false)
         }
     }, [accountId, api, t])
 
     useEffect(() => {
         void load()
+        return () => loadRef.current?.abort()
     }, [load, refreshKey])
 
     const runAction = async (item, action, failure) => {
-        if (!accountId || busyId) return
+        if (!accountId || actionRef.current) return
+        const controller = new AbortController()
+        actionRef.current = controller
+        loadRef.current?.abort()
+        setLoading(false)
         setBusyId(item.id)
         setError('')
         try {
             const updated = await action()
+            if (controller.signal.aborted) return
             setItems((prev) =>
                 updated && updated.status !== 'resolved'
                     ? prev.map((entry) => (entry.id === item.id ? updated : entry))
@@ -75,10 +99,14 @@ export default function WaitingForPanel({
             setNowMs(Date.now())
             onChanged?.()
         } catch (err) {
+            if (controller.signal.aborted) return
             console.warn('[WaitingForPanel] Action failed:', err)
             setError(err?.message || failure)
         } finally {
-            setBusyId(null)
+            if (!controller.signal.aborted) {
+                actionRef.current = null
+                setBusyId(null)
+            }
         }
     }
 
@@ -93,7 +121,7 @@ export default function WaitingForPanel({
 
     const renderItem = (item, isOverdue) => {
         const days = daysWaiting(item, nowMs)
-        const isBusy = busyId === item.id
+        const isBusy = busyId !== null
         const subject = item.subject || t('(no subject)')
         return (
             <li key={item.id} className={`waiting-panel__item${isOverdue ? ' is-overdue' : ''}`}>
@@ -186,7 +214,7 @@ export default function WaitingForPanel({
                 <button
                     type="button"
                     className="waiting-panel__btn waiting-panel__btn--quiet"
-                    disabled={loading}
+                    disabled={loading || busyId !== null}
                     onClick={() => void load()}
                 >
                     {t('Refresh')}

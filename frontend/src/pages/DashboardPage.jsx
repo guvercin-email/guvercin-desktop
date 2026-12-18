@@ -321,6 +321,7 @@ const DashboardPage = () => {
 
         let timeoutId = null
         let cleanup = null
+        let disposed = false
 
         const isTauri = () => typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window
 
@@ -328,19 +329,21 @@ const DashboardPage = () => {
             (async () => {
                 try {
                     const { getCurrentWindow } = await import('@tauri-apps/api/window')
+                    if (disposed) return
                     const win = getCurrentWindow()
 
                     if (firstLaunch) {
                         try { await win.maximize() } catch { /* ignore */ }
                     }
 
-                    const saveWindowState = async () => {
+                    if (disposed) return
+                    const saveWindowState = () => {
                         if (timeoutId) clearTimeout(timeoutId)
                         timeoutId = setTimeout(async () => {
                             try {
                                 const size = await win.outerSize()
                                 const pos = await win.outerPosition()
-                                if (size && pos) {
+                                if (!disposed && size && pos) {
                                     saveWindowPreferences(
                                         size.width,
                                         size.height,
@@ -364,6 +367,7 @@ const DashboardPage = () => {
         }
         
         return () => {
+            disposed = true
             if (timeoutId) clearTimeout(timeoutId)
             if (cleanup) cleanup()
         }
@@ -400,7 +404,7 @@ const DashboardPage = () => {
     useEffect(() => {
         if (!accountMenuOpen) return
         const onKey = (e) => {
-            if (e.key === 'Escape') setAccountMenuOpen(false)
+            if (e.key === 'Escape' && !e.defaultPrevented && !document.querySelector('dialog[open]')) setAccountMenuOpen(false)
         }
         window.addEventListener('keydown', onKey)
         return () => window.removeEventListener('keydown', onKey)
@@ -461,16 +465,17 @@ const DashboardPage = () => {
     useEffect(() => {
         const onKeyDown = (event) => {
             const primary = isMac ? event.metaKey : event.ctrlKey
-            if (!primary || event.altKey || event.shiftKey || event.key.toLowerCase() !== 'k') return
+            if (!primary || (isMac ? event.ctrlKey : event.metaKey) || event.isComposing || event.keyCode === 229
+                || event.repeat || event.altKey || event.shiftKey || event.key.toLowerCase() !== 'k') return
             if (event.defaultPrevented || settingsPageOpen || isAdvancedSearchOpen || externalLinkPromptUrl) return
             // A modal dialog would cover the palette.
-            if (document.querySelector('dialog[open]')) return
+            if (document.querySelector('dialog[open]') || matchShortcut(event, globalShortcutComboMap)) return
             event.preventDefault()
             setCommandPaletteOpen((open) => !open)
         }
         window.addEventListener('keydown', onKeyDown)
         return () => window.removeEventListener('keydown', onKeyDown)
-    }, [settingsPageOpen, isAdvancedSearchOpen, externalLinkPromptUrl])
+    }, [settingsPageOpen, isAdvancedSearchOpen, externalLinkPromptUrl, globalShortcutComboMap])
 
     // '?' opens the keyboard shortcut reference (ignored while typing).
     useEffect(() => {
@@ -480,17 +485,18 @@ const DashboardPage = () => {
             if (commandPaletteOpen || settingsPageOpen || isAdvancedSearchOpen || externalLinkPromptUrl) return
             const path = event.composedPath?.() || [event.target]
             if (path.some((node) => node?.isContentEditable || node?.closest?.('input, textarea, select, [contenteditable]:not([contenteditable="false"])'))) return
-            if (document.querySelector('dialog[open]')) return
+            if (document.querySelector('dialog[open]') || matchShortcut(event, globalShortcutComboMap)) return
             event.preventDefault()
             setShortcutHelpOpen((open) => !open)
         }
         window.addEventListener('keydown', onKeyDown)
         return () => window.removeEventListener('keydown', onKeyDown)
-    }, [commandPaletteOpen, settingsPageOpen, isAdvancedSearchOpen, externalLinkPromptUrl])
+    }, [commandPaletteOpen, settingsPageOpen, isAdvancedSearchOpen, externalLinkPromptUrl, globalShortcutComboMap])
 
     useEffect(() => {
         const onKeyDown = (event) => {
-            if (event.defaultPrevented || commandPaletteOpen || settingsPageOpen || isAdvancedSearchOpen || externalLinkPromptUrl || shortcutHelpOpen || outboxOpen || attachmentsOpen || waitingOpen) return
+            if (event.defaultPrevented || commandPaletteOpen || settingsPageOpen || isAdvancedSearchOpen || externalLinkPromptUrl || shortcutHelpOpen || outboxOpen || attachmentsOpen || waitingOpen
+                || document.querySelector('dialog[open]')) return
             const actionId = matchShortcut(event, globalShortcutComboMap)
             if (!actionId) return
             const action = globalShortcutActionsRef.current[actionId]
@@ -728,26 +734,35 @@ const DashboardPage = () => {
     // Outbox badge: pending + scheduled + failed (+ uncertain) sends for the
     // active account. Re-read whenever the offline queue depth changes, and on
     // a slow timer so scheduled sends that went out drop off the badge.
-    const refreshOutboxCounts = useCallback(async (signal) => {
+    const outboxRequestRef = useRef(null)
+    const refreshOutboxCounts = useCallback(async () => {
+        if (accountIdRef.current !== accountId) return
+        outboxRequestRef.current?.abort()
         if (!accountId || !backendReachable) {
             setOutboxCounts(null)
             return
         }
+        const controller = new AbortController()
+        outboxRequestRef.current = controller
+        const { signal } = controller
         try {
-            const items = await listOutboxItems(accountId)
-            if (signal?.aborted || accountIdRef.current !== accountId) return
+            const items = await listOutboxItems(accountId, { signal })
+            if (signal.aborted || accountIdRef.current !== accountId) return
             setOutboxCounts({ accountId, ...summarizeOutboxCounts(items) })
         } catch (error) {
-            if (!signal?.aborted) console.warn('[Outbox] Failed to load outbox counts:', error)
+            if (!signal.aborted) console.warn('[Outbox] Failed to load outbox counts:', error)
+        } finally {
+            if (outboxRequestRef.current === controller) outboxRequestRef.current = null
         }
     }, [accountId, backendReachable])
 
     useEffect(() => {
-        const controller = new AbortController()
-        void refreshOutboxCounts(controller.signal)
-        const timer = window.setInterval(() => void refreshOutboxCounts(controller.signal), 30_000)
+        void refreshOutboxCounts()
+        const timer = window.setInterval(() => {
+            if (!outboxRequestRef.current) void refreshOutboxCounts()
+        }, 30_000)
         return () => {
-            controller.abort()
+            outboxRequestRef.current?.abort()
             window.clearInterval(timer)
         }
     }, [refreshOutboxCounts, queueDepth, retryableFailures])
@@ -849,7 +864,7 @@ const DashboardPage = () => {
 
     const loadMailsFromCache = useCallback(async (folder) => {
         if (listModeRef.current === 'search') return 0
-        if (!accountId) return 0
+        if (!accountId || accountIdRef.current !== accountId) return 0
         const mailbox = (folder || '').toString()
         if (!mailbox || mailboxIdentity(mailbox) !== mailboxIdentity(selectedFolderRef.current)) return 0
         const requestId = ++cacheListRequestIdRef.current
@@ -2100,7 +2115,8 @@ const DashboardPage = () => {
 
     useEffect(() => {
         const handleKeyDown = (e) => {
-            if (e.key !== 'Escape' || e.defaultPrevented || settingsPageOpen || externalLinkPromptUrl) return
+            if (e.key !== 'Escape' || e.defaultPrevented || settingsPageOpen || externalLinkPromptUrl
+                || document.querySelector('dialog[open]')) return
             if (isAdvancedSearchOpen) {
                 e.preventDefault()
                 setIsAdvancedSearchOpen(false)

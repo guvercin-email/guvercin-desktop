@@ -1,4 +1,5 @@
 import { apiFetch } from '../utils/api'
+import { waitUnlessAborted } from '../utils/waitUnlessAborted.js'
 import { setTempAccountForm } from '../utils/setupSession'
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
@@ -86,8 +87,9 @@ function LoginPage() {
     // so they can see where they are being sent before they go.
     const [googleAuthUrl, setGoogleAuthUrl] = useState(null)
     const [googleLinkCopied, setGoogleLinkCopied] = useState(false)
-    // Flipped by "Cancel" to stop the status poll that is already in flight.
-    const googleCancelledRef = useRef(false)
+    const [googleLinkError, setGoogleLinkError] = useState(false)
+    const googleRequestRef = useRef(null)
+    const setupRequestRef = useRef(null)
 
     const [formData, setFormData] = useState(() => {
         const fromState = location?.state?.formData
@@ -101,33 +103,33 @@ function LoginPage() {
         // Draft persistence is intentionally disabled.
     }, [])
 
-    const loadRegisteredAccounts = useCallback(async () => {
-        try {
-            const response = await apiFetch('/api/auth/accounts')
-            const data = await response.json()
-
-            if (data.accounts && data.accounts.length > 0) {
-                setAccounts(data.accounts)
-                setShowAccounts(true)
-            } else {
-                setShowAccounts(false)
-            }
-        } catch (error) {
-            console.error('Error loading accounts:', error)
-            setShowAccounts(false)
+    useEffect(() => {
+        const controller = new AbortController()
+        const { signal } = controller
+        // This request is read-only and only populates the current login screen.
+        apiFetch('/api/auth/accounts', { signal })
+            .then((response) => {
+                if (!response.ok) throw new Error('Failed to load accounts')
+                return response.json()
+            })
+            .then((data) => {
+                if (signal.aborted) return
+                const registered = Array.isArray(data.accounts) ? data.accounts : []
+                setAccounts(registered)
+                setShowAccounts(registered.length > 0)
+            })
+            .catch((error) => {
+                if (!signal.aborted) console.error('Error loading accounts:', error)
+            })
+        return () => {
+            controller.abort()
+            googleRequestRef.current?.abort()
+            setupRequestRef.current?.abort()
         }
     }, [])
 
     useEffect(() => {
-        loadRegisteredAccounts()
-    }, [loadRegisteredAccounts])
-
-    useEffect(() => {
-        if (screenMode !== 'manual' || configMode !== 'auto' || !passwordVisible) {
-            return
-        }
-
-        passwordRef.current?.focus()
+        if (passwordVisible) passwordRef.current?.focus()
     }, [passwordVisible, screenMode, configMode])
 
     const applyCandidate = useCallback((candidate) => {
@@ -191,9 +193,11 @@ function LoginPage() {
     }
 
     const handleGoogleSignIn = async () => {
-        if (googleBusy) return
+        if (googleRequestRef.current || setupRequestRef.current) return
+        const controller = new AbortController()
+        googleRequestRef.current = controller
+        const { signal } = controller
         setResponseMessage(null)
-        googleCancelledRef.current = false
         setGoogleBusy(true)
 
         try {
@@ -201,17 +205,18 @@ function LoginPage() {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: '{}',
+                signal,
             })
             const beginData = await beginResp.json().catch(() => ({}))
 
-            if (!beginResp.ok) {
+            if (signal.aborted) return
+            if (!beginResp.ok || !beginData.flow_id || !beginData.auth_url) {
                 setResponseMessage({
                     type: 'error',
                     text:
                         beginData.message ||
                         t('Google sign-in is not available. Please try again.'),
                 })
-                setGoogleBusy(false)
                 return
             }
 
@@ -221,24 +226,24 @@ function LoginPage() {
             // whether the user opens the link from here or pastes it into a
             // browser themselves, the same loopback finishes the flow.
             setGoogleLinkCopied(false)
-            setGoogleAuthUrl(beginData.auth_url || null)
+            setGoogleLinkError(false)
+            setGoogleAuthUrl(beginData.auth_url)
 
             // Poll the backend until the loopback exchange completes. The
             // backend enforces its own timeout; we cap polling to ~5 minutes.
             const deadline = Date.now() + 5 * 60 * 1000
             while (Date.now() <= deadline) {
-                await new Promise((r) => setTimeout(r, 1500))
-                // Cancelled from the dialog while this poll was in flight.
-                if (googleCancelledRef.current) return
+                if (!await waitUnlessAborted(1500, signal)) return
 
                 const statusResp = await apiFetch(
                     `/api/oauth/google/status/${encodeURIComponent(flowId)}`,
+                    { signal },
                 )
                 const statusData = await statusResp.json().catch(() => ({}))
-                if (googleCancelledRef.current) return
+                if (signal.aborted) return
 
-                if (statusData.status === 'pending') continue
-                if (statusData.status === 'ready') {
+                if (statusResp.ok && statusData.status === 'pending') continue
+                if (statusResp.ok && statusData.status === 'ready') {
                     const gmailForm = {
                         email: statusData.email || '',
                         displayName: statusData.display_name || statusData.email || '',
@@ -259,7 +264,6 @@ function LoginPage() {
                     )
                     clearDraft()
                     setGoogleAuthUrl(null)
-                    setGoogleBusy(false)
                     navigate('/theme')
                     return
                 }
@@ -270,36 +274,49 @@ function LoginPage() {
             }
             throw new Error(t('Google sign-in timed out. Please try again.'))
         } catch (err) {
-            if (googleCancelledRef.current) return
+            if (signal.aborted) return
             setGoogleAuthUrl(null)
             setResponseMessage({
                 type: 'error',
                 text: err?.message || t('Google sign-in failed. Please try again.'),
             })
-            setGoogleBusy(false)
+        } finally {
+            if (googleRequestRef.current === controller && !signal.aborted) {
+                googleRequestRef.current = null
+                setGoogleBusy(false)
+            }
         }
     }
 
-    // Opens the consent page in the real browser. The loopback listener stays
-    // up, so the poll already running finishes the flow when the user returns.
-    const handleGoogleOpenLink = async () => {
-        if (!googleAuthUrl) return
-        await openExternalUrl(googleAuthUrl)
-        setGoogleAuthUrl(null)
-        setResponseMessage({
-            type: 'info',
-            text: t('Complete sign-in in your browser, then return here…'),
-        })
-    }
-
-    const handleGoogleCopyLink = async () => {
-        if (!googleAuthUrl) return
-        await copyTextToClipboard(googleAuthUrl)
-        setGoogleLinkCopied(true)
+    const handleGoogleLink = async (action) => {
+        const request = googleRequestRef.current
+        if (!googleAuthUrl || !request || request.signal.aborted) return
+        setGoogleLinkError(false)
+        try {
+            if (action === 'open') {
+                await openExternalUrl(googleAuthUrl, { throwOnError: true })
+            } else {
+                setGoogleLinkCopied(false)
+                await copyTextToClipboard(googleAuthUrl, { throwOnError: true })
+            }
+            if (googleRequestRef.current !== request || request.signal.aborted) return
+            if (action === 'copy') {
+                setGoogleLinkCopied(true)
+                return
+            }
+            setGoogleAuthUrl(null)
+            setResponseMessage({
+                type: 'info',
+                text: t('Complete sign-in in your browser, then return here…'),
+            })
+        } catch {
+            if (googleRequestRef.current === request && !request.signal.aborted) setGoogleLinkError(true)
+        }
     }
 
     const handleGoogleCancel = () => {
-        googleCancelledRef.current = true
+        googleRequestRef.current?.abort()
+        googleRequestRef.current = null
         setGoogleAuthUrl(null)
         setGoogleLinkCopied(false)
         setGoogleBusy(false)
@@ -396,6 +413,7 @@ function LoginPage() {
 
     const handleSubmit = async (e) => {
         e.preventDefault()
+        if (setupRequestRef.current || googleRequestRef.current) return
 
         if (screenMode === 'landing' || (screenMode === 'auto' && !activeAutoCandidate)) {
             await handleAutoSetup()
@@ -431,16 +449,19 @@ function LoginPage() {
         urlParams.append('SSL_MODE', formData.sslMode)
         urlParams.append('SMTP_SSL_MODE', effectiveSmtpSslMode)
 
+        const controller = new AbortController()
+        setupRequestRef.current = controller
+        const { signal } = controller
         try {
             const response = await apiFetch('/api/auth/setup', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
                 body: urlParams.toString(),
+                signal,
             })
 
-            setLoading(false)
-
             const responseText = await response.text()
+            if (signal.aborted) return
             let json = null
 
             try {
@@ -491,16 +512,19 @@ function LoginPage() {
             setTempAccountForm({ ...formData, smtpSslMode: effectiveSmtpSslMode })
             clearDraft()
 
-            setTimeout(() => {
-                navigate('/theme')
-            }, 500)
+            if (await waitUnlessAborted(500, signal)) navigate('/theme')
         } catch (error) {
+            if (signal.aborted) return
             console.error('Error Details:', error)
-            setLoading(false)
 
             const diagnosis = diagnoseConnectionError(error, formData)
             setConnectionTest({ status: 'error', diagnosis, detail: '' })
             setResponseMessage(null)
+        } finally {
+            if (!signal.aborted) {
+                setupRequestRef.current = null
+                setLoading(false)
+            }
         }
     }
 
@@ -631,7 +655,7 @@ function LoginPage() {
 
                         {(screenMode === 'landing' || (screenMode === 'auto' && !activeAutoCandidate)) && (
                             <div className="login-page__social-actions">
-                                <button type="button" className="shortcut-button shortcut-button--alt" onClick={handleGoogleSignIn} disabled={googleBusy}>
+                                <button type="button" className="shortcut-button shortcut-button--alt" onClick={handleGoogleSignIn} disabled={googleBusy || loading}>
                                     <img src="/img/icon-google.png" alt="Google Icon" className="button-icon" />
                                     {googleBusy ? t('Signing in…') : t('Continue with Google')}
                                 </button>
@@ -787,7 +811,7 @@ function LoginPage() {
                                             )}
                                         </div>
 
-                                        <button type="submit" className="setup-primary-button" id="submitButton" disabled={loading}>
+                                        <button type="submit" className="setup-primary-button" id="submitButton" disabled={loading || googleBusy}>
                                             {manualPasswordPromptVisible ? t('Save Settings and Test') : t('Continue')}
                                         </button>
                                     </div>
@@ -805,7 +829,7 @@ function LoginPage() {
                             {configMode === 'manual' && (
                                 <>
                                     <div className="login-page__social-actions">
-                                        <button type="button" className="shortcut-button shortcut-button--alt" onClick={handleGoogleSignIn} disabled={googleBusy}>
+                                        <button type="button" className="shortcut-button shortcut-button--alt" onClick={handleGoogleSignIn} disabled={googleBusy || loading}>
                                             <img src="/img/icon-google.png" alt="Google Icon" className="button-icon" />
                                             {googleBusy ? t('Signing in…') : t('Continue with Google')}
                                         </button>
@@ -914,7 +938,7 @@ function LoginPage() {
                                         />
                                     </div>
 
-                                    <button type="submit" className="setup-primary-button" id="submitButton" disabled={loading}>
+                                    <button type="submit" className="setup-primary-button" id="submitButton" disabled={loading || googleBusy}>
                                         {t('Save Settings and Test')}
                                     </button>
                                     <button
@@ -993,18 +1017,19 @@ function LoginPage() {
                         </p>
                         {/* The whole URL is shown — a truncated one cannot be checked. */}
                         <p className="google-link-dialog__url">{googleAuthUrl}</p>
+                        {googleLinkError && <p role="alert">{t('Google sign-in failed. Please try again.')}</p>}
                         <div className="google-link-dialog__actions">
                             <button
                                 type="button"
                                 className="google-link-dialog__button google-link-dialog__button--open"
-                                onClick={handleGoogleOpenLink}
+                                onClick={() => void handleGoogleLink('open')}
                             >
                                 {t('Open link')}
                             </button>
                             <button
                                 type="button"
                                 className="google-link-dialog__button"
-                                onClick={handleGoogleCopyLink}
+                                onClick={() => void handleGoogleLink('copy')}
                             >
                                 {googleLinkCopied ? t('Copied') : t('Copy')}
                             </button>

@@ -1,3 +1,5 @@
+import { isEditingEvent } from './shortcutRegistry.js'
+
 /**
  * Keyboard shortcuts registry, storage, and matching engine.
  *
@@ -128,6 +130,9 @@ function normalizeKey(rawKey) {
  * modifier keys are held (no actionable key).
  */
 export function comboFromEvent(event) {
+  const nativeEvent = event.nativeEvent ?? event
+  if (nativeEvent.isComposing || nativeEvent.keyCode === 229 || event.getModifierState?.('AltGraph')
+      || (isMac ? event.ctrlKey : event.metaKey)) return null
   const key = normalizeKey(event.key)
   if (!key) return null
   const parts = []
@@ -258,20 +263,11 @@ export function resetAllShortcuts() {
  * text entry.
  */
 export function matchShortcut(event, comboMap) {
+  if (event.defaultPrevented) return null
   const combo = comboFromEvent(event)
-  if (!combo) return null
-  const id = comboMap[combo]
-  if (!id) return null
-  if (!hasCommandModifier(combo) && isEditableTarget(event.target)) return null
-  return id
-}
-
-function isEditableTarget(target) {
-  if (!target || typeof target !== 'object') return false
-  const tag = target.tagName
-  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return true
-  if (target.isContentEditable) return true
-  return false
+  if (!combo || !Object.hasOwn(comboMap, combo)) return null
+  if (!hasCommandModifier(combo) && isEditingEvent(event)) return null
+  return comboMap[combo]
 }
 
 /**
