@@ -28,6 +28,7 @@ export function sanitizeDraftForLocalRecovery(draft) {
         ...draft,
         bcc: Array.isArray(draft.bcc) ? [] : '',
         bccList: Array.isArray(draft.bccList) ? [] : undefined,
+        bccRecipients: [],
         attachments: sanitizedAttachments,
     }
 }

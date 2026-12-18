@@ -6,7 +6,7 @@
 // for by two spacers, so the scroll height and every row's position match the
 // fully rendered list exactly. Small lists are never windowed.
 
-import { computeScrollTopForIndex, computeVisibleRange } from './virtualWindow.js'
+import { computeVisibleRange } from './virtualWindow.js'
 
 // Above this many mails on a page the list renders only the visible window.
 export const MAIL_LIST_WINDOW_THRESHOLD = 120
@@ -96,18 +96,16 @@ export function scrollTopForMailIndex({
     const line = Math.floor(index / perLine)
     const padding = toPixels(paddingTop)
     const lines = Math.ceil(items / perLine)
-    const rowTop = padding + line * (height + toPixels(gap))
-    if (rowTop >= current && rowTop + height <= current + toPixels(viewportHeight)) return current
-    const next = computeScrollTopForIndex({
-        index: line,
-        // The trailing gap of the last line is the list's bottom padding.
-        itemHeight: height + toPixels(gap),
-        scrollTop: current - padding,
-        viewportHeight,
-        totalCount: lines,
-    }) + padding
-    if (line === 0 && next < current) return 0
-    return Math.abs(next - current) < 1 ? current : next
+    const spacing = toPixels(gap)
+    const viewport = toPixels(viewportHeight)
+    const rowTop = padding + line * (height + spacing)
+    const rowBottom = rowTop + height
+    if (rowTop >= current && rowBottom <= current + viewport) return current
+    if (line === 0 && rowTop < current) return 0
+    const next = rowTop < current || height > viewport ? rowTop : rowBottom - viewport
+    // The scroll container clamps this further when it reaches the end.
+    const maxScroll = Math.max(0, padding + lines * (height + spacing) - viewport)
+    return Math.min(Math.max(0, next), maxScroll)
 }
 
 /**

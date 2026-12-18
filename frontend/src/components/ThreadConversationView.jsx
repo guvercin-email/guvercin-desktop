@@ -70,18 +70,14 @@ export default function ThreadConversationView({
     }, [api, accountId, mailbox, uid, canLoad, requestKey])
 
     const thread = useMemo(() => {
-        if (providedThread) {
-            return Array.isArray(providedThread.messages) && providedThread.messages.some((m) => 'date_ms' in m)
-                ? normalizeThread(providedThread)
-                : providedThread
-        }
+        if (providedThread) return normalizeThread(providedThread)
         return loaded.key === requestKey ? loaded.thread : null
     }, [providedThread, loaded, requestKey])
     const error = !providedThread && loaded.key === requestKey ? loaded.error : ''
     const loading = canLoad && loaded.key !== requestKey
     const messages = useMemo(() => thread?.messages ?? [], [thread])
 
-    const threadKey = useMemo(() => messages.map(threadMessageKey).join('\u0001'), [messages])
+    const threadKey = useMemo(() => JSON.stringify([accountId, thread?.anchor, messages.map(threadMessageKey)]), [accountId, thread, messages])
     const expanded = expandedState.key === threadKey ? expandedState.keys : initialExpandedKeys(messages)
     const setExpanded = useCallback((update) => {
         setExpandedState((previous) => {

@@ -7,10 +7,11 @@ const DAY_MS = 24 * 60 * 60 * 1000
 
 export const WAITING_STATUSES = Object.freeze(['waiting', 'overdue', 'resolved'])
 
-async function request(path, { method = 'GET', body } = {}) {
+async function request(path, { method = 'GET', body, signal } = {}) {
     const response = await apiFetch(path, {
         method,
         cache: 'no-store',
+        signal,
         ...(body && { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
     })
     if (!response.ok) {
@@ -24,9 +25,9 @@ const base = (accountId) => `/api/waiting/${encodeURIComponent(accountId)}`
 const one = (accountId, id) => `${base(accountId)}/${encodeURIComponent(id)}`
 
 // status: optional 'waiting' | 'overdue' | 'resolved'
-export async function listWaiting(accountId, status) {
+export async function listWaiting(accountId, status, { signal } = {}) {
     const query = WAITING_STATUSES.includes(status) ? `?status=${status}` : ''
-    const result = await request(`${base(accountId)}${query}`)
+    const result = await request(`${base(accountId)}${query}`, { signal })
     return Array.isArray(result?.items) ? result.items : []
 }
 

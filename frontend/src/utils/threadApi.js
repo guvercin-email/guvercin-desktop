@@ -31,26 +31,28 @@ const text = (value) => (typeof value === 'string' ? value : value == null ? '' 
 export function normalizeThreadMessage(raw = {}) {
     const from = raw.from && typeof raw.from === 'object' ? raw.from : {}
     const mailbox = text(raw.mailbox)
+    const uidValidity = raw.uid_validity ?? raw.uidValidity
+    const dateMs = raw.date_ms ?? raw.dateMs
     const folders = Array.isArray(raw.folders) && raw.folders.length > 0
         ? raw.folders.map(text).filter(Boolean)
         : [mailbox].filter(Boolean)
     return {
         mailbox,
         uid: text(raw.uid),
-        uidValidity: Number.isFinite(raw.uid_validity) ? raw.uid_validity : null,
-        messageId: text(raw.message_id),
+        uidValidity: Number.isFinite(uidValidity) ? uidValidity : null,
+        messageId: text(raw.message_id ?? raw.messageId),
         subject: text(raw.subject),
         from: { name: text(from.name), address: text(from.address) },
         to: text(raw.to),
         date: text(raw.date),
-        dateMs: Number.isFinite(raw.date_ms) ? raw.date_ms : 0,
+        dateMs: Number.isFinite(dateMs) && Math.abs(dateMs) <= 8.64e15 ? dateMs : 0,
         snippet: text(raw.snippet),
-        isSent: Boolean(raw.is_sent),
-        isUnread: Boolean(raw.is_unread),
-        hasAttachments: Boolean(raw.has_attachments),
-        isAnchor: Boolean(raw.is_anchor),
+        isSent: Boolean(raw.is_sent ?? raw.isSent),
+        isUnread: Boolean(raw.is_unread ?? raw.isUnread),
+        hasAttachments: Boolean(raw.has_attachments ?? raw.hasAttachments),
+        isAnchor: Boolean(raw.is_anchor ?? raw.isAnchor),
         folders,
-        matchedBy: text(raw.matched_by) || 'references',
+        matchedBy: text(raw.matched_by ?? raw.matchedBy) || 'references',
     }
 }
 

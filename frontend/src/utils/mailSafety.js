@@ -116,15 +116,26 @@ export async function downloadAuthorizedFile(fetcher, path, filename, {
   if (!response?.ok) {
     throw new Error(`Download failed (${response?.status ?? 'network error'})`)
   }
-  const blob = await response.blob()
+  let blob
+  try {
+    blob = await response.blob()
+  } catch (error) {
+    if (signal?.aborted || error?.name === 'AbortError') return false
+    throw error
+  }
   if (signal?.aborted) return false
   if (!doc || !urlApi?.createObjectURL) throw new Error('Downloads are not available in this environment')
   const href = urlApi.createObjectURL(blob)
-  const link = doc.createElement('a')
-  link.href = href
-  link.download = filename || 'attachment'
-  link.rel = 'noopener'
-  link.click()
-  schedule(() => urlApi.revokeObjectURL(href))
+  try {
+    const link = doc.createElement('a')
+    link.href = href
+    link.download = filename || 'attachment'
+    link.rel = 'noopener'
+    link.click()
+    schedule(() => urlApi.revokeObjectURL(href))
+  } catch (error) {
+    urlApi.revokeObjectURL(href)
+    throw error
+  }
   return true
 }

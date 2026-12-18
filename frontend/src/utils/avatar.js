@@ -1,10 +1,12 @@
 
 import { useState, useEffect } from 'react'
-import { apiFetch } from './api'
+import { apiFetch } from './api.js'
+import { createLruCache } from './virtualWindow.js'
+import { waitUnlessAborted } from './waitUnlessAborted.js'
 
-const _cache = new Map()
-
-const _inflight = new Map()
+// Keep a bounded cache of blobs. Only mounted avatars own object URLs.
+const avatarCache = createLruCache(128)
+const inflight = new Map()
 
 export function getAvatarInitials(name, email) {
     if (name) {
@@ -49,45 +51,40 @@ export function getAvatarColor(nameOrDomain) {
     return AVATAR_PALETTE[Math.abs(hash) % AVATAR_PALETTE.length]
 }
 
-async function fetchAvatar(email, accountId, delays = [1000, 2000, 4000]) {
+async function fetchAvatar(email, accountId, signal) {
     const url = `/api/avatar/${accountId}?email=${encodeURIComponent(email)}`
-
-    for (let attempt = 0; attempt <= delays.length; attempt++) {
-        let resp
-        try {
-            resp = await apiFetch(url, { cache: 'no-store' })
-        } catch {
-            return null
-        }
-
-        if (resp.status === 204) {
-            
-            return null
-        }
-
-        if (resp.status === 200) {
-            try {
-                const blob = await resp.blob()
-                if (blob.size > 0) {
-                    return URL.createObjectURL(blob)
-                }
-            } catch {
-                
+    const delays = [1000, 2000, 4000]
+    try {
+        for (const delay of [...delays, null]) {
+            if (signal.aborted) return null
+            const response = await apiFetch(url, { cache: 'no-store', signal })
+            if (response.status === 200) {
+                const blob = await response.blob()
+                return blob.size > 0 ? blob : null
             }
-            return null
+            if (response.status !== 202 || delay === null || !await waitUnlessAborted(delay, signal)) break
         }
-
-        if (resp.status === 202) {
-            
-            if (attempt < delays.length) {
-                await new Promise((r) => setTimeout(r, delays[attempt]))
-                continue
-            }
-        }
-
-        return null
+    } catch {
+        // The sender initials remain available when there is no avatar.
     }
     return null
+}
+
+function requestAvatar(cacheKey, email, accountId) {
+    const existing = inflight.get(cacheKey)
+    if (existing) return existing
+
+    const controller = new AbortController()
+    const request = { controller, subscribers: 0, promise: null }
+    request.promise = fetchAvatar(email, accountId, controller.signal).then((blob) => {
+        if (controller.signal.aborted) return null
+        if (blob) avatarCache.set(cacheKey, blob)
+        return blob
+    }).finally(() => {
+        if (inflight.get(cacheKey) === request) inflight.delete(cacheKey)
+    })
+    inflight.set(cacheKey, request)
+    return request
 }
 
 export function useAvatar(email, name, accountId) {
@@ -97,34 +94,41 @@ export function useAvatar(email, name, accountId) {
     const cacheKey = `${accountId}:${(email || '').toLowerCase()}`
 
     const [loaded, setLoaded] = useState(null)
-    const cached = _cache.get(cacheKey)
-    const src = email && accountId
-        ? cached ?? (loaded?.key === cacheKey ? loaded.src : null)
-        : null
+    const src = email && accountId && loaded?.key === cacheKey ? loaded.src : null
 
     useEffect(() => {
+        setLoaded(null)
         if (!email || !accountId) return
 
-        const cachedUrl = _cache.get(cacheKey)
-        if (cachedUrl) {
-            setLoaded({ key: cacheKey, src: cachedUrl })
-            return
-        }
-
-        let promise = _inflight.get(cacheKey)
-        if (!promise) {
-            promise = fetchAvatar(email, accountId).then((url) => {
-                if (url) _cache.set(cacheKey, url)
-                return url
-            }).finally(() => _inflight.delete(cacheKey))
-            _inflight.set(cacheKey, promise)
-        }
-
         let cancelled = false
-        promise.then((url) => {
-            if (!cancelled && url) setLoaded({ key: cacheKey, src: url })
-        })
-        return () => { cancelled = true }
+        let url = null
+        const show = (blob) => {
+            if (cancelled || !blob) return
+            try {
+                url = URL.createObjectURL(blob)
+                setLoaded({ key: cacheKey, src: url })
+            } catch {
+                // Keep the initials when the image cannot be displayed.
+            }
+        }
+
+        const cached = avatarCache.get(cacheKey)
+        const request = cached ? null : requestAvatar(cacheKey, email, accountId)
+        if (request) {
+            request.subscribers += 1
+            void request.promise.then(show)
+        } else {
+            show(cached)
+        }
+
+        return () => {
+            cancelled = true
+            if (url) URL.revokeObjectURL(url)
+            if (request && --request.subscribers === 0 && inflight.get(cacheKey) === request) {
+                inflight.delete(cacheKey)
+                request.controller.abort()
+            }
+        }
     }, [email, accountId, cacheKey])
 
     return { src, initials, color, cacheKey }

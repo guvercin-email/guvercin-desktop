@@ -164,6 +164,7 @@ export function createLruCache(maxSize, { onEvict } = {}) {
 export function createKeysetPager({ fetchPage, pageSize = 100, maxCachedPages = 50, maxConcurrent = 3, onChange } = {}) {
     if (typeof fetchPage !== 'function') throw new TypeError('fetchPage is required')
     const size = Math.max(1, toCount(pageSize))
+    const concurrentLimit = Math.max(1, toCount(maxConcurrent))
     const pages = createLruCache(Math.max(2, toCount(maxCachedPages)))
     const inflight = new Map()
     let cursors = [null] // cursors[p] starts page p; undefined = not known yet
@@ -180,16 +181,19 @@ export function createKeysetPager({ fetchPage, pageSize = 100, maxCachedPages = 
         return lastPage == null ? cursors.length : lastPage + 1
     }
 
-    async function load(page) {
+    function load(page) {
         const gen = generation
         const cursor = cursors[page]
-        const promise = (async () => {
+        const { signal } = controller
+        // Register this page before calling a source that can throw synchronously.
+        const promise = Promise.resolve().then(async () => {
             try {
+                if (signal.aborted) return
                 const result = await fetchPage({
                     cursor,
                     limit: size,
                     includeTotal: totalCount == null,
-                    signal: controller.signal,
+                    signal,
                 })
                 if (gen !== generation) return
                 const rows = Array.isArray(result?.rows) ? result.rows : []
@@ -214,7 +218,7 @@ export function createKeysetPager({ fetchPage, pageSize = 100, maxCachedPages = 
                     if (!error) pump()
                 }
             }
-        })()
+        })
         inflight.set(page, promise)
         return promise
     }
@@ -223,13 +227,13 @@ export function createKeysetPager({ fetchPage, pageSize = 100, maxCachedPages = 
         if (!wanted) return
         const [first, last] = wanted
         const limit = Math.min(last, knownPages() - 1)
-        for (let page = first; page <= limit && inflight.size < maxConcurrent; page += 1) {
+        for (let page = first; page <= limit && inflight.size < concurrentLimit; page += 1) {
             if (pages.has(page) || inflight.has(page) || cursors[page] === undefined) continue
             load(page)
         }
         // Wanted rows beyond the known cursors arrive one page at a time.
         const frontier = cursors.length - 1
-        if (lastPage == null && frontier < first && !inflight.has(frontier) && !pages.has(frontier)) {
+        if (inflight.size < concurrentLimit && lastPage == null && frontier < first && !inflight.has(frontier) && !pages.has(frontier)) {
             load(frontier)
         }
     }

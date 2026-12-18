@@ -9,7 +9,11 @@ function hasDarkPreference(media) {
 
 export function hasDarkEmailStyles(doc) {
     return Array.from(doc.querySelectorAll('style')).some((style) => {
-        if (hasDarkPreference(style.getAttribute('media') || '')) return true
+        const media = style.getAttribute('media') || ''
+        if (hasDarkPreference(media)) return true
+        // A dark rule nested inside a print-only stylesheet never applies
+        // to the reading pane.
+        if (media && media.split(',').every((query) => /^\s*(?:only\s+)?print\b/i.test(query))) return false
         const css = style.textContent.replace(/\/\*[\s\S]*?\*\/|"[^"\\]*(?:\\.[^"\\]*)*"|'[^'\\]*(?:\\.[^'\\]*)*'/g, '')
         return Array.from(css.matchAll(/@media\b\s*([^{}]+)\{/gi), ([, query]) => query)
             .some(hasDarkPreference)
@@ -36,6 +40,7 @@ export function buildDarkEmailStyleSheet(doc, { dark = true } = {}) {
     body, body :not(img, picture, picture *) {
         background-color: transparent !important;
         color: #e8ebef !important;
+        -webkit-text-fill-color: currentColor !important;
     }
     body :is(a[href], [data-external-href]),
     body :is(a[href], [data-external-href]) :not(img, picture, picture *) {
@@ -51,7 +56,7 @@ export function adaptInlineEmailColors(doc) {
     const restore = []
     for (const element of doc.querySelectorAll('[style]:not(img, picture, picture *)')) {
         const { style } = element
-        for (const property of ['background', 'background-color', 'color']) {
+        for (const property of ['background', 'background-color', 'color', '-webkit-text-fill-color']) {
             if (style.getPropertyPriority(property) !== 'important') continue
             const value = style.getPropertyValue(property)
             style.setProperty(property, value)
