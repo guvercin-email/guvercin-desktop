@@ -231,9 +231,36 @@ fn is_allowed_external_url(url: &str) -> bool {
 struct LaunchQueue {
     files: Mutex<Vec<String>>,
     attachments: Mutex<Vec<String>>,
+    message_paths: Mutex<HashMap<String, PathBuf>>,
 }
 
 impl LaunchQueue {
+    fn authorize_messages(&self, files: Vec<String>) -> Vec<String> {
+        let mut approved = self
+            .message_paths
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        files
+            .into_iter()
+            .filter(|path| {
+                let path = path.trim();
+                let Ok(resolved) = message_file_path(Path::new(path)) else {
+                    return false;
+                };
+                approved.insert(path.to_owned(), resolved);
+                true
+            })
+            .collect()
+    }
+
+    fn take_message_path(&self, path: &str) -> Result<PathBuf, String> {
+        self.message_paths
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .remove(path.trim())
+            .ok_or_else(|| "Open the message file from the file manager first.".to_string())
+    }
+
     fn push(&self, files: Vec<String>, attachments: Vec<String>) {
         if !files.is_empty() {
             self.files.lock().unwrap().extend(files);
@@ -349,8 +376,23 @@ where
 /// Handles a launch (or a second launch forwarded by the single-instance
 /// plugin) that carries file arguments. `running` decides whether the paths go
 /// out as events or wait in the queue for the frontend to ask for them.
-fn handle_launch_args(handle: &tauri::AppHandle, args: Vec<String>, running: bool) {
+fn handle_launch_args(
+    handle: &tauri::AppHandle,
+    args: Vec<String>,
+    launch_dir: Option<&Path>,
+    running: bool,
+) {
     let (files, attachments) = parse_launch_args(args);
+    let files = files
+        .into_iter()
+        .map(|path| match launch_dir {
+            Some(dir) if Path::new(&path).is_relative() => {
+                dir.join(&path).to_string_lossy().into_owned()
+            }
+            _ => path,
+        })
+        .collect();
+    let files = handle.state::<LaunchQueue>().authorize_messages(files);
     if files.is_empty() && attachments.is_empty() {
         return;
     }
@@ -459,11 +501,29 @@ async fn open_mail_window(
     Ok(())
 }
 
+fn detached_payload(
+    window_label: &str,
+    requested_label: &str,
+    payloads: &Mutex<HashMap<String, String>>,
+) -> Option<String> {
+    if window_label != requested_label {
+        return None;
+    }
+    payloads
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .get(window_label)
+        .cloned()
+}
+
 /// Called by the new window on startup to fetch its mail data.
 #[tauri::command]
-fn get_mail_window_data(label: String, store: State<'_, MailWindowStore>) -> Option<String> {
-    let map = store.0.lock().unwrap();
-    map.get(&label).cloned()
+fn get_mail_window_data(
+    window: tauri::WebviewWindow,
+    label: String,
+    store: State<'_, MailWindowStore>,
+) -> Option<String> {
+    detached_payload(window.label(), &label, &store.0)
 }
 
 #[tauri::command]
@@ -797,13 +857,12 @@ async fn open_compose_window(
 }
 
 #[tauri::command]
-fn get_compose_window_data(label: String, store: State<'_, ComposeWindowStore>) -> Option<String> {
-    store
-        .0
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .get(&label)
-        .cloned()
+fn get_compose_window_data(
+    window: tauri::WebviewWindow,
+    label: String,
+    store: State<'_, ComposeWindowStore>,
+) -> Option<String> {
+    detached_payload(window.label(), &label, &store.0)
 }
 
 #[tauri::command]
@@ -956,8 +1015,12 @@ fn get_all_domain_link_behaviors(store: State<'_, PreferencesStore>) -> HashMap<
 /// Only message file extensions are allowed so this can't be used to read
 /// arbitrary files off disk.
 #[tauri::command]
-async fn read_eml_file(path: String) -> Result<String, String> {
-    tokio::task::spawn_blocking(move || read_message_file(&path))
+async fn read_eml_file(window: tauri::WebviewWindow, path: String) -> Result<String, String> {
+    if window.label() != MAIN_WINDOW_LABEL {
+        return Err("This action is only available in the main window.".into());
+    }
+    let approved = window.state::<LaunchQueue>().take_message_path(&path)?;
+    tokio::task::spawn_blocking(move || read_message_file(&approved))
         .await
         .map_err(|e| format!("Could not read the message file: {e}"))?
 }
@@ -965,34 +1028,26 @@ async fn read_eml_file(path: String) -> Result<String, String> {
 const MAX_MESSAGE_FILE_BYTES: u64 = 50_000_000;
 const MESSAGE_FILE_TOO_LARGE: &str = "Message files must be 50 MB or smaller.";
 
-fn read_message_file(path: &str) -> Result<String, String> {
+// Validate the resolved path too, so a message extension on a symlink is
+// insufficient to authorize access to its target.
+fn message_file_path(path: &Path) -> Result<PathBuf, String> {
+    validate_user_file_path(path)?;
+    let resolved = path.canonicalize().map_err(|error| error.to_string())?;
+    validate_user_file_path(&resolved)?;
+    if !is_message_file(&path.to_string_lossy()) || !is_message_file(&resolved.to_string_lossy()) {
+        return Err("Only .eml or .msg files can be opened".into());
+    }
+    if !resolved.is_file() {
+        return Err("Only regular message files can be opened.".into());
+    }
+    Ok(resolved)
+}
+
+fn read_message_file(path: &Path) -> Result<String, String> {
     use base64::Engine as _;
 
-    let raw = path.trim();
-    // Normalize a `file://` URL into a filesystem path.
-    let path_str = if let Some(rest) = raw.strip_prefix("file://") {
-        // Drop an optional host component (file://host/path -> /path).
-        let rest = match rest.find('/') {
-            Some(idx) => &rest[idx..],
-            None => rest,
-        };
-        percent_decode(rest)
-    } else {
-        raw.to_string()
-    };
-
-    let path = PathBuf::from(&path_str);
-    let ext = path
-        .extension()
-        .and_then(|e| e.to_str())
-        .map(|e| e.to_ascii_lowercase())
-        .unwrap_or_default();
-    if ext != "eml" && ext != "msg" {
-        return Err("Only .eml or .msg files can be opened".to_string());
-    }
-
-    if !fs::metadata(&path).map_err(|e| e.to_string())?.is_file() {
-        return Err("Only regular message files can be opened.".to_string());
+    if message_file_path(path)? != path {
+        return Err("The selected message path changed.".into());
     }
     let file = fs::File::open(&path).map_err(|e| e.to_string())?;
     let metadata = file.metadata().map_err(|e| e.to_string())?;
@@ -1010,27 +1065,6 @@ fn read_message_file(path: &str) -> Result<String, String> {
         return Err(MESSAGE_FILE_TOO_LARGE.to_string());
     }
     Ok(base64::engine::general_purpose::STANDARD.encode(bytes))
-}
-
-/// Minimal percent-decoder for `file://` URL paths (handles %20 etc.).
-fn percent_decode(input: &str) -> String {
-    let bytes = input.as_bytes();
-    let mut out: Vec<u8> = Vec::with_capacity(bytes.len());
-    let mut i = 0;
-    while i < bytes.len() {
-        if bytes[i] == b'%' && i + 2 < bytes.len() {
-            let hi = (bytes[i + 1] as char).to_digit(16);
-            let lo = (bytes[i + 2] as char).to_digit(16);
-            if let (Some(hi), Some(lo)) = (hi, lo) {
-                out.push((hi * 16 + lo) as u8);
-                i += 3;
-                continue;
-            }
-        }
-        out.push(bytes[i]);
-        i += 1;
-    }
-    String::from_utf8_lossy(&out).into_owned()
 }
 
 /// Event emitted when the embedded backend fails to start or exits unexpectedly.
@@ -1379,9 +1413,17 @@ fn sanitize_theme_name(input: &str) -> String {
 
 fn user_theme_dir(handle: &tauri::AppHandle) -> Result<PathBuf, String> {
     let base = handle.path().app_data_dir().map_err(|e| e.to_string())?;
-    let dir = base.join("themes").join("user");
-    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    Ok(dir)
+    let dir = base.join("themes");
+    for path in [&dir, &dir.join("user")] {
+        fs::create_dir_all(path).map_err(|e| e.to_string())?;
+        if !fs::symlink_metadata(path)
+            .map_err(|e| e.to_string())?
+            .is_dir()
+        {
+            return Err("Invalid theme directory".into());
+        }
+    }
+    Ok(dir.join("user"))
 }
 
 fn validate_theme_json(raw: &str) -> Result<Value, String> {
@@ -1426,7 +1468,9 @@ fn list_user_themes(handle: tauri::AppHandle) -> Result<Vec<String>, String> {
     for entry in fs::read_dir(dir).map_err(|e| e.to_string())? {
         let entry = entry.map_err(|e| e.to_string())?;
         let path = entry.path();
-        if path.extension().and_then(|e| e.to_str()).unwrap_or("") != "json" {
+        if !entry.file_type().map_err(|e| e.to_string())?.is_file()
+            || path.extension().and_then(|e| e.to_str()) != Some("json")
+        {
             continue;
         }
         if let Some(stem) = path.file_stem().and_then(|s| s.to_str()) {
@@ -1447,8 +1491,25 @@ fn read_user_theme(handle: tauri::AppHandle, name: String) -> Result<String, Str
         return Err("Invalid theme name".to_string());
     }
     let dir = user_theme_dir(&handle)?;
-    let path = dir.join(format!("{safe}.json"));
+    read_theme_file(&dir.join(format!("{safe}.json")))
+}
+
+fn read_theme_file(path: &Path) -> Result<String, String> {
+    if !fs::symlink_metadata(path)
+        .map_err(|e| e.to_string())?
+        .is_file()
+    {
+        return Err("Only regular theme files can be read".into());
+    }
     fs::read_to_string(path).map_err(|e| e.to_string())
+}
+
+fn write_theme_file(path: &Path, json: &str) -> Result<(), String> {
+    let parent = path.parent().ok_or("Invalid theme path")?;
+    let mut file = tempfile::NamedTempFile::new_in(parent).map_err(|e| e.to_string())?;
+    file.write_all(json.as_bytes()).map_err(|e| e.to_string())?;
+    file.persist(path).map_err(|e| e.to_string())?;
+    Ok(())
 }
 
 #[tauri::command]
@@ -1465,12 +1526,10 @@ fn write_user_theme(handle: tauri::AppHandle, name: String, json: String) -> Res
 
     let dir = user_theme_dir(&handle)?;
     let path = dir.join(format!("{safe}.json"));
-    fs::write(
-        path,
-        serde_json::to_string_pretty(&value).map_err(|e| e.to_string())?,
+    write_theme_file(
+        &path,
+        &serde_json::to_string_pretty(&value).map_err(|e| e.to_string())?,
     )
-    .map_err(|e| e.to_string())?;
-    Ok(())
 }
 
 /// Every directory this app writes user data into. Resolved through Tauri's
@@ -1510,7 +1569,6 @@ fn list_user_data_paths(handle: tauri::AppHandle) -> Vec<String> {
 }
 
 /// Deletes every user-data directory without touching the installed app.
-#[tauri::command]
 fn delete_user_data(handle: tauri::AppHandle) -> Result<(), String> {
     let mut failures: Vec<String> = vec![];
     for dir in user_data_dirs(&handle) {
@@ -1600,14 +1658,14 @@ pub fn run() {
     // needed on Windows and Linux.
     #[cfg(any(target_os = "windows", target_os = "linux"))]
     {
-        builder = builder.plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
+        builder = builder.plugin(tauri_plugin_single_instance::init(|app, argv, cwd| {
             let handle = app.app_handle().clone();
             // Launching guvercin while it is already running means the user wants it
             // in front — the same thing macOS asks for with its Reopen event.
             show_main_window(&handle);
             // Files from Explorer / the file managers: "Send with guvercin", or a
             // double-clicked .eml.
-            handle_launch_args(&handle, argv, true);
+            handle_launch_args(&handle, argv, Some(Path::new(&cwd)), true);
         }));
     }
 
@@ -1805,7 +1863,12 @@ pub fn run() {
       // arguments (macOS sends them to the deep-link plugin as file:// URLs),
       // and they arrive before the webview exists — so they wait in the queue
       // until the frontend asks for them.
-      handle_launch_args(app.handle(), std::env::args().collect(), false);
+      handle_launch_args(
+        app.handle(),
+        std::env::args().collect(),
+        std::env::current_dir().ok().as_deref(),
+        false,
+      );
       let handle = app.handle().clone();
       app.deep_link().on_open_url(move |event| handle_attachment_urls(&handle, event.urls()));
       if let Ok(Some(urls)) = app.deep_link().get_current() {
@@ -1943,8 +2006,7 @@ pub fn run() {
       take_launch_files,
       uninstall_app,
       installed_app_location,
-      list_user_data_paths,
-      delete_user_data
+      list_user_data_paths
     ])
     .manage(MailWindowStore::default())
     .manage(ComposeWindowStore::default())
@@ -1958,8 +2020,18 @@ pub fn run() {
       // (close-to-tray), the window won't come back on its own — so bring it
       // back explicitly here.
       #[cfg(target_os = "macos")]
-      if let tauri::RunEvent::Reopen { .. } = event {
-        show_main_window(app_handle);
+      match event {
+        tauri::RunEvent::Reopen { .. } => show_main_window(app_handle),
+        tauri::RunEvent::Opened { urls } => {
+          let files = urls
+            .into_iter()
+            .filter_map(|url| url.to_file_path().ok())
+            .filter_map(|path| path.into_os_string().into_string().ok())
+            .filter(|path| is_message_file(path))
+            .collect();
+          app_handle.state::<LaunchQueue>().authorize_messages(files);
+        }
+        _ => {}
       }
       #[cfg(not(target_os = "macos"))]
       {
@@ -1975,6 +2047,17 @@ mod tests {
     use super::*;
 
     #[test]
+    fn detached_payloads_are_only_readable_by_the_owning_window() {
+        let payloads = Mutex::new(HashMap::from([("compose-1".into(), "draft".into())]));
+        assert_eq!(detached_payload("main", "compose-1", &payloads), None);
+        assert_eq!(detached_payload("compose-2", "compose-1", &payloads), None);
+        assert_eq!(
+            detached_payload("compose-1", "compose-1", &payloads).as_deref(),
+            Some("draft")
+        );
+    }
+
+    #[test]
     fn export_save_result_uses_the_frontend_status_values() {
         assert_eq!(
             serde_json::to_value(ExportSaveResult::Saved).unwrap(),
@@ -1986,13 +2069,24 @@ mod tests {
         );
     }
 
-    #[tokio::test]
-    async fn read_eml_file_accepts_small_messages_and_rejects_oversized_files() {
-        let dir = tempfile::tempdir().unwrap();
+    #[test]
+    fn message_reads_require_a_native_path_and_enforce_the_size_limit() {
+        let dir = tempfile::Builder::new()
+            .prefix("guvercin-test-")
+            .tempdir()
+            .unwrap();
         let path = dir.path().join("message.EML");
         fs::write(&path, b"test").unwrap();
         let input = path.to_str().unwrap().to_owned();
-        assert_eq!(read_eml_file(input.clone()).await.unwrap(), "dGVzdA==");
+        let queue = LaunchQueue::default();
+        assert!(queue.take_message_path(&input).is_err());
+        assert_eq!(
+            queue.authorize_messages(vec![input.clone()]),
+            [input.clone()]
+        );
+        let approved = queue.take_message_path(&input).unwrap();
+        assert!(queue.take_message_path(&input).is_err());
+        assert_eq!(read_message_file(&approved).unwrap(), "dGVzdA==");
 
         fs::OpenOptions::new()
             .write(true)
@@ -2001,9 +2095,42 @@ mod tests {
             .set_len(MAX_MESSAGE_FILE_BYTES + 1)
             .unwrap();
         assert_eq!(
-            read_eml_file(input).await.unwrap_err(),
+            read_message_file(&approved).unwrap_err(),
             MESSAGE_FILE_TOO_LARGE
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn message_file_aliases_cannot_authorize_other_file_types() {
+        use std::os::unix::fs::symlink;
+        let dir = tempfile::Builder::new()
+            .prefix("guvercin-test-")
+            .tempdir()
+            .unwrap();
+        let secret = dir.path().join("fixture.txt");
+        let alias = dir.path().join("message.eml");
+        fs::write(&secret, b"fixture").unwrap();
+        symlink(&secret, &alias).unwrap();
+        let queue = LaunchQueue::default();
+        assert!(queue
+            .authorize_messages(vec![alias.to_str().unwrap().into()])
+            .is_empty());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn theme_files_do_not_read_or_overwrite_symlink_targets() {
+        use std::os::unix::fs::symlink;
+        let dir = tempfile::tempdir().unwrap();
+        let original = dir.path().join("original");
+        let theme = dir.path().join("theme.json");
+        fs::write(&original, "original").unwrap();
+        symlink(&original, &theme).unwrap();
+        assert!(read_theme_file(&theme).is_err());
+        write_theme_file(&theme, "theme").unwrap();
+        assert_eq!(read_theme_file(&theme).unwrap(), "theme");
+        assert_eq!(fs::read_to_string(original).unwrap(), "original");
     }
 
     #[test]

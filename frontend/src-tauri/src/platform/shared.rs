@@ -38,6 +38,30 @@ pub fn xml_escape(input: &str) -> String {
 // Linux / BSD: desktop entry and file-manager integration
 // ---------------------------------------------------------------------------
 
+fn desktop_value(value: &str) -> String {
+    value
+        .replace('\\', "\\\\")
+        .replace('\n', "\\n")
+        .replace('\r', "\\r")
+        .replace('\t', "\\t")
+}
+
+fn desktop_exec_path(path: &str) -> String {
+    let mut quoted = String::with_capacity(path.len() + 2);
+    quoted.push('"');
+    for character in path.chars() {
+        match character {
+            '\\' | '"' | '`' | '$' => quoted.push('\\'),
+            '%' => quoted.push('%'),
+            _ => {}
+        }
+        quoted.push(character);
+    }
+    quoted.push('"');
+    // The entry's string escapes are decoded before its command-line quotes.
+    desktop_value(&quoted)
+}
+
 /// The desktop entry that makes guvercin selectable as the mail handler and
 /// carries the `.eml` and `mailto:` associations. `exec` must already be an
 /// absolute path to the executable (or the AppImage).
@@ -50,6 +74,9 @@ pub fn xml_escape(input: &str) -> String {
 /// dock and sending the launcher badge to the entry rather than the window. A
 /// macOS bundle identifies itself, so none of this arises there.
 pub fn linux_desktop_entry(exec: &str, product_name: &str, wm_class: &str) -> String {
+    let exec = desktop_exec_path(exec);
+    let product_name = desktop_value(product_name);
+    let wm_class = desktop_value(wm_class);
     format!(
         "[Desktop Entry]\n\
      Type=Application\n\
@@ -58,7 +85,7 @@ pub fn linux_desktop_entry(exec: &str, product_name: &str, wm_class: &str) -> St
      GenericName=Mail Client\n\
      Comment=Mail, calendar, contacts and tasks — on your desktop\n\
      Keywords=Email;E-mail;Mail;Calendar;Contacts;Tasks;IMAP;SMTP;\n\
-     Exec=\"{exec}\" %U\n\
+     Exec={exec} %U\n\
      Icon={product_name}\n\
      Terminal=false\n\
      StartupNotify=true\n\
@@ -95,6 +122,7 @@ pub fn linux_nautilus_script() -> String {
 /// KDE (Dolphin) service menu. Modern KDE reads
 /// `~/.local/share/kio/servicemenus/*.desktop`.
 pub fn linux_kde_service_menu(exec: &str) -> String {
+    let exec = desktop_exec_path(exec);
     format!(
         "[Desktop Entry]\n\
      Type=Service\n\
@@ -106,7 +134,7 @@ pub fn linux_kde_service_menu(exec: &str) -> String {
      [Desktop Action SendWithGuvercin]\n\
      Name={CONTEXT_MENU_LABEL}\n\
      Icon=mail-message-new\n\
-     Exec=\"{exec}\" --file-attachment %F\n"
+     Exec={exec} --file-attachment %F\n"
     )
 }
 
@@ -753,6 +781,23 @@ mod tests {
         let entry = linux_desktop_entry("/home/u/guvercin_0.1.0.AppImage", "guvercin", "guvercin");
         assert!(entry.contains("Exec=\"/home/u/guvercin_0.1.0.AppImage\" %U"));
         assert!(entry.contains("StartupWMClass=guvercin"));
+    }
+
+    #[test]
+    fn desktop_exec_paths_escape_reserved_characters_and_field_codes() {
+        let binary = "/home/user/Apps/quoted\"$\\`%U.AppImage";
+        let expected = r#""/home/user/Apps/quoted\\"\\$\\\\\\`%%U.AppImage""#;
+        let desktop = linux_desktop_entry(binary, "guvercin", "one\ntwo");
+        let kde = linux_kde_service_menu(binary);
+        assert!(desktop
+            .lines()
+            .any(|line| line == format!("Exec={expected} %U")));
+        assert!(desktop
+            .lines()
+            .any(|line| line == r"StartupWMClass=one\ntwo"));
+        assert!(kde
+            .lines()
+            .any(|line| line == format!("Exec={expected} --file-attachment %F")));
     }
 
     #[test]

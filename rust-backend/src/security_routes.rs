@@ -60,8 +60,8 @@ pub async fn external_avatar_lookup(state: &AppState) -> bool {
 
 async fn save_settings(state: &AppState, settings: &SecuritySettings) -> std::io::Result<()> {
     let path = settings_path(state);
-    let json = serde_json::to_string_pretty(settings).unwrap_or_default();
-    tokio::fs::write(&path, json).await
+    let json = serde_json::to_vec_pretty(settings)?;
+    crate::db::write_private_file(&path, &json).await
 }
 
 /* ─── Handlers ───────────────────────────────────────────────────── */
@@ -109,16 +109,15 @@ pub async fn put_security_settings(
     State(state): State<Arc<AppState>>,
     Json(body): Json<SecuritySettingsUpdate>,
 ) -> impl IntoResponse {
-    // Normalize: data_encrypted is always forced true
-    let mut to_save = load_settings(&state).await;
-    to_save.data_encrypted = true;
-    if let Some(enabled) = body.external_avatar_lookup {
-        to_save.external_avatar_lookup = enabled;
-    }
-
     let result = async {
-        let status = security_status(&state, to_save.clone()).await?;
-        save_settings(&state, &to_save).await?;
+        let mut settings = load_settings(&state).await;
+        if let Some(enabled) = body.external_avatar_lookup {
+            settings.external_avatar_lookup = enabled;
+        }
+        let status = security_status(&state, settings.clone()).await?;
+        if body.external_avatar_lookup.is_some() {
+            save_settings(&state, &settings).await?;
+        }
         Ok::<_, std::io::Error>(status)
     }
     .await;
@@ -169,5 +168,43 @@ impl From<AppError> for (StatusCode, Json<serde_json::Value>) {
                 "message": diagnostics::redact_sensitive_text(&e.to_string()),
             })),
         )
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn avatar_preference_preserves_encryption_setting_and_replaces_a_link() {
+        use std::os::unix::fs::{symlink, PermissionsExt};
+        let dir = std::env::temp_dir().join(format!("guv-settings-{:016x}", rand::random::<u64>()));
+        tokio::fs::create_dir(&dir).await.unwrap();
+        let source = dir.join("original.json");
+        let settings = dir.join("security_settings.json");
+        let initial = r#"{"data_encrypted":false}"#;
+        tokio::fs::write(&source, initial).await.unwrap();
+        symlink(&source, &settings).unwrap();
+        let state = Arc::new(AppState::initialize(Some(dir.clone())).await.unwrap());
+
+        let response = put_security_settings(
+            State(state.clone()),
+            Json(SecuritySettingsUpdate {
+                external_avatar_lookup: Some(true),
+            }),
+        )
+        .await
+        .into_response();
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(tokio::fs::read_to_string(&source).await.unwrap(), initial);
+        assert_eq!(
+            std::fs::metadata(&settings).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
+        assert!(external_avatar_lookup(&state).await);
+        let restarted = AppState::initialize(Some(dir.clone())).await.unwrap();
+        assert!(!restarted.encryption_enabled);
+        drop((state, restarted));
+        tokio::fs::remove_dir_all(dir).await.unwrap();
     }
 }

@@ -308,7 +308,7 @@ async fn import_into(pool: &SqlitePool, armored: &str) -> Result<ImportResult, P
         imported: 0,
         updated: 0,
     };
-    let mut tx = pool.begin().await?;
+    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
     for key in &keys {
         let (row, created) = upsert(&mut tx, key).await?;
         if created {
@@ -386,9 +386,12 @@ async fn encrypt_with(
             .ok_or_else(|| bad_request("A recipient email address is invalid."))?;
         if !emails.contains(&email) {
             emails.push(email);
+            if emails.len() > MAX_RECIPIENTS {
+                return Err(bad_request("Choose between 1 and 100 recipients."));
+            }
         }
     }
-    if emails.is_empty() || emails.len() > MAX_RECIPIENTS {
+    if emails.is_empty() {
         return Err(bad_request("Choose between 1 and 100 recipients."));
     }
 
@@ -466,6 +469,22 @@ pub struct VerifyResult {
     signer: Option<SignerKey>,
 }
 
+fn find_signer(keys: &[StoredKey], verification: &Verification) -> Option<SignerKey> {
+    verification
+        .primary_fingerprint
+        .as_deref()
+        .or(verification.fingerprint.as_deref())
+        .and_then(|fingerprint| {
+            keys.iter()
+                .find(|key| key.fingerprint == fingerprint)
+                .map(|key| SignerKey {
+                    email: key.email.clone(),
+                    display_name: key.display_name.clone(),
+                    fingerprint: key.fingerprint.clone(),
+                })
+        })
+}
+
 async fn verify_with(
     pool: &SqlitePool,
     gpg: Option<&Gpg>,
@@ -489,15 +508,7 @@ async fn verify_with(
         .map(|key| key.armored_public_key.clone())
         .collect();
     let verification = gpg.verify(&armored, message.as_bytes()).await?;
-    let signer = verification.fingerprint.as_deref().and_then(|fingerprint| {
-        keys.iter()
-            .find(|key| key.fingerprint == fingerprint)
-            .map(|key| SignerKey {
-                email: key.email.clone(),
-                display_name: key.display_name.clone(),
-                fingerprint: key.fingerprint.clone(),
-            })
-    });
+    let signer = find_signer(&keys, &verification);
     Ok(VerifyResult {
         status: "ok",
         verification,
@@ -567,6 +578,49 @@ mod tests {
         let status = response.status();
         let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
         (status, serde_json::from_slice(&bytes).unwrap_or_default())
+    }
+
+    #[tokio::test]
+    async fn signing_subkeys_match_the_stored_primary_certificate() {
+        let pool = SqlitePool::connect("sqlite::memory:").await.unwrap();
+        ensure_table(&pool).await.unwrap();
+        import_into(&pool, ADA_PUBLIC).await.unwrap();
+        let keys = fetch_all(&pool).await.unwrap();
+        let subkey = "AAAAAAAAAAAAAAAAAAAAAAAABBBBBBBBBBBBBBBB";
+        let lines = [
+            "GOODSIG BBBBBBBBBBBBBBBB Ada".into(),
+            format!("VALIDSIG {subkey} 2026-01-01 1 0 4 0 22 10 01 {ADA_FINGERPRINT}"),
+        ];
+        let verification = Verification::from_status(&lines);
+        assert_eq!(verification.fingerprint.as_deref(), Some(subkey));
+        assert_eq!(
+            find_signer(&keys, &verification).unwrap().fingerprint,
+            ADA_FINGERPRINT
+        );
+    }
+
+    #[tokio::test]
+    async fn recipient_validation_stops_at_the_unique_recipient_limit() {
+        let pool = SqlitePool::connect("sqlite::memory:").await.unwrap();
+        let mut recipient_emails: Vec<_> = (0..=MAX_RECIPIENTS)
+            .map(|index| format!("recipient{index}@example.test"))
+            .collect();
+        recipient_emails.push("invalid".into());
+        let error = encrypt_with(
+            &pool,
+            None,
+            EncryptRequest {
+                recipient_emails,
+                plaintext: "fixture".into(),
+            },
+        )
+        .await
+        .err()
+        .unwrap();
+        assert!(
+            matches!(error, PgpRouteError::App(AppError::BadRequest(message))
+            if message == "Choose between 1 and 100 recipients.")
+        );
     }
 
     #[tokio::test]

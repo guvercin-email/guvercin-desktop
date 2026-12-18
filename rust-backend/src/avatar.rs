@@ -19,7 +19,21 @@ pub fn email_hash(email: &str) -> String {
 }
 
 fn email_domain(email: &str) -> Option<String> {
-    email.rsplit('@').next().map(|d| d.trim().to_lowercase())
+    let (_, domain) = email.rsplit_once('@')?;
+    let url::Host::Domain(domain) = url::Host::parse(domain.trim()).ok()? else {
+        return None;
+    };
+    // These destinations are built from an email domain, not a URL authority.
+    domain
+        .trim_end_matches('.')
+        .split('.')
+        .all(|label| {
+            !label.is_empty()
+                && label
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b == b'-')
+        })
+        .then_some(domain)
 }
 
 const MAX_AVATAR_BYTES: usize = 5 * 1024 * 1024;
@@ -55,7 +69,7 @@ pub async fn query_cache(pool: &SqlitePool, hash: &str) -> sqlx::Result<Option<C
         r#"
         SELECT file_path, content_type, not_found, last_checked
         FROM avatar_cache
-        WHERE email_hash = ?
+        WHERE email_hash = ? AND source <> 'contact'
           AND datetime(last_checked, '+30 days') > datetime('now')
         "#,
     )
@@ -78,7 +92,7 @@ pub async fn is_negative_cached(pool: &SqlitePool, hash: &str) -> bool {
     let row: Option<bool> = sqlx::query_scalar(
         r#"
         SELECT not_found FROM avatar_cache
-        WHERE email_hash = ?
+        WHERE email_hash = ? AND source <> 'contact'
           AND datetime(last_checked, '+30 days') > datetime('now')
         "#,
     )
@@ -132,7 +146,7 @@ pub async fn cache_avatar(
         let key = crypto.file_key("avatar-cache")?;
         crate::crypto::encrypt_bytes_to_file(&key, data, &path).await?;
     } else {
-        tokio::fs::write(&path, data).await?;
+        crate::db::write_private_file(&path, data).await?;
     }
 
     sqlx::query(
@@ -164,6 +178,9 @@ pub async fn cache_not_found(pool: &SqlitePool, email: &str, hash: &str) {
         INSERT INTO avatar_cache (email_hash, email, file_path, content_type, source, not_found, last_checked)
         VALUES (?, ?, '', '', 'none', 1, CURRENT_TIMESTAMP)
         ON CONFLICT(email_hash) DO UPDATE SET
+            file_path    = '',
+            content_type = '',
+            source       = 'none',
             not_found    = 1,
             last_checked = CURRENT_TIMESTAMP
         "#,
@@ -194,16 +211,27 @@ fn decode_data_url(photo: &str) -> Option<Vec<u8>> {
     if !meta.ends_with(";base64") {
         return None;
     }
-    let data: String = data.split_whitespace().collect();
-    base64::engine::general_purpose::STANDARD.decode(data).ok()
+    let mut encoded = Vec::new();
+    for byte in data.bytes().filter(|byte| !byte.is_ascii_whitespace()) {
+        if encoded.len() == MAX_AVATAR_BYTES.div_ceil(3) * 4 {
+            return None;
+        }
+        encoded.push(byte);
+    }
+    base64::engine::general_purpose::STANDARD
+        .decode(encoded)
+        .ok()
+        .filter(|bytes| bytes.len() <= MAX_AVATAR_BYTES)
 }
 
 /// The address book keeps photos in the card; `avatar_data` is the older column.
-async fn try_contact(user_pool: &SqlitePool, email: &str) -> AvatarResult {
+pub(crate) async fn try_contact(user_pool: &SqlitePool, email: &str) -> AvatarResult {
     let rows: Vec<(Option<String>, Option<Vec<u8>>)> = sqlx::query_as(
-        "SELECT CASE WHEN json_valid(card_json) THEN json_extract(card_json, '$.photo') END, avatar_data
+        "SELECT CASE WHEN json_valid(card_json) THEN json_extract(card_json, '$.photo') END,
+                CASE WHEN length(avatar_data) <= ? THEN avatar_data END
          FROM contacts WHERE LOWER(mail_address) = LOWER(?) AND deleted = 0",
     )
+    .bind(MAX_AVATAR_BYTES as i64)
     .bind(email)
     .fetch_all(user_pool)
     .await
@@ -223,17 +251,28 @@ async fn try_bimi(domain: &str) -> AvatarResult {
     );
     let (body, _, _) = fetch(&doh_url, MAX_DOCUMENT_BYTES).await?;
     let json: serde_json::Value = serde_json::from_slice(&body).ok()?;
-    for answer in json.get("Answer")?.as_array()? {
-        let data = answer.get("data")?.as_str().unwrap_or("");
-        if data.contains("v=BIMI1") {
-            if let Some(logo_url) = extract_bimi_logo(data) {
-                if let Some(image) = fetch_image(&logo_url).await {
-                    return Some(image);
-                }
-            }
+    for logo_url in bimi_logo_urls(&json) {
+        if let Some(image) = fetch_image(&logo_url).await {
+            return Some(image);
         }
     }
     None
+}
+
+fn bimi_logo_urls(answer: &serde_json::Value) -> impl Iterator<Item = String> + '_ {
+    answer
+        .get("Answer")
+        .and_then(serde_json::Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|answer| {
+            let data = answer.get("data")?.as_str()?;
+            if !data.contains("v=BIMI1") {
+                return None;
+            }
+            extract_bimi_logo(data)
+        })
+        .take(5)
 }
 
 fn extract_bimi_logo(txt: &str) -> Option<String> {
@@ -280,7 +319,7 @@ async fn try_google_favicon(domain: &str) -> AvatarResult {
 
 async fn try_og_image(domain: &str) -> AvatarResult {
     let root = format!("https://{domain}");
-    let (body, _, _) = fetch(&root, MAX_DOCUMENT_BYTES).await?;
+    let (body, _, final_url) = fetch(&root, MAX_DOCUMENT_BYTES).await?;
     let html = String::from_utf8_lossy(&body).into_owned();
 
     let candidate_urls: Vec<String> = {
@@ -296,9 +335,8 @@ async fn try_og_image(domain: &str) -> AvatarResult {
             if let Ok(sel) = scraper::Selector::parse(selector_str) {
                 for el in doc.select(&sel) {
                     if let Some(val) = el.value().attr(attr) {
-                        let url = resolve_url(val, &root);
-                        if !url.is_empty() {
-                            urls.push(url);
+                        if let Some(url) = resolve_url(val, &final_url) {
+                            urls.push(url.to_string());
                         }
                     }
                 }
@@ -337,7 +375,7 @@ async fn resolve_external(email: &str, domain: &str) -> Option<(Vec<u8>, String,
     None
 }
 
-pub async fn run_waterfall(email: String, account_id: i64, state: Arc<AppState>) {
+async fn run_waterfall(email: String, state: Arc<AppState>) {
     let hash = email_hash(&email);
     let Some(inner) = state.ready_or_none().await else {
         return;
@@ -354,13 +392,6 @@ pub async fn run_waterfall(email: String, account_id: i64, state: Arc<AppState>)
         cache_dir: &cache_dir,
         crypto: inner.crypto.as_deref(),
     };
-
-    if let Ok(user_pool) = crate::db::get_user_db_pool(&state, account_id).await {
-        if let Some((data, ct)) = try_contact(&user_pool, &email).await {
-            let _ = cache_avatar(store, &email, &hash, &data, &ct, "contact").await;
-            return;
-        }
-    }
 
     // Not negative-cached when off, so that enabling lookups takes effect at once.
     if !crate::security_routes::external_avatar_lookup(&state).await {
@@ -422,9 +453,9 @@ where
     true
 }
 
-pub fn spawn_resolve(email: String, account_id: i64, state: Arc<AppState>) {
+pub fn spawn_resolve(email: String, state: Arc<AppState>) {
     let key = format!("{}|{}", state.databases_dir.display(), email_hash(&email));
-    spawn_single_flight(&IN_FLIGHT, key, run_waterfall(email, account_id, state));
+    spawn_single_flight(&IN_FLIGHT, key, run_waterfall(email, state));
 }
 
 fn urlencoding_simple(s: &str) -> String {
@@ -440,17 +471,9 @@ fn urlencoding_simple(s: &str) -> String {
     out
 }
 
-fn resolve_url(href: &str, base: &str) -> String {
-    if href.starts_with("http://") || href.starts_with("https://") {
-        href.to_string()
-    } else if href.starts_with("//") {
-        format!("https:{href}")
-    } else if href.starts_with('/') {
-        let base_trimmed = base.trim_end_matches('/');
-        format!("{base_trimmed}{href}")
-    } else {
-        format!("{base}/{href}")
-    }
+fn resolve_url(href: &str, base: &reqwest::Url) -> Option<reqwest::Url> {
+    let url = base.join(href.trim()).ok()?;
+    safe_fetch::is_public_image_url(&url).then_some(url)
 }
 
 #[cfg(test)]
@@ -488,6 +511,42 @@ mod tests {
         assert!(!dir.starts_with("/tmp"));
     }
 
+    #[test]
+    fn bimi_skips_invalid_records_and_limits_logo_attempts() {
+        let mut answers = vec![serde_json::json!({"type": 16})];
+        answers.extend((0..8).map(|i| {
+            serde_json::json!({
+                "data": format!("v=BIMI1;l=https://example.test/{i}.svg")
+            })
+        }));
+        let answer = serde_json::json!({"Answer": answers});
+        let urls: Vec<_> = bimi_logo_urls(&answer).collect();
+        assert_eq!(urls.len(), 5);
+        assert_eq!(urls[0], "https://example.test/0.svg");
+    }
+
+    #[test]
+    fn avatar_domains_are_dns_names_and_relative_images_use_the_final_page() {
+        assert_eq!(
+            email_domain("name@EXAMPLE.test").as_deref(),
+            Some("example.test")
+        );
+        for email in [
+            "no-at",
+            "name@example.test:443",
+            "name@example.test/elsewhere",
+            "name@127.0.0.1",
+        ] {
+            assert!(email_domain(email).is_none(), "{email}");
+        }
+        let base = reqwest::Url::parse("https://www.example.test/profile/page").unwrap();
+        assert_eq!(
+            resolve_url("photo.png", &base).unwrap().as_str(),
+            "https://www.example.test/profile/photo.png"
+        );
+        assert!(resolve_url("data:image/png;base64,AA==", &base).is_none());
+    }
+
     #[tokio::test]
     async fn contact_photo_type_comes_from_its_bytes() {
         let pool = sqlx::sqlite::SqlitePoolOptions::new()
@@ -514,6 +573,19 @@ mod tests {
             "image/png"
         );
         assert!(try_contact(&pool, "text@example.test").await.is_none());
+        let mut oversized = vec![0_u8; MAX_AVATAR_BYTES + 1];
+        oversized[..6].copy_from_slice(b"GIF89a");
+        sqlx::query("INSERT INTO contacts VALUES ('large@example.test', NULL, ?, 0)")
+            .bind(&oversized)
+            .execute(&pool)
+            .await
+            .unwrap();
+        assert!(try_contact(&pool, "large@example.test").await.is_none());
+        let photo = format!(
+            "data:image/gif;base64,{}",
+            base64::Engine::encode(&base64::engine::general_purpose::STANDARD, &oversized,)
+        );
+        assert!(decode_data_url(&photo).is_none());
         assert_eq!(
             sniff_image_type(&[0xff, 0xd8, 0xff, 0xe0]),
             Some("image/jpeg")

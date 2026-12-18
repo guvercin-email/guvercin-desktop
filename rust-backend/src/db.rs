@@ -151,24 +151,44 @@ impl AppState {
         &self,
         create_if_missing: bool,
     ) -> Result<Arc<AppStateInner>, AppError> {
+        self.ensure_ready_with_key(create_if_missing, keystore::load_master_key())
+            .await
+    }
+
+    async fn ensure_ready_with_key(
+        &self,
+        create_if_missing: bool,
+        load_key: impl Future<Output = Result<Vec<u8>, KeyStoreError>> + Send + 'static,
+    ) -> Result<Arc<AppStateInner>, AppError> {
+        if let Some(inner) = self.ready_or_none().await {
+            return Ok(inner);
+        }
+        let guard = self.init_lock.clone().lock_owned().await;
         if let Some(inner) = self.ready_or_none().await {
             return Ok(inner);
         }
 
-        // Serialize initialization so multiple concurrent callers don't each trigger the
-        // OS keyring prompt. Acquire init_lock and re-check inner after obtaining it.
-        let _init_guard = self.init_lock.lock().await;
-        if let Some(inner) = self.ready_or_none().await {
-            return Ok(inner);
-        }
+        // Keychain requests and migrations can outlive an HTTP request. Keep
+        // the initialization lock until they finish even if the caller leaves.
+        let state = self.clone();
+        tokio::spawn(async move {
+            let _guard = guard;
+            state.unlock(create_if_missing, load_key).await
+        })
+        .await
+        .map_err(|error| AppError::KeyringUnavailable(format!("Database unlock failed: {error}")))?
+    }
 
+    async fn unlock(
+        &self,
+        create_if_missing: bool,
+        load_key: impl Future<Output = Result<Vec<u8>, KeyStoreError>>,
+    ) -> Result<Arc<AppStateInner>, AppError> {
         if !self.encryption_enabled {
-            // Unencrypted mode: create plain pool on demand
             return self.init_plain().await;
         }
 
-        // Try to load the key (this might prompt the user via OS dialog)
-        let raw = match keystore::load_master_key().await {
+        let raw = match load_key.await {
             Ok(raw) => raw,
             Err(KeyStoreError::NotFound) => {
                 let crypto = create_missing_key(
@@ -578,6 +598,28 @@ pub(crate) async fn remove_if_exists(path: &Path) -> std::io::Result<()> {
     }
 }
 
+pub(crate) async fn write_private_file(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    use tokio::io::AsyncWriteExt;
+
+    let temp = path.with_file_name(format!(".guvercin-{:016x}.tmp", rand::random::<u64>()));
+    let mut options = tokio::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    options.mode(0o600);
+    let mut file = options.open(&temp).await?;
+    let result = async {
+        file.write_all(bytes).await?;
+        file.sync_all().await?;
+        drop(file);
+        tokio::fs::rename(&temp, path).await
+    }
+    .await;
+    if result.is_err() {
+        let _ = remove_if_exists(&temp).await;
+    }
+    result
+}
+
 /// Per-connection tuning, run after `PRAGMA key` so SQLCipher pools see
 /// decrypted pages. Journal mode and `synchronous = NORMAL` come from the
 /// connect options. Static text, so nothing key-bearing reaches the logs.
@@ -636,9 +678,13 @@ async fn is_plaintext_sqlite(path: &Path) -> bool {
 async fn migrate_plaintext_to_sqlcipher(path: &Path, key_hex: &str) -> sqlx::Result<()> {
     let tmp_path = path.with_extension("db.enc");
     let backup_path = path.with_extension("db.bak");
-    let _ = tokio::fs::remove_file(&tmp_path).await;
+    remove_if_exists(&tmp_path).await?;
+    let mut private = tokio::fs::OpenOptions::new();
+    private.write(true).create_new(true);
+    #[cfg(unix)]
+    private.mode(0o600);
     // The source is opened without the create flag, which ATTACH inherits.
-    tokio::fs::File::create(&tmp_path).await?;
+    drop(private.open(&tmp_path).await?);
 
     {
         let opts = migration_options(path);
@@ -665,8 +711,16 @@ async fn migrate_plaintext_to_sqlcipher(path: &Path, key_hex: &str) -> sqlx::Res
     // Keep the original in place if the export cannot be opened.
     open_with_key(&tmp_path, key_hex).await?.close().await?;
 
-    // Copy, then replace in one step: the database path is never absent.
-    tokio::fs::copy(path, &backup_path).await?;
+    // Replace stale directory entries before copying, so a recovery file
+    // cannot redirect this plaintext snapshot through a link.
+    remove_if_exists(&backup_path).await?;
+    let mut backup = private.open(&backup_path).await?;
+    let mut source = tokio::fs::File::open(path).await?;
+    tokio::io::copy(&mut source, &mut backup).await?;
+    backup.sync_all().await?;
+    drop((source, backup));
+
+    // Replace in one step: the database path is never absent.
     tokio::fs::OpenOptions::new()
         .write(true)
         .open(&tmp_path)
@@ -2618,6 +2672,48 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn cancelled_unlock_keeps_the_keychain_and_migration_serialized() {
+        let dir = Scratch::new();
+        let raw = vec![7; 32];
+        let crypto = CryptoManager::from_raw(raw.clone()).unwrap();
+        let path = dir.0.join("general.db");
+        write_marker(connect_sqlite(&path, &crypto, 1).await.unwrap()).await;
+        std::fs::write(
+            dir.0.join("security_settings.json"),
+            r#"{"data_encrypted":false}"#,
+        )
+        .unwrap();
+        let state = AppState::initialize(Some(dir.0.clone())).await.unwrap();
+        let (started, waiting) = tokio::sync::oneshot::channel();
+        let (resume, paused) = tokio::sync::oneshot::channel();
+        let first = state.clone();
+        let request = tokio::spawn(async move {
+            first
+                .ensure_ready_with_key(false, async move {
+                    started.send(()).unwrap();
+                    paused.await.unwrap();
+                    Ok(raw)
+                })
+                .await
+        });
+        waiting.await.unwrap();
+        request.abort();
+        assert!(matches!(request.await, Err(error) if error.is_cancelled()));
+        assert!(state.init_lock.try_lock().is_err());
+        resume.send(()).unwrap();
+        let ready = state
+            .ensure_ready_with_key(false, async {
+                panic!("the first keychain request already unlocked the database")
+            })
+            .await
+            .unwrap();
+        assert!(state
+            .ready_or_none()
+            .await
+            .is_some_and(|inner| Arc::ptr_eq(&ready, &inner)));
+    }
+
+    #[tokio::test]
     async fn settings_file_cannot_decrypt_an_encrypted_database() {
         for name in ["general.db", "7.db"] {
             let dir = Scratch::new();
@@ -2635,6 +2731,32 @@ mod tests {
             assert!(state.ready_or_none().await.is_none());
             assert_eq!(std::fs::read(&path).unwrap(), before);
         }
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn migration_writes_a_private_backup_without_following_stale_links() {
+        use std::os::unix::fs::{symlink, PermissionsExt};
+
+        let dir = Scratch::new();
+        let path = dir.0.join("1.db");
+        write_marker(connect_plain(&path, 1).await.unwrap()).await;
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
+        let backup = path.with_extension("db.bak");
+        let unrelated = dir.0.join("unrelated");
+        std::fs::write(&unrelated, b"keep").unwrap();
+        symlink(&unrelated, &backup).unwrap();
+        let key = synthetic_crypto().sqlcipher_key_hex().unwrap();
+
+        migrate_plaintext_to_sqlcipher(&path, &key).await.unwrap();
+
+        assert_eq!(std::fs::read(&unrelated).unwrap(), b"keep");
+        assert_eq!(
+            std::fs::metadata(&backup).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
+        assert!(is_plaintext_sqlite(&backup).await);
+        assert_marker(&path).await;
     }
 
     #[tokio::test]

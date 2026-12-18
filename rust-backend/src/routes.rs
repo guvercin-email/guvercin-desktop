@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use axum::{
     extract::{Form, Json, State},
-    http::StatusCode,
+    http::{header, StatusCode},
     response::IntoResponse,
 };
 use serde_json::json;
@@ -87,29 +87,8 @@ async fn read_account_cache(state: &AppState) -> std::io::Result<Vec<CachedAccou
 }
 
 async fn write_account_cache(state: &AppState, accounts: &[CachedAccount]) -> std::io::Result<()> {
-    use tokio::io::AsyncWriteExt;
-
     let bytes = serde_json::to_vec(accounts)?;
-    let temp = state.databases_dir.join(format!(
-        ".accounts_cache.{:016x}.tmp",
-        rand::random::<u64>()
-    ));
-    let mut options = tokio::fs::OpenOptions::new();
-    options.write(true).create_new(true);
-    #[cfg(unix)]
-    options.mode(0o600);
-    let mut file = options.open(&temp).await?;
-    let result = async {
-        file.write_all(&bytes).await?;
-        file.sync_all().await?;
-        drop(file);
-        tokio::fs::rename(&temp, account_cache_path(state)).await
-    }
-    .await;
-    if result.is_err() {
-        let _ = crate::db::remove_if_exists(&temp).await;
-    }
-    result
+    crate::db::write_private_file(&account_cache_path(state), &bytes).await
 }
 
 // Startup also replaces caches written by older versions, which held full account details.
@@ -206,12 +185,6 @@ pub async fn setup_account(
         .and_then(|s| s.parse().ok())
         .unwrap_or(143);
 
-    let smtp_port_raw = form
-        .smtp_port
-        .as_deref()
-        .map(|s| s.trim())
-        .unwrap_or_default()
-        .to_string();
     let ssl_mode = form
         .ssl_mode
         .as_deref()
@@ -236,13 +209,17 @@ pub async fn setup_account(
         };
         (StatusCode::OK, Json(body)).into_response()
     } else {
-        // Log a concise warning for failed setup attempts (avoid logging passwords)
+        let message = if password.is_empty() {
+            message
+        } else {
+            message.replace(&password, "[REDACTED]")
+        };
         tracing::warn!(
             "Setup failed for email={} imap_server={} imap_port={} -- {}",
             &email,
             form.imap_server,
             imap_port,
-            message
+            crate::security_routes::diagnostics::redact_sensitive_text(&message)
         );
 
         // Provide a more helpful user-facing message for common IMAP failures
@@ -264,24 +241,32 @@ pub async fn setup_account(
             display_message = format!("{} {}", message, tr("TLS verification failed for the IMAP server. You can try disabling SSL verification for testing (not recommended)."));
         }
 
-        let form_data = SetupFailureFormData {
-            email: email.clone(),
-            display_name: form.display_name.clone().unwrap_or_default(),
-            imap_server: form.imap_server.clone(),
-            imap_port: imap_port.to_string(),
-            smtp_server: form.smtp_server.clone().unwrap_or_default(),
-            smtp_port: smtp_port_raw,
-            password: form.password.clone(),
-        };
-
-        let body = SetupFailureResponse {
-            status: "failure",
-            message: display_message,
-            form_data,
-        };
-
-        (StatusCode::UNAUTHORIZED, Json(body)).into_response()
+        setup_failure(
+            display_message,
+            SetupFailureFormData {
+                email,
+                display_name: form.display_name.unwrap_or_default(),
+                imap_server: form.imap_server,
+                imap_port: imap_port.to_string(),
+                smtp_server: form.smtp_server.unwrap_or_default(),
+                smtp_port: form.smtp_port.unwrap_or_default().trim().to_owned(),
+                password,
+            },
+        )
     }
+}
+
+fn setup_failure(message: String, form_data: SetupFailureFormData) -> axum::response::Response {
+    (
+        StatusCode::UNAUTHORIZED,
+        [(header::CACHE_CONTROL, "no-store")],
+        Json(SetupFailureResponse {
+            status: "failure",
+            message: crate::security_routes::diagnostics::redact_sensitive_text(&message),
+            form_data,
+        }),
+    )
+        .into_response()
 }
 
 pub async fn preview_mailboxes(Json(payload): Json<MailboxPreviewRequest>) -> impl IntoResponse {
@@ -369,6 +354,13 @@ pub async fn probe_server(Json(payload): Json<ServerProbeRequest>) -> impl IntoR
     }
 }
 
+fn validate_mail_port(port: i64) -> Result<u16, AppError> {
+    u16::try_from(port)
+        .ok()
+        .filter(|port| *port != 0)
+        .ok_or_else(|| AppError::BadRequest("Mail ports must be between 1 and 65535.".into()))
+}
+
 pub async fn finalize_account(
     State(state): State<Arc<AppState>>,
     Json(payload): Json<FinalizeAccountBody>,
@@ -393,7 +385,9 @@ pub async fn finalize_account(
     let imap_server = account.imap_server.as_deref().map(|s| s.trim().to_string());
     let imap_port = account.imap_port.unwrap_or(143);
     let smtp_server = account.smtp_server.as_deref().map(|s| s.trim().to_string());
+    validate_mail_port(imap_port)?;
     let smtp_port = account.smtp_port;
+    let smtp_port_for_mode = validate_mail_port(smtp_port.unwrap_or(465))?;
     let password = account.password.clone();
     let ssl_mode = account
         .ssl_mode
@@ -403,7 +397,7 @@ pub async fn finalize_account(
     let smtp_ssl_mode = crate::imap_client::resolve_smtp_ssl_mode(
         account.smtp_ssl_mode.as_deref(),
         Some(&ssl_mode),
-        smtp_port.unwrap_or(465) as u16,
+        smtp_port_for_mode,
     );
 
     let inner = state.ensure_ready(true).await?;
@@ -732,12 +726,16 @@ async fn save_account_settings(
     account_id: i64,
     payload: &UpdateAccountSettingsBody,
 ) -> Result<(), AppError> {
+    for port in [payload.imap_port, payload.smtp_port].into_iter().flatten() {
+        validate_mail_port(port)?;
+    }
+    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
     // Retrieve existing values
     let row = sqlx::query(
         "SELECT imap_host, imap_port, smtp_host, smtp_port, ssl_mode, smtp_ssl_mode, auth_token, provider_type FROM accounts WHERE account_id = ?",
     )
     .bind(account_id)
-    .fetch_optional(pool)
+    .fetch_optional(&mut *tx)
     .await?;
 
     let row = row.ok_or_else(|| AppError::BadRequest(tr("Account not found")))?;
@@ -817,9 +815,10 @@ async fn save_account_settings(
     .bind(&smtp_ssl_mode)
     .bind(password)
     .bind(account_id)
-    .execute(pool)
+    .execute(&mut *tx)
     .await?;
 
+    tx.commit().await?;
     Ok(())
 }
 
@@ -944,6 +943,44 @@ mod account_cache_tests {
 #[cfg(test)]
 mod account_settings_tests {
     use super::*;
+
+    #[tokio::test]
+    async fn setup_failure_keeps_retry_data_out_of_caches_and_redacts_errors() {
+        let response = setup_failure(
+            "Login failed (password=example)".into(),
+            SetupFailureFormData {
+                email: "mail@example.test".into(),
+                display_name: String::new(),
+                imap_server: "mail.example.test".into(),
+                imap_port: "993".into(),
+                smtp_server: String::new(),
+                smtp_port: String::new(),
+                password: "fixture".into(),
+            },
+        );
+        assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+        assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
+        let body = axum::body::to_bytes(response.into_body(), 1024)
+            .await
+            .unwrap();
+        let payload: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(payload["status"], "failure");
+        assert_eq!(payload["message"], "Login failed (password=[REDACTED])");
+        assert_eq!(payload["formData"]["password"], "fixture");
+    }
+
+    #[tokio::test]
+    async fn settings_reject_ports_that_would_wrap_or_disable_the_connection() {
+        let pool = pool_with("imap", "fixture").await;
+        for port in [-1, 0, 65536] {
+            let mut settings = body(None);
+            settings.smtp_port = Some(port);
+            assert!(matches!(
+                save_account_settings(&pool, 1, &settings).await,
+                Err(AppError::BadRequest(_))
+            ));
+        }
+    }
 
     async fn pool_with(provider: &str, token: &str) -> sqlx::SqlitePool {
         let pool = sqlx::sqlite::SqlitePoolOptions::new()

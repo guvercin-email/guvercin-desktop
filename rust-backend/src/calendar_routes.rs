@@ -24,7 +24,7 @@ use axum::{
     response::Response,
     Json,
 };
-use chrono::{DateTime, Datelike, Duration, Months, NaiveDate, NaiveDateTime};
+use chrono::{DateTime, Datelike, Duration, Months, NaiveDate, NaiveDateTime, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sqlx::{Row, SqlitePool};
@@ -276,8 +276,8 @@ fn compute_bounds(card: &EventCard) -> (i64, i64) {
     if card.all_day {
         let end_day = parse_iso_ms(&card.end).unwrap_or(start);
         // Snap to midnight and make the end exclusive (last day fully included).
-        let start_day = (start / DAY_MS) * DAY_MS;
-        let mut end = ((end_day / DAY_MS) * DAY_MS) + DAY_MS;
+        let start_day = start.div_euclid(DAY_MS) * DAY_MS;
+        let mut end = (end_day.div_euclid(DAY_MS) * DAY_MS) + DAY_MS;
         if end <= start_day {
             end = start_day + DAY_MS;
         }
@@ -300,40 +300,33 @@ fn recur_until_ms(card: &EventCard) -> Option<i64> {
         return None;
     }
     // Inclusive UNTIL date → end of that day.
-    parse_iso_ms(u).map(|ms| (ms / DAY_MS) * DAY_MS + DAY_MS - 1)
+    parse_iso_ms(u).map(|ms| ms.div_euclid(DAY_MS) * DAY_MS + DAY_MS - 1)
 }
 
 /// Advance a naive datetime by `k` periods of the given recurrence frequency.
-fn advance(base: NaiveDateTime, freq: &str, step: i64, k: i64) -> NaiveDateTime {
-    let n = step * k;
+fn advance(base: NaiveDateTime, freq: &str, step: i64, k: i64) -> Option<NaiveDateTime> {
+    let n = step.checked_mul(k)?;
     match freq {
-        "daily" => base + Duration::days(n),
-        "weekly" => base + Duration::days(n * 7),
-        "monthly" => {
-            if n >= 0 {
-                base.checked_add_months(Months::new(n as u32))
-                    .unwrap_or(base)
-            } else {
-                base.checked_sub_months(Months::new((-n) as u32))
-                    .unwrap_or(base)
-            }
-        }
-        "yearly" => {
-            if n >= 0 {
-                base.checked_add_months(Months::new((n * 12) as u32))
-                    .unwrap_or(base)
-            } else {
-                base.checked_sub_months(Months::new((-n * 12) as u32))
-                    .unwrap_or(base)
-            }
-        }
-        _ => base,
+        "daily" => base.checked_add_signed(Duration::try_days(n)?),
+        "weekly" => base.checked_add_signed(Duration::try_weeks(n)?),
+        "monthly" => base.checked_add_months(Months::new(u32::try_from(n).ok()?)),
+        "yearly" => base.checked_add_months(Months::new(u32::try_from(n.checked_mul(12)?).ok()?)),
+        _ => Some(base),
     }
 }
 
 /// Expand a master event into concrete occurrences overlapping the window
 /// `[from, to)` (naive-UTC millis). Non-recurring events yield at most one.
 fn expand_occurrences(card: &EventCard, from: i64, to: i64) -> Vec<(i64, i64)> {
+    if from >= to {
+        return Vec::new();
+    }
+    // Keep window arithmetic within chrono's supported timestamp range.
+    let from = from.max(DateTime::<Utc>::MIN_UTC.timestamp_millis());
+    let to = to.min(DateTime::<Utc>::MAX_UTC.timestamp_millis());
+    if from >= to {
+        return Vec::new();
+    }
     let (start_ms, end_ms) = compute_bounds(card);
     let duration = (end_ms - start_ms).max(0);
     let rec = &card.recurrence;
@@ -350,25 +343,39 @@ fn expand_occurrences(card: &EventCard, from: i64, to: i64) -> Vec<(i64, i64)> {
     let base = dt_from_ms(start_ms);
     let step = rec.step();
     let mut out: Vec<(i64, i64)> = Vec::new();
-    let mut produced = 0i64;
     let cap = 2000; // safety bound on iterations
 
-    let weekly_by_days = rec.freq == "weekly" && !rec.by_weekday.is_empty();
+    let mut weekdays = rec.by_weekday.clone();
+    weekdays.retain(|d| (0..=6).contains(d));
+    weekdays.sort_unstable();
+    weekdays.dedup();
+    let weekly_by_days = rec.freq == "weekly" && !weekdays.is_empty();
 
-    // Fast-forward the period index so the first candidate lands near `from`
-    // instead of looping from a possibly-distant master start.
-    let period_ms: i64 = match rec.freq.as_str() {
-        "daily" => DAY_MS * step,
-        "weekly" => DAY_MS * 7 * step,
-        "monthly" => 30 * DAY_MS * step,
-        "yearly" => 365 * DAY_MS * step,
-        _ => DAY_MS,
+    // Start far enough back to include occurrences still in progress. Use
+    // calendar months for month/year rules so the estimate doesn't drift.
+    let earliest = from.saturating_sub(duration).max(start_ms);
+    let elapsed = earliest - start_ms;
+    let month_index = |dt: NaiveDateTime| i64::from(dt.year()) * 12 + i64::from(dt.month0());
+    let periods = match rec.freq.as_str() {
+        "daily" => elapsed / DAY_MS,
+        "weekly" => elapsed / (7 * DAY_MS),
+        "monthly" => month_index(dt_from_ms(earliest)) - month_index(base),
+        "yearly" => (month_index(dt_from_ms(earliest)) - month_index(base)) / 12,
+        _ => 0,
     };
-    let mut k: i64 = if from > start_ms && period_ms > 0 {
-        (((from - start_ms) / period_ms) - 2).max(0)
+    let mut k = (periods / step - 2).max(0);
+    let mut produced = if weekly_by_days && k > 0 {
+        let first_week = weekdays
+            .iter()
+            .filter(|&&day| day >= i64::from(base.weekday().num_days_from_sunday()))
+            .count() as i64;
+        first_week + (k - 1) * weekdays.len() as i64
     } else {
-        0
+        k
     };
+    if rec.count > 0 && produced >= rec.count {
+        return out;
+    }
 
     let mut iterations = 0;
     loop {
@@ -376,7 +383,9 @@ fn expand_occurrences(card: &EventCard, from: i64, to: i64) -> Vec<(i64, i64)> {
         if iterations > cap {
             break;
         }
-        let occ_base = advance(base, &rec.freq, step, k);
+        let Some(occ_base) = advance(base, &rec.freq, step, k) else {
+            break;
+        };
         let occ_base_ms = occ_base.and_utc().timestamp_millis();
 
         // Candidate occurrence start times for this period.
@@ -385,14 +394,10 @@ fn expand_occurrences(card: &EventCard, from: i64, to: i64) -> Vec<(i64, i64)> {
             // Align to the Sunday of that week, then offset by each weekday.
             let wd = occ_base.weekday().num_days_from_sunday() as i64;
             let week_sunday_ms = occ_base_ms - wd * DAY_MS;
-            let mut days: Vec<i64> = rec
-                .by_weekday
+            weekdays
                 .iter()
-                .filter(|d| (0..=6).contains(*d))
                 .map(|d| week_sunday_ms + d * DAY_MS)
-                .collect();
-            days.sort_unstable();
-            days
+                .collect()
         } else {
             vec![occ_base_ms]
         };
@@ -453,22 +458,21 @@ fn row_to_card(row: &sqlx::sqlite::SqliteRow) -> (i64, EventCard) {
 }
 
 async fn ensure_default_calendar(pool: &SqlitePool) -> Result<i64, AppError> {
-    if let Some(id) = sqlx::query_scalar::<_, i64>(
-        "SELECT calendar_id FROM calendars ORDER BY is_default DESC, calendar_id ASC LIMIT 1",
-    )
-    .fetch_optional(pool)
-    .await?
+    let select =
+        "SELECT calendar_id FROM calendars ORDER BY is_default DESC, calendar_id ASC LIMIT 1";
+    if let Some(id) = sqlx::query_scalar::<_, i64>(select)
+        .fetch_optional(pool)
+        .await?
     {
         return Ok(id);
     }
-    let res = sqlx::query(
-        "INSERT INTO calendars (name, color, is_visible, is_default, sort_order) VALUES (?, ?, 1, 1, 0)",
+    sqlx::query(
+        "INSERT INTO calendars (name, color, is_visible, is_default, sort_order)
+         SELECT 'My Calendar', '#246bce', 1, 1, 0 WHERE NOT EXISTS (SELECT 1 FROM calendars)",
     )
-    .bind("My Calendar")
-    .bind("#246bce")
     .execute(pool)
     .await?;
-    Ok(res.last_insert_rowid())
+    Ok(sqlx::query_scalar(select).fetch_one(pool).await?)
 }
 
 async fn calendar_lookup(pool: &SqlitePool) -> std::collections::HashMap<i64, (String, String)> {
@@ -634,7 +638,7 @@ pub async fn list_events(
     // Overlap for one-off events, or a live recurrence that could reach the window.
     sql.push_str(
         "((recurs = 0 AND start_ms < ? AND end_ms > ?) \
-          OR (recurs = 1 AND start_ms < ? AND (recur_until_ms IS NULL OR recur_until_ms >= ?))
+          OR (recurs = 1 AND start_ms < ? AND (recur_until_ms IS NULL OR recur_until_ms + (end_ms - start_ms) > ?))
           OR (recurs = 1 AND EXISTS (SELECT 1 FROM calendar_occurrence_moves AS moved
               WHERE moved.event_id = events.event_id AND moved.start_ms < ? AND moved.end_ms > ?)))",
     );
@@ -1112,10 +1116,11 @@ pub async fn soft_or_hard_delete(
     id_col: &str,
     id: i64,
 ) -> Result<(), AppError> {
+    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
     let remote_id: Option<String> =
         sqlx::query_scalar(&format!("SELECT remote_id FROM {table} WHERE {id_col} = ?"))
             .bind(id)
-            .fetch_optional(pool)
+            .fetch_optional(&mut *tx)
             .await?
             .flatten();
     if remote_id.as_deref().map(|s| !s.is_empty()).unwrap_or(false) {
@@ -1125,14 +1130,15 @@ pub async fn soft_or_hard_delete(
         ))
         .bind(now_ms)
         .bind(id)
-        .execute(pool)
+        .execute(&mut *tx)
         .await?;
     } else {
         sqlx::query(&format!("DELETE FROM {table} WHERE {id_col} = ?"))
             .bind(id)
-            .execute(pool)
+            .execute(&mut *tx)
             .await?;
     }
+    tx.commit().await?;
     Ok(())
 }
 
@@ -1559,11 +1565,11 @@ pub async fn export_events(
     let mut resp = Response::new(ics.into());
     resp.headers_mut().insert(
         CONTENT_TYPE,
-        "text/calendar; charset=utf-8".parse().unwrap(),
+        axum::http::HeaderValue::from_static("text/calendar; charset=utf-8"),
     );
     resp.headers_mut().insert(
         CONTENT_DISPOSITION,
-        "attachment; filename=\"guvercin.ics\"".parse().unwrap(),
+        axum::http::HeaderValue::from_static("attachment; filename=\"guvercin.ics\""),
     );
     Ok(resp)
 }
@@ -2085,11 +2091,19 @@ pub(crate) struct IcsProp {
     pub value: String,
 }
 
+pub(crate) fn property_delimiter(separator: char) -> impl FnMut(char) -> bool {
+    let mut quoted = false;
+    move |character| {
+        if character == '"' {
+            quoted = !quoted;
+        }
+        character == separator && !quoted
+    }
+}
+
 pub(crate) fn parse_prop(line: &str) -> Option<IcsProp> {
-    let colon = line.find(':')?;
-    let (head, value) = line.split_at(colon);
-    let value = &value[1..];
-    let mut segs = head.split(';');
+    let (head, value) = line.split_once(property_delimiter(':'))?;
+    let mut segs = head.split(property_delimiter(';'));
     let name = segs.next()?.trim().to_uppercase();
     let mut params = Vec::new();
     for seg in segs {
@@ -2417,6 +2431,51 @@ mod tests {
     use super::*;
 
     #[tokio::test]
+    async fn concurrent_calendar_discovery_and_recurring_overlap() {
+        let dir =
+            std::env::temp_dir().join(format!("guvercin-calendar-{:016x}", rand::random::<u64>()));
+        tokio::fs::create_dir(&dir).await.unwrap();
+        tokio::fs::write(
+            dir.join("security_settings.json"),
+            r#"{"data_encrypted":false}"#,
+        )
+        .await
+        .unwrap();
+        let state = Arc::new(AppState::initialize(Some(dir.clone())).await.unwrap());
+        let pool = db::get_user_db_pool(&state, 1).await.unwrap();
+        let ids =
+            futures_util::future::join_all((0..8).map(|_| ensure_default_calendar(&pool))).await;
+        let calendar_id = ids[0].as_ref().copied().unwrap();
+        assert!(ids.into_iter().all(|result| result.unwrap() == calendar_id));
+        let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM calendars")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(count, 1);
+
+        let mut card = ev("2025-01-01", "2025-01-04", true);
+        card.calendar_id = Some(calendar_id);
+        card.recurrence.freq = "weekly".into();
+        card.recurrence.until = "2025-01-01".into();
+        upsert_event(&pool, None, &card).await.unwrap();
+        let Json(events) = list_events(
+            State(state.clone()),
+            Path(1),
+            Query(RangeQuery {
+                from: parse_iso_ms("2025-01-03"),
+                to: parse_iso_ms("2025-01-04"),
+                search: None,
+                calendars: None,
+            }),
+        )
+        .await
+        .unwrap();
+        assert_eq!(events.len(), 1);
+        drop((state, pool));
+        tokio::fs::remove_dir_all(dir).await.unwrap();
+    }
+
+    #[tokio::test]
     async fn simultaneous_calendar_deletes_keep_one_calendar_and_its_children() {
         let pool = sqlx::sqlite::SqlitePoolOptions::new()
             .max_connections(2)
@@ -2618,6 +2677,45 @@ mod tests {
     }
 
     #[test]
+    fn recurrence_fast_forward_preserves_count_and_unique_weekdays() {
+        let mut card = ev("2025-01-01T10:00", "2025-01-01T11:00", false);
+        card.recurrence.freq = "weekly".into();
+        card.recurrence.count = 3;
+        card.recurrence.by_weekday = vec![3, 3, 5];
+        let from = parse_iso_ms("2025-01-01").unwrap();
+        let to = parse_iso_ms("2025-01-10").unwrap();
+        let dates: Vec<_> = expand_occurrences(&card, from, to)
+            .into_iter()
+            .map(|(start, _)| iso_date(start))
+            .collect();
+        assert_eq!(dates, ["2025-01-01", "2025-01-03", "2025-01-08"]);
+        let from = parse_iso_ms("2026-01-01").unwrap();
+        assert!(expand_occurrences(&card, from, from + 14 * DAY_MS).is_empty());
+    }
+
+    #[test]
+    fn recurrence_handles_large_intervals_and_overlapping_long_events() {
+        let mut card = ev("2025-01-01T10:00", "2025-01-10T10:00", false);
+        card.recurrence.freq = "daily".into();
+        card.recurrence.interval = i64::MAX;
+        let from = parse_iso_ms("2025-01-05").unwrap();
+        assert_eq!(expand_occurrences(&card, from, from + DAY_MS).len(), 1);
+        card.recurrence.interval = 1;
+        let from = parse_iso_ms("2025-01-20").unwrap();
+        assert_eq!(expand_occurrences(&card, from, from + DAY_MS).len(), 10);
+    }
+
+    #[test]
+    fn all_day_bounds_floor_timestamps_before_the_epoch() {
+        let card = ev("1969-12-31T10:00", "1969-12-31T11:00", true);
+        assert_eq!(compute_bounds(&card), (-DAY_MS, 0));
+        let mut card = card;
+        card.recurrence.freq = "daily".into();
+        card.recurrence.until = "1969-12-31T10:00".into();
+        assert_eq!(recur_until_ms(&card), Some(-1));
+    }
+
+    #[test]
     fn recurrence_far_start_is_fast_forwarded() {
         // Master starts years before the window; expansion must still be cheap
         // and land the right daily occurrences inside a narrow window.
@@ -2630,6 +2728,19 @@ mod tests {
         let from = parse_iso_ms("2026-07-01T00:00").unwrap();
         let to = parse_iso_ms("2026-07-08T00:00").unwrap();
         assert_eq!(expand_occurrences(&c, from, to).len(), 7);
+    }
+
+    #[test]
+    fn ics_quoted_parameter_delimiters_do_not_break_attendees() {
+        let cards = parse_ics(concat!(
+            "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\n",
+            "DTSTART;TZID=\"Europe/Istanbul\":20260101T100000\r\n",
+            "ATTENDEE;CN=\"Doe: Ada; Lead\":mailto:ada@example.test\r\n",
+            "END:VEVENT\r\nEND:VCALENDAR\r\n"
+        ));
+        assert_eq!(cards[0].time_zone, "Europe/Istanbul");
+        assert_eq!(cards[0].attendees[0].name, "Doe: Ada; Lead");
+        assert_eq!(cards[0].attendees[0].email, "ada@example.test");
     }
 
     #[test]

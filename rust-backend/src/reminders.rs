@@ -292,8 +292,13 @@ pub(crate) async fn collect_due(
     now: i64,
     window_minutes: i64,
 ) -> Result<Vec<DueReminder>, AppError> {
+    if chrono::DateTime::from_timestamp_millis(now).is_none() {
+        return Err(AppError::BadRequest(
+            "Reminder time is out of range.".into(),
+        ));
+    }
     let pool = db::get_user_db_pool(state, account_id).await?;
-    let window_end = now + window_minutes * MINUTE_MS;
+    let window_end = now + clamp_window(Some(window_minutes)) * MINUTE_MS;
     let mut due = due_event_reminders(state, account_id, now, window_end).await?;
     due.extend(due_task_reminders(&pool, now, window_end).await?);
 
@@ -816,6 +821,26 @@ mod tests {
         assert_eq!(health.total_pending, 0);
         assert!(health.healthy);
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn due_rejects_unrepresentable_client_timestamps() {
+        let (state, directory) = test_state().await;
+        for now_ms in [i64::MIN, i64::MAX] {
+            assert!(matches!(
+                due_reminders(
+                    State(state.clone()),
+                    Path(ACCOUNT),
+                    Query(DueQuery {
+                        now_ms: Some(now_ms),
+                        window_minutes: None
+                    }),
+                )
+                .await,
+                Err(AppError::BadRequest(_))
+            ));
+        }
+        let _ = std::fs::remove_dir_all(directory);
     }
 
     #[test]
