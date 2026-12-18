@@ -1,6 +1,6 @@
 import AxeBuilder from '@axe-core/playwright'
 import { expect, test } from '@playwright/test'
-import { openCompose, openInbox, openRoadmapMessage, openSettings } from './demo.mjs'
+import { openCompose, openInbox, openRoadmapMessage, openSection, openSettings } from './demo.mjs'
 
 async function expectAccessible(builder) {
   const { violations } = await builder.analyze()
@@ -37,4 +37,44 @@ test('Settings has no serious or critical violations', async ({ page }) => {
 test('Compose has no serious or critical violations', async ({ page }) => {
   await openCompose(page)
   await expectAccessible(new AxeBuilder({ page }))
+})
+
+test('Calendar has no serious or critical violations', async ({ page }) => {
+  await openSection(page, 'Calendar')
+  await expect(page.getByRole('button', { name: 'New event', exact: true })).toBeVisible()
+  await expectAccessible(new AxeBuilder({ page }))
+})
+
+test('Contacts has no serious or critical violations', async ({ page }) => {
+  await openSection(page, 'Contacts')
+  await expect(page.getByRole('button', { name: 'New contact', exact: true }).first()).toBeVisible()
+  await expectAccessible(new AxeBuilder({ page }))
+})
+
+test('Tasks (Todo) has no serious or critical violations', async ({ page }) => {
+  await openSection(page, 'Todo')
+  await expect(page.getByRole('button', { name: 'New task', exact: true })).toBeVisible()
+  await expectAccessible(new AxeBuilder({ page }))
+})
+
+test('Outbox dialog has no serious or critical violations', async ({ page }) => {
+  await page.getByRole('button', { name: /^Outbox( \d+)?$/ }).click()
+  await expect(page.getByRole('dialog', { name: 'Outbox', exact: true })).toBeVisible()
+  await expectAccessible(new AxeBuilder({ page }))
+})
+
+test('Light and Dark modes have no serious or critical violations', async ({ page }) => {
+  const settings = await openSettings(page)
+  await settings.getByRole('button', { name: 'Appearance', exact: true }).click()
+  await settings.getByRole('button', { name: /^Light/ }).click()
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light')
+  await test.step('Light Settings', () => expectAccessible(new AxeBuilder({ page })))
+
+  await settings.getByRole('button', { name: /^Dark/ }).click()
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
+  await test.step('Dark Settings', () => expectAccessible(new AxeBuilder({ page })))
+
+  await settings.getByRole('button', { name: 'Close settings' }).click()
+  await expect(settings).toBeHidden()
+  await test.step('Dark Inbox', () => expectAccessible(new AxeBuilder({ page })))
 })

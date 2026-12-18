@@ -81,17 +81,22 @@ jobs:
           find . -type f \( -name '*.dmg' -o -name '*.exe' -o -name '*.msi' \
             -o -name '*.deb' -o -name '*.rpm' -o -name '*.AppImage' \
             -o -name '*.app.tar.gz' -o -name '*.sig' \) \
-            -exec cp {} "$GITHUB_WORKSPACE/artifacts/" \;
+            -exec cp -f -- {} "$GITHUB_WORKSPACE/artifacts/" +
           ls -la "$GITHUB_WORKSPACE/artifacts/"
       - name: Check macOS installation
         if: runner.os == 'macOS'
         shell: bash
         run: |
+          shopt -s nullglob
           dmg=(artifacts/*.dmg)
+          if (( ${#dmg[@]} == 0 )); then
+            echo "Missing macOS DMG installer" >&2
+            exit 1
+          fi
           mount_dir=$(mktemp -d)
           install_dir=$(mktemp -d)
+          trap 'hdiutil detach "$mount_dir" || hdiutil detach -force "$mount_dir" || true; rm -rf "$mount_dir" "$install_dir"' EXIT
           hdiutil attach "${dmg[0]}" -readonly -nobrowse -mountpoint "$mount_dir"
-          trap 'hdiutil detach "$mount_dir"' EXIT
           ditto "$mount_dir/guvercin.app" "$install_dir/guvercin.app"
           contents="$install_dir/guvercin.app/Contents"
           executable=$(/usr/libexec/PlistBuddy -c 'Print CFBundleExecutable' "$contents/Info.plist")
@@ -113,7 +118,12 @@ jobs:
         if: runner.os == 'Linux'
         shell: bash
         run: |
+          shopt -s nullglob
           deb=(artifacts/*.deb)
+          if (( ${#deb[@]} == 0 )); then
+            echo "Missing Linux .deb installer" >&2
+            exit 1
+          fi
           sudo apt-get install -y "$(realpath "${deb[0]}")"
           test -x /usr/bin/guvercin
       - name: Generate SHA-256 checksums

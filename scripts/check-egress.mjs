@@ -35,8 +35,9 @@ export const ALLOWED_PROVIDERS = {
   // App release check (frontend/src/utils/updater.js)
   'github.com': 'Guvercin GitHub Releases update check',
 
-  // Non-network CalDAV/CardDAV XML namespace URIs (rust-backend/src/dav.rs)
+  // Non-network CalDAV/CardDAV XML namespace & Apple DTD URIs
   'apple.com': 'CalDAV Apple XML namespace URI (non-network)',
+  'www.apple.com': 'Apple PropertyList DTD URI (non-network)',
   'calendarserver.org': 'CalDAV CalendarServer XML namespace URI (non-network)',
 }
 
@@ -45,7 +46,7 @@ const PLACEHOLDER_HOST_PATTERNS = [
   /\.invalid$/i,
 ]
 
-const URL_REGEX = /https?:\/\/[A-Za-z0-9._:%-]+(?:\/[^\s"'`<>)\]]*)?/g
+const URL_REGEX = /https?:\/\/(?:[A-Za-z0-9._:%-]+@)?(?:\[[0-9A-Fa-f:]+\]|[A-Za-z0-9._:%-]+)(?:[/?#][^\s"'`<>)\]]*)?/g
 
 const SKIP_DIRS = new Set(['node_modules', 'locales', 'demo', 'dist', 'target'])
 const SOURCE_EXTS = new Set(['.rs', '.js', '.jsx', '.ts', '.tsx', '.mjs', '.cjs'])
@@ -56,9 +57,173 @@ export function isAllowedHost(host) {
   return PLACEHOLDER_HOST_PATTERNS.some((re) => re.test(normalized))
 }
 
-function stripRustTestModule(content) {
-  const idx = content.search(/^\s*#\[cfg\(test\)\]/m)
-  return idx === -1 ? content : content.slice(0, idx)
+function extractHost(url) {
+  const withoutScheme = url.replace(/^https?:\/\//i, '')
+  const authority = withoutScheme.split(/[/?#]/)[0]
+  const atIndex = authority.lastIndexOf('@')
+  const hostPort = atIndex === -1 ? authority : authority.slice(atIndex + 1)
+  if (hostPort.startsWith('[')) {
+    const closeBracket = hostPort.indexOf(']')
+    return (closeBracket === -1 ? hostPort : hostPort.slice(1, closeBracket)).toLowerCase()
+  }
+  return hostPort.split(':')[0].toLowerCase().replace(/\.$/, '')
+}
+
+function blankPreservingNewlines(text) {
+  return text.replace(/[^\n]/g, ' ')
+}
+
+/**
+ * Strips every `#[cfg(test)]` annotated Rust item (module, function, impl, use, etc.)
+ * while preserving line numbers and keeping any subsequent production code intact.
+ */
+export function stripRustTestItems(content) {
+  const len = content.length
+
+  function skipLineComment(i) {
+    while (i < len && content[i] !== '\n') i += 1
+    return i
+  }
+
+  function skipBlockComment(i) {
+    let depth = 1
+    i += 2
+    while (i < len && depth > 0) {
+      if (content[i] === '/' && content[i + 1] === '*') {
+        depth += 1
+        i += 2
+      } else if (content[i] === '*' && content[i + 1] === '/') {
+        depth -= 1
+        i += 2
+      } else {
+        i += 1
+      }
+    }
+    return i
+  }
+
+  function skipRawString(i) {
+    // Starts at 'r' or 'b' followed by 'r'
+    let j = i
+    if (content[j] === 'b') j += 1
+    if (content[j] !== 'r') return -1
+    j += 1
+    let hashes = 0
+    while (j < len && content[j] === '#') {
+      hashes += 1
+      j += 1
+    }
+    if (content[j] !== '"') return -1
+    j += 1
+    while (j < len) {
+      if (content[j] === '"') {
+        let matched = 0
+        while (matched < hashes && content[j + 1 + matched] === '#') matched += 1
+        if (matched === hashes) return j + 1 + hashes
+      }
+      j += 1
+    }
+    return len
+  }
+
+  function skipString(i) {
+    i += 1
+    while (i < len) {
+      if (content[i] === '\\') {
+        i += 2
+      } else if (content[i] === '"') {
+        return i + 1
+      } else {
+        i += 1
+      }
+    }
+    return len
+  }
+
+  function skipCharLiteral(i) {
+    // Distinguish 'a' / '\n' / '\x7f' / '\u{...}' from lifetimes like 'a
+    if (content[i + 1] === '\\') {
+      let j = i + 2
+      while (j < len && content[j] !== "'" && content[j] !== '\n') j += 1
+      return content[j] === "'" ? j + 1 : i + 1
+    }
+    if (i + 2 < len && content[i + 2] === "'") return i + 3
+    return i + 1
+  }
+
+  function advanceToken(i) {
+    const c = content[i]
+    if (c === '/' && content[i + 1] === '/') return skipLineComment(i)
+    if (c === '/' && content[i + 1] === '*') return skipBlockComment(i)
+    if (c === '"') return skipString(i)
+    if (c === 'r' || (c === 'b' && content[i + 1] === 'r')) {
+      const end = skipRawString(i)
+      if (end !== -1) return end
+    }
+    if (c === "'") return skipCharLiteral(i)
+    return i + 1
+  }
+
+  const regex = /#\[\s*cfg\s*\(\s*test\s*\)\s*\]/g
+  let result = ''
+  let lastIndex = 0
+  let match
+  while ((match = regex.exec(content)) !== null) {
+    const start = match.index
+    if (start < lastIndex) continue
+
+    // Scan forward from end of #[cfg(test)] to find the end of the annotated item.
+    let i = start + match[0].length
+    let braceDepth = 0
+    let parenDepth = 0
+    let bracketDepth = 0
+    let seenBrace = false
+
+    while (i < len) {
+      const c = content[i]
+      if (c === '/' && (content[i + 1] === '/' || content[i + 1] === '*')) {
+        i = advanceToken(i)
+        continue
+      }
+      if (c === '"' || c === "'" || c === 'r' || (c === 'b' && content[i + 1] === 'r')) {
+        const next = advanceToken(i)
+        if (next > i + 1) {
+          i = next
+          continue
+        }
+      }
+      if (c === '(') {
+        parenDepth += 1
+      } else if (c === ')') {
+        parenDepth = Math.max(0, parenDepth - 1)
+      } else if (c === '[') {
+        bracketDepth += 1
+      } else if (c === ']') {
+        bracketDepth = Math.max(0, bracketDepth - 1)
+      } else if (c === '{') {
+        braceDepth += 1
+        seenBrace = true
+      } else if (c === '}') {
+        braceDepth = Math.max(0, braceDepth - 1)
+        if (seenBrace && braceDepth === 0) {
+          i += 1
+          break
+        }
+      } else if (c === ';' && braceDepth === 0 && parenDepth === 0 && bracketDepth === 0) {
+        i += 1
+        break
+      }
+      i += 1
+    }
+
+    result += content.slice(lastIndex, start)
+    result += blankPreservingNewlines(content.slice(start, i))
+    lastIndex = i
+    regex.lastIndex = i
+  }
+
+  result += content.slice(lastIndex)
+  return result
 }
 
 async function walkSourceFiles(dir, out = []) {
@@ -80,6 +245,7 @@ async function walkSourceFiles(dir, out = []) {
 export async function scanEgress(repoRoot) {
   const scanRoots = [
     path.join(repoRoot, 'rust-backend', 'src'),
+    path.join(repoRoot, 'frontend', 'src-tauri', 'src'),
     path.join(repoRoot, 'frontend', 'src'),
   ]
 
@@ -90,12 +256,12 @@ export async function scanEgress(repoRoot) {
     const files = await walkSourceFiles(root)
     for (const file of files) {
       const raw = await readFile(file, 'utf8')
-      const content = file.endsWith('.rs') ? stripRustTestModule(raw) : raw
+      const content = file.endsWith('.rs') ? stripRustTestItems(raw) : raw
       const lines = content.split('\n')
       for (let i = 0; i < lines.length; i += 1) {
         for (const match of lines[i].matchAll(URL_REGEX)) {
           const url = match[0]
-          const host = url.replace(/^https?:\/\//, '').split(/[/?#:]/)[0].toLowerCase()
+          const host = extractHost(url)
           if (isAllowedHost(host)) {
             seenProviders.add(host)
           } else {
