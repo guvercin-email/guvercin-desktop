@@ -69,6 +69,13 @@ const TASK_SORTERS = {
   created: (a, b) => (Date.parse(b.createdAt) || 0) - (Date.parse(a.createdAt) || 0) || b.id - a.id,
 }
 
+function readStorage(key) {
+  try { return globalThis.localStorage?.getItem(key) ?? null } catch { return null }
+}
+function writeStorage(key, value) {
+  try { globalThis.localStorage?.setItem(key, value) } catch { /* ignore storage errors */ }
+}
+
 export default function TodoSection({ accountId, toolbarStyle = 'icon_text_small', searchQuery }) {
   const { t, i18n } = useTranslation()
   const locale = i18n.language || 'en'
@@ -115,6 +122,9 @@ export default function TodoSection({ accountId, toolbarStyle = 'icon_text_small
       clearTimeout(syncTimerRef.current)
       syncTimerRef.current = null
     }
+    setLists([])
+    setTasks([])
+    setCounts({ total: 0, today: 0, starred: 0 })
     setView({ kind: 'all', listId: null })
     setDraft(null)
     setDraftId(null)
@@ -337,7 +347,7 @@ export default function TodoSection({ accountId, toolbarStyle = 'icon_text_small
   }, [tasks, view])
 
   const [sortOrder, setSortOrder] = useState(() => {
-    const saved = localStorage.getItem('task_order')
+    const saved = readStorage('task_order')
     return saved === 'manual' || Object.hasOwn(TASK_SORTERS, saved) ? saved : 'due'
   })
   const draggedTask = useRef(null)
@@ -426,7 +436,7 @@ export default function TodoSection({ accountId, toolbarStyle = 'icon_text_small
   const handleDelete = useCallback(async (rec) => {
     const id = rec ? rec.id : draftId
     if (!id) return
-    if (rec && !await confirmDialog(t('Delete this task?'))) return
+    if (!await confirmDialog(t('Delete this task?'))) return
     try {
       await deleteTask(accountId, id)
       setDraft(null); setDraftId(null)
@@ -616,7 +626,7 @@ export default function TodoSection({ accountId, toolbarStyle = 'icon_text_small
               value={canReorder ? 'manual' : effectiveSort}
               onChange={(event) => {
                 setSortOrder(event.target.value)
-                localStorage.setItem('task_order', event.target.value)
+                writeStorage('task_order', event.target.value)
               }}>
               <option value="due">{t('Due date')}</option>
               <option value="priority">{t('Priority')}</option>

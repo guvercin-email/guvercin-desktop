@@ -71,12 +71,12 @@
 .followup-banner__btn--primary {
     border-color: var(--c-primary, #2563eb);
     background: var(--c-primary, #2563eb);
-    color: #ffffff;
+    color: var(--c-primary-contrast, #1d2024);
 }
 
 .followup-banner__error {
     margin: 0;
-    color: #dc2626;
+    color: var(--c-danger-text, #dc2626);
     font-size: 12px;
 }
 

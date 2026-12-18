@@ -24,6 +24,8 @@ export default function CalendarSharing({ accountId, calendar, onClose, onSendCo
     const [revision, setRevision] = useState(0)
 
     useEffect(() => {
+        setRules(null)
+        setError('')
         if (!calendar.googleCalendar) return
         const controller = new AbortController()
         googleCalendarPermissions(accountId, calendar.calendarId, { signal: controller.signal })

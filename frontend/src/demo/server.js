@@ -551,9 +551,11 @@ route('DELETE', P('/api/offline/:id/blocked-senders/:ruleId'), (_m, params) => {
   return ok()
 })
 
-// Google / CalDAV — nothing to connect to, so everything reports unavailable.
+// Google / CalDAV / CardDAV — nothing to connect to, so everything reports unavailable.
 route('GET', P('/api/google/:id/status'), () => json({ available: false, gmail: false, configured: false }))
 route('GET', P('/api/google/:id/calendar-access'), () => json({ gmail: false, configured: false, granted: false }))
+route('GET', P('/api/google/:id/contacts-access'), () => json({ gmail: false, configured: false, granted: false }))
+route('GET', P('/api/google/:id/tasks-access'), () => json({ gmail: false, configured: false, granted: false }))
 route('GET', P('/api/oauth/google/config'), () => json({ configured: false }))
 route('POST', P('/api/oauth/google/begin'), () =>
   json({ status: 'error', message: 'Google sign-in is not available in the demo.' }, 400))
@@ -569,13 +571,17 @@ route('GET', P('/api/caldav/:id/status'), () => json({ available: false, configu
 route('GET', P('/api/caldav/:id/config'), () => json({ url: '', username: '', hasPassword: false }))
 route('PUT', P('/api/caldav/:id/config'), () =>
   json({ status: 'error', message: 'CalDAV is not available in the demo.' }, 400))
+route('GET', P('/api/carddav/:id/status'), () => json({ available: false, configured: false }))
+route('GET', P('/api/carddav/:id/config'), () => json({ url: '', username: '', hasPassword: false }))
+route('PUT', P('/api/carddav/:id/config'), () =>
+  json({ status: 'error', message: 'CardDAV is not available in the demo.' }, 400))
 
 // Contacts
 route('GET', P('/api/contacts/:id'), (_m, _p, _b, url) => {
   const search = (url.searchParams.get('search') || '').toLowerCase()
   const favorites = url.searchParams.get('favorites') === 'true'
   const list = url.searchParams.get('list')
-  const listName = list ? store.contactLists.find((l) => String(l.listId) === String(list))?.name : null
+  const listName = list ? store.contactLists.find((l) => String(l.list_id) === String(list))?.name : null
 
   let rows = store.contacts
   if (favorites) rows = rows.filter((r) => r.card.isFavorite)
@@ -606,17 +612,25 @@ route('GET', P('/api/contacts/:id/lists'), () =>
     favorites: store.contacts.filter((c) => c.card.isFavorite).length,
   }))
 route('POST', P('/api/contacts/:id/lists'), (_m, _p, body) => {
-  const record = { listId: newId(), name: body?.name || 'New list' }
+  const record = { list_id: newId(), name: body?.name || 'New list' }
   store.contactLists.push(record)
   return json(record)
 })
 route('PUT', P('/api/contacts/:id/lists/:listId'), (_m, params, body) => {
-  const list = store.contactLists.find((l) => String(l.listId) === String(params[1]))
-  if (list && body?.name) list.name = body.name
+  const list = store.contactLists.find((l) => String(l.list_id) === String(params[1]))
+  if (list && body?.name) {
+    const oldName = list.name
+    list.name = body.name
+    for (const c of store.contacts) {
+      if (Array.isArray(c.card.categories)) {
+        c.card.categories = c.card.categories.map((cat) => (cat.toLowerCase() === oldName.toLowerCase() ? body.name : cat))
+      }
+    }
+  }
   return ok()
 })
 route('DELETE', P('/api/contacts/:id/lists/:listId'), (_m, params) => {
-  store.contactLists = store.contactLists.filter((l) => String(l.listId) !== String(params[1]))
+  store.contactLists = store.contactLists.filter((l) => String(l.list_id) !== String(params[1]))
   return ok()
 })
 
@@ -625,23 +639,32 @@ route('GET', P('/api/contacts/:id/suggestions'), () => {
   const known = new Set(
     store.contacts.flatMap((c) => (c.card.emails || []).map((e) => (e.value || '').toLowerCase())),
   )
-  const seen = new Set()
-  const out = []
+  const byEmail = new Map()
   for (const { mailbox, preview } of store.mails) {
     if (mailbox !== 'INBOX') continue
     const email = (preview.address || '').toLowerCase()
-    if (!email || known.has(email) || seen.has(email)) continue
-    seen.add(email)
-    out.push({ name: preview.name, email: preview.address })
-    if (out.length === 6) break
+    if (!email || known.has(email)) continue
+    const existing = byEmail.get(email)
+    if (existing) {
+      existing.count += 1
+      if (!existing.name && preview.name) existing.name = preview.name
+    } else {
+      byEmail.set(email, { name: preview.name || '', email: preview.address, count: 1 })
+    }
   }
-  return json(out)
+  return json([...byEmail.values()].sort((a, b) => b.count - a.count).slice(0, 6))
 })
-route('GET', P('/api/contacts/:id/export'), () =>
-  text(store.contacts.map((c) => `BEGIN:VCARD\nVERSION:3.0\nFN:${c.card.displayName}\nEND:VCARD`).join('\n')))
+route('GET', P('/api/contacts/:id/export'), (_m, _p, _b, url) => {
+  const idsParam = url.searchParams.get('ids')
+  const ids = idsParam ? new Set(idsParam.split(',')) : null
+  const rows = ids ? store.contacts.filter((c) => ids.has(String(c.id))) : store.contacts
+  return text(rows.map((c) => `BEGIN:VCARD\nVERSION:3.0\nFN:${c.card.displayName}\nEND:VCARD`).join('\n'))
+})
 route('POST', P('/api/contacts/:id/import'), () => json({ status: 'ok', imported: 0 }))
 route('POST', P('/api/contacts/:id/google-sync'), () =>
   json({ status: 'error', message: 'Google sync is not available in the demo.' }, 400))
+route('POST', P('/api/contacts/:id/carddav-sync'), () =>
+  json({ status: 'error', message: 'CardDAV sync is not available in the demo.' }, 400))
 
 route('POST', P('/api/contacts/:id'), (_m, _p, body) => {
   const record = { id: newId(), card: body || {}, createdAt: new Date().toISOString(), updatedAt: null }
@@ -685,15 +708,16 @@ route('GET', P('/api/tasks/:id'), (_m, _p, _b, url) => {
 
 route('GET', P('/api/tasks/:id/lists'), () => {
   const open = store.tasks.filter((t) => !t.card.completed)
-  const todayEnd = new Date()
-  todayEnd.setHours(23, 59, 59, 999)
+  const now = new Date()
+  const todayLocal = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
+  const todayCutoff = naiveMs(`${todayLocal}T23:59`)
   return json({
     lists: store.taskLists.map((l) => ({
       ...l,
       count: open.filter((t) => String(t.card.listId) === String(l.listId)).length,
     })),
     total: open.length,
-    today: open.filter((t) => t.card.due && naiveMs(t.card.due) <= naiveMs(`${todayEnd.toISOString().slice(0, 10)}T23:59`)).length,
+    today: open.filter((t) => t.card.due && naiveMs(t.card.due) <= todayCutoff).length,
     starred: open.filter((t) => t.card.starred).length,
   })
 })
@@ -725,13 +749,20 @@ route('DELETE', P('/api/tasks/:id/lists/:listId'), (_m, params) => {
 })
 
 route('POST', P('/api/tasks/:id/clear-completed'), (_m, _p, body) => {
+  const taskIds = Array.isArray(body?.task_ids) ? new Set(body.task_ids.map(String)) : null
   const list = body?.list
   const before = store.tasks.length
-  store.tasks = store.tasks.filter((t) => !t.card.completed || (list != null && String(t.card.listId) !== String(list)))
+  store.tasks = store.tasks.filter((t) => {
+    if (!t.card.completed) return true
+    if (taskIds) return !taskIds.has(String(t.id))
+    return list != null && String(t.card.listId) !== String(list)
+  })
   return json({ status: 'success', removed: before - store.tasks.length })
 })
 route('POST', P('/api/tasks/:id/google-sync'), () =>
   json({ status: 'error', message: 'Google sync is not available in the demo.' }, 400))
+route('POST', P('/api/tasks/:id/caldav-sync'), () =>
+  json({ status: 'error', message: 'CalDAV sync is not available in the demo.' }, 400))
 
 route('POST', P('/api/tasks/:id'), (_m, _p, body) => {
   const id = newId()
@@ -799,7 +830,13 @@ route('DELETE', P('/api/calendar/:id/events/:eventId'), (_m, params) => {
 })
 
 route('GET', P('/api/calendar/:id/calendars'), () =>
-  json({ calendars: store.calendars, total: store.events.length }))
+  json({
+    calendars: store.calendars.map((c) => ({
+      ...c,
+      count: store.events.filter((e) => String(e.card.calendarId) === String(c.calendarId)).length,
+    })),
+    total: store.events.length,
+  }))
 route('POST', P('/api/calendar/:id/calendars'), (_m, _p, body) => {
   const record = {
     calendarId: newId(),
@@ -827,10 +864,18 @@ route('PUT', P('/api/calendar/:id/backend'), (_m, _p, body) => {
   store.calendarBackend = body?.backend || 'local'
   return ok()
 })
-route('GET', P('/api/calendar/:id/export'), () =>
-  text(`BEGIN:VCALENDAR\nVERSION:2.0\nPRODID:-//guvercin//demo//EN\n${store.events
+route('GET', P('/api/calendar/:id/export'), (_m, _p, _b, url) => {
+  const idsParam = url.searchParams.get('ids')
+  const calsParam = url.searchParams.get('calendars')
+  const ids = idsParam ? new Set(idsParam.split(',')) : null
+  const cals = calsParam ? new Set(calsParam.split(',')) : null
+  let rows = store.events
+  if (ids) rows = rows.filter((e) => ids.has(String(e.id)))
+  if (cals) rows = rows.filter((e) => cals.has(String(e.card.calendarId)))
+  return text(`BEGIN:VCALENDAR\nVERSION:2.0\nPRODID:-//guvercin//demo//EN\n${rows
     .map((e) => `BEGIN:VEVENT\nUID:${e.card.uid}\nSUMMARY:${e.card.title}\nEND:VEVENT`)
-    .join('\n')}\nEND:VCALENDAR`))
+    .join('\n')}\nEND:VCALENDAR`)
+})
 route('POST', P('/api/calendar/:id/import'), () => json({ status: 'ok', imported: 0 }))
 route('POST', P('/api/calendar/:id/google-sync'), () =>
   json({ status: 'error', message: 'Google sync is not available in the demo.' }, 400))

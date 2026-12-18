@@ -12,7 +12,7 @@
 
 .db-folder-item--outbox .db-folder-count-pill--failed {
     background: var(--c-danger, #dc2626);
-    color: #ffffff;
+    color: var(--c-text-inverse, #ffffff);
 }
 
 .db-folder-item-content .db-folder-menu-btn {
@@ -90,7 +90,7 @@
 
 .db-folder-item--waiting .db-folder-count-pill--overdue {
     background: var(--c-danger, #dc2626);
-    color: #ffffff;
+    color: var(--c-text-inverse, #ffffff);
 }
 
 /* Reading pane: cross-folder conversation strip and Track reply. */

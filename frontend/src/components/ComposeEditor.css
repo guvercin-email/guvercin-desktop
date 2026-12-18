@@ -199,7 +199,7 @@
 
 .ce-link-dialog-actions button.primary {
     background: var(--c-primary, #3b82f6);
-    color: #fff;
+    color: var(--c-primary-contrast, #1d2024);
     border-color: var(--c-primary, #3b82f6);
 }
 

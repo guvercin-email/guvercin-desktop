@@ -94,4 +94,72 @@ test('demo previews rules without changing mail and keeps workflow mutations in 
     const archived = rows.find(({ subject }) => subject === 'Imported MBOX')
     assert.equal((await api(`offline/1/local-content/${archived.id}?mailbox=Imported`)).plain_body, 'From the archive')
   })
+
+  await t.test('supports contact lists with list_id, suggestions counts, scoped exports, and task clear-completed by task_ids', async () => {
+    // Contact lists use list_id and renaming updates contact categories
+    const createdList = await api('contacts/1/lists', 'POST', { name: 'Demo VIP' })
+    assert.ok(createdList.list_id, 'created contact list must expose list_id')
+    const createdContact = await api('contacts/1', 'POST', {
+      displayName: 'Test VIP',
+      categories: ['Demo VIP'],
+      emails: [{ label: 'work', value: 'vip@demo.test' }],
+    })
+    const listedBefore = await api(`contacts/1?list=${createdList.list_id}`)
+    assert.ok(listedBefore.some((c) => c.id === createdContact.id))
+
+    await api(`contacts/1/lists/${createdList.list_id}`, 'PUT', { name: 'Demo Partners' })
+    const listedAfter = await api(`contacts/1?list=${createdList.list_id}`)
+    assert.ok(listedAfter.some((c) => c.id === createdContact.id))
+
+    // Contact export respects ?ids=
+    const singleVcfRes = await window.fetch(`${origin}/api/contacts/1/export?ids=${createdContact.id}`)
+    assert.equal(singleVcfRes.status, 200)
+    const singleVcf = await singleVcfRes.text()
+    assert.equal((singleVcf.match(/BEGIN:VCARD/g) || []).length, 1)
+    assert.match(singleVcf, /FN:Test VIP/)
+
+    await api(`contacts/1/lists/${createdList.list_id}`, 'DELETE')
+    await api(`contacts/1/${createdContact.id}`, 'DELETE')
+
+    // Contact suggestions include numeric count
+    const suggestions = await api('contacts/1/suggestions')
+    assert.ok(Array.isArray(suggestions))
+    for (const s of suggestions) {
+      assert.equal(typeof s.count, 'number')
+      assert.ok(s.count >= 1)
+    }
+
+    // Tasks clear-completed honors task_ids instead of wiping all completed tasks
+    const doneA = await api('tasks/1', 'POST', { title: 'Done A', listId: 1, completed: true })
+    const doneB = await api('tasks/1', 'POST', { title: 'Done B', listId: 1, completed: true })
+    const cleared = await api('tasks/1/clear-completed', 'POST', { task_ids: [doneA.id] })
+    assert.equal(cleared.removed, 1)
+    const remainingTasks = await api('tasks/1')
+    assert.ok(!remainingTasks.some((task) => task.id === doneA.id))
+    assert.ok(remainingTasks.some((task) => task.id === doneB.id))
+    await api(`tasks/1/${doneB.id}`, 'DELETE')
+
+    // Calendar list includes per-calendar count and export respects ?calendars=
+    const calPayload = await api('calendar/1/calendars')
+    assert.ok(calPayload.calendars.length > 0)
+    assert.equal(typeof calPayload.calendars[0].count, 'number')
+    const newCal = await api('calendar/1/calendars', 'POST', { name: 'Scoped Cal', color: '#246bce' })
+    const scopedEv = await api('calendar/1/events', 'POST', {
+      calendarId: newCal.calendarId,
+      title: 'Scoped Event Only',
+      start: '2026-06-01T10:00',
+      end: '2026-06-01T11:00',
+    })
+    const scopedIcsRes = await window.fetch(`${origin}/api/calendar/1/export?calendars=${newCal.calendarId}`)
+    const scopedIcs = await scopedIcsRes.text()
+    assert.equal((scopedIcs.match(/BEGIN:VEVENT/g) || []).length, 1)
+    assert.match(scopedIcs, /SUMMARY:Scoped Event Only/)
+    await api(`calendar/1/events/${scopedEv.id}`, 'DELETE')
+    await api(`calendar/1/calendars/${newCal.calendarId}`, 'DELETE')
+
+    // CardDAV and Google contacts/tasks access probes return 200 (not 404)
+    assert.equal((await api('google/1/contacts-access')).granted, false)
+    assert.equal((await api('google/1/tasks-access')).granted, false)
+    assert.equal((await api('carddav/1/status')).available, false)
+  })
 })

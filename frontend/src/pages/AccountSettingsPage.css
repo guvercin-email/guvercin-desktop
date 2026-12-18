@@ -258,13 +258,13 @@
 }
 
 .asp-modal-error {
-    background: rgba(239, 68, 68, 0.1);
-    color: #ef4444;
+    background: var(--c-danger-bg);
+    color: var(--c-danger-text);
     padding: 10px 12px;
     border-radius: 6px;
     font-size: 13px;
     margin-bottom: 20px;
-    border: 1px solid rgba(239, 68, 68, 0.2);
+    border: 1px solid var(--c-danger);
 }
 
 .asp-modal-actions {
@@ -324,7 +324,7 @@
     margin: 0;
     font-size: 16px;
     font-weight: 500;
-    color: #ef4444;
+    color: var(--c-danger-text);
 }
 
 .asp-advanced-description {
@@ -337,7 +337,7 @@
 .asp-btn {
     padding: 12px 20px;
     background: var(--c-primary);
-    color: white;
+    color: var(--c-primary-contrast);
     border: none;
     border-radius: 6px;
     font-weight: 500;
