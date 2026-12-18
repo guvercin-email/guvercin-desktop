@@ -638,6 +638,11 @@ pub async fn post_list_unsubscribe(Json(body): Json<ListUnsubscribeRequest>) -> 
     }
 }
 
+fn is_remote_draft(mailbox: &str, raw: &[u8]) -> bool {
+    crate::offline_routes::is_drafts_mailbox_name(mailbox)
+        || crate::offline_drafts::has_draft_tracking_header(raw)
+}
+
 fn parse_opened_mail(uid: String, raw: &[u8], is_draft: bool) -> crate::mail_models::MailContent {
     if is_draft {
         let mut content = imap_session::parse_mail_content_with_attachment_data(uid, raw);
@@ -673,7 +678,7 @@ pub async fn get_mail_content(
     .flatten();
 
     if let Some((raw_bytes, uid_validity)) = raw {
-        let is_drafts_mailbox = crate::offline_routes::is_drafts_mailbox_name(&q.mailbox);
+        let is_drafts_mailbox = is_remote_draft(&q.mailbox, &raw_bytes);
         let mut content = parse_opened_mail(uid_for_response, &raw_bytes, is_drafts_mailbox);
         let local_html = if is_drafts_mailbox {
             content.html_body.clone()
@@ -791,7 +796,7 @@ fn parse_reply_seed_from_raw(raw: &[u8]) -> serde_json::Value {
     let mut in_reply_to = String::new();
     let mut reply_to = String::new();
 
-    if let Ok(parsed) = mailparse::parse_mail(raw) {
+    if let Ok(parsed) = imap_session::parse_bounded_mime(raw) {
         let headers = parsed.get_headers();
         message_id = headers
             .get_first_value("Message-ID")
@@ -948,6 +953,13 @@ mod tests {
         assert!(parse_opened_mail("42".into(), raw, false)
             .draft_send_options
             .is_none());
+    }
+
+    #[test]
+    fn opening_a_saved_draft_in_a_custom_folder_restores_options() {
+        let raw = b"Subject: Draft\r\nX-Guvercin-Draft-Key: local-draft\r\nX-Guvercin-Read-Receipt: yes\r\n\r\nBody";
+        let content = parse_opened_mail("42".into(), raw, is_remote_draft("Mail/Unsent", raw));
+        assert!(content.draft_send_options.unwrap().request_read_receipt);
     }
 
     #[test]

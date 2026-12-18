@@ -375,7 +375,7 @@ pub async fn create_waiting(
     }
     let sent_at = sent_at.unwrap_or(now);
 
-    let id: i64 = sqlx::query_scalar(
+    let row = sqlx::query_as::<_, Row>(
         "INSERT INTO waiting_for
             (mailbox, uid, message_id, subject, recipients, sent_at, remind_after, status, resolved_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, 'waiting', NULL)
@@ -385,9 +385,13 @@ pub async fn create_waiting(
             recipients = COALESCE(excluded.recipients, waiting_for.recipients),
             sent_at = excluded.sent_at,
             remind_after = excluded.remind_after,
-            status = 'waiting',
-            resolved_at = NULL
-         RETURNING id",
+            resolved_at = CASE
+                WHEN waiting_for.status = 'resolved' THEN ?
+                ELSE waiting_for.resolved_at
+            END,
+            status = 'waiting'
+         RETURNING id, mailbox, uid, message_id, subject, recipients, sent_at,
+                   remind_after, status, resolved_at",
     )
     .bind(&mailbox)
     .bind(&uid)
@@ -396,12 +400,9 @@ pub async fn create_waiting(
     .bind(&recipients)
     .bind(iso(sent_at))
     .bind(iso(remind_after))
+    .bind(iso(now))
     .fetch_one(&pool)
     .await?;
-
-    let row = fetch_row(&pool, id)
-        .await?
-        .ok_or_else(|| AppError::BadRequest("Waiting item could not be saved.".into()))?;
     Ok((StatusCode::CREATED, Json(to_item(row, now))).into_response())
 }
 
@@ -741,6 +742,28 @@ mod tests {
             .await
             .iter()
             .any(|item| item.id == id));
+    }
+
+    #[tokio::test]
+    async fn recreating_a_resolved_item_ignores_the_existing_reply() {
+        let state = state("recreate-resolved").await;
+        let sent = Utc::now() - Duration::days(4);
+        let created = create(&state, item("1", "<ask@x>", &iso(sent), None)).await;
+        cache_message(
+            &state,
+            "2",
+            "INBOX",
+            "<reply@x>",
+            "<ask@x>",
+            "",
+            (sent + Duration::days(1)).timestamp_millis(),
+        )
+        .await;
+        assert_eq!(list(&state, Some(Status::Resolved)).await.len(), 1);
+
+        let reopened = create(&state, item("1", "<ask@x>", &iso(sent), None)).await;
+        assert_eq!(created["id"], reopened["id"]);
+        assert_eq!(list(&state, Some(Status::Waiting)).await.len(), 1);
     }
 
     #[tokio::test]

@@ -31,6 +31,7 @@ pub(crate) enum Field {
 #[derive(Debug, PartialEq)]
 enum Token {
     Term(Field, String),
+    InvalidOperator(String),
     And,
     Or,
     Not,
@@ -47,13 +48,24 @@ fn tokens(input: &str) -> Option<Vec<Token>> {
         let mut word = String::new();
         let mut quoted = false;
         let mut has_quotes = false;
+        let mut field_separator = None;
         while let Some(c) = chars.next() {
             match c {
                 '"' => {
                     quoted = !quoted;
                     has_quotes = true;
                 }
-                '\\' if quoted => word.push(chars.next()?),
+                '\\' if quoted => {
+                    if matches!(chars.peek(), Some('"' | '\\')) {
+                        word.push(chars.next()?);
+                    } else {
+                        word.push('\\');
+                    }
+                }
+                ':' if !has_quotes && field_separator.is_none() => {
+                    field_separator = Some(word.len());
+                    word.push(c);
+                }
                 c if c.is_whitespace() && !quoted => break,
                 c => word.push(c),
             }
@@ -64,8 +76,9 @@ fn tokens(input: &str) -> Option<Vec<Token>> {
         if word.is_empty() {
             continue;
         }
-        let field = word.split_once(':').and_then(|(name, value)| {
-            let name = name.to_ascii_lowercase();
+        let field = field_separator.and_then(|separator| {
+            let name = word[..separator].to_ascii_lowercase();
+            let value = &word[separator + 1..];
             let field = match name.as_str() {
                 "text" => Field::IndexedText,
                 "from" => Field::From,
@@ -91,6 +104,15 @@ fn tokens(input: &str) -> Option<Vec<Token>> {
             (false, None, "AND") => Token::And,
             (false, None, "OR") => Token::Or,
             (false, None, "NOT") => Token::Not,
+            (_, None, _)
+                if field_separator.is_some_and(|pos| {
+                    ["has", "is", "before", "after"]
+                        .iter()
+                        .any(|name| word[..pos].eq_ignore_ascii_case(name))
+                }) =>
+            {
+                Token::InvalidOperator(word)
+            }
             _ => Token::Term(Field::Text, word),
         };
         tokens.push(token);
@@ -104,6 +126,7 @@ fn tokens(input: &str) -> Option<Vec<Token>> {
 fn term(tokens: &mut std::iter::Peekable<std::vec::IntoIter<Token>>) -> Option<SearchExpression> {
     match tokens.next()? {
         Token::Term(field, text) => Some(SearchExpression::Term(field, text)),
+        Token::InvalidOperator(text) => Some(SearchExpression::Term(Field::Text, text)),
         Token::Not => Some(SearchExpression::Not(Box::new(term(tokens)?))),
         _ => None,
     }
@@ -115,7 +138,7 @@ fn conjunction(
     let mut expression = term(tokens)?;
     while matches!(
         tokens.peek(),
-        Some(Token::And | Token::Term(..) | Token::Not)
+        Some(Token::And | Token::Term(..) | Token::InvalidOperator(_) | Token::Not)
     ) {
         if tokens.peek() == Some(&Token::And) {
             tokens.next();
@@ -128,9 +151,12 @@ fn conjunction(
 fn parse(input: &str) -> Option<SearchExpression> {
     let tokens = tokens(input)?;
     if !input.contains('"')
-        && tokens
-            .iter()
-            .all(|token| matches!(token, Token::Term(Field::Text, _)))
+        && tokens.iter().all(|token| {
+            matches!(
+                token,
+                Token::Term(Field::Text, _) | Token::InvalidOperator(_)
+            )
+        })
     {
         return None;
     }
@@ -148,15 +174,11 @@ fn parse(input: &str) -> Option<SearchExpression> {
 /// treat as literal text: empty or malformed queries and mistyped operators.
 pub(crate) fn strict(input: &str) -> Option<SearchExpression> {
     let tokens = tokens(input)?;
-    let mistyped = tokens.iter().any(|token| {
-        matches!(token, Token::Term(Field::Text, word)
-        if word.split_once(':').is_some_and(|(name, _)| {
-            ["has", "is", "before", "after"]
-                .iter()
-                .any(|operator| name.eq_ignore_ascii_case(operator))
-        }))
-    });
-    if tokens.is_empty() || mistyped {
+    if tokens.is_empty()
+        || tokens
+            .iter()
+            .any(|token| matches!(token, Token::InvalidOperator(_)))
+    {
         return None;
     }
     let plain_phrase = !input.contains('"')
@@ -177,6 +199,23 @@ pub(crate) fn keywords(input: &str) -> SearchExpression {
 #[cfg(test)]
 mod tests {
     use super::{keywords, Field, SearchExpression::*};
+
+    #[test]
+    fn quoted_operator_names_and_backslashes_remain_literal() {
+        assert_eq!(
+            keywords(r#""from:alice""#),
+            Term(Field::Text, "from:alice".into())
+        );
+        assert_eq!(
+            super::strict(r#""is:archived""#),
+            Some(Term(Field::Text, "is:archived".into()))
+        );
+        assert_eq!(
+            keywords(r#"subject:"C:\work\%_""#),
+            Term(Field::Subject, r"C:\work\%_".into())
+        );
+        assert!(super::strict("is:archived").is_none());
+    }
 
     #[test]
     fn parses_fields_quotes_and_boolean_precedence() {

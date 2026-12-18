@@ -485,11 +485,24 @@ pub async fn send_mail_with_delivery_receipt(
         return Err(format!("SMTP did not accept message data: {}", data_ready.code()).into());
     }
 
-    match tokio::time::timeout(timeout, connection.message(&formatted)).await {
-        Ok(Ok(_)) => {
+    match tokio::time::timeout(
+        timeout,
+        connection.message_iter(formatted.chunks(64 * 1024)),
+    )
+    .await
+    {
+        Ok(Ok(response)) if u16::from(response.code()) == 250 => {
             info!("Email sent successfully");
             Ok(())
         }
+        Ok(Ok(response)) => Err(SmtpSendError {
+            message: format!(
+                "SMTP delivery could not be confirmed: unexpected reply {}",
+                response.code()
+            ),
+            delivery_uncertain: true,
+            connection_unavailable: false,
+        }),
         Ok(Err(error)) => {
             let delivery_uncertain = error.status().is_none() && !error.is_client();
             error!("SMTP send failed: {error}");
@@ -562,6 +575,12 @@ mod tests {
                 true,
             ),
             (SmtpOutcome::AfterData(None), true, 1, false),
+            (
+                SmtpOutcome::AfterData(Some("354 unexpected continuation\r\n")),
+                true,
+                1,
+                false,
+            ),
         ] {
             let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
             let port = listener.local_addr().unwrap().port();

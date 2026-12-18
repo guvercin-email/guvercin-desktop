@@ -41,18 +41,27 @@ fn parse_threading_headers(headers: &[mailparse::MailHeader<'_>]) -> (String, St
 
 type SharedSession = Arc<Mutex<ImapSession>>;
 
+struct Connection {
+    session: SharedSession,
+    socket: Option<TcpStream>,
+}
+
+impl Connection {
+    fn interrupt(&self) {
+        if let Some(socket) = &self.socket {
+            let _ = socket.shutdown(std::net::Shutdown::Both);
+        }
+    }
+}
+
 pub struct ImapState {
-    sessions: Mutex<HashMap<i64, SharedSession>>,
-    /// A clone of each session's TCP socket. Shutting it down from another
-    /// thread unblocks a read that holds the session lock, such as IDLE.
-    sockets: Mutex<HashMap<i64, TcpStream>>,
+    sessions: Mutex<HashMap<i64, Connection>>,
 }
 
 impl ImapState {
     pub fn new() -> Self {
         Self {
             sessions: Mutex::new(HashMap::new()),
-            sockets: Mutex::new(HashMap::new()),
         }
     }
 
@@ -62,16 +71,20 @@ impl ImapState {
         session: ImapSession,
         socket: Option<TcpStream>,
     ) {
-        let mut sockets = self
-            .sockets
+        let previous = self
+            .sessions
             .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        match socket {
-            Some(socket) => sockets.insert(account_id, socket),
-            None => sockets.remove(&account_id),
-        };
-        drop(sockets);
-        self.insert_session(account_id, session);
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .insert(
+                account_id,
+                Connection {
+                    session: Arc::new(Mutex::new(session)),
+                    socket,
+                },
+            );
+        if let Some(previous) = previous {
+            previous.interrupt();
+        }
     }
 
     fn session(&self, account_id: i64) -> Option<SharedSession> {
@@ -79,14 +92,24 @@ impl ImapState {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .get(&account_id)
-            .cloned()
+            .map(|connection| connection.session.clone())
     }
 
-    fn insert_session(&self, account_id: i64, session: ImapSession) {
-        self.sessions
+    fn interrupt_session(&self, account_id: i64, expected: Option<&SharedSession>) {
+        let sessions = self
+            .sessions
             .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .insert(account_id, Arc::new(Mutex::new(session)));
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some(connection) = sessions.get(&account_id) {
+            if expected.is_none_or(|expected| Arc::ptr_eq(&connection.session, expected)) {
+                connection.interrupt();
+            }
+        }
+    }
+
+    #[cfg(test)]
+    fn insert_session(&self, account_id: i64, session: ImapSession) {
+        self.insert_session_with_socket(account_id, session, None);
     }
 }
 
@@ -339,7 +362,10 @@ pub(crate) fn idle_wait(
             .examine(crate::imap_utf7::encode(mailbox))
             .map_err(|error| error.to_string())?;
         let previous = known_exists.replace(selected.exists);
-        if previous.is_some_and(|count| count != selected.exists) {
+        let unsolicited_change = session
+            .take_all_unsolicited()
+            .any(|response| is_mailbox_change(&response));
+        if unsolicited_change || previous.is_some_and(|count| count != selected.exists) {
             return Ok(IdleWait::Changed);
         }
         let mut closed = false;
@@ -376,7 +402,7 @@ pub(crate) fn idle_wait(
         ImapSession::Tls(session) => wait(session, mailbox, refresh, known_exists),
     });
     if outcome.is_err() {
-        interrupt(state, account_id);
+        state.interrupt_session(account_id, Some(&shared));
     }
     outcome
 }
@@ -384,13 +410,7 @@ pub(crate) fn idle_wait(
 /// Unblock any read in progress on the account's connection, such as an IDLE
 /// wait, by shutting its socket down. The session must then be discarded.
 pub(crate) fn interrupt(state: &Arc<ImapState>, account_id: i64) {
-    let sockets = state
-        .sockets
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-    if let Some(socket) = sockets.get(&account_id) {
-        let _ = socket.shutdown(std::net::Shutdown::Both);
-    }
+    state.interrupt_session(account_id, None);
 }
 
 pub(crate) fn wait_for_mailbox_change(
@@ -427,7 +447,7 @@ pub(crate) fn wait_for_mailbox_change(
         ImapSession::Tls(session) => wait(session, mailbox),
     });
     if outcome.is_err() {
-        interrupt(state, account_id);
+        state.interrupt_session(account_id, Some(&shared));
     }
     outcome
 }
@@ -604,7 +624,11 @@ impl ImapSession {
         }
     }
 
-    fn fetch_headers(&mut self, sequence: &str, uid_validity: Option<u32>) -> Vec<MailPreview> {
+    fn fetch_headers(
+        &mut self,
+        sequence: &str,
+        uid_validity: Option<u32>,
+    ) -> Result<Vec<MailPreview>, String> {
         let data = match self {
             ImapSession::Plain(s) => s.fetch(
                 sequence,
@@ -616,13 +640,7 @@ impl ImapSession {
             ),
         };
 
-        let fetches = match data {
-            Ok(f) => f,
-            Err(e) => {
-                warn!("fetch_headers error: {e}");
-                return vec![];
-            }
-        };
+        let fetches = data.map_err(|error| format!("IMAP FETCH failed: {error}"))?;
 
         let mut previews = Vec::new();
         for msg in fetches.iter() {
@@ -700,7 +718,7 @@ impl ImapSession {
                 });
             }
         }
-        previews
+        Ok(previews)
     }
 
     fn uid_fetch_raw_body(&mut self, uid: &str, query: &str) -> Option<Vec<u8>> {
@@ -818,7 +836,7 @@ impl ImapSession {
         uid_validity: Option<u32>,
         account_id: i64,
         mailbox: &str,
-    ) -> Vec<MailPreview> {
+    ) -> Result<Vec<MailPreview>, String> {
         let data = match self {
             ImapSession::Plain(s) => s.uid_fetch(
                 uid_set,
@@ -830,13 +848,7 @@ impl ImapSession {
             ),
         };
 
-        let fetches = match data {
-            Ok(f) => f,
-            Err(e) => {
-                warn!("uid_fetch error: {e}");
-                return vec![];
-            }
-        };
+        let fetches = data.map_err(|error| format!("UID FETCH failed in {mailbox}: {error}"))?;
 
         let requested: std::collections::HashSet<_> = uid_set.split(',').collect();
         let mut previews = Vec::new();
@@ -924,7 +936,7 @@ impl ImapSession {
                 });
             }
         }
-        previews
+        Ok(previews)
     }
 }
 
@@ -942,6 +954,20 @@ mod threading_header_tests {
         assert_eq!(in_reply_to, "<m0>");
         assert_eq!(references, "<m0> <m1>");
     }
+}
+
+pub(crate) fn read_greeting<T: Read + Write>(client: &mut imap::Client<T>) -> Result<(), String> {
+    let greeting = client.read_greeting().map_err(|error| error.to_string())?;
+    let mut words = greeting.split(|byte| byte.is_ascii_whitespace());
+    if greeting.ends_with(b"\r\n")
+        && words.next() == Some(b"*")
+        && words.next().is_some_and(|status| {
+            status.eq_ignore_ascii_case(b"OK") || status.eq_ignore_ascii_case(b"PREAUTH")
+        })
+    {
+        return Ok(());
+    }
+    Err("IMAP server did not send an OK or PREAUTH greeting".into())
 }
 
 pub(crate) fn connect_tcp(host: &str, port: u16) -> Result<TcpStream, String> {
@@ -987,7 +1013,7 @@ fn connect_tls_with_socket(
     starttls: bool,
 ) -> Result<(TlsClient, Option<TcpStream>), String> {
     let stream = connect_tcp(host, port)?;
-    let socket = stream.try_clone().ok();
+    let socket = Some(stream.try_clone().map_err(|e| e.to_string())?);
     Ok((connect_tls_over(stream, host, tls, starttls)?, socket))
 }
 
@@ -999,7 +1025,7 @@ fn connect_tls_over(
 ) -> Result<TlsClient, String> {
     if starttls {
         let mut client = imap::Client::new(stream);
-        client.read_greeting().map_err(|e| e.to_string())?;
+        read_greeting(&mut client)?;
         let mut stream = client.into_inner().map_err(|e| e.to_string())?;
         stream
             .write_all(b"guv-starttls STARTTLS\r\n")
@@ -1038,7 +1064,7 @@ fn connect_tls_over(
     let mut client = imap::Client::new(ImapTransport::new(
         tls.connect(host, stream).map_err(|e| e.to_string())?,
     ));
-    client.read_greeting().map_err(|e| e.to_string())?;
+    read_greeting(&mut client)?;
     Ok(client)
 }
 
@@ -1071,9 +1097,9 @@ pub fn connect_and_login(
         }
         crate::imap_client::SecurityMode::None => {
             let tcp = connect_tcp(imap_host, imap_port)?;
-            let socket = tcp.try_clone().ok();
+            let socket = Some(tcp.try_clone().map_err(|e| e.to_string())?);
             let mut client = imap::Client::new(ImapTransport::new(tcp));
-            client.read_greeting().map_err(|e| format!("{e}"))?;
+            read_greeting(&mut client)?;
             let s = client
                 .login(email, password)
                 .map_err(|(e, _)| format!("{e}"))?;
@@ -1170,19 +1196,6 @@ fn special_use_role(attr: &str) -> Option<String> {
     Some(role.to_string())
 }
 
-pub fn list_mailboxes(state: &Arc<ImapState>, account_id: i64) -> Vec<String> {
-    match state.session(account_id) {
-        Some(session) => session
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .list_mailboxes(),
-        None => {
-            warn!("No IMAP session for account {account_id}");
-            vec![]
-        }
-    }
-}
-
 pub fn list_mailboxes_detailed(state: &Arc<ImapState>, account_id: i64) -> Vec<MailboxEntry> {
     match state.session(account_id) {
         Some(session) => session
@@ -1194,6 +1207,18 @@ pub fn list_mailboxes_detailed(state: &Arc<ImapState>, account_id: i64) -> Vec<M
             vec![]
         }
     }
+}
+
+pub(crate) fn try_list_mailboxes_detailed(
+    state: &Arc<ImapState>,
+    account_id: i64,
+) -> Result<Vec<MailboxEntry>, String> {
+    let shared = state.session(account_id).ok_or("No IMAP session")?;
+    let mut session = shared.lock().map_err(|error| error.to_string())?;
+    session
+        .list_folder_entries()
+        .map(|entries| entries.into_iter().map(|(entry, _)| entry).collect())
+        .map_err(|error| error.to_string())
 }
 
 pub struct MailboxPage {
@@ -1238,7 +1263,7 @@ pub fn fetch_mail_list(
     let lo = if hi > per_page { hi - per_page + 1 } else { 1 };
     let sequence = format!("{lo}:{hi}");
 
-    let mut previews = session.fetch_headers(&sequence, selected.uid_validity);
+    let mut previews = session.fetch_headers(&sequence, selected.uid_validity)?;
 
     fn date_ms(date_value: &str) -> i64 {
         DateTime::parse_from_rfc2822(date_value)
@@ -1461,7 +1486,13 @@ pub fn advanced_search(
         .unwrap_or_else(std::sync::PoisonError::into_inner);
 
     let mut mailboxes: Vec<String> = match req.scope {
-        SearchScope::All => session.list_mailboxes(),
+        SearchScope::All => session
+            .list_folder_entries()
+            .map_err(|error| error.to_string())?
+            .into_iter()
+            .filter(|(entry, _)| entry.selectable)
+            .map(|(entry, _)| entry.name)
+            .collect(),
         SearchScope::Mailboxes => req.mailboxes.clone(),
     };
 
@@ -1493,16 +1524,9 @@ pub fn advanced_search(
             query.insert_str(0, "CHARSET UTF-8 ");
         }
 
-        let uids = match session.uid_search_query(&query) {
-            Ok(v) => v,
-            Err(e) => {
-                warn!("advanced_search UID SEARCH error (mailbox={mailbox}): {e}");
-                if unicode {
-                    return Err(e);
-                }
-                continue;
-            }
-        };
+        let uids = session
+            .uid_search_query(&query)
+            .map_err(|error| format!("IMAP search failed in {mailbox}: {error}"))?;
 
         if uids.is_empty() {
             continue;
@@ -1519,7 +1543,7 @@ pub fn advanced_search(
                 selected.uid_validity,
                 account_id,
                 &mailbox,
-            );
+            )?;
 
             for preview in previews.iter_mut() {
                 merge_mailbox_label_into_preview(preview, &mailbox);
@@ -1624,27 +1648,15 @@ pub fn fetch_headers_for_uids(
     mailbox: &str,
     uids: &[u32],
     expected_validity: u32,
-) -> Vec<MailPreview> {
+) -> Result<Vec<MailPreview>, String> {
     if uids.is_empty() {
-        return vec![];
+        return Ok(Vec::new());
     }
-    let Some(shared) = state.session(account_id) else {
-        return vec![];
-    };
-    let mut session = shared
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner);
-
-    let selected = match session.select_mailbox_info(mailbox) {
-        Ok(selected) => selected,
-        Err(error) => {
-            warn!("Cannot fetch headers for the requested mailbox: {error}");
-            return vec![];
-        }
-    };
-
+    let shared = state.session(account_id).ok_or("No IMAP session")?;
+    let mut session = shared.lock().map_err(|error| error.to_string())?;
+    let selected = session.select_mailbox_info(mailbox)?;
     if selected.uid_validity != Some(expected_validity) {
-        return vec![];
+        return Err("Mailbox UIDVALIDITY changed during FETCH".into());
     }
 
     let uid_set: String = uids
@@ -1655,8 +1667,29 @@ pub fn fetch_headers_for_uids(
     session.fetch_headers_by_uid_set(&uid_set, selected.uid_validity, account_id, mailbox)
 }
 
+pub(crate) fn mime_part_limit_exceeded(raw: &[u8]) -> bool {
+    // mailparse recurses once per multipart declaration. A header can also
+    // appear on the final line without a newline.
+    raw.split(|&byte| byte == b'\n')
+        .filter(|line| {
+            line.get(..13)
+                .is_some_and(|name| name.eq_ignore_ascii_case(b"Content-Type:"))
+        })
+        .nth(256)
+        .is_some()
+}
+
+pub(crate) fn parse_bounded_mime(raw: &[u8]) -> Result<ParsedMail<'_>, mailparse::MailParseError> {
+    if mime_part_limit_exceeded(raw) {
+        return Err(mailparse::MailParseError::Generic(
+            "Message has too many MIME parts.",
+        ));
+    }
+    parse_mail(raw)
+}
+
 pub fn parse_mail_content(uid: String, raw: &[u8]) -> MailContent {
-    match parse_mail(raw) {
+    match parse_bounded_mime(raw) {
         Ok(parsed) => build_mail_content(uid, &parsed),
         Err(err) => {
             warn!(error = %err, "mailparse failed, falling back to basic parser");
@@ -1666,7 +1699,7 @@ pub fn parse_mail_content(uid: String, raw: &[u8]) -> MailContent {
 }
 
 pub fn parse_mail_content_with_attachment_data(uid: String, raw: &[u8]) -> MailContent {
-    match parse_mail(raw) {
+    match parse_bounded_mime(raw) {
         Ok(parsed) => build_mail_content_with_options(uid, &parsed, true),
         Err(err) => {
             warn!(error = %err, "mailparse failed, falling back to basic parser");
@@ -1679,34 +1712,36 @@ pub fn find_attachment_bytes(
     raw: &[u8],
     attachment_index: usize,
 ) -> Option<(AttachmentInfo, Vec<u8>)> {
-    let parsed = parse_mail(raw).ok()?;
+    let parsed = parse_bounded_mime(raw).ok()?;
     let descriptor = find_attachment_descriptor(&parsed, attachment_index)?;
     let bytes = descriptor.bytes?;
     Some((descriptor.info, bytes))
 }
 
 pub fn disconnect(state: &Arc<ImapState>, account_id: i64) {
-    state
-        .sockets
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .remove(&account_id);
     let removed = state
         .sessions
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
         .remove(&account_id);
-    if let Some(session) = removed {
-        match &mut *session
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-        {
-            ImapSession::Plain(sess) => {
-                let _ = sess.logout();
+    if let Some(connection) = removed {
+        // Let an in-flight command finish promptly when it holds the lock.
+        let mut session = match connection.session.try_lock() {
+            Ok(session) => Some(session),
+            Err(std::sync::TryLockError::Poisoned(error)) => Some(error.into_inner()),
+            Err(std::sync::TryLockError::WouldBlock) => {
+                connection.interrupt();
+                None
             }
-            ImapSession::Tls(sess) => {
-                let _ = sess.logout();
+        };
+        match session.as_deref_mut() {
+            Some(ImapSession::Plain(session)) => {
+                let _ = session.logout();
             }
+            Some(ImapSession::Tls(session)) => {
+                let _ = session.logout();
+            }
+            None => {}
         }
         info!("IMAP session closed for account {account_id}");
     }
@@ -1737,14 +1772,11 @@ pub fn is_connected(state: &Arc<ImapState>, account_id: i64) -> bool {
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         if sessions
             .get(&account_id)
-            .is_some_and(|current| Arc::ptr_eq(current, &shared))
+            .is_some_and(|current| Arc::ptr_eq(&current.session, &shared))
         {
-            sessions.remove(&account_id);
-            state
-                .sockets
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .remove(&account_id);
+            if let Some(connection) = sessions.remove(&account_id) {
+                connection.interrupt();
+            }
         }
         return false;
     }
@@ -2292,18 +2324,27 @@ pub fn append_sent_copy(
     let mut session = shared
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    let mailbox =
-        sent_mailbox_name(&session.list_mailboxes_detailed()).ok_or_else(|| QueuedMailError {
-            message: "No Sent folder was found on the server".into(),
-            retryable: false,
-        })?;
+    let entries: Vec<_> = session
+        .list_folder_entries()
+        .map_err(|error| format!("Could not list mailboxes for the Sent copy: {error}"))?
+        .into_iter()
+        .map(|(entry, _)| entry)
+        .collect();
+    let mailbox = sent_mailbox_name(&entries).ok_or_else(|| QueuedMailError {
+        message: "No Sent folder was found on the server".into(),
+        retryable: false,
+    })?;
     session.select_mailbox_info(&mailbox)?;
     let existing = session.uid_search_query(&format!(
         "HEADER Message-ID {}",
         quote_imap_string(message_id)
     ))?;
-    if !existing.is_empty() {
-        return Ok(SentAppendOutcome::AlreadyPresent { mailbox });
+    for uid in existing {
+        // IMAP HEADER searches are substring matches. Confirm the full ID
+        // before treating a different message as the accepted copy.
+        if uid_message_id(&mut session, &uid.to_string())?.as_deref() == Some(message_id) {
+            return Ok(SentAppendOutcome::AlreadyPresent { mailbox });
+        }
     }
     let encoded = crate::imap_utf7::encode(&mailbox);
     let quoted = quote_imap_string(&encoded);
@@ -2317,7 +2358,7 @@ pub fn append_sent_copy(
     Ok(SentAppendOutcome::Appended { mailbox })
 }
 
-fn build_mail_content(uid: String, parsed: &ParsedMail) -> MailContent {
+pub(crate) fn build_mail_content(uid: String, parsed: &ParsedMail) -> MailContent {
     build_mail_content_with_options(uid, parsed, false)
 }
 
@@ -2356,6 +2397,9 @@ fn build_mail_content_with_options(
 
 fn collect_text_parts(part: &ParsedMail, plain: &mut Option<String>, html: &mut Option<String>) {
     if part.subparts.is_empty() {
+        if should_treat_as_attachment(part) {
+            return;
+        }
         let mimetype = part.ctype.mimetype.to_ascii_lowercase();
         let target = match mimetype.as_str() {
             "text/plain" => plain,
@@ -2667,19 +2711,94 @@ fn parse_labels(headers: &str) -> Vec<String> {
 }
 
 fn split_from(from: &str) -> (String, String) {
-    if let (Some(lt), Some(gt)) = (from.find('<'), from.find('>')) {
-        let name = from[..lt].trim().trim_matches('"').to_string();
-        let address = from[lt + 1..gt].trim().to_string();
-        (name, address)
-    } else {
-        (String::new(), from.trim().to_string())
+    if let Some((name, rest)) = from.split_once('<') {
+        if let Some((address, _)) = rest.split_once('>') {
+            return (
+                name.trim().trim_matches('"').to_string(),
+                address.trim().to_string(),
+            );
+        }
     }
+    (String::new(), from.trim().to_string())
 }
 
 #[cfg(test)]
 mod tests {
     use super::{build_imap_advanced_query, parse_labels};
     use crate::mail_models::{AdvancedSearchRequest, ReadStatus};
+
+    #[test]
+    fn fallback_sender_can_contain_a_closing_angle_before_the_address() {
+        let content = super::fallback_parse_rfc822(
+            "42".into(),
+            b"From: \"A > B\" <sender@example.test>\r\n\r\nBody",
+        );
+        assert_eq!(content.from_name, "A > B");
+        assert_eq!(content.from_address, "sender@example.test");
+    }
+
+    #[test]
+    fn text_attachment_does_not_replace_message_body() {
+        let raw = b"Content-Type: multipart/mixed; boundary=parts\r\n\r\n\
+            --parts\r\nContent-Type: text/plain\r\n\
+            Content-Disposition: attachment; filename=note.txt\r\n\r\nAttachment\r\n\
+            --parts\r\nContent-Type: text/plain\r\n\r\nMessage body\r\n--parts--\r\n";
+        let content = super::parse_mail_content("1".into(), raw);
+        assert_eq!(content.plain_body.trim(), "Message body");
+        assert_eq!(content.attachments[0].filename, "note.txt");
+    }
+
+    #[test]
+    fn rejected_header_fetch_is_not_an_empty_successful_page() {
+        let commands = record_imap_commands("IMAP4rev1", Some("FETCH "), |session| {
+            let state = std::sync::Arc::new(super::ImapState::new());
+            state.insert_session(1, super::ImapSession::Plain(session));
+            assert!(super::fetch_mail_list(&state, 1, "INBOX", 1, 10, None).is_err());
+        });
+        assert_eq!(commands.len(), 2);
+    }
+
+    #[test]
+    fn sent_copy_retries_when_list_fails() {
+        record_imap_commands("IMAP4rev1", Some("LIST "), |session| {
+            let state = std::sync::Arc::new(super::ImapState::new());
+            state.insert_session(1, super::ImapSession::Plain(session));
+            let error = super::append_sent_copy(&state, 1, b"message", "<id@example.test>")
+                .err()
+                .unwrap();
+            assert!(error.retryable);
+            assert!(error.message.contains("fixture rejection"));
+        });
+    }
+
+    #[test]
+    fn stale_interrupt_does_not_close_the_replacement_session() {
+        use std::sync::Arc;
+
+        let state = Arc::new(super::ImapState::new());
+        record_imap_commands("IMAP4rev1", None, |session| {
+            state.insert_session(1, super::ImapSession::Plain(session));
+            let retired = state.session(1).unwrap();
+            record_imap_commands("IMAP4rev1", None, |session| {
+                let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+                let socket = std::net::TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+                let (mut peer, _) = listener.accept().unwrap();
+                let read = socket.try_clone().unwrap();
+                state.insert_session_with_socket(
+                    1,
+                    super::ImapSession::Plain(session),
+                    Some(socket),
+                );
+                state.interrupt_session(1, Some(&retired));
+                use std::io::{Read, Write};
+                peer.write_all(b"ok").unwrap();
+                let mut bytes = [0; 2];
+                (&read).read_exact(&mut bytes).unwrap();
+                assert_eq!(&bytes, b"ok");
+                super::disconnect(&state, 1);
+            });
+        });
+    }
 
     #[test]
     fn protected_folders_cannot_be_deleted_or_renamed() {
@@ -2885,9 +3004,7 @@ mod tests {
         let commands = record_imap_commands("UIDPLUS", Some("SELECT"), |session| {
             let state = std::sync::Arc::new(super::ImapState::new());
             state.insert_session(1, super::ImapSession::Plain(session));
-            assert!(
-                super::fetch_headers_for_uids(&state, 1, "Missing folder", &[42], 7).is_empty()
-            );
+            assert!(super::fetch_headers_for_uids(&state, 1, "Missing folder", &[42], 7).is_err());
         });
         assert_eq!(commands, ["SELECT \"Missing folder\""]);
     }
@@ -3297,6 +3414,33 @@ mod tests {
     }
 
     #[test]
+    fn sent_copy_is_appended_when_imap_only_finds_a_substring_match() {
+        let commands = record_imap_commands("UIDPLUS SENT-FIXTURE", None, |session| {
+            let state = std::sync::Arc::new(super::ImapState::new());
+            state.insert_session(1, super::ImapSession::Plain(session));
+            assert!(matches!(
+                super::append_sent_copy(&state, 1, b"Message-ID: niq\r\n\r\n", "niq"),
+                Ok(super::SentAppendOutcome::Appended { .. })
+            ));
+        });
+        assert_eq!(
+            commands
+                .iter()
+                .filter(|command| command.starts_with("APPEND "))
+                .count(),
+            1
+        );
+    }
+
+    #[test]
+    fn mime_part_limit_is_enforced_before_building_content() {
+        let raw = "Content-Type: text/plain\r\n".repeat(257);
+        assert!(super::parse_bounded_mime(raw.as_bytes()).is_err());
+        let raw = "Content-Type: text/plain\r\n".repeat(256);
+        assert!(super::parse_bounded_mime(raw.as_bytes()).is_ok());
+    }
+
+    #[test]
     fn sent_copy_without_a_sent_folder_is_not_appended_anywhere() {
         let commands = record_imap_commands("UIDPLUS", None, |session| {
             let state = std::sync::Arc::new(super::ImapState::new());
@@ -3539,6 +3683,11 @@ mod tests {
                             if capability.contains("SENT-FIXTURE") {
                                 write!(stream, "* LIST (\\Sent) \"/\" \"Sent\"\r\n").unwrap();
                             }
+                        }
+                        if cmd == "UID FETCH 42 (UID BODY.PEEK[HEADER.FIELDS (MESSAGE-ID)])" {
+                            let headers = "Message-ID: unique\r\n\r\n";
+                            write!(stream, "* 1 FETCH (UID 42 BODY[HEADER.FIELDS (MESSAGE-ID)] {{{}}}\r\n{})\r\n",
+                                headers.len(), headers).unwrap();
                         }
                         if cmd.starts_with("UID FETCH 42 (UID BODY.PEEK[]") {
                             let raw = concat!(

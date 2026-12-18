@@ -18,6 +18,7 @@ use axum::{
     routing::get,
     Json, Router,
 };
+use futures_util::TryStreamExt;
 use serde::{Deserialize, Serialize};
 use sqlx::{QueryBuilder, Row, Sqlite, SqlitePool};
 
@@ -463,11 +464,28 @@ async fn rows_mentioning(pool: &SqlitePool, ids: &[String]) -> Result<Vec<Cached
                     .push(" ESCAPE '\\'");
             }
         }
-        query
-            .push(") LIMIT ")
-            .push_bind(MAX_THREAD_MESSAGES as i64 * 4);
-        for row in query.build().fetch_all(pool).await? {
-            found.push(row_from(&row)?);
+        // SQLite's LOWER only folds ASCII. Pass Unicode headers through
+        // for exact token matching with the same case conversion as the IDs.
+        for column in ["message_id", "in_reply_to", "references_value"] {
+            query
+                .push(" OR length(CAST(")
+                .push(column)
+                .push(" AS BLOB)) > length(")
+                .push(column)
+                .push(")");
+        }
+        query.push(") ORDER BY date_ms DESC, id DESC");
+        let mut rows = query.build().fetch(pool);
+        let mut matched = 0;
+        while let Some(row) = rows.try_next().await? {
+            let row = row_from(&row)?;
+            if row.all_ids().iter().any(|id| chunk.contains(id)) {
+                found.push(row);
+                matched += 1;
+                if matched == MAX_THREAD_MESSAGES * 4 {
+                    break;
+                }
+            }
         }
     }
     Ok(found)
@@ -913,6 +931,20 @@ mod tests {
             snippet_from(None, Some("<style>p{}</style><p>Hi&nbsp;<b>you</b></p>")),
             "Hi you"
         );
+    }
+
+    #[tokio::test]
+    async fn unicode_message_ids_link_across_case_variants() {
+        let pool = pool().await;
+        sqlx::query("INSERT INTO local_mail_cache (uid, folder, subject, message_id, in_reply_to, date_ms)
+                     VALUES ('1', 'INBOX', 'Question', '<İş@example.test>', '', 10),
+                            ('2', 'Archive', 'Different subject', '<reply@example.test>', '<İŞ@EXAMPLE.TEST>', 20)")
+            .execute(&pool).await.unwrap();
+        let thread = load_thread(&pool, "INBOX", "1", None)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(uids(&thread), [pair("INBOX", "1"), pair("Archive", "2")]);
     }
 
     #[tokio::test]

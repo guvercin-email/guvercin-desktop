@@ -62,27 +62,30 @@ pub(crate) fn draft_send_options_from_raw(raw: &[u8]) -> Option<DraftSendOptions
         .then_some(options)
 }
 
-pub(crate) fn resolve_drafts_mailbox_name(mailboxes: &[String]) -> Option<String> {
-    for mailbox in mailboxes {
-        if mailbox.eq_ignore_ascii_case("Drafts") {
-            return Some(mailbox.clone());
-        }
-    }
-    for mailbox in mailboxes {
-        let lower = mailbox.to_ascii_lowercase();
-        if lower.ends_with("/drafts") || lower.ends_with(".drafts") || lower.contains("drafts") {
-            return Some(mailbox.clone());
-        }
-    }
-    None
+pub(crate) const DRAFT_TRACKING_HEADER: &str = "X-Guvercin-Draft-Key";
+
+pub(crate) fn has_draft_tracking_header(raw: &[u8]) -> bool {
+    mailparse::parse_headers(raw).is_ok_and(|(headers, _)| {
+        headers
+            .get_first_value(DRAFT_TRACKING_HEADER)
+            .is_some_and(|value| !value.trim().is_empty())
+    })
+}
+
+pub(crate) fn resolve_drafts_mailbox_name(
+    mailboxes: &[crate::mail_models::MailboxEntry],
+) -> Option<String> {
+    let selectable = || mailboxes.iter().filter(|mailbox| mailbox.selectable);
+    selectable()
+        .find(|mailbox| mailbox.role.as_deref() == Some("drafts"))
+        .or_else(|| selectable().find(|mailbox| mailbox.name.eq_ignore_ascii_case("Drafts")))
+        .or_else(|| selectable().find(|mailbox| is_drafts_mailbox_name(&mailbox.name)))
+        .map(|mailbox| mailbox.name.clone())
 }
 
 pub(crate) fn is_drafts_mailbox_name(mailbox: &str) -> bool {
-    let lower = mailbox.trim().to_ascii_lowercase();
-    lower == "drafts"
-        || lower.ends_with("/drafts")
-        || lower.ends_with(".drafts")
-        || lower.contains("drafts")
+    let leaf = mailbox.trim().rsplit(['/', '.']).next().unwrap_or_default();
+    leaf.eq_ignore_ascii_case("drafts") || leaf.eq_ignore_ascii_case("taslaklar")
 }
 
 pub(crate) async fn cache_remote_draft_to_local_cache(
@@ -242,4 +245,35 @@ pub(crate) async fn load_draft_attachments(
                 .flatten(),
         })
         .collect())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::mail_models::MailboxEntry;
+
+    #[test]
+    fn drafts_resolution_prefers_special_use_and_skips_nonselectable_folders() {
+        let entry = |name: &str, role, selectable| MailboxEntry {
+            name: name.into(),
+            role,
+            selectable,
+        };
+        let ordinary = entry("Old Drafts", None, true);
+        let disabled = entry("Drafts", Some("drafts".into()), false);
+        let fallback = entry("INBOX/Taslaklar", None, true);
+        let special = entry("Custom/Unsent", Some("drafts".into()), true);
+        let mut folders = vec![ordinary, disabled];
+        assert_eq!(resolve_drafts_mailbox_name(&folders), None);
+        folders.push(fallback);
+        assert_eq!(
+            resolve_drafts_mailbox_name(&folders).as_deref(),
+            Some("INBOX/Taslaklar")
+        );
+        folders.push(special);
+        assert_eq!(
+            resolve_drafts_mailbox_name(&folders).as_deref(),
+            Some("Custom/Unsent")
+        );
+    }
 }

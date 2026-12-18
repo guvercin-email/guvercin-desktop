@@ -129,9 +129,9 @@ pub(crate) fn provider_auto_saves_sent(provider_type: &str, smtp_host: &str) -> 
 pub(crate) fn header_value<'a>(headers: &'a [(String, String)], name: &str) -> Option<&'a str> {
     headers
         .iter()
-        .find(|(header, _)| header.trim().eq_ignore_ascii_case(name))
+        .filter(|(header, _)| header.trim().eq_ignore_ascii_case(name))
         .map(|(_, value)| value.trim())
-        .filter(|value| !value.is_empty())
+        .find(|value| !value.is_empty())
 }
 
 fn generate_message_id(from: &str) -> String {
@@ -252,13 +252,16 @@ pub(crate) async fn persist_smtp_acceptance(
     follow_ups: PostSendFollowUps,
 ) -> Result<(), sqlx::Error> {
     let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
-    sqlx::query(
+    let updated = sqlx::query(
         "UPDATE offline_sync_queue SET status = 'done', last_error = NULL, next_retry_at = NULL,
-            manual_retry = 0, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+            manual_retry = 0, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND status = 'processing'",
     )
     .bind(queue_id)
     .execute(&mut *tx)
     .await?;
+    if updated.rows_affected() == 0 {
+        return tx.rollback().await;
+    }
     if let Some(copy) = follow_ups.sent_copy {
         sqlx::query(
             "INSERT INTO offline_sync_queue (action_type, payload_json, status, created_at, updated_at)
@@ -294,4 +297,65 @@ pub(crate) async fn persist_smtp_acceptance(
         .await?;
     }
     tx.commit().await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_empty_duplicate_header_does_not_hide_the_stable_id() {
+        let mut payload = json!({"headers": [{"name": "Message-ID", "value": ""}]});
+        assert!(stamp_stable_message_id(&mut payload, "sender@example.test"));
+        let first = stable_identity_headers(&payload);
+        assert!(header_value(&first, "Message-ID").is_some());
+        assert!(!stamp_stable_message_id(
+            &mut payload,
+            "sender@example.test"
+        ));
+        assert_eq!(
+            header_value(&stable_identity_headers(&payload), "Message-ID"),
+            header_value(&first, "Message-ID")
+        );
+    }
+
+    #[tokio::test]
+    async fn recording_acceptance_twice_creates_only_one_sent_job() {
+        let pool = SqlitePool::connect("sqlite::memory:").await.unwrap();
+        crate::db::init_user_db(&pool).await.unwrap();
+        let id = sqlx::query(
+            "INSERT INTO offline_sync_queue (action_type, status) VALUES ('send', 'processing')",
+        )
+        .execute(&pool)
+        .await
+        .unwrap()
+        .last_insert_rowid();
+        for _ in 0..2 {
+            persist_smtp_acceptance(
+                &pool,
+                id,
+                PostSendFollowUps {
+                    sent_copy: Some(SentCopy {
+                        message_id: "<x@example.test>".into(),
+                        raw: b"message".to_vec(),
+                    }),
+                    source_flag: None,
+                },
+            )
+            .await
+            .unwrap();
+        }
+        let statuses: Vec<(String, String)> =
+            sqlx::query_as("SELECT action_type, status FROM offline_sync_queue ORDER BY id")
+                .fetch_all(&pool)
+                .await
+                .unwrap();
+        assert_eq!(
+            statuses,
+            [
+                ("send".into(), "done".into()),
+                (SENT_APPEND_ACTION.into(), "pending".into())
+            ]
+        );
+    }
 }

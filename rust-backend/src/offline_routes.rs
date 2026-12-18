@@ -10,7 +10,7 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use base64::{engine::general_purpose::STANDARD as BASE64_STANDARD, Engine as _};
-use chrono::{DateTime, Duration, Utc};
+use chrono::{DateTime, Duration, Timelike, Utc};
 use mailparse::MailHeaderMap;
 use serde::{Deserialize, Serialize};
 use serde_json::{self, json};
@@ -34,7 +34,8 @@ use crate::{
     },
     offline_drafts::{
         cache_remote_draft_to_local_cache, delete_cached_local_draft, draft_send_option_headers,
-        load_draft_attachments, resolve_drafts_mailbox_name,
+        has_draft_tracking_header, load_draft_attachments, resolve_drafts_mailbox_name,
+        DRAFT_TRACKING_HEADER,
     },
     offline_rules::{execute_rules_on_cached_mail, ingest_rules_for, RULE_SOURCE_AUTOMATIC},
     offline_search_helpers::{apply_advanced_search_filters, normalize_mailbox_list},
@@ -384,6 +385,10 @@ pub(crate) const VISIBLE_CACHED_MAIL: &str = r#"
     )
 "#;
 
+fn cache_page_offset(page: usize, per_page: usize) -> i64 {
+    i64::try_from(page.saturating_sub(1).saturating_mul(per_page)).unwrap_or(i64::MAX)
+}
+
 pub async fn get_local_mail_list(
     State(state): State<Arc<MailAppState>>,
     Path(account_id): Path<i64>,
@@ -400,15 +405,14 @@ pub async fn get_local_mail_list(
     if q.revision == Some(revision) {
         return Ok(StatusCode::NOT_MODIFIED.into_response());
     }
-    let offset = q.page.saturating_sub(1) * q.per_page;
+    let offset = cache_page_offset(q.page, q.per_page);
 
     let total: i64 = sqlx::query_scalar(&format!(
         "SELECT COUNT(1) FROM local_mail_cache WHERE folder = ? AND {VISIBLE_CACHED_MAIL}"
     ))
     .bind(&q.mailbox)
     .fetch_one(&mut *tx)
-    .await
-    .unwrap_or(0);
+    .await?;
 
     let rows = sqlx::query(&format!(
         r#"
@@ -422,8 +426,8 @@ pub async fn get_local_mail_list(
         "#,
     ))
     .bind(&q.mailbox)
-    .bind(q.per_page as i64)
-    .bind(offset as i64)
+    .bind(i64::try_from(q.per_page).unwrap_or(i64::MAX))
+    .bind(offset)
     .fetch_all(&mut *tx)
     .await?;
 
@@ -617,7 +621,8 @@ async fn refresh_mailbox(
             }
         })
         .await
-        .map_err(|error| AppError::BadRequest(error.to_string()))?;
+        .map_err(|error| AppError::BadRequest(error.to_string()))?
+        .map_err(AppError::BadRequest)?;
         if align_previews_to_uids(chunk, &previews).len() != chunk.len() {
             return Err(AppError::BadRequest(
                 "The mailbox changed during refresh. Try again.".into(),
@@ -812,7 +817,9 @@ pub async fn get_local_mail_content(
                 .flatten()
                 .unwrap_or_default();
             if let Some(raw) = r.try_get::<Option<Vec<u8>>, _>("raw_rfc822").ok().flatten() {
-                let content = if draft_send_options.is_some() || is_drafts_mailbox_name(&q.mailbox)
+                let content = if draft_send_options.is_some()
+                    || is_drafts_mailbox_name(&q.mailbox)
+                    || has_draft_tracking_header(&raw)
                 {
                     let mut content =
                         imap_session::parse_mail_content_with_attachment_data(uid, &raw);
@@ -1189,7 +1196,7 @@ fn parse_reply_seed_from_raw(raw: &[u8]) -> serde_json::Value {
     let mut in_reply_to = String::new();
     let mut reply_to = String::new();
 
-    if let Ok(parsed) = mailparse::parse_mail(raw) {
+    if let Ok(parsed) = imap_session::parse_bounded_mime(raw) {
         let headers = parsed.get_headers();
         message_id = headers
             .get_first_value("Message-ID")
@@ -1772,6 +1779,18 @@ async fn queue_bulk_forward(
     })
 }
 
+fn format_scheduled_queue_time(date: DateTime<Utc>) -> Result<String, AppError> {
+    let whole = date.with_nanosecond(0).unwrap_or(date);
+    let due = if date == whole {
+        whole
+    } else {
+        whole
+            .checked_add_signed(Duration::seconds(1))
+            .ok_or_else(|| AppError::BadRequest("Invalid scheduled sending time.".into()))?
+    };
+    Ok(due.format("%Y-%m-%d %H:%M:%S").to_string())
+}
+
 pub async fn post_offline_action(
     State(state): State<Arc<MailAppState>>,
     Path(account_id): Path<i64>,
@@ -1825,7 +1844,7 @@ pub async fn post_offline_action(
         ensure_imap_connected(&state._db, &state.imap, account_id).await?;
         let imap = state.imap.clone();
         let drafts_mailbox = tokio::task::spawn_blocking(move || {
-            let mailboxes = imap_session::list_mailboxes(&imap, account_id);
+            let mailboxes = imap_session::try_list_mailboxes_detailed(&imap, account_id)?;
             if let Some(mailbox) = resolve_drafts_mailbox_name(&mailboxes) {
                 return Ok(mailbox);
             }
@@ -1884,7 +1903,7 @@ pub async fn post_offline_action(
                 .await?;
         let append_new = previous_attempt.is_none();
         let drafts_mailbox = previous_attempt.unwrap_or(drafts_mailbox);
-        let mut draft_headers = vec![("X-Guvercin-Draft-Key".to_string(), tracking_key.clone())];
+        let mut draft_headers = vec![(DRAFT_TRACKING_HEADER.to_string(), tracking_key.clone())];
         draft_headers.extend(draft_send_option_headers(&send_options));
         let raw_rfc822 = build_rfc822_draft(OutgoingMessage {
             from: &from_addr,
@@ -2106,7 +2125,7 @@ pub async fn post_offline_action(
             if date <= Utc::now() {
                 return Err(AppError::BadRequest("Choose a future sending time.".into()));
             }
-            Some(date.format("%Y-%m-%d %H:%M:%S").to_string())
+            Some(format_scheduled_queue_time(date)?)
         }
         _ => None,
     };
@@ -2278,6 +2297,10 @@ async fn discard_superseded_mail_actions(pool: &SqlitePool) -> Result<(), sqlx::
     .execute(pool)
     .await?;
     Ok(())
+}
+
+fn forward_original_as_eml(style: &str, raw: &[u8]) -> bool {
+    style == "eml" || imap_session::mime_part_limit_exceeded(raw)
 }
 
 fn requires_queued_uid(action: &str) -> bool {
@@ -2774,7 +2797,7 @@ async fn process_queue_once(
                                     }
                                     if let Ok(Some(raw_bytes)) = raw {
                                         let (subject, format, html_body, plain_body, attachments) =
-                                            if forward_style == "eml" {
+                                            if forward_original_as_eml(&forward_style, &raw_bytes) {
                                                 let content = imap_session::parse_mail_content(
                                                     target_uid.clone(),
                                                     &raw_bytes,
@@ -4146,7 +4169,8 @@ async fn sync_specific_uids(
             }
         })
         .await
-        .unwrap_or_default();
+        .map_err(|error| AppError::BadRequest(error.to_string()))?
+        .map_err(AppError::BadRequest)?;
 
         let aligned = align_previews_to_uids(&chunk_uids, &mails);
         if aligned.len() != chunk_uids.len()
@@ -4592,22 +4616,22 @@ async fn sync_single_mailbox(
             }
         })
         .await
-        .unwrap_or_default();
+        .map_err(|error| AppError::BadRequest(error.to_string()))?
+        .map_err(AppError::BadRequest)?;
 
         let aligned = align_previews_to_uids(&chunk_uids, &mails);
-        let mut aligned = aligned.into_iter().peekable();
+        let mut aligned = aligned.into_iter();
         for requested_uid in chunk_uids {
-            if !aligned.peek().is_some_and(|(uid, mail)| {
+            let Some((uid, mail)) = aligned.next().filter(|(uid, mail)| {
                 *uid == requested_uid && mail.uid_validity == Some(generation)
-            }) {
+            }) else {
                 // The response may be incomplete, or the mailbox may have been
                 // replaced between SEARCH and FETCH. Retry from the last safe UID.
                 if last_synced_uid == 0 {
                     max_uid_synced = 0;
                 }
                 break 'outer;
-            }
-            let (uid, mail) = aligned.next().expect("matching preview");
+            };
             if cutoff
                 .as_ref()
                 .is_some_and(|threshold| mail_date_before_threshold(&mail.date, threshold))
@@ -4653,7 +4677,7 @@ async fn sync_single_mailbox(
                     account_id,
                     &ingest_rules,
                     mailbox,
-                    &uid_str,
+                    (&uid_str, generation),
                     RULE_SOURCE_AUTOMATIC,
                 )
                 .await
@@ -4963,6 +4987,7 @@ pub(crate) async fn cache_mail_preview(
             raw_rfc822 = CASE WHEN uid_validity IS excluded.uid_validity THEN raw_rfc822 END,
             cc_value = CASE WHEN uid_validity IS excluded.uid_validity THEN cc_value END,
             bcc_value = CASE WHEN uid_validity IS excluded.uid_validity THEN bcc_value END,
+            draft_send_options = CASE WHEN uid_validity IS excluded.uid_validity THEN draft_send_options END,
             uid_validity = excluded.uid_validity,
             message_id = excluded.message_id,
             in_reply_to = excluded.in_reply_to,
@@ -5259,6 +5284,122 @@ mod tests {
     use crate::offline_send::header_value;
     use crate::rules_engine::load_rules;
     use sqlx::sqlite::SqlitePoolOptions;
+
+    #[test]
+    fn huge_cache_page_offsets_saturate_before_binding_to_sqlite() {
+        assert_eq!(cache_page_offset(3, 50), 100);
+        assert_eq!(cache_page_offset(0, 50), 0);
+        assert_eq!(cache_page_offset(usize::MAX, usize::MAX), i64::MAX);
+    }
+
+    #[test]
+    fn scheduled_sends_with_fractional_seconds_never_round_down() {
+        let parse = |raw: &str| {
+            DateTime::parse_from_rfc3339(raw)
+                .unwrap()
+                .with_timezone(&Utc)
+        };
+        assert_eq!(
+            format_scheduled_queue_time(parse("2031-01-02T03:04:59.100Z")).unwrap(),
+            "2031-01-02 03:05:00"
+        );
+        assert_eq!(
+            format_scheduled_queue_time(parse("2031-01-02T03:04:59Z")).unwrap(),
+            "2031-01-02 03:04:59"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_reused_uid_does_not_inherit_draft_options() {
+        let pool = rules_pool().await;
+        let mut mail = preview("10");
+        mail.uid_validity = Some(7);
+        cache_mail_preview(&pool, "Drafts", &mail).await.unwrap();
+        sqlx::query(
+            "UPDATE local_mail_cache SET draft_send_options = '{}' WHERE folder = 'Drafts'",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        mail.uid_validity = Some(8);
+        cache_mail_preview(&pool, "Drafts", &mail).await.unwrap();
+        let options: Option<String> = sqlx::query_scalar(
+            "SELECT draft_send_options FROM local_mail_cache WHERE folder = 'Drafts'",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(options, None);
+    }
+
+    #[tokio::test]
+    async fn rule_application_does_not_retarget_a_reused_uid() {
+        let pool = rules_pool().await;
+        add_rule(
+            &pool,
+            "Mark promotions",
+            "from:news@shop",
+            r#"[{"type":"mark_read"}]"#,
+        )
+        .await;
+        let rules = load_rules(&pool).await.unwrap();
+        sqlx::query(
+            "UPDATE local_mail_cache SET uid_validity = 8 WHERE uid = '1' AND folder = 'INBOX'",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        let run =
+            execute_rules_on_cached_mail(&pool, 3, &rules, "INBOX", ("1", 7), RULE_SOURCE_MANUAL)
+                .await
+                .unwrap();
+        assert_eq!(run, RuleExecution::default());
+        assert!(queued_steps(&pool).await.is_empty());
+        assert!(!sqlx::query_scalar::<_, bool>(
+            "SELECT seen FROM local_mail_cache WHERE uid = '1' AND folder = 'INBOX'"
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap());
+    }
+
+    #[tokio::test]
+    async fn manual_rules_stream_all_matches_on_a_single_connection() {
+        let pool = rules_pool().await;
+        sqlx::query(
+            "WITH RECURSIVE seq(x) AS (VALUES(10) UNION ALL SELECT x + 1 FROM seq WHERE x < 24)
+             INSERT INTO local_mail_cache (uid, folder, uid_validity, plain_body, date_ms)
+             SELECT CAST(x AS TEXT), 'INBOX', 7, 'A literal %_ at the end', x FROM seq",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        let id = add_rule(&pool, "Literal body", "text:%_", r#"[{"type":"star"}]"#).await;
+        let request = || ApplyRuleRequest {
+            rule_id: id,
+            mailbox: "INBOX".into(),
+            dry_run: true,
+        };
+        let result = apply_rule_to_cached_mail(&pool, 3, request())
+            .await
+            .unwrap();
+        assert_eq!(
+            (result.matched, result.applied, result.samples.len()),
+            (15, 0, 10)
+        );
+        assert_eq!(result.samples[0].uid, "24");
+        let result = apply_rule_to_cached_mail(
+            &pool,
+            3,
+            ApplyRuleRequest {
+                dry_run: false,
+                ..request()
+            },
+        )
+        .await
+        .unwrap();
+        assert_eq!((result.matched, result.applied), (15, 15));
+    }
 
     #[tokio::test]
     async fn advanced_sender_search_treats_address_characters_literally() {
@@ -6648,6 +6789,16 @@ mod tests {
     }
 
     #[test]
+    fn forward_keeps_the_original_when_mime_exceeds_the_parse_limit() {
+        assert!(!forward_original_as_eml(
+            "inline",
+            b"Subject: Ordinary\r\n\r\nBody"
+        ));
+        let raw = "Content-Type: text/plain\r\n".repeat(257);
+        assert!(forward_original_as_eml("copy", raw.as_bytes()));
+    }
+
+    #[test]
     fn prepare_forward_from_raw_falls_back_to_eml_attachment() {
         let prepared = prepare_forward_from_raw("1", b"", "Fwd:");
         assert_eq!(prepared.format, OutgoingMailFormat::Plain);
@@ -6778,9 +6929,16 @@ mod tests {
         assert_eq!(rules.len(), 1);
 
         for uid in ["1", "2"] {
-            execute_rules_on_cached_mail(&pool, 3, &rules, "INBOX", uid, RULE_SOURCE_AUTOMATIC)
-                .await
-                .unwrap();
+            execute_rules_on_cached_mail(
+                &pool,
+                3,
+                &rules,
+                "INBOX",
+                (uid, 7),
+                RULE_SOURCE_AUTOMATIC,
+            )
+            .await
+            .unwrap();
         }
         let state = mail_state(&pool).await;
         let first = state
@@ -6808,10 +6966,16 @@ mod tests {
         assert!(load_rule_activity(&pool, 4, None).await.unwrap().is_empty());
 
         // A repeated sync of the same message changes nothing.
-        let again =
-            execute_rules_on_cached_mail(&pool, 3, &rules, "INBOX", "1", RULE_SOURCE_AUTOMATIC)
-                .await
-                .unwrap();
+        let again = execute_rules_on_cached_mail(
+            &pool,
+            3,
+            &rules,
+            "INBOX",
+            ("1", 7),
+            RULE_SOURCE_AUTOMATIC,
+        )
+        .await
+        .unwrap();
         assert_eq!(again, RuleExecution::default());
         assert_eq!(queued_steps(&pool).await.len(), 4);
         assert_eq!(activity_count(&pool).await, 1);
@@ -6823,7 +6987,7 @@ mod tests {
         add_rule(&pool, "Shop", "from:news@shop", r#"[{"type":"delete"}]"#).await;
         let rules = ingest_rules_for(&pool, "INBOX", 7).await;
         let run = |mailbox| {
-            execute_rules_on_cached_mail(&pool, 3, &rules, mailbox, "1", RULE_SOURCE_AUTOMATIC)
+            execute_rules_on_cached_mail(&pool, 3, &rules, mailbox, ("1", 7), RULE_SOURCE_AUTOMATIC)
         };
         assert_eq!(
             run("INBOX").await.unwrap(),
@@ -6851,7 +7015,7 @@ mod tests {
                 3,
                 &rules,
                 "[Provider]/Silinenler",
-                "4",
+                ("4", 7),
                 RULE_SOURCE_MANUAL
             )
             .await
@@ -7035,7 +7199,7 @@ mod tests {
         assert!(rules.is_empty());
         let rule = add_rule(&pool, "Star", "from:friend", r#"[{"type":"star"}]"#).await;
         let rules = load_rules(&pool).await.unwrap();
-        execute_rules_on_cached_mail(&pool, 3, &rules, "INBOX", "2", RULE_SOURCE_AUTOMATIC)
+        execute_rules_on_cached_mail(&pool, 3, &rules, "INBOX", ("2", 7), RULE_SOURCE_AUTOMATIC)
             .await
             .unwrap();
 

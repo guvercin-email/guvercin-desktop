@@ -1,4 +1,4 @@
-use std::{collections::HashSet, io, sync::Arc};
+use std::{io, sync::Arc};
 
 use axum::{
     body::Bytes,
@@ -71,19 +71,6 @@ fn read_headers(raw: &[u8]) -> Result<Vec<mailparse::MailHeader<'_>>, &'static s
         return Err(malformed);
     }
 
-    // Each recursive multipart in mailparse requires a Content-Type field at
-    // the start of a line. Bound the number of such fields before parsing MIME.
-    let mime_fields = raw
-        .split(|&byte| byte == b'\n')
-        .filter(|line| {
-            line.get(..13)
-                .is_some_and(|prefix| prefix.eq_ignore_ascii_case(b"Content-Type:"))
-        })
-        .nth(256);
-    if mime_fields.is_some() {
-        return Err("Message has too many MIME parts.");
-    }
-    mailparse::parse_mail(raw).map_err(|_| malformed)?;
     Ok(headers)
 }
 
@@ -98,17 +85,21 @@ async fn import_records(
     };
     // Serialize the duplicate check and inserts with other cache writers.
     let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
-    let mut known_ids: HashSet<String> = sqlx::query_scalar(
-        "SELECT TRIM(message_id) FROM local_mail_cache
+    // Keep the duplicate index in SQLite so the Rust process does not retain
+    // every Message-ID in a large target mailbox.
+    sqlx::query("CREATE TEMP TABLE import_message_ids (id TEXT PRIMARY KEY) WITHOUT ROWID")
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query(
+        "INSERT OR IGNORE INTO import_message_ids
+         SELECT TRIM(message_id) FROM local_mail_cache
          WHERE (folder = ? OR (? = 'INBOX' AND folder = 'INBOX' COLLATE NOCASE))
            AND message_id IS NOT NULL AND TRIM(message_id) != ''",
     )
     .bind(mailbox)
     .bind(mailbox)
-    .fetch_all(&mut *tx)
-    .await?
-    .into_iter()
-    .collect();
+    .execute(&mut *tx)
+    .await?;
 
     for (index, record) in records.enumerate() {
         let Ok(raw) = record else {
@@ -122,15 +113,33 @@ async fn import_records(
                 continue;
             }
         };
+        let parsed = match imap_session::parse_bounded_mime(&raw) {
+            Ok(parsed) => parsed,
+            Err(mailparse::MailParseError::Generic("Message has too many MIME parts.")) => {
+                summary.fail(index + 1, "Message has too many MIME parts.");
+                continue;
+            }
+            Err(_) => {
+                summary.fail(index + 1, "Invalid RFC 5322 message.");
+                continue;
+            }
+        };
         let value = |name| headers.get_first_value(name).unwrap_or_default();
         let message_id = value("Message-ID");
         let message_id = message_id.trim();
-        if !message_id.is_empty() && !known_ids.insert(message_id.to_owned()) {
+        if !message_id.is_empty()
+            && sqlx::query("INSERT OR IGNORE INTO import_message_ids VALUES (?)")
+                .bind(message_id)
+                .execute(&mut *tx)
+                .await?
+                .rows_affected()
+                == 0
+        {
             summary.skipped_duplicates += 1;
             continue;
         }
 
-        let content = imap_session::parse_mail_content(String::new(), &raw);
+        let content = imap_session::build_mail_content(String::new(), &parsed);
         let date_ms = mailparse::dateparse(&content.date)
             .ok()
             .and_then(|seconds| seconds.checked_mul(1000))
@@ -171,6 +180,9 @@ async fn import_records(
         .await?;
         summary.imported += 1;
     }
+    sqlx::query("DROP TABLE import_message_ids")
+        .execute(&mut *tx)
+        .await?;
     tx.commit().await?;
     Ok(summary)
 }
@@ -319,6 +331,23 @@ mod tests {
         assert_eq!((inbox.imported, inbox.skipped_duplicates), (0, 2));
         let other = import_records(&pool, "Archive", messages()).await.unwrap();
         assert_eq!((other.imported, other.skipped_duplicates), (1, 1));
+    }
+
+    #[tokio::test]
+    async fn failed_import_rolls_back_cache_and_discards_the_duplicate_index() {
+        let pool = pool().await;
+        sqlx::query("CREATE TRIGGER reject_import BEFORE INSERT ON local_mail_cache BEGIN SELECT RAISE(ABORT, 'fixture rejection'); END")
+            .execute(&pool).await.unwrap();
+        let records = || std::iter::once(Ok(Bytes::from_static(EML)));
+        assert!(import_records(&pool, "Imported", records()).await.is_err());
+        sqlx::query("DROP TRIGGER reject_import")
+            .execute(&pool)
+            .await
+            .unwrap();
+        let summary = import_records(&pool, "Imported", records()).await.unwrap();
+        assert_eq!((summary.imported, summary.skipped_duplicates), (1, 0));
+        let retry = import_records(&pool, "Imported", records()).await.unwrap();
+        assert_eq!((retry.imported, retry.skipped_duplicates), (0, 1));
     }
 
     #[tokio::test]

@@ -206,8 +206,11 @@ pub(crate) async fn list(
     for (account_id, account_email) in accounts {
         let (state, needle, capacity) = (state.clone(), needle.clone(), capacity.clone());
         jobs.spawn(async move {
-            let _permit = capacity.acquire().await.expect("semaphore stays open");
             let result = async {
+                let _permit = capacity
+                    .acquire()
+                    .await
+                    .map_err(|_| sqlx::Error::PoolClosed)?;
                 let pool = db::get_user_db_pool(&state, account_id).await?;
                 let rows =
                     read_account(&pool, account_id, query.role, &needle, cursor, limit + 1).await?;
@@ -306,7 +309,7 @@ async fn read_account(
         if needle.is_empty() {
             query.push("NULL AS snippet, NULL AS html_snippet");
         } else {
-            query.push("substr(plain_body, 1, 4096) AS snippet, substr(html_body, 1, 16384) AS html_snippet");
+            query.push("plain_body AS snippet, html_body AS html_snippet");
         }
         query
             .push(" FROM local_mail_cache WHERE ")
@@ -352,6 +355,8 @@ async fn read_account(
                 continue;
             }
             row.mailbox = mailbox_identity(&row.mailbox).to_owned();
+            row.snippet = None;
+            row.html_snippet = None;
             result.push(row);
             if result.len() == limit {
                 break;
@@ -367,18 +372,11 @@ fn matches_query(mail: &CachedMail, needle: &str) -> bool {
     [&mail.subject, &mail.name, &mail.address]
         .into_iter()
         .any(|text| contains(text))
-        || match mail
-            .snippet
+        || mail.snippet.as_deref().is_some_and(contains)
+        || mail
+            .html_snippet
             .as_deref()
-            .map(str::trim)
-            .filter(|text| !text.is_empty())
-        {
-            Some(text) => contains(text),
-            None => mail
-                .html_snippet
-                .as_deref()
-                .is_some_and(|body| contains(&crate::spam_filter::html_text(body))),
-        }
+            .is_some_and(|body| contains(&crate::spam_filter::html_text(body)))
 }
 
 #[cfg(test)]
@@ -424,6 +422,23 @@ mod tests {
             rows.iter().map(|row| row.id.as_str()).collect::<Vec<_>>(),
             ["3"]
         );
+    }
+
+    #[tokio::test]
+    async fn search_finds_late_text_and_html_even_when_plain_text_exists() {
+        let pool = cache().await;
+        sqlx::query("INSERT INTO local_mail_cache (uid, folder, plain_body, html_body) VALUES ('1', 'INBOX', ?, ?)")
+            .bind(format!("{} İŞIK%_", "ğ".repeat(6000)))
+            .bind(format!("<p>{} ÇAĞRI%_</p>", "ü".repeat(17_000)))
+            .execute(&pool).await.unwrap();
+        for needle in ["ışık%_", "çağrı%_"] {
+            let rows = read_account(&pool, 1, Role::Inbox, &fold_for_search(needle), None, 2)
+                .await
+                .unwrap();
+            assert_eq!(rows.len(), 1);
+            assert!(rows[0].snippet.is_none());
+            assert!(rows[0].html_snippet.is_none());
+        }
     }
 
     #[tokio::test]

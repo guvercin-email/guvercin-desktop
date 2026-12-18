@@ -4,6 +4,7 @@
 use std::sync::Arc;
 
 use axum::extract::{Json, Path, Query, State};
+use futures_util::TryStreamExt;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sqlx::{Row, SqlitePool};
@@ -57,16 +58,21 @@ pub(crate) async fn execute_rules_on_cached_mail(
     account_id: i64,
     rules: &[MailRule],
     mailbox: &str,
-    uid: &str,
+    identity: (&str, u32),
     source: &str,
 ) -> Result<RuleExecution, AppError> {
+    let (uid, uid_validity) = identity;
+    if uid_validity == 0 {
+        return Ok(RuleExecution::default());
+    }
     let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
     let row = sqlx::query(&format!(
         "SELECT {FACT_COLUMNS}, flagged, labels_json FROM local_mail_cache
-         WHERE uid = ? AND folder = ? AND {VISIBLE_CACHED_MAIL}"
+         WHERE uid = ? AND folder = ? AND uid_validity = ? AND {VISIBLE_CACHED_MAIL}"
     ))
     .bind(uid)
     .bind(mailbox)
+    .bind(uid_validity)
     .fetch_optional(&mut *tx)
     .await?;
     let Some(row) = row else {
@@ -77,16 +83,6 @@ pub(crate) async fn execute_rules_on_cached_mail(
     if outcome.rule_ids.is_empty() {
         return Ok(RuleExecution::default());
     }
-    let Some(uid_validity) = row
-        .try_get::<Option<u32>, _>("uid_validity")?
-        .filter(|value| *value > 0)
-    else {
-        // Without UIDVALIDITY a queued step could hit another message.
-        return Ok(RuleExecution {
-            matched: true,
-            queued: 0,
-        });
-    };
     let flagged = row.try_get::<Option<bool>, _>("flagged")?.unwrap_or(false);
     let labels = parse_labels_json_value(
         row.try_get::<Option<String>, _>("labels_json")?
@@ -288,42 +284,51 @@ pub(crate) async fn apply_rule_to_cached_mail(
     let rules = [rule];
     let mailbox = crate::mail_models::mailbox_identity(request.mailbox.trim()).to_owned();
 
-    let rows = sqlx::query(&format!(
-        "SELECT {FACT_COLUMNS} FROM local_mail_cache
-         WHERE folder = ? AND {VISIBLE_CACHED_MAIL}
-         ORDER BY date_ms DESC, CAST(uid AS INTEGER) DESC"
-    ))
-    .bind(&mailbox)
-    .fetch_all(pool)
-    .await?;
-
     let mut matched_uids = Vec::new();
     let mut samples = Vec::new();
-    for row in &rows {
-        let facts = facts_from_row(row)?;
-        if evaluate(&rules, &facts).rule_ids.is_empty() {
-            continue;
+    let mut scanned = 0;
+    let mut matched = 0;
+    {
+        let query = format!(
+            "SELECT {FACT_COLUMNS} FROM local_mail_cache
+             WHERE folder = ? AND {VISIBLE_CACHED_MAIL}
+             ORDER BY date_ms DESC, CAST(uid AS INTEGER) DESC"
+        );
+        let mut rows = sqlx::query(&query).bind(&mailbox).fetch(pool);
+        while let Some(row) = rows.try_next().await? {
+            scanned += 1;
+            let facts = facts_from_row(&row)?;
+            if evaluate(&rules, &facts).rule_ids.is_empty() {
+                continue;
+            }
+            matched += 1;
+            if samples.len() < RULE_APPLY_SAMPLE_SIZE || !request.dry_run {
+                let uid: String = row.try_get::<Option<String>, _>("uid")?.unwrap_or_default();
+                if samples.len() < RULE_APPLY_SAMPLE_SIZE {
+                    samples.push(ApplyRuleSample {
+                        uid: uid.clone(),
+                        subject: facts.subject,
+                        sender_address: facts.sender_address,
+                    });
+                }
+                if !request.dry_run {
+                    if let Some(generation) = row.try_get::<Option<u32>, _>("uid_validity")? {
+                        matched_uids.push((uid, generation));
+                    }
+                }
+            }
         }
-        let uid: String = row.try_get::<Option<String>, _>("uid")?.unwrap_or_default();
-        if samples.len() < RULE_APPLY_SAMPLE_SIZE {
-            samples.push(ApplyRuleSample {
-                uid: uid.clone(),
-                subject: facts.subject,
-                sender_address: facts.sender_address,
-            });
-        }
-        matched_uids.push(uid);
     }
 
     let mut applied = 0;
     if !request.dry_run {
-        for uid in &matched_uids {
+        for (uid, generation) in &matched_uids {
             let execution = execute_rules_on_cached_mail(
                 pool,
                 account_id,
                 &rules,
                 &mailbox,
-                uid,
+                (uid, *generation),
                 RULE_SOURCE_MANUAL,
             )
             .await?;
@@ -339,8 +344,8 @@ pub(crate) async fn apply_rule_to_cached_mail(
         rule_name: rule.name,
         mailbox,
         dry_run: request.dry_run,
-        scanned: rows.len(),
-        matched: matched_uids.len(),
+        scanned,
+        matched,
         applied,
         samples,
     })

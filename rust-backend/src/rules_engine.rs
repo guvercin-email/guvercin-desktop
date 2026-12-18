@@ -316,7 +316,7 @@ pub(crate) fn facts_from_row(row: &sqlx::sqlite::SqliteRow) -> Result<MailFacts,
         seen: row.try_get::<Option<bool>, _>("seen")?.unwrap_or(false),
         date_ms: row
             .try_get::<Option<i64>, _>("date_ms")?
-            .filter(|&value| value > 0),
+            .filter(|&value| value != 0),
         content_type: text("content_type")?,
     })
 }
@@ -683,6 +683,32 @@ mod tests {
             assert!(insert_rule(&pool, invalid).await.is_err(), "{expression}");
         }
         assert!(load_rules(&pool).await.unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn cached_dates_before_the_unix_epoch_remain_searchable() {
+        let pool = pool().await;
+        sqlx::query(
+            "INSERT INTO local_mail_cache (uid, folder, date_ms) VALUES ('1', 'INBOX', -86400000)",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        let result = preview_rules(
+            &pool,
+            PreviewRequest {
+                rule: Some(input(
+                    "Old mail",
+                    "before:1970-01-01",
+                    vec![RuleAction::Star],
+                )),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+        assert_eq!(result.matches.len(), 1);
+        assert_eq!(result.matches[0].uid, "1");
     }
 
     #[tokio::test]

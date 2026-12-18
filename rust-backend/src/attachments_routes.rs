@@ -8,8 +8,12 @@ use serde::{Deserialize, Serialize};
 use sqlx::SqlitePool;
 
 use crate::{
-    db, error::AppError, imap_session, mail_routes::MailAppState,
-    offline_routes::VISIBLE_CACHED_MAIL, offline_search_helpers::fold_for_search,
+    db,
+    error::AppError,
+    imap_session,
+    mail_routes::MailAppState,
+    offline_routes::{decode_header_value, VISIBLE_CACHED_MAIL},
+    offline_search_helpers::fold_for_search,
 };
 
 pub(crate) const PATH: &str = "/api/offline/{account_id}/attachments";
@@ -126,7 +130,9 @@ async fn list_cached(
 
     let mut attachments = Vec::with_capacity(limit);
     let mut remaining_offset = offset;
-    for message in messages {
+    for mut message in messages {
+        message.sender_name = decode_header_value(&message.sender_name);
+        message.subject = decode_header_value(&message.subject);
         let role = mailboxes
             .iter()
             .find(|entry| entry.name == message.mailbox)
@@ -364,6 +370,31 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn attachment_search_decodes_cached_sender_and_subject_headers() {
+        let pool = cache().await;
+        sqlx::query("UPDATE local_mail_cache SET sender_name = ?, subject = ?")
+            .bind("=?UTF-8?Q?=C3=87A=C4=9ERI?=")
+            .bind("=?UTF-8?Q?=C4=B0=C5=9E?=")
+            .execute(&pool)
+            .await
+            .unwrap();
+        let result = list_cached(
+            &pool,
+            42,
+            AttachmentQuery {
+                sender: Some("çağrı".into()),
+                limit: Some(1),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+        assert_eq!(result.attachments.len(), 1);
+        assert_eq!(result.attachments[0].subject, "İŞ");
+        assert_eq!(result.attachments[0].sender_name, "ÇAĞRI");
+    }
+
+    #[tokio::test]
     async fn filename_search_folds_turkish_and_matches_wildcards_literally() {
         let pool = cache().await;
         for search in ["ışık%_2026", "%", "_"] {
@@ -466,6 +497,12 @@ mod tests {
     async fn route_requires_launch_token() {
         let dir =
             std::env::temp_dir().join(format!("guvercin-attachments-{}", crate::new_api_token()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("security_settings.json"),
+            r#"{"data_encrypted":false}"#,
+        )
+        .unwrap();
         let db = Arc::new(db::AppState::initialize(Some(dir.clone())).await.unwrap());
         let mail = Arc::new(MailAppState {
             _db: db.clone(),

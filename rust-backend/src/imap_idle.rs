@@ -107,7 +107,7 @@ impl IdleStatusRegistry {
     fn set(&self, account_id: i64, status: IdleStatus) {
         self.update(account_id, |entry| {
             entry.status = status;
-            if matches!(status, IdleStatus::Supported | IdleStatus::Active) {
+            if matches!(status, IdleStatus::Supported | IdleStatus::FallbackPolling) {
                 entry.reconnect_attempts = 0;
                 entry.last_error = None;
             }
@@ -480,6 +480,23 @@ mod tests {
     use crate::imap_session::{self, ImapState};
 
     #[test]
+    fn retry_details_remain_visible_until_a_healthy_round() {
+        let registry = IdleStatusRegistry::default();
+        registry.update(1, |entry| {
+            entry.reconnect_attempts = 2;
+            entry.last_error = Some("Connection lost".into());
+        });
+        registry.set(1, IdleStatus::Active);
+        let during_retry = registry.get(1).unwrap();
+        assert_eq!(during_retry.reconnect_attempts, 2);
+        assert_eq!(during_retry.last_error.as_deref(), Some("Connection lost"));
+        registry.set(1, IdleStatus::Supported);
+        let healthy = registry.get(1).unwrap();
+        assert_eq!(healthy.reconnect_attempts, 0);
+        assert!(healthy.last_error.is_none());
+    }
+
+    #[test]
     fn backoff_steps_are_bounded() {
         let policy = BackoffPolicy::default();
         let steps: Vec<_> = (0..7)
@@ -572,6 +589,7 @@ mod tests {
         ExistsBeforeContinuation,
         RejectedBeforeContinuation,
         MalformedNotification,
+        FlagChangeDuringExamine,
         /// Never report anything.
         Silent,
     }
@@ -605,6 +623,7 @@ mod tests {
             "IMAP4rev1"
         };
         let mut exists = 2;
+        let mut examined = false;
         let mut line = String::new();
         loop {
             line.clear();
@@ -621,6 +640,10 @@ mod tests {
             } else if command.starts_with("LOGIN") || command == "NOOP" {
                 format!("{tag} OK done\r\n")
             } else if command.starts_with("EXAMINE") {
+                if !examined && matches!(on_idle, OnIdle::FlagChangeDuringExamine) {
+                    let _ = write!(stream, "* 1 FETCH (FLAGS (\\Seen))\r\n");
+                }
+                examined = true;
                 format!(
                     "* {exists} EXISTS\r\n* OK [UIDVALIDITY 1] ok\r\n{tag} OK [READ-ONLY] done\r\n"
                 )
@@ -847,6 +870,25 @@ mod tests {
         assert_eq!(known, Some(2));
         assert_eq!(server.idles.load(Ordering::SeqCst), 0);
         imap_session::disconnect(&imap, 9);
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn flag_changes_during_examine_trigger_sync_without_a_count_change() {
+        let server = mock_imap(true, OnIdle::FlagChangeDuringExamine);
+        let (backend, mut syncs) = LoopbackBackend::new(server.port);
+        let handle = IdleHandle::spawn(
+            ACCOUNT,
+            backend,
+            fast_config(),
+            Arc::new(IdleStatusRegistry::default()),
+        );
+        assert_eq!(
+            tokio::time::timeout(Duration::from_secs(3), syncs.recv())
+                .await
+                .unwrap(),
+            Some(())
+        );
+        handle.shutdown().await;
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

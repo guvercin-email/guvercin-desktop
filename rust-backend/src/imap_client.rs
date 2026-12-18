@@ -221,7 +221,7 @@ fn probe_single_server(server: &str, port: u16, ssl_mode: &str) -> Result<(), St
         SecurityMode::None => {
             let stream = crate::imap_session::connect_tcp(server, port)?;
             let mut client = imap::Client::new(stream);
-            client.read_greeting().map_err(|e| format!("{e}"))?;
+            crate::imap_session::read_greeting(&mut client)?;
             Ok(())
         }
     }
@@ -276,7 +276,7 @@ fn inner_authorize(
         SecurityMode::None => match crate::imap_session::connect_tcp(server, port) {
             Ok(stream) => {
                 let mut client = imap::Client::new(stream);
-                if let Err(e) = client.read_greeting() {
+                if let Err(e) = crate::imap_session::read_greeting(&mut client) {
                     warn!("IMAP greeting failed for {}:{} - {}", server, port, e);
                     return (false, tr(&format!("Unexpected error: {e}")));
                 }
@@ -348,7 +348,7 @@ fn inner_preview_mailboxes(
                 format!("Unexpected error: {e}")
             })?;
             let mut client = imap::Client::new(stream);
-            client.read_greeting().map_err(|e| {
+            crate::imap_session::read_greeting(&mut client).map_err(|e| {
                 warn!("IMAP greeting probe failed for {}:{} - {}", server, port, e);
                 format!("Unexpected error: {e}")
             })?;
@@ -379,6 +379,29 @@ fn perform_preview<T: Read + Write>(
 #[cfg(test)]
 mod security_mode_tests {
     use super::{parse_security_mode, resolve_smtp_ssl_mode, SecurityMode};
+
+    #[test]
+    fn plaintext_probe_requires_a_successful_imap_greeting() {
+        use std::io::Write;
+        use std::net::TcpListener;
+
+        for (greeting, expected) in [
+            (b"* OK server ready\r\n".as_slice(), true),
+            (b"* BYE unavailable\r\n", false),
+            (b"220 SMTP server\r\n", false),
+        ] {
+            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+            let address = listener.local_addr().unwrap();
+            let server = std::thread::spawn(move || {
+                listener.accept().unwrap().0.write_all(greeting).unwrap();
+            });
+            assert_eq!(
+                super::probe_single_server("127.0.0.1", address.port(), "NONE").is_ok(),
+                expected
+            );
+            server.join().unwrap();
+        }
+    }
 
     #[test]
     fn accepts_valid_security_modes() {
