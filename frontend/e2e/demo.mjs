@@ -33,3 +33,18 @@ export async function openCompose(page) {
   await expect(compose.locator('.ProseMirror')).toBeEditable()
   return compose
 }
+
+export async function openSection(page, name) {
+  await page.getByRole('button', { name, exact: true }).click()
+}
+
+export function trackBrowserErrors(page) {
+  const errors = []
+  page.on('pageerror', (error) => errors.push(`Uncaught: ${error.stack || error.message}`))
+  page.on('console', (message) => {
+    if (message.type() === 'error') {
+      errors.push(`Console: ${message.text()} ${JSON.stringify(message.location())}`)
+    }
+  })
+  return errors
+}

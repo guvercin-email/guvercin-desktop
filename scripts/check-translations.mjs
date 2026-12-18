@@ -23,14 +23,34 @@ const entries = await readdir(localesDir, { withFileTypes: true })
 const catalogs = new Map()
 const errors = []
 
+function findDuplicateJsonKeys(raw) {
+  const seen = new Set()
+  const duplicates = new Set()
+  for (const match of raw.matchAll(/^\s*"((?:[^"\\]|\\.)*)"\s*:/gm)) {
+    const key = JSON.parse(`"${match[1]}"`)
+    if (seen.has(key)) duplicates.add(key)
+    seen.add(key)
+  }
+  return [...duplicates]
+}
+
 for (const entry of entries.filter((d) => d.isDirectory()).sort((a, b) => a.name.localeCompare(b.name))) {
   const filePath = path.join(localesDir, entry.name, 'translation.json')
+  let raw
   let catalog
   try {
-    catalog = JSON.parse(await readFile(filePath, 'utf8'))
+    raw = await readFile(filePath, 'utf8')
+    catalog = JSON.parse(raw)
   } catch (err) {
     errors.push(`Failed to parse ${entry.name}/translation.json: ${err.message}`)
     continue
+  }
+
+  const duplicateKeys = findDuplicateJsonKeys(raw)
+  if (duplicateKeys.length > 0) {
+    errors.push(
+      `${entry.name}: ${duplicateKeys.length} duplicate key(s): ${duplicateKeys.slice(0, 10).join(', ')}`,
+    )
   }
 
   if (!catalog || typeof catalog !== 'object' || Array.isArray(catalog)) {
@@ -62,9 +82,16 @@ if (!english || Object.keys(english).length === 0) {
 const englishKeys = Object.keys(english)
 const englishKeySet = new Set(englishKeys)
 
+const PLACEHOLDER_REGEX = /\{\{\s*-?\s*([^,{}]+)(?:,[^{}]*)?\}\}/g
+
 function placeholders(value) {
-  return [...new Set(Array.from(value.matchAll(/\{\{\s*-?\s*([^,{}]+)(?:,[^{}]*)?\}\}/g),
+  return [...new Set(Array.from(value.matchAll(PLACEHOLDER_REGEX),
     ([, name]) => name.trim()))].sort().join(', ')
+}
+
+function hasMalformedPlaceholders(value) {
+  const stripped = value.replace(PLACEHOLDER_REGEX, '')
+  return stripped.includes('{{') || stripped.includes('}}')
 }
 
 const expectedPlaceholders = new Map(englishKeys
@@ -82,6 +109,9 @@ for (const [locale, catalog] of catalogs) {
   for (const key of keys) {
     const expected = expectedPlaceholders.get(key)
     if (expected === undefined || typeof catalog[key] !== 'string') continue
+    if (hasMalformedPlaceholders(catalog[key])) {
+      errors.push(`${locale}: malformed placeholder braces in "${key}"`)
+    }
     const actual = placeholders(catalog[key])
     if (actual !== expected) {
       errors.push(`${locale}: placeholder mismatch in "${key}" (expected [${expected}], got [${actual}])`)

@@ -10,7 +10,7 @@ permissions:
 
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   frontend:
@@ -32,6 +32,8 @@ jobs:
       - run: npm run lint
       - run: npm test
       - run: npm --prefix frontend run check:translations
+      - run: npm --prefix frontend run check:egress
+      - run: npm --prefix frontend run check:theme-tokens
       - run: npm audit --audit-level=high
       - run: npm --prefix frontend audit --audit-level=high
 

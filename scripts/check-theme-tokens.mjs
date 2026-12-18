@@ -85,20 +85,25 @@ const darkTokens = themes.get('dark.json')
 if (!lightTokens || !darkTokens) {
   errors.push('Missing required builtin theme files (light.json and dark.json)')
 } else {
-  const missingInDark = [...lightTokens].filter((k) => !darkTokens.has(k))
-  const missingInLight = [...darkTokens].filter((k) => !lightTokens.has(k))
-  if (missingInDark.length > 0) {
-    errors.push(`dark.json is missing ${missingInDark.length} token(s) from light.json: ${missingInDark.join(', ')}`)
-  }
-  if (missingInLight.length > 0) {
-    errors.push(`light.json is missing ${missingInLight.length} token(s) from dark.json: ${missingInLight.join(', ')}`)
+  for (const [themeName, tokens] of themes) {
+    if (themeName === 'light.json') continue
+    const missingInTheme = [...lightTokens].filter((k) => !tokens.has(k))
+    const extraInTheme = [...tokens].filter((k) => !lightTokens.has(k))
+    if (missingInTheme.length > 0) {
+      errors.push(`${themeName} is missing ${missingInTheme.length} token(s) from light.json: ${missingInTheme.join(', ')}`)
+    }
+    if (extraInTheme.length > 0) {
+      errors.push(`${themeName} has ${extraInTheme.length} extra token(s) not in light.json: ${extraInTheme.join(', ')}`)
+    }
   }
 }
 
 const builtinThemeTokens = new Set()
 if (lightTokens && darkTokens) {
   for (const key of lightTokens) {
-    if (darkTokens.has(key)) builtinThemeTokens.add(key)
+    if ([...themes.values()].every((tokens) => tokens.has(key))) {
+      builtinThemeTokens.add(key)
+    }
   }
 }
 
@@ -123,9 +128,9 @@ const uniqueUsedTokens = new Set()
 
 for (const { filePath, clean } of cssContents) {
   const relPath = path.relative(repoRoot, filePath)
-  for (const match of clean.matchAll(/var\(\s*(--[a-zA-Z0-9_-]+)\s*(,)?/g)) {
+  for (const match of clean.matchAll(/var\(\s*(--[a-zA-Z0-9_-]+)\s*(,)?\s*(?=([^)\s])?)/g)) {
     const token = match[1]
-    const hasFallback = Boolean(match[2])
+    const hasFallback = Boolean(match[2] && match[3])
     totalVarRefs += 1
     uniqueUsedTokens.add(token)
 
