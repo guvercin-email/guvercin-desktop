@@ -2071,9 +2071,10 @@ mod tests {
 
     #[test]
     fn message_reads_require_a_native_path_and_enforce_the_size_limit() {
+        // Windows tempdir() lives under AppData\Local\Temp, which validate_user_file_path rejects.
         let dir = tempfile::Builder::new()
             .prefix("guvercin-test-")
-            .tempdir()
+            .tempdir_in(std::env::current_dir().unwrap())
             .unwrap();
         let path = dir.path().join("message.EML");
         fs::write(&path, b"test").unwrap();
