@@ -8,13 +8,8 @@ test.beforeEach(async ({ page }) => {
   await openInbox(page)
 })
 
-test.afterEach(({ page }, testInfo) => {
-  const errors = browserErrors.get(page) || []
-  // ContactsSection currently emits a React dev missing-key warning on its <nav> list.
-  const filtered = testInfo.title.startsWith('Contacts ')
-    ? errors.filter((msg) => !msg.includes('Each child in a list should have a unique "key" prop'))
-    : errors
-  expect(filtered, 'Demo browser errors').toEqual([])
+test.afterEach(({ page }) => {
+  expect(browserErrors.get(page) || [], 'Demo browser errors').toEqual([])
 })
 
 test('Calendar loads demo events, switches views, and creates a new event', async ({ page }) => {

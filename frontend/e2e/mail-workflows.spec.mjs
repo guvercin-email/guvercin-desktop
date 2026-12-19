@@ -83,6 +83,43 @@ test('writes and discards a draft', async ({ page }) => {
   await expect(page.getByRole('button', { name: 'New Mail', exact: true })).toBeVisible()
 })
 
+test('Dashboard compose recovery omits Bcc and attachment bytes in both surfaces', async ({ page }) => {
+  const compose = await openCompose(page)
+  await compose.getByRole('button', { name: 'BCC', exact: true }).click()
+  const bcc = compose.getByPlaceholder('bcc@example.com')
+  await bcc.fill('blind@example.test')
+  await bcc.press('Enter')
+  await compose.getByPlaceholder('Subject', { exact: true }).fill('Recover this draft')
+  await compose.locator('.ProseMirror').fill('Keep this message body.')
+  const payload = Buffer.from('private attachment payload')
+  await compose.locator('input[type="file"]').first().setInputFiles({
+    name: 'private.txt',
+    mimeType: 'text/plain',
+    buffer: payload,
+  })
+  await expect(compose.getByText('private.txt', { exact: true })).toBeVisible()
+
+  for (const surface of ['inline', 'tab']) {
+    if (surface === 'tab') {
+      await page.getByRole('button', { name: 'Open in new tab', exact: true }).click()
+    }
+    const readRecovery = () => page.evaluate((surface) => {
+      const accountId = localStorage.getItem('current_account_id')
+      return localStorage.getItem(`compose_recovery_${accountId}_${surface}`)
+    }, surface)
+    await expect.poll(async () => JSON.parse(await readRecovery())?.draft).toMatchObject({
+      subject: 'Recover this draft',
+      htmlBody: expect.stringContaining('Keep this message body.'),
+      bcc: '',
+      bccRecipients: [],
+      attachments: [{ name: 'private.txt', strippedFromRecovery: true }],
+    })
+    const stored = await readRecovery()
+    expect(stored).not.toContain('blind@example.test')
+    expect(stored).not.toContain(payload.toString('base64'))
+  }
+})
+
 test('finds PGP, Backup, Ollama, and Diagnostics cards in Settings', async ({ page }) => {
   const settings = await openSettings(page)
   const search = settings.getByRole('textbox', { name: 'Search settings…' })

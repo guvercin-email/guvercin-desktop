@@ -11,6 +11,8 @@ pub enum AppError {
     Database(#[source] sqlx::Error, String),
     #[error("Bad request: {0}")]
     BadRequest(String),
+    #[error("Not found: {0}")]
+    NotFound(String),
     #[error("Keyring unavailable: {0}")]
     KeyringUnavailable(String),
     #[error("Keyring denied: {0}")]
@@ -43,6 +45,7 @@ impl IntoResponse for AppError {
                 format!("Database error (path: {path}): {e}"),
             ),
             AppError::BadRequest(msg) => (StatusCode::BAD_REQUEST, msg),
+            AppError::NotFound(msg) => (StatusCode::NOT_FOUND, msg),
             AppError::KeyringUnavailable(msg) => (StatusCode::PRECONDITION_REQUIRED, msg),
             AppError::KeyringDenied(msg) => (StatusCode::FORBIDDEN, msg),
         };

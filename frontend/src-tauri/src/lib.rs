@@ -1049,7 +1049,7 @@ fn read_message_file(path: &Path) -> Result<String, String> {
     if message_file_path(path)? != path {
         return Err("The selected message path changed.".into());
     }
-    let file = fs::File::open(&path).map_err(|e| e.to_string())?;
+    let file = fs::File::open(path).map_err(|e| e.to_string())?;
     let metadata = file.metadata().map_err(|e| e.to_string())?;
     if !metadata.is_file() {
         return Err("Only regular message files can be opened.".to_string());
@@ -2082,7 +2082,7 @@ mod tests {
         assert!(queue.take_message_path(&input).is_err());
         assert_eq!(
             queue.authorize_messages(vec![input.clone()]),
-            [input.clone()]
+            std::slice::from_ref(&input)
         );
         let approved = queue.take_message_path(&input).unwrap();
         assert!(queue.take_message_path(&input).is_err());

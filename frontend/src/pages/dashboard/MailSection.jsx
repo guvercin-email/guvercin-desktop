@@ -12,6 +12,7 @@ import { intersectVisibleSelection } from '../../utils/mailSafety.js'
 import { buildThreads } from '../../utils/threading.js'
 import { MAIL_LIST_ESTIMATED_ROW_HEIGHT, computeMailListWindow, nextMailRowHeight, scrollTopForMailIndex, shouldWindowMailList } from '../../utils/mailListWindow.js'
 import { applyDraftMessageContext, createComposeWindowLabel, getComposeTitle, listenForComposeWindowAck, isComposeDraftDirty, isComposeDraftModified, normalizeComposeDraft, parseComposeBody, parseComposeRecipients, recallDraftMessageContext } from '../../utils/compose.js'
+import { persistDraftRecovery } from '../../utils/draftRecovery.js'
 import { invoke } from '@tauri-apps/api/core'
 import { requestNewCompose, subscribeMailto } from '../../utils/mailtoInbox.js'
 import { autoCcRecipients, buildNewMailFields, buildReplyPlainBody, getComposeSettings } from '../../utils/composeSettings.js'
@@ -2140,7 +2141,7 @@ export function MailSection({
         if (!mail || !content) return
         // A mail file opened from the OS (or the import preview) must never
         // discard the inline draft being written. An edited draft is written
-        // to recovery storage first and then moved, unchanged, into its own
+        // to sanitized recovery storage first and then moved into its own
         // compose tab, so the latest edits survive and stay one click away.
         const session = inlineComposeSession
         const preservedDraftTabs = []
@@ -2150,14 +2151,7 @@ export function MailSection({
                 : isComposeDraftDirty(session.draft)
             if (hasMeaningfulChanges) {
                 if (accountId) {
-                    try {
-                        localStorage.setItem(
-                            `compose_recovery_${accountId}_inline`,
-                            JSON.stringify({ savedAt: Date.now(), draft: session.draft }),
-                        )
-                    } catch (error) {
-                        console.warn('Could not persist compose recovery copy:', error)
-                    }
+                    persistDraftRecovery(`compose_recovery_${accountId}_inline`, session.draft)
                 }
                 nextTabId.current += 1
                 preservedDraftTabs.push({
@@ -3679,8 +3673,7 @@ export function MailSection({
         const timer = window.setInterval(() => {
             const session = inlineComposeSessionRef.current
             if (!session || !isComposeDraftDirty(session.draft)) return
-            try { localStorage.setItem(recoveryKey, JSON.stringify({ savedAt: Date.now(), draft: session.draft })) }
-            catch (error) { console.warn('Could not persist compose recovery copy:', error) }
+            persistDraftRecovery(recoveryKey, session.draft)
         }, 1500)
         return () => window.clearInterval(timer)
     }, [accountId, inlineComposeSession?.id])
@@ -3692,8 +3685,7 @@ export function MailSection({
         const timer = window.setInterval(() => {
             const tab = activeComposeTabRef.current
             if (!tab || !isComposeDraftDirty(tab.draft)) return
-            try { localStorage.setItem(key, JSON.stringify({ savedAt: Date.now(), draft: tab.draft })) }
-            catch (error) { console.warn('Could not persist compose recovery copy:', error) }
+            persistDraftRecovery(key, tab.draft)
         }, 1500)
         return () => window.clearInterval(timer)
     }, [accountId, activeComposeTab?.id])

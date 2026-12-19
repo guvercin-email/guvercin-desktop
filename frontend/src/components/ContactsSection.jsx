@@ -600,26 +600,26 @@ export default function ContactsSection({ accountId, toolbarStyle = 'icon_text_s
       <div className="cs-body">
         {/* ── Lists navigation ── */}
         <nav className="cs-lists-pane">
-          <div className="cs-lists-head">
+          <div key="lists-heading" className="cs-lists-head">
             <span>{t('Lists')}</span>
             <button className="cs-icon-plus" title={t('New list')} onClick={() => setCreatingList(true)}>＋</button>
           </div>
 
-          <button className={`cs-nav-item ${!showFavorites && activeList == null && !activeBook ? 'active' : ''}`} onClick={selectAll}>
+          <button key="all" className={`cs-nav-item ${!showFavorites && activeList == null && !activeBook ? 'active' : ''}`} onClick={selectAll}>
             <span className="cs-nav-ic">{icon('all-mails')}</span>
             <span className="cs-nav-label">{t('All contacts')}</span>
             <span className="cs-nav-count">{counts.total}</span>
           </button>
-          <button className={`cs-nav-item ${showFavorites ? 'active' : ''}`} onClick={selectFavorites}>
+          <button key="favorites" className={`cs-nav-item ${showFavorites ? 'active' : ''}`} onClick={selectFavorites}>
             <span className="cs-nav-ic cs-nav-star">★</span>
             <span className="cs-nav-label">{t('Favorites')}</span>
             <span className="cs-nav-count">{counts.favorites}</span>
           </button>
 
-          <div className="cs-nav-divider" />
+          <div key="lists-divider" className="cs-nav-divider" />
 
-          {books.length > 0 && <>
-            <div className="cs-lists-head"><span>{t('CardDAV address books')}</span></div>
+          {books.length > 0 && <React.Fragment key="address-books">
+            <div key="books-heading" className="cs-lists-head"><span>{t('CardDAV address books')}</span></div>
             {books.map(({ href, name }) => (
               <button key={href} className={`cs-nav-item ${activeBook === href ? 'active' : ''}`}
                 onClick={() => selectBook(href)}>
@@ -627,11 +627,12 @@ export default function ContactsSection({ accountId, toolbarStyle = 'icon_text_s
                 <span className="cs-nav-label">{name}</span>
               </button>
             ))}
-            <div className="cs-nav-divider" />
-          </>}
+            <div key="books-divider" className="cs-nav-divider" />
+          </React.Fragment>}
 
           {creatingList && (
             <ListNameInput
+              key="new-list"
               placeholder={t('List name')}
               onSubmit={submitCreateList}
               onCancel={() => setCreatingList(false)}
@@ -639,7 +640,7 @@ export default function ContactsSection({ accountId, toolbarStyle = 'icon_text_s
           )}
 
           {lists.length === 0 && !creatingList && (
-            <div className="cs-lists-empty">{t('No lists yet.')}</div>
+            <div key="empty-lists" className="cs-lists-empty">{t('No lists yet.')}</div>
           )}
 
           {lists.map((l) => (

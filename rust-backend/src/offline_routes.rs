@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use axum::{
-    body::Body,
+    body::{Body, Bytes},
     extract::{Json, Path, Query, State},
     http::{
         header::{CONTENT_DISPOSITION, CONTENT_LENGTH, CONTENT_TYPE},
@@ -1695,20 +1695,50 @@ pub async fn cancel_scheduled_send(
     Ok(Json(json!({ "cancelled": true })))
 }
 
+#[derive(Deserialize)]
+struct RetryOutboxItem {
+    #[serde(alias = "item_id")]
+    outbox_id: i64,
+}
+
 pub async fn retry_offline_actions(
     State(state): State<Arc<MailAppState>>,
     Path(account_id): Path<i64>,
+    body: Bytes,
 ) -> Result<Json<serde_json::Value>, AppError> {
+    let outbox_id = if body.is_empty() {
+        None
+    } else {
+        let item: RetryOutboxItem = serde_json::from_slice(&body)
+            .map_err(|_| AppError::BadRequest("A valid outbox item ID is required.".into()))?;
+        Some(item.outbox_id)
+    };
     let sync_lock = state.account_sync_lock(account_id).await;
     let _guard = sync_lock.lock().await;
     let pool = db::get_user_db_pool(&state._db, account_id).await?;
+    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
+    if let Some(id) = outbox_id {
+        let exists: bool =
+            sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM outbox_mails WHERE id = ?)")
+                .bind(id)
+                .fetch_one(&mut *tx)
+                .await?;
+        if !exists {
+            return Err(AppError::NotFound("Outbox item not found.".into()));
+        }
+    }
     let result = sqlx::query(
         "UPDATE offline_sync_queue SET status = 'pending', attempt_count = 0, next_retry_at = NULL,
          last_error = NULL, updated_at = CURRENT_TIMESTAMP
-         WHERE status IN ('failed', 'dead') AND manual_retry = 1",
+         WHERE status IN ('failed', 'dead') AND manual_retry = 1
+           AND (? IS NULL OR (action_type = 'send'
+                AND id = (SELECT queue_id FROM outbox_mails WHERE id = ?)))",
     )
-    .execute(&pool)
+    .bind(outbox_id)
+    .bind(outbox_id)
+    .execute(&mut *tx)
     .await?;
+    tx.commit().await?;
     Ok(Json(json!({ "retried": result.rows_affected() })))
 }
 
@@ -5284,6 +5314,92 @@ mod tests {
     use crate::offline_send::header_value;
     use crate::rules_engine::load_rules;
     use sqlx::sqlite::SqlitePoolOptions;
+
+    #[tokio::test]
+    async fn retry_outbox_item_only_resets_its_linked_send() {
+        let directory =
+            std::env::temp_dir().join(format!("guvercin-outbox-retry-{}", rand::random::<u64>()));
+        tokio::fs::create_dir(&directory).await.unwrap();
+        tokio::fs::write(
+            directory.join("security_settings.json"),
+            r#"{"data_encrypted":false}"#,
+        )
+        .await
+        .unwrap();
+        let database = Arc::new(AppState::initialize(Some(directory.clone())).await.unwrap());
+        let pool = db::get_user_db_pool(&database, 18).await.unwrap();
+        let state = Arc::new(MailAppState {
+            _db: database,
+            imap: Arc::new(ImapState::new()),
+            sync_locks: Default::default(),
+        });
+        sqlx::raw_sql(
+            "INSERT INTO offline_sync_queue
+                 (id, action_type, status, manual_retry, attempt_count, last_error, next_retry_at)
+             VALUES (1, 'send', 'failed', 1, 2, 'unavailable', '2099-01-01'),
+                    (2, 'send', 'dead', 1, 3, 'unavailable', '2099-01-01'),
+                    (3, 'send', 'dead', 0, 1, 'delivery uncertain', NULL);
+             INSERT INTO outbox_mails
+                 (id, queue_id, status, attempt_count, last_error, next_retry_at)
+             SELECT id + 10, id, status, attempt_count, last_error, next_retry_at
+             FROM offline_sync_queue;",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        let retry = |body| retry_offline_actions(State(state.clone()), Path(18), body);
+        let malformed = retry(Bytes::from_static(br#"{"outbox_id":null}"#))
+            .await
+            .into_response()
+            .status();
+        assert_eq!(malformed, StatusCode::BAD_REQUEST);
+        let status = retry(Bytes::from_static(br#"{"outbox_id":2}"#))
+            .await
+            .into_response()
+            .status();
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        let Json(unsafe_retry) = retry(Bytes::from_static(br#"{"outbox_id":13}"#))
+            .await
+            .unwrap();
+        assert_eq!(unsafe_retry, json!({ "retried": 0 }));
+        let Json(targeted) = retry(Bytes::from_static(br#"{"outbox_id":12}"#))
+            .await
+            .unwrap();
+        assert_eq!(targeted, json!({ "retried": 1 }));
+        type OutboxRetryState = (i64, String, i64, Option<String>, Option<String>);
+        let rows: Vec<OutboxRetryState> = sqlx::query_as(
+            "SELECT id, status, attempt_count, last_error, next_retry_at FROM outbox_mails ORDER BY id",
+        )
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+        assert_eq!(
+            rows,
+            [
+                (
+                    11,
+                    "failed".into(),
+                    2,
+                    Some("unavailable".into()),
+                    Some("2099-01-01".into())
+                ),
+                (12, "pending".into(), 0, None, None),
+                (
+                    13,
+                    "dead".into(),
+                    1,
+                    Some("delivery uncertain".into()),
+                    None
+                ),
+            ]
+        );
+        let Json(bulk) = retry(Bytes::new()).await.unwrap();
+        assert_eq!(bulk, json!({ "retried": 1 }));
+        pool.close().await;
+        drop(state);
+        tokio::fs::remove_dir_all(directory).await.unwrap();
+    }
 
     #[test]
     fn huge_cache_page_offsets_saturate_before_binding_to_sqlite() {
