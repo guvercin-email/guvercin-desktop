@@ -81,7 +81,7 @@ jobs:
           find . -type f \( -name '*.dmg' -o -name '*.exe' -o -name '*.msi' \
             -o -name '*.deb' -o -name '*.rpm' -o -name '*.AppImage' \
             -o -name '*.app.tar.gz' -o -name '*.sig' \) \
-            -exec cp -f -- {} "$GITHUB_WORKSPACE/artifacts/" +
+            -exec sh -c 'cp -f -- "$@" "$0"' "$GITHUB_WORKSPACE/artifacts/" {} +
           ls -la "$GITHUB_WORKSPACE/artifacts/"
       - name: Check macOS installation
         if: runner.os == 'macOS'
