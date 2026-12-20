@@ -1,0 +1,179 @@
+import assert from 'node:assert/strict'
+import { cp, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import os from 'node:os'
+import path from 'node:path'
+import test from 'node:test'
+import { fileURLToPath } from 'node:url'
+import {
+  normalizeVersion,
+  parseChecksums,
+  parseCliArgs,
+  syncPackagingManifests,
+} from './generate-packaging.mjs'
+
+const REPO_ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+const PACKAGING_SRC = path.join(REPO_ROOT, 'packaging')
+
+const DMG_HASH = 'a'.repeat(64)
+const EXE_HASH = 'b'.repeat(64)
+const DEB_HASH = 'c'.repeat(64)
+
+test('normalizeVersion accepts semver with or without leading v and rejects invalid values', () => {
+  assert.equal(normalizeVersion('0.7.0'), '0.7.0')
+  assert.equal(normalizeVersion('v1.2.3'), '1.2.3')
+  assert.equal(normalizeVersion('V0.7.0-rc.1'), '0.7.0-rc.1')
+  assert.throws(() => normalizeVersion(''), /non-empty/)
+  assert.throws(() => normalizeVersion('not-a-version'), /Invalid semantic version/)
+})
+
+test('parseChecksums parses standard sha256sum formats, comments, and paths', () => {
+  const input = [
+    '# Release checksums',
+    '',
+    `${DMG_HASH.toUpperCase()}  ./dist/guvercin_0.7.0_universal.dmg`,
+    `${EXE_HASH} *guvercin_0.7.0_x64-setup.exe`,
+    `${DEB_HASH}  guvercin_0.7.0_amd64.deb`,
+  ].join('\n')
+
+  const map = parseChecksums(input)
+  assert.equal(map.get('guvercin_0.7.0_universal.dmg'), DMG_HASH)
+  assert.equal(map.get('guvercin_0.7.0_x64-setup.exe'), EXE_HASH)
+  assert.equal(map.get('guvercin_0.7.0_amd64.deb'), DEB_HASH)
+})
+
+test('parseChecksums throws on malformed lines', () => {
+  assert.throws(() => parseChecksums('short-hash  file.dmg'), /Invalid SHA256SUMS line 1/)
+})
+
+test('parseCliArgs supports flags, equals syntax, and positional arguments', () => {
+  assert.deepEqual(
+    parseCliArgs(['--version', '0.7.0', '--checksums', 'SHA256SUMS.txt', '--dry-run']),
+    {
+      version: '0.7.0',
+      checksumsPath: 'SHA256SUMS.txt',
+      packagingDir: null,
+      dryRun: true,
+      help: false,
+    },
+  )
+
+  assert.deepEqual(parseCliArgs(['0.8.0', '/tmp/SHA256SUMS.txt']), {
+    version: '0.8.0',
+    checksumsPath: '/tmp/SHA256SUMS.txt',
+    packagingDir: null,
+    dryRun: false,
+    help: false,
+  })
+
+  assert.deepEqual(parseCliArgs(['--version=0.9.0', '--checksums=sums.txt']), {
+    version: '0.9.0',
+    checksumsPath: 'sums.txt',
+    packagingDir: null,
+    dryRun: false,
+    help: false,
+  })
+
+  assert.throws(() => parseCliArgs(['--bogus']), /Unknown option/)
+})
+
+test('syncPackagingManifests updates all manifests deterministically', async () => {
+  const tmpDir = await mkdtemp(path.join(os.tmpdir(), 'guvercin-pkg-test-'))
+  try {
+    const pkgDir = path.join(tmpDir, 'packaging')
+    await cp(PACKAGING_SRC, pkgDir, { recursive: true })
+
+    const sumsPath = path.join(tmpDir, 'SHA256SUMS.txt')
+    await writeFile(
+      sumsPath,
+      [
+        `${DMG_HASH}  guvercin_0.7.0_universal.dmg`,
+        `${EXE_HASH}  guvercin_0.7.0_x64-setup.exe`,
+        `${DEB_HASH}  guvercin_0.7.0_amd64.deb`,
+      ].join('\n'),
+      'utf8',
+    )
+
+    const first = await syncPackagingManifests({
+      version: 'v0.7.0',
+      checksumsPath: sumsPath,
+      packagingDir: pkgDir,
+    })
+    assert.equal(first.version, '0.7.0')
+    assert.ok(first.updatedFiles.every((item) => item.changed))
+
+    const cask = await readFile(path.join(pkgDir, 'homebrew', 'guvercin.rb'), 'utf8')
+    assert.match(cask, /version "0\.7\.0"/)
+    assert.match(cask, new RegExp(`sha256 "${DMG_HASH}"`))
+
+    const wingetVer = await readFile(path.join(pkgDir, 'winget', 'Guvercin.Guvercin.yaml'), 'utf8')
+    assert.match(wingetVer, /^PackageVersion: 0\.7\.0$/m)
+
+    const wingetInst = await readFile(
+      path.join(pkgDir, 'winget', 'Guvercin.Guvercin.installer.yaml'),
+      'utf8',
+    )
+    assert.match(wingetInst, /^PackageVersion: 0\.7\.0$/m)
+    assert.match(
+      wingetInst,
+      /InstallerUrl: https:\/\/github\.com\/guvercin-email\/guvercin-desktop\/releases\/download\/v0\.7\.0\/guvercin_0\.7\.0_x64-setup\.exe/,
+    )
+    assert.match(wingetInst, new RegExp(`InstallerSha256: ${EXE_HASH.toUpperCase()}`))
+
+    const wingetLocale = await readFile(
+      path.join(pkgDir, 'winget', 'Guvercin.Guvercin.locale.en-US.yaml'),
+      'utf8',
+    )
+    assert.match(wingetLocale, /^PackageVersion: 0\.7\.0$/m)
+    assert.match(
+      wingetLocale,
+      /ReleaseNotesUrl: https:\/\/github\.com\/guvercin-email\/guvercin-desktop\/releases\/tag\/v0\.7\.0/,
+    )
+
+    const pkgbuild = await readFile(path.join(pkgDir, 'aur', 'PKGBUILD'), 'utf8')
+    assert.match(pkgbuild, /^pkgver=0\.7\.0$/m)
+    assert.match(pkgbuild, /^pkgrel=1$/m)
+    assert.match(pkgbuild, new RegExp(`^sha256sums=\\('${DEB_HASH}'\\)$`, 'm'))
+
+    const flatpak = await readFile(
+      path.join(pkgDir, 'flatpak', 'email.guvercin.Guvercin.yml'),
+      'utf8',
+    )
+    assert.match(
+      flatpak,
+      /url: https:\/\/github\.com\/guvercin-email\/guvercin-desktop\/releases\/download\/v0\.7\.0\/guvercin_0\.7\.0_amd64\.deb/,
+    )
+    assert.match(flatpak, new RegExp(`sha256: ${DEB_HASH}`))
+
+    // Second run must be a no-op (deterministic)
+    const second = await syncPackagingManifests({
+      version: '0.7.0',
+      checksumsPath: sumsPath,
+      packagingDir: pkgDir,
+    })
+    assert.ok(second.updatedFiles.every((item) => !item.changed))
+  } finally {
+    await rm(tmpDir, { recursive: true, force: true })
+  }
+})
+
+test('syncPackagingManifests fails when a required artifact checksum is missing', async () => {
+  const tmpDir = await mkdtemp(path.join(os.tmpdir(), 'guvercin-pkg-missing-'))
+  try {
+    const pkgDir = path.join(tmpDir, 'packaging')
+    await cp(PACKAGING_SRC, pkgDir, { recursive: true })
+
+    const sumsPath = path.join(tmpDir, 'SHA256SUMS.txt')
+    await writeFile(sumsPath, `${DMG_HASH}  guvercin_0.7.0_universal.dmg\n`, 'utf8')
+
+    await assert.rejects(
+      syncPackagingManifests({
+        version: '0.7.0',
+        checksumsPath: sumsPath,
+        packagingDir: pkgDir,
+      }),
+      /Missing required checksum for "guvercin_0\.7\.0_x64-setup\.exe"/,
+    )
+  } finally {
+    await rm(tmpDir, { recursive: true, force: true })
+  }
+})

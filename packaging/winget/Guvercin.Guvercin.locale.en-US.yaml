@@ -1,0 +1,23 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.6.0.schema.json
+
+PackageIdentifier: Guvercin.Guvercin
+PackageVersion: 0.6.0
+PackageLocale: en-US
+Publisher: Guvercin
+PublisherUrl: https://github.com/guvercin-email/guvercin-desktop
+PublisherSupportUrl: https://github.com/guvercin-email/guvercin-desktop/issues
+PackageName: Guvercin
+PackageUrl: https://github.com/guvercin-email/guvercin-desktop
+License: MIT
+LicenseUrl: https://github.com/guvercin-email/guvercin-desktop/blob/main/LICENSE
+ShortDescription: Privacy-first desktop email client
+Description: Guvercin is a fast, privacy-first desktop email client built with Rust and React.
+Tags:
+  - email
+  - mail
+  - imap
+  - smtp
+  - privacy
+ReleaseNotesUrl: https://github.com/guvercin-email/guvercin-desktop/releases/tag/v0.6.0
+ManifestType: defaultLocale
+ManifestVersion: 1.6.0

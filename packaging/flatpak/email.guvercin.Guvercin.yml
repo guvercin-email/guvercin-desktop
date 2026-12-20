@@ -1,0 +1,34 @@
+app-id: email.guvercin.Guvercin
+runtime: org.gnome.Platform
+runtime-version: '46'
+sdk: org.gnome.Sdk
+command: guvercin
+
+finish-args:
+  - --share=network
+  - --share=ipc
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --device=dri
+  - --talk-name=org.freedesktop.secrets
+  - --talk-name=org.freedesktop.Notifications
+  - --talk-name=org.kde.StatusNotifierWatcher
+  - --filesystem=xdg-download
+
+modules:
+  - name: guvercin
+    buildsystem: simple
+    build-commands:
+      - ar x guvercin.deb
+      - tar -xf data.tar.*
+      - install -Dm755 usr/bin/guvercin /app/bin/guvercin
+      - install -Dm644 usr/share/applications/guvercin.desktop /app/share/applications/email.guvercin.Guvercin.desktop
+      - sed -i 's/^Icon=.*/Icon=email.guvercin.Guvercin/' /app/share/applications/email.guvercin.Guvercin.desktop
+      - install -Dm644 usr/share/icons/hicolor/128x128/apps/guvercin.png /app/share/icons/hicolor/128x128/apps/email.guvercin.Guvercin.png
+    sources:
+      - type: file
+        url: https://github.com/guvercin-email/guvercin-desktop/releases/download/v0.6.0/guvercin_0.6.0_amd64.deb
+        sha256: 0000000000000000000000000000000000000000000000000000000000000000
+        dest-filename: guvercin.deb
+        only-arches:
+          - x86_64
