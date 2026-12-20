@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next'
 import './AccountSelectionPage.css'
 import { hydrateAccountSession } from '../utils/accountStorage.js'
 import LanguageSelector from '../components/LanguageSelector.jsx'
+import { getAccountProvider } from '../components/accountProvider.js'
 import { restoreSavedWindowGeometry } from '../utils/windowPreferences.js'
 
 // Default main-window size (matches src-tauri/tauri.conf.json) restored once
@@ -165,7 +166,7 @@ function AccountSelectionPage() {
               </div>
               <div className="account-card__email">{account.email_address}</div>
               <div className="account-card__meta">
-                {account.provider_type || 'IMAP'}
+                {getAccountProvider(account) === 'microsoft' ? t('Microsoft OAuth') : account.provider_type || 'IMAP'}
                 {account.language ? ` • ${account.language}` : ''}
               </div>
             </button>

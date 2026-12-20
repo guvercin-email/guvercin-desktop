@@ -17,6 +17,7 @@ import {
     resolveSafeSecurityMode,
 } from '../utils/providerAutoconfig.js'
 import LanguageSelector from '../components/LanguageSelector.jsx'
+import { MicrosoftIcon, MicrosoftOAuthDialog, useMicrosoftOAuth } from '../components/MicrosoftOAuth.jsx'
 import {
     SetupWizardStepper,
     ProviderQuickFillBanner,
@@ -90,6 +91,19 @@ function LoginPage() {
     const [googleLinkError, setGoogleLinkError] = useState(false)
     const googleRequestRef = useRef(null)
     const setupRequestRef = useRef(null)
+    const microsoftTitle = t('Sign in with Microsoft')
+    const microsoft = useMicrosoftOAuth({
+        onSuccess: (account) => {
+            hydrateAccountSession(account)
+            navigate('/dashboard')
+        },
+    })
+
+    const handleMicrosoftSignIn = () => {
+        if (googleRequestRef.current || setupRequestRef.current) return
+        setResponseMessage(null)
+        void microsoft.start()
+    }
 
     const [formData, setFormData] = useState(() => {
         const fromState = location?.state?.formData
@@ -193,7 +207,7 @@ function LoginPage() {
     }
 
     const handleGoogleSignIn = async () => {
-        if (googleRequestRef.current || setupRequestRef.current) return
+        if (googleRequestRef.current || setupRequestRef.current || microsoft.busy) return
         const controller = new AbortController()
         googleRequestRef.current = controller
         const { signal } = controller
@@ -413,7 +427,7 @@ function LoginPage() {
 
     const handleSubmit = async (e) => {
         e.preventDefault()
-        if (setupRequestRef.current || googleRequestRef.current) return
+        if (setupRequestRef.current || googleRequestRef.current || microsoft.busy) return
 
         if (screenMode === 'landing' || (screenMode === 'auto' && !activeAutoCandidate)) {
             await handleAutoSetup()
@@ -566,6 +580,19 @@ function LoginPage() {
         return 1
     }, [passwordVisible, connectionTest.status, screenMode, activeAutoCandidate])
 
+    const oauthActions = (
+        <div className="login-page__social-actions">
+            <button type="button" className="shortcut-button shortcut-button--alt" onClick={handleGoogleSignIn} disabled={googleBusy || loading || microsoft.busy}>
+                <img src="/img/icon-google.png" alt="" className="button-icon" />
+                {googleBusy ? t('Signing in…') : t('Continue with Google')}
+            </button>
+            <button type="button" className="shortcut-button shortcut-button--alt" onClick={handleMicrosoftSignIn} disabled={googleBusy || loading}>
+                <MicrosoftIcon />
+                {microsoftTitle}
+            </button>
+        </div>
+    )
+
     return (
         <div className="login-page">
             <div className="form-container">
@@ -654,12 +681,7 @@ function LoginPage() {
                         )}
 
                         {(screenMode === 'landing' || (screenMode === 'auto' && !activeAutoCandidate)) && (
-                            <div className="login-page__social-actions">
-                                <button type="button" className="shortcut-button shortcut-button--alt" onClick={handleGoogleSignIn} disabled={googleBusy || loading}>
-                                    <img src="/img/icon-google.png" alt="Google Icon" className="button-icon" />
-                                    {googleBusy ? t('Signing in…') : t('Continue with Google')}
-                                </button>
-                            </div>
+                            oauthActions
                         )}
                     </div>
 
@@ -811,7 +833,7 @@ function LoginPage() {
                                             )}
                                         </div>
 
-                                        <button type="submit" className="setup-primary-button" id="submitButton" disabled={loading || googleBusy}>
+                                        <button type="submit" className="setup-primary-button" id="submitButton" disabled={loading || googleBusy || microsoft.busy}>
                                             {manualPasswordPromptVisible ? t('Save Settings and Test') : t('Continue')}
                                         </button>
                                     </div>
@@ -826,16 +848,7 @@ function LoginPage() {
                                 </>
                             )}
 
-                            {configMode === 'manual' && (
-                                <>
-                                    <div className="login-page__social-actions">
-                                        <button type="button" className="shortcut-button shortcut-button--alt" onClick={handleGoogleSignIn} disabled={googleBusy || loading}>
-                                            <img src="/img/icon-google.png" alt="Google Icon" className="button-icon" />
-                                            {googleBusy ? t('Signing in…') : t('Continue with Google')}
-                                        </button>
-                                    </div>
-                                </>
-                            )}
+                            {configMode === 'manual' && oauthActions}
                         </>
                     )}
 
@@ -938,7 +951,7 @@ function LoginPage() {
                                         />
                                     </div>
 
-                                    <button type="submit" className="setup-primary-button" id="submitButton" disabled={loading || googleBusy}>
+                                    <button type="submit" className="setup-primary-button" id="submitButton" disabled={loading || googleBusy || microsoft.busy}>
                                         {t('Save Settings and Test')}
                                     </button>
                                     <button
@@ -999,43 +1012,47 @@ function LoginPage() {
                 </div>
             )}
 
+            {microsoft.flow && (
+                <MicrosoftOAuthDialog flow={microsoft.flow} cancel={microsoft.cancel} title={microsoftTitle} />
+            )}
+
             {googleAuthUrl && (
                 <div
-                    className="google-link-overlay"
+                    className="oauth-link-overlay"
                     role="dialog"
                     aria-modal="true"
-                    aria-labelledby="google-link-title"
+                    aria-labelledby="oauth-link-title"
                 >
-                    <div className="google-link-dialog">
-                        <h3 id="google-link-title" className="google-link-dialog__title">
+                    <div className="oauth-link-dialog">
+                        <h3 id="oauth-link-title" className="oauth-link-dialog__title">
                             {t('Open this link to continue with Google')}
                         </h3>
-                        <p className="google-link-dialog__hint">
+                        <p className="oauth-link-dialog__hint">
                             {t(
                                 'Check the address before you open it, or copy it into a browser you trust.',
                             )}
                         </p>
                         {/* The whole URL is shown — a truncated one cannot be checked. */}
-                        <p className="google-link-dialog__url">{googleAuthUrl}</p>
+                        <p className="oauth-link-dialog__url">{googleAuthUrl}</p>
                         {googleLinkError && <p role="alert">{t('Google sign-in failed. Please try again.')}</p>}
-                        <div className="google-link-dialog__actions">
+                        <div className="oauth-link-dialog__actions">
                             <button
                                 type="button"
-                                className="google-link-dialog__button google-link-dialog__button--open"
+                                className="oauth-link-dialog__button oauth-link-dialog__button--open"
                                 onClick={() => void handleGoogleLink('open')}
                             >
                                 {t('Open link')}
                             </button>
                             <button
                                 type="button"
-                                className="google-link-dialog__button"
+                                className="oauth-link-dialog__button"
                                 onClick={() => void handleGoogleLink('copy')}
                             >
                                 {googleLinkCopied ? t('Copied') : t('Copy')}
                             </button>
                             <button
                                 type="button"
-                                className="google-link-dialog__button"
+                                className="oauth-link-dialog__button"
                                 onClick={handleGoogleCancel}
                             >
                                 {t('Cancel')}

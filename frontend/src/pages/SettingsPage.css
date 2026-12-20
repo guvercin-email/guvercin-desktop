@@ -1847,10 +1847,13 @@ button.sp-tree__parent-label {
   margin-top: 4px;
 }
 
-.sp-account-delete {
+.sp-account-row > .sp-ghost-btn {
   align-self: center;
-  margin-inline-end: 10px;
   flex-shrink: 0;
+}
+
+.sp-account-delete {
+  margin-inline-end: 10px;
 }
 
 .sp-accounts-actions {

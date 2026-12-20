@@ -13,6 +13,8 @@ import {
     setFileContextMenuRegistered,
 } from '../utils/fileContextMenu.js'
 import { clearAccountData } from '../utils/accountStorage.js'
+import { MicrosoftReconnect } from '../components/MicrosoftOAuth.jsx'
+import { getAccountProvider, isOAuthAccount } from '../components/accountProvider.js'
 import './AccountSettingsPage.css'
 
 function AccountSettingsPage() {
@@ -189,7 +191,11 @@ function AccountSettingsPage() {
                                         <div className="asp-account-info">
                                             <div className="asp-account-name">{acc.display_name}</div>
                                             <div className="asp-account-email">{acc.email_address}</div>
+                                            {getAccountProvider(acc) === 'microsoft' && <div>{t('Microsoft OAuth')}</div>}
                                         </div>
+                                        {getAccountProvider(acc) === 'microsoft' && (
+                                            <MicrosoftReconnect accountId={acc.account_id} className="asp-btn" />
+                                        )}
                                         <button
                                             type="button"
                                             className="asp-delete-btn"
@@ -276,18 +282,20 @@ function AccountSettingsPage() {
                         </p>
 
                         <form onSubmit={confirmDelete} className="asp-modal-form">
-                            <div className="asp-input-group">
-                                <label htmlFor="delete-pwd">{t('Enter password to confirm:')}</label>
-                                <input
-                                    id="delete-pwd"
-                                    type="password"
-                                    placeholder={t('Account Password')}
-                                    value={deletePassword}
-                                    onChange={e => setDeletePassword(e.target.value)}
-                                    autoFocus
-                                    required
-                                />
-                            </div>
+                            {!isOAuthAccount(deleteCandidate) && (
+                                <div className="asp-input-group">
+                                    <label htmlFor="delete-pwd">{t('Enter password to confirm:')}</label>
+                                    <input
+                                        id="delete-pwd"
+                                        type="password"
+                                        placeholder={t('Account Password')}
+                                        value={deletePassword}
+                                        onChange={e => setDeletePassword(e.target.value)}
+                                        autoFocus
+                                        required
+                                    />
+                                </div>
+                            )}
 
                             {deleteError && (
                                 <div className="asp-modal-error">

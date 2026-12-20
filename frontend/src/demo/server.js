@@ -270,31 +270,38 @@ const P = (template) =>
   new RegExp(`^${template.replace(/:[a-z_]+/gi, '([^/]+)')}$`)
 
 // Auth / accounts
-route('GET', P('/api/auth/accounts'), () => json({ accounts: [store.account] }))
+const demoAccounts = () => [store.account, ...(store.microsoftAccount ? [store.microsoftAccount] : [])]
+const findDemoAccount = (id) => demoAccounts().find((account) => String(account.account_id) === String(id))
+
+route('GET', P('/api/auth/accounts'), () => json({ accounts: demoAccounts() }))
 route('POST', P('/api/auth/setup'), () => json({ status: 'success', account_id: store.accountId }))
 route('POST', P('/api/auth/probe'), () => json({ status: 'success' }))
 route('POST', P('/api/auth/mailboxes-preview'), () =>
   json({ mailboxes: store.mailboxes, folders: store.mailboxes, labels: [], roles: store.roles, noselect: [] }))
 route('POST', P('/api/account/finalize'), () => json({ status: 'success', account_id: store.accountId }))
 
-route('GET', P('/api/account/:id/settings'), () =>
-  json({
-    account_id: store.accountId,
-    email_address: store.account.email_address,
-    display_name: store.account.display_name,
-    imap_server: store.account.imap_host,
-    imap_port: store.account.imap_port,
-    smtp_server: store.account.smtp_host,
-    smtp_port: store.account.smtp_port,
-    ssl_mode: store.account.ssl_mode,
-    font: store.account.font,
-    layout: store.account.layout,
-    mailbox_order: store.account.mailbox_order,
-    label_order: store.account.label_order,
-    mailbox_count_display: store.account.mailbox_count_display,
-    conversation_view: store.account.conversation_view,
-    thread_order: store.account.thread_order,
-  }))
+route('GET', P('/api/account/:id/settings'), (_m, [id]) => {
+  const account = findDemoAccount(id)
+  if (!account) return notFound('Account not found')
+  return json({
+    account_id: account.account_id,
+    email_address: account.email_address,
+    display_name: account.display_name,
+    imap_server: account.imap_host,
+    imap_port: account.imap_port,
+    smtp_server: account.smtp_host,
+    smtp_port: account.smtp_port,
+    ssl_mode: account.ssl_mode,
+    smtp_ssl_mode: account.smtp_ssl_mode,
+    font: account.font,
+    layout: account.layout,
+    mailbox_order: account.mailbox_order,
+    label_order: account.label_order,
+    mailbox_count_display: account.mailbox_count_display,
+    conversation_view: account.conversation_view,
+    thread_order: account.thread_order,
+  })
+})
 
 // Every account preference write just records the value and reports success.
 const ACCOUNT_PREF_FIELDS = {
@@ -566,6 +573,49 @@ route('POST', P('/api/oauth/google/finalize'), () =>
 route('POST', P('/api/oauth/google/reconnect'), () =>
   json({ status: 'error', message: 'Google sign-in is not available in the demo.' }, 400))
 route('POST', P('/api/oauth/google/mailboxes-preview'), () => json(mailboxPayload()))
+
+const microsoftIdentity = { email: 'outlook@example.com', display_name: 'Outlook Demo' }
+let microsoftFlow
+
+route('GET', P('/api/oauth/microsoft/status'), () => json({ configured: true, provider: 'microsoft' }))
+route('POST', P('/api/oauth/microsoft/start'), () => {
+  microsoftFlow = { id: `demo-microsoft-${newId()}`, polled: false, ready: false }
+  const consentPage = new URL('./microsoft-consent.html?no-inline', import.meta.url)
+  return json({ flow_id: microsoftFlow.id, auth_url: consentPage.href })
+})
+route('GET', P('/api/oauth/microsoft/poll/:flowId'), (_m, [flowId]) => {
+  if (microsoftFlow?.id !== flowId) return json({ status: 'error', error: 'Microsoft sign-in session expired.' }, 404)
+  if (!microsoftFlow.polled) {
+    microsoftFlow.polled = true
+    return json({ status: 'pending' })
+  }
+  microsoftFlow.ready = true
+  return json({ status: 'ready', ...microsoftIdentity })
+})
+route('POST', P('/api/oauth/microsoft/complete'), (_m, _p, body) => {
+  if (!microsoftFlow?.ready || microsoftFlow.id !== body?.flow_id) {
+    return json({ status: 'error', error: 'Microsoft sign-in is not ready.' }, 400)
+  }
+  if (body.account_id != null && String(body.account_id) !== String(store.microsoftAccount?.account_id)) {
+    return json({ status: 'error', error: 'Microsoft account not found.' }, 404)
+  }
+  store.microsoftAccount ??= {
+    ...store.account,
+    account_id: newId(),
+    provider_type: 'microsoft',
+    oauth_provider: 'microsoft',
+    email_address: microsoftIdentity.email,
+    display_name: microsoftIdentity.display_name,
+    imap_host: 'outlook.office365.com',
+    imap_port: 993,
+    ssl_mode: 'SSL',
+    smtp_host: 'smtp.office365.com',
+    smtp_port: 587,
+    smtp_ssl_mode: 'STARTTLS',
+  }
+  microsoftFlow = null
+  return json({ status: 'success', ...store.microsoftAccount })
+})
 
 route('GET', P('/api/caldav/:id/status'), () => json({ available: false, configured: false }))
 route('GET', P('/api/caldav/:id/config'), () => json({ url: '', username: '', hasPassword: false }))
