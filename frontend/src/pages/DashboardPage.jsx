@@ -781,9 +781,13 @@ const DashboardPage = () => {
     useEffect(() => {
         const dialog = outboxDialogRef.current
         if (!outboxOpen || !dialog) return undefined
+        const previousFocus = document.activeElement
         if (!dialog.open) dialog.showModal()
         return () => {
             if (dialog.open) dialog.close()
+            if (previousFocus instanceof HTMLElement && previousFocus.isConnected) {
+                previousFocus.focus()
+            }
         }
     }, [outboxOpen])
 

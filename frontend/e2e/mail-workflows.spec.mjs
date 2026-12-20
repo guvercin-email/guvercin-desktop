@@ -46,13 +46,7 @@ for (const name of ['Outbox', 'Attachments', 'Waiting for reply', 'Import mail']
     await expect(dialog.locator(':focus')).toBeFocused()
     await page.keyboard.press('Escape')
     await expect(dialog).toBeHidden()
-    if (name === 'Outbox') {
-      // The native Outbox dialog returns keyboard control to the inbox.
-      await page.keyboard.press('Tab')
-      await expect(page.locator(':focus')).toBeFocused()
-    } else {
-      await expect(trigger).toBeFocused()
-    }
+    await expect(trigger).toBeFocused()
   })
 }
 
