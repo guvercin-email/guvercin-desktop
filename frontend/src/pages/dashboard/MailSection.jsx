@@ -4397,6 +4397,10 @@ export function MailSection({
                                     html={activeTabContent.html_body}
                                     onLinkClick={onExternalLink}
                                     accountId={accountId}
+                                    mailbox={activeTab.mailbox}
+                                    uid={activeTabContent.id ?? activeTabMail?.id}
+                                    uidValidity={activeTabMail?.uid_validity}
+                                    attachments={activeTabContent.attachments}
                                     dark={darkReader}
                                 />
                             ) : (
@@ -5665,7 +5669,17 @@ export function MailSection({
                                                                             </div>
                                                                         </div>
                                                                     ) : content.html_body ? (
-                                                                        <ReadingHtmlMail title={`mail-content-${id}`} html={content.html_body} onLinkClick={onExternalLink} accountId={accountId} dark={darkReader} />
+                                                                        <ReadingHtmlMail
+                                                                            title={`mail-content-${id}`}
+                                                                            html={content.html_body}
+                                                                            onLinkClick={onExternalLink}
+                                                                            accountId={accountId}
+                                                                            mailbox={m.mailbox || selectedFolder || 'INBOX'}
+                                                                            uid={content.id ?? m.id}
+                                                                            uidValidity={m.uid_validity}
+                                                                            attachments={content.attachments}
+                                                                            dark={darkReader}
+                                                                        />
                                                                     ) : (
                                                                         <QuoteFold text={content.plain_body} />
                                                                     )}
@@ -5693,7 +5707,19 @@ export function MailSection({
                                                         </div>
                                                     </div>
                                                 ) : mailContent.html_body ? (
-                                                    <ReadingHtmlMail key={JSON.stringify([accountId, selectedMessageKey])} title="mail-content" html={mailContent.html_body} onLinkClick={onExternalLink} accountId={accountId} dark={darkReader} foldQuotes />
+                                                    <ReadingHtmlMail
+                                                        key={JSON.stringify([accountId, selectedMessageKey])}
+                                                        title="mail-content"
+                                                        html={mailContent.html_body}
+                                                        onLinkClick={onExternalLink}
+                                                        accountId={accountId}
+                                                        mailbox={selectedMail?.mailbox || selectedFolder || 'INBOX'}
+                                                        uid={mailContent.id ?? selectedMail?.id}
+                                                        uidValidity={selectedMail?.uid_validity}
+                                                        attachments={mailContent.attachments}
+                                                        dark={darkReader}
+                                                        foldQuotes
+                                                    />
                                                 ) : (
                                                     <QuoteFold text={mailContent.plain_body} />
                                                 )}

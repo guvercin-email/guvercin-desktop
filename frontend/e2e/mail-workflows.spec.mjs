@@ -159,3 +159,69 @@ test('loads PGP keys and uses the Local AI demo from Settings', async ({ page })
   await page.getByRole('button', { name: 'Summarize', exact: true }).click()
   await expect(page.getByText(/^Demo summary:/)).toBeVisible()
 })
+
+test('submits an import once and keeps the dialog open while the import runs', async ({ page }) => {
+  await page.evaluate(() => {
+    const demoFetch = window.fetch
+    window.importCalls = 0
+    window.fetch = async (input, options) => {
+      if (/\/api\/offline\/\d+\/import\/eml$/.test(new URL(input).pathname)) {
+        window.importCalls++
+        await new Promise((resolve) => { window.finishImport = resolve })
+      }
+      return demoFetch(input, options)
+    }
+  })
+
+  const trigger = page.getByRole('button', { name: 'Import mail', exact: true })
+  await trigger.click()
+  const dialog = page.getByRole('dialog', { name: 'Import mail', exact: true })
+  const message = 'From: sender@example.test\r\nTo: demo@example.test\r\nSubject: Round 2 import\r\n\r\nMail body\r\n'
+  await dialog.locator('input[type=file]').setInputFiles({
+    name: 'round-two.eml', mimeType: 'message/rfc822', buffer: Buffer.from(message),
+  })
+  await dialog.locator('form').evaluate((form) => {
+    form.requestSubmit()
+    form.requestSubmit()
+  })
+  await expect(dialog.getByText('Importing mail…')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(dialog).toBeVisible()
+  await expect.poll(() => page.evaluate(() => window.importCalls)).toBe(1)
+  await page.evaluate(() => window.finishImport())
+  await expect(dialog.getByRole('status')).toContainText('1 imported')
+  await dialog.getByRole('button', { name: 'Close' }).click()
+  await expect(trigger).toBeFocused()
+})
+
+test('renders an inline attachment for the active mail and preserves it when toggling dark mode', async ({ page }) => {
+  await page.evaluate(() => {
+    const demoFetch = window.fetch
+    window.inlineImageRequests = 0
+    window.fetch = async (input, options) => {
+      const path = new URL(input)
+      if (/\/api\/(offline|mail)\/\d+\/(local-content|content)\/[^/]+$/.test(path.pathname)) {
+        const response = await demoFetch(input, options)
+        if (!response.ok) return response
+        const content = await response.json()
+        const src = `${path.pathname}/attachments/0${path.search}`
+        content.html_body += `<img src="${src.replaceAll('&', '&amp;')}" alt="Inline roadmap chart">`
+        content.attachments = [{ id: '0', filename: 'chart.gif', content_type: 'image/gif', size: 43, is_inline: true }]
+        return Response.json(content)
+      }
+      if (path.pathname.endsWith('/attachments/0')) {
+        window.inlineImageRequests++
+        const bytes = Uint8Array.from(atob('R0lGODlhAQABAIABAAAAAP///yH5BAEAAAEALAAAAAABAAEAAAICTAEAOw=='), (char) => char.charCodeAt(0))
+        return new Response(bytes, { headers: { 'Content-Type': 'image/gif' } })
+      }
+      return demoFetch(input, options)
+    }
+  })
+
+  const frame = await openRoadmapMessage(page)
+  const chart = frame.contentFrame().getByAltText('Inline roadmap chart')
+  await expect.poll(() => chart.evaluate((img) => img.naturalWidth)).toBe(1)
+  await page.getByRole('button', { name: 'View in light mode' }).click()
+  await expect.poll(() => chart.evaluate((img) => img.naturalWidth)).toBe(1)
+  expect(await page.evaluate(() => window.inlineImageRequests)).toBe(1)
+})

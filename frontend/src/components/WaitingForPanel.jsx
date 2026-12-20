@@ -44,6 +44,7 @@ function AccountWaitingPanel({
 
     const loadRef = useRef(null)
     const actionRef = useRef(null)
+    const refreshPendingRef = useRef(false)
 
     useLayoutEffect(() => () => {
         loadRef.current?.abort()
@@ -55,7 +56,10 @@ function AccountWaitingPanel({
             setLoading(false)
             return
         }
-        if (actionRef.current) return
+        if (actionRef.current) {
+            refreshPendingRef.current = true
+            return
+        }
         loadRef.current?.abort()
         const controller = new AbortController()
         loadRef.current = controller
@@ -89,7 +93,7 @@ function AccountWaitingPanel({
         setBusyId(item.id)
         setError('')
         try {
-            const updated = await action()
+            const updated = await action({ signal: controller.signal })
             if (controller.signal.aborted) return
             setItems((prev) =>
                 updated && updated.status !== 'resolved'
@@ -106,16 +110,20 @@ function AccountWaitingPanel({
             if (!controller.signal.aborted) {
                 actionRef.current = null
                 setBusyId(null)
+                if (refreshPendingRef.current) {
+                    refreshPendingRef.current = false
+                    void load()
+                }
             }
         }
     }
 
     const handleSnooze = (item) =>
-        runAction(item, () => api.snoozeWaiting(accountId, item.id, SNOOZE_DAYS), t('Could not snooze this reminder.'))
+        runAction(item, (options) => api.snoozeWaiting(accountId, item.id, SNOOZE_DAYS, options), t('Could not snooze this reminder.'))
     const handleResolve = (item) =>
-        runAction(item, () => api.resolveWaiting(accountId, item.id), t('Could not mark this message resolved.'))
+        runAction(item, (options) => api.resolveWaiting(accountId, item.id, options), t('Could not mark this message resolved.'))
     const handleRemove = (item) =>
-        runAction(item, () => api.deleteWaiting(accountId, item.id), t('Could not stop tracking this message.'))
+        runAction(item, (options) => api.deleteWaiting(accountId, item.id, options), t('Could not stop tracking this message.'))
 
     const { overdue, waiting } = groupWaiting(items, nowMs)
 

@@ -54,12 +54,14 @@ export default function LocalAiPanel({ preferences, mail, content, onInsertReply
     const [error, setError] = useState('')
     const [result, setResult] = useState(null)
     const requestRef = useRef(null)
+    const insertionRef = useRef(false)
 
     useEffect(() => () => requestRef.current?.abort(), [])
 
     const toggle = () => {
         if (open) {
             requestRef.current?.abort()
+            requestRef.current = null
             setPending(false)
             setResult(null)
             setError('')
@@ -68,8 +70,8 @@ export default function LocalAiPanel({ preferences, mail, content, onInsertReply
     }
 
     const runTask = async (task) => {
+        if (requestRef.current || insertionRef.current) return
         const request = new AbortController()
-        requestRef.current?.abort()
         requestRef.current = request
         setPending(true)
         setError('')
@@ -88,11 +90,16 @@ export default function LocalAiPanel({ preferences, mail, content, onInsertReply
         } catch (failure) {
             if (!request.signal.aborted) setError(failure.code || 'server_error')
         } finally {
-            if (!request.signal.aborted) setPending(false)
+            if (requestRef.current === request) {
+                requestRef.current = null
+                setPending(false)
+            }
         }
     }
 
     const insertReply = async () => {
+        if (insertionRef.current || requestRef.current || !result) return
+        insertionRef.current = true
         setInserting(true)
         setError('')
         try {
@@ -100,6 +107,7 @@ export default function LocalAiPanel({ preferences, mail, content, onInsertReply
         } catch {
             setError('insert_failed')
         } finally {
+            insertionRef.current = false
             setInserting(false)
         }
     }
@@ -137,7 +145,7 @@ export default function LocalAiPanel({ preferences, mail, content, onInsertReply
                         <>
                             <div className="local-ai-result" aria-live="polite">{result.result}</div>
                             {result.task === 'draft_reply' && (
-                                <button type="button" disabled={inserting} onClick={() => void insertReply()}>
+                                <button type="button" disabled={pending || inserting} onClick={() => void insertReply()}>
                                     {t('Insert into reply')}
                                 </button>
                             )}

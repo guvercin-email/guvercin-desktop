@@ -99,7 +99,8 @@ export default function VirtualMailList({
     const [viewportHeight, setViewportHeight] = useState(0)
     const [activeIndex, setActiveIndex] = useState(-1)
 
-    useEffect(() => {
+    useLayoutEffect(() => {
+        cancelAnimationFrame(frameRef.current)
         const source = fetchPage
             ?? (accountId == null ? null : messagePageFetcher(accountId, { mailbox, unreadOnly, starredOnly, search }))
         if (!source) {

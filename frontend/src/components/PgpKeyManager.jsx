@@ -48,6 +48,7 @@ function AccountKeys({ accountId, titleId }) {
     const id = useId()
     const fileInput = useRef(null)
     const scopeRef = useRef(null)
+    const actionRef = useRef(false)
     const refreshIdRef = useRef(0)
     const [status, setStatus] = useState(null)
     const [keys, setKeys] = useState(null)
@@ -63,7 +64,7 @@ function AccountKeys({ accountId, titleId }) {
     const refresh = useCallback(async (signal) => {
         const refreshId = ++refreshIdRef.current
         try {
-            const [nextStatus, nextKeys] = await Promise.all([getPgpStatus(accountId), listPgpKeys(accountId)])
+            const [nextStatus, nextKeys] = await Promise.all([getPgpStatus(accountId, { signal }), listPgpKeys(accountId, { signal })])
             if (signal.aborted || refreshId !== refreshIdRef.current) return
             setStatus(nextStatus)
             setKeys(nextKeys)
@@ -80,49 +81,61 @@ function AccountKeys({ accountId, titleId }) {
         return () => controller.abort()
     }, [refresh])
 
-    const importText = async (text, signal = scopeRef.current) => {
+    const runAction = async (action, fallback) => {
+        const signal = scopeRef.current
+        if (actionRef.current || signal.aborted) return
+        actionRef.current = true
+        setBusy(true)
+        try {
+            await action(signal)
+        } catch (error) {
+            if (!signal.aborted) notify.error(describeError(error, fallback))
+        } finally {
+            actionRef.current = false
+            if (!signal.aborted) setBusy(false)
+        }
+    }
+
+    const importText = async (text, signal) => {
         if (signal.aborted) return
         const kind = classifyArmoredKey(text)
         if (kind !== 'public') {
             notify.warning(t(kind === 'private' ? ERROR_MESSAGES.private_key : ERROR_MESSAGES.invalid_key))
             return
         }
-        setBusy(true)
-        try {
-            const result = await importPgpKey(accountId, text)
-            if (signal.aborted) return
-            const name = result.keys[0]?.display_name || result.keys[0]?.email || formatFingerprint(result.keys[0]?.key_id)
-            notify.success(result.imported > 0
-                ? t('Imported the OpenPGP key of {{name}}.', { name })
-                : t('The OpenPGP key of {{name}} was already imported and has been updated.', { name }))
-            setArmored('')
-            await refresh(signal)
-        } catch (error) {
-            if (!signal.aborted) notify.error(describeError(error, 'Could not import the OpenPGP key.'))
-        } finally {
-            if (!signal.aborted) setBusy(false)
-        }
+        const result = await importPgpKey(accountId, text)
+        if (signal.aborted) return
+        const key = result.keys?.[0]
+        const name = key?.display_name || key?.email || formatFingerprint(key?.key_id)
+        notify.success(result.imported > 0
+            ? t('Imported the OpenPGP key of {{name}}.', { name })
+            : t('The OpenPGP key of {{name}} was already imported and has been updated.', { name }))
+        setArmored('')
+        await refresh(signal)
     }
 
     const handlePaste = (event) => {
         event.preventDefault()
-        if (!busy && armored.trim()) void importText(armored)
+        if (armored.trim()) void runAction((signal) => importText(armored, signal), 'Could not import the OpenPGP key.')
     }
 
-    const handleFile = async (event) => {
+    const handleFile = (event) => {
         const file = event.target.files?.[0]
         event.target.value = ''
-        if (!file || busy) return
-        const signal = scopeRef.current
-        try {
-            await importText(await readKeyFile(file), signal)
-        } catch (error) {
-            if (!signal.aborted) notify.error(describeError(error, 'Could not read the key file.'))
-        }
+        if (!file) return
+        void runAction(async (signal) => {
+            let text
+            try {
+                text = await readKeyFile(file)
+            } catch (error) {
+                if (!signal.aborted) notify.error(describeError(error, 'Could not read the key file.'))
+                return
+            }
+            await importText(text, signal)
+        }, 'Could not import the OpenPGP key.')
     }
 
-    const handleDelete = async (key) => {
-        const signal = scopeRef.current
+    const handleDelete = (key) => runAction(async (signal) => {
         const name = key.display_name || key.email || formatFingerprint(key.key_id)
         const confirmed = await confirmDialog(
             t('Delete the OpenPGP key of {{name}} ({{fingerprint}})? You will no longer be able to encrypt to this key or verify its signatures.', {
@@ -131,18 +144,11 @@ function AccountKeys({ accountId, titleId }) {
             t('Delete OpenPGP Key'),
         )
         if (!confirmed || signal.aborted) return
-        setBusy(true)
-        try {
-            await deletePgpKey(accountId, key.fingerprint)
-            if (signal.aborted) return
-            notify.success(t('Deleted the OpenPGP key of {{name}}.', { name }))
-            await refresh(signal)
-        } catch (error) {
-            if (!signal.aborted) notify.error(describeError(error, 'Could not delete the OpenPGP key.'))
-        } finally {
-            if (!signal.aborted) setBusy(false)
-        }
-    }
+        await deletePgpKey(accountId, key.fingerprint)
+        if (signal.aborted) return
+        notify.success(t('Deleted the OpenPGP key of {{name}}.', { name }))
+        await refresh(signal)
+    }, 'Could not delete the OpenPGP key.')
 
     const formatDate = (value) => {
         const date = new Date(value)

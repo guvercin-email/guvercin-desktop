@@ -28,6 +28,7 @@ export function ServerSettings({ accountId, type, searchQuery = '' }) {
         sslMode: 'STARTTLS',
     })
     const [loading, setLoading] = useState(true)
+    const [loadAttempt, setLoadAttempt] = useState(0)
     const [loadFailed, setLoadFailed] = useState(false)
     const [provider, setProvider] = useState('')
     const [saving, setSaving] = useState(false)
@@ -41,7 +42,11 @@ export function ServerSettings({ accountId, type, searchQuery = '' }) {
 
     // Load current settings
     useEffect(() => {
+        baselineRef.current = null
+        setLoadFailed(false)
+        setLoading(true)
         if (!accountId) {
+            setLoadFailed(true)
             setLoading(false)
             return
         }
@@ -52,7 +57,7 @@ export function ServerSettings({ accountId, type, searchQuery = '' }) {
             .then(async (response) => {
                 if (!response.ok) throw new Error('Failed to load server settings')
                 const data = await response.json()
-                const accountProvider = getAccountProvider(data) || await loadAccountProvider(accountId, options)
+                const accountProvider = isOAuthAccount(data) ? getAccountProvider(data) : await loadAccountProvider(accountId, options)
                 if (signal.aborted) return
                 const port = isImap ? data.imap_port ?? data.imapPort : data.smtp_port ?? data.smtpPort
                 const next = {
@@ -74,11 +79,11 @@ export function ServerSettings({ accountId, type, searchQuery = '' }) {
                 setLoading(false)
             })
         return () => controller.abort()
-    }, [accountId, isImap])
+    }, [accountId, isImap, loadAttempt])
 
     const handleChange = (e) => {
         const { name, value } = e.target
-        setForm((prev) => ({ ...prev, [name]: value }))
+        setForm((prev) => ({ ...prev, [name === `${type}-sslMode` ? 'sslMode' : name]: value }))
     }
 
     const persistServerSettings = useCallback(async () => {
@@ -143,7 +148,12 @@ export function ServerSettings({ accountId, type, searchQuery = '' }) {
         return (
             <div className="sp-section">
                 <h2 className="sp-section__title"><HighlightMatch text={isImap ? 'IMAP' : 'SMTP'} query={searchQuery} /></h2>
-                {loadFailed ? <p role="alert">{t('Unable to load server settings.')}</p> : (
+                {loadFailed ? (
+                    <div>
+                        <p role="alert">{t('Unable to load server settings.')}</p>
+                        {accountId && <button type="button" className="sp-ghost-btn" onClick={() => setLoadAttempt((n) => n + 1)}>{t('Try again')}</button>}
+                    </div>
+                ) : (
                     <div className="sp-loading-row">
                         <div className="sp-spinner" />
                         <span>{t('Loading settings…')}</span>
@@ -220,7 +230,7 @@ export function ServerSettings({ accountId, type, searchQuery = '' }) {
                             <label key={mode} className="sp-radio-label">
                                 <input
                                     type="radio"
-                                    name="sslMode"
+                                    name={`${type}-sslMode`}
                                     value={mode}
                                     checked={form.sslMode === mode}
                                     onChange={handleChange}

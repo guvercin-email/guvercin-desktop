@@ -314,11 +314,16 @@ const ACCOUNT_PREF_FIELDS = {
   'conversation-view': 'conversation_view',
 }
 for (const [segment, field] of Object.entries(ACCOUNT_PREF_FIELDS)) {
-  route('GET', P(`/api/account/:id/${segment}`), () => json({ [field]: store.account[field] ?? null }))
-  const write = (_m, _p, body) => {
+  route('GET', P(`/api/account/:id/${segment}`), (_m, [id]) => {
+    const account = findDemoAccount(id)
+    return account ? json({ [field]: account[field] ?? null }) : notFound('Account not found')
+  })
+  const write = (_m, [id], body) => {
+    const account = findDemoAccount(id)
+    if (!account) return notFound('Account not found')
     if (body && typeof body === 'object') {
       const value = body[field] ?? body.value ?? Object.values(body)[0]
-      store.account[field] = typeof value === 'string' || value === null ? value : JSON.stringify(value)
+      account[field] = typeof value === 'string' || value === null ? value : JSON.stringify(value)
     }
     return ok()
   }
@@ -332,6 +337,17 @@ route('PUT', P('/api/account/:id/settings'), (_m, _p, body) => {
     imap_host: body?.imap_server ?? store.account.imap_host,
     smtp_host: body?.smtp_server ?? store.account.smtp_host,
   })
+  return ok()
+})
+route('PATCH', P('/api/account/:id/settings'), (_m, [id], body) => {
+  const account = findDemoAccount(id)
+  if (!account) return notFound('Account not found')
+  if (body?.imapServer != null) account.imap_host = body.imapServer
+  if (body?.imapPort != null) account.imap_port = Number(body.imapPort)
+  if (body?.sslMode != null) account.ssl_mode = body.sslMode
+  if (body?.smtpServer != null) account.smtp_host = body.smtpServer
+  if (body?.smtpPort != null) account.smtp_port = Number(body.smtpPort)
+  if (body?.smtpSslMode != null) account.smtp_ssl_mode = body.smtpSslMode
   return ok()
 })
 route('DELETE', P('/api/account/:id'), () => ok())
@@ -575,25 +591,32 @@ route('POST', P('/api/oauth/google/reconnect'), () =>
 route('POST', P('/api/oauth/google/mailboxes-preview'), () => json(mailboxPayload()))
 
 const microsoftIdentity = { email: 'outlook@example.com', display_name: 'Outlook Demo' }
-let microsoftFlow
+const microsoftFlows = new Map()
 
 route('GET', P('/api/oauth/microsoft/status'), () => json({ configured: true, provider: 'microsoft' }))
 route('POST', P('/api/oauth/microsoft/start'), () => {
-  microsoftFlow = { id: `demo-microsoft-${newId()}`, polled: false, ready: false }
+  const now = Date.now()
+  for (const [id, flow] of microsoftFlows) {
+    if (flow.expiresAt <= now) microsoftFlows.delete(id)
+  }
+  const id = `demo-microsoft-${newId()}`
+  microsoftFlows.set(id, { polled: false, ready: false, expiresAt: now + 5 * 60 * 1000 })
   const consentPage = new URL('./microsoft-consent.html?no-inline', import.meta.url)
-  return json({ flow_id: microsoftFlow.id, auth_url: consentPage.href })
+  return json({ flow_id: id, auth_url: consentPage.href })
 })
 route('GET', P('/api/oauth/microsoft/poll/:flowId'), (_m, [flowId]) => {
-  if (microsoftFlow?.id !== flowId) return json({ status: 'error', error: 'Microsoft sign-in session expired.' }, 404)
-  if (!microsoftFlow.polled) {
-    microsoftFlow.polled = true
+  const flow = microsoftFlows.get(flowId)
+  if (!flow || flow.expiresAt <= Date.now()) return json({ status: 'error', error: 'Microsoft sign-in session expired.' }, 404)
+  if (!flow.polled) {
+    flow.polled = true
     return json({ status: 'pending' })
   }
-  microsoftFlow.ready = true
+  flow.ready = true
   return json({ status: 'ready', ...microsoftIdentity })
 })
 route('POST', P('/api/oauth/microsoft/complete'), (_m, _p, body) => {
-  if (!microsoftFlow?.ready || microsoftFlow.id !== body?.flow_id) {
+  const flow = microsoftFlows.get(body?.flow_id)
+  if (!flow?.ready || flow.expiresAt <= Date.now()) {
     return json({ status: 'error', error: 'Microsoft sign-in is not ready.' }, 400)
   }
   if (body.account_id != null && String(body.account_id) !== String(store.microsoftAccount?.account_id)) {
@@ -606,6 +629,7 @@ route('POST', P('/api/oauth/microsoft/complete'), (_m, _p, body) => {
     oauth_provider: 'microsoft',
     email_address: microsoftIdentity.email,
     display_name: microsoftIdentity.display_name,
+    language: body.language ?? store.account.language,
     imap_host: 'outlook.office365.com',
     imap_port: 993,
     ssl_mode: 'SSL',
@@ -613,7 +637,7 @@ route('POST', P('/api/oauth/microsoft/complete'), (_m, _p, body) => {
     smtp_port: 587,
     smtp_ssl_mode: 'STARTTLS',
   }
-  microsoftFlow = null
+  microsoftFlows.delete(body.flow_id)
   return json({ status: 'success', ...store.microsoftAccount })
 })
 
@@ -1028,7 +1052,9 @@ export function installMockApi() {
 
     // A touch of latency keeps the loading states in the UI visible, the way
     // they are against a real IMAP server.
+    request.signal.throwIfAborted()
     await delay(LATENCY_MS)
+    request.signal.throwIfAborted()
     try {
       return await handle(request, url)
     } catch (error) {

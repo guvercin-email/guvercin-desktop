@@ -30,7 +30,9 @@ function fixture(responses, options = {}) {
 }
 
 test('Microsoft sign-in checks configuration, polls, and completes a new account', async () => {
-    const { run, opened, calls } = fixture([configured, started, { status: 'pending' }, { status: 'ready' }, account])
+    const { run, opened, calls } = fixture(
+        [configured, started, { status: 'pending' }, { status: 'ready' }, account], { language: 'tr' },
+    )
     assert.deepEqual(await run, account)
     assert.deepEqual(opened, [authUrl])
     assert.deepEqual(calls, [
@@ -38,15 +40,48 @@ test('Microsoft sign-in checks configuration, polls, and completes a new account
         ['POST', 'start', {}],
         ['GET', 'poll/opaque%2Fflow%20id', null],
         ['GET', 'poll/opaque%2Fflow%20id', null],
-        ['POST', 'complete', { flow_id: flowId }],
+        ['POST', 'complete', { flow_id: flowId, language: 'tr' }],
     ])
 })
 
-test('Microsoft reconnect sends the existing account ID only on completion', async () => {
-    const { run, calls } = fixture([configured, started, { status: 'ready' }, account], { accountId: 42 })
+const reconnectAccount = { ...account, language: 'tr', theme: 'DARK', font: 'Inter' }
+const existingAccounts = { accounts: [reconnectAccount] }
+const existingOffline = {
+    enabled: false,
+    initial_sync_policy: { mode: 'count', value: 25 },
+    cache_raw_rfc822: false,
+    download_rules: [{ node_path: 'Sent', node_type: 'folder', rule_type: 'include_prefix', source: 'user' }],
+}
+const ready = { status: 'ready', email: account.email_address }
+
+test('Microsoft reconnect preserves preferences and completes the same account', async () => {
+    const { run, calls } = fixture([configured, started, ready, existingAccounts, existingOffline, account], { accountId: 42 })
     await run
     assert.deepEqual(calls[1], ['POST', 'start', {}])
-    assert.deepEqual(calls.at(-1), ['POST', 'complete', { flow_id: flowId, account_id: 42 }])
+    assert.deepEqual(calls.slice(3), [
+        ['GET', '/api/auth/accounts', null],
+        ['GET', '/api/offline/42/config', null],
+        ['POST', 'complete', { flow_id: flowId, account_id: 42, language: 'tr', theme: 'DARK', font: 'Inter', offline: existingOffline }],
+    ])
+})
+
+test('Microsoft reconnect stops before completing consent for a different or differently cased address', async () => {
+    for (const email of ['other@example.com', 'Outlook@example.com', undefined]) {
+        const { run, calls } = fixture([configured, started, { ...ready, email }, existingAccounts], { accountId: 42 })
+        await assert.rejects(run, /Microsoft sign-in failed/)
+        assert.equal(calls.at(-1)[1], '/api/auth/accounts')
+    }
+})
+
+test('Microsoft reconnect stops when offline preferences cannot be loaded', async () => {
+    const { run, calls } = fixture([configured, started, ready, existingAccounts, {}], { accountId: 42 })
+    await assert.rejects(run, /Microsoft sign-in failed/)
+    assert.equal(calls.at(-1)[1], '/api/offline/42/config')
+})
+
+test('Microsoft reconnect rejects a completion for an unexpected account', async () => {
+    const { run } = fixture([configured, started, ready, existingAccounts, existingOffline, { account_id: 99 }], { accountId: 42 })
+    await assert.rejects(run, /Microsoft sign-in failed/)
 })
 
 test('Microsoft sign-in stops when the provider is unavailable', async () => {
@@ -96,6 +131,7 @@ test('Microsoft and legacy Gmail accounts are recognized as OAuth accounts', () 
     assert.equal(isOAuthAccount({ provider_type: 'microsoft' }), true)
     assert.equal(isOAuthAccount({ provider_type: 'gmail' }), true)
     assert.equal(isOAuthAccount({ provider_type: 'imap' }), false)
+    assert.equal(getAccountProvider({ oauth_provider: '  ', provider_type: ' GMAIL ' }), 'gmail')
 })
 
 test('Google sync probes run only for Gmail OAuth accounts', async (t) => {
@@ -113,4 +149,12 @@ test('Google sync probes run only for Gmail OAuth accounts', async (t) => {
     assert.deepEqual(await loadGoogleSyncAccess(3, probe), access)
     assert.equal(probe.mock.callCount(), 1)
     assert.deepEqual(probe.mock.calls[0].arguments, [3])
+})
+
+test('Gmail remains eligible for reconnect when the Google token probe fails', async (t) => {
+    t.mock.method(globalThis, 'fetch', async () => Response.json({
+        accounts: [{ account_id: 1, provider_type: 'gmail' }],
+    }))
+    assert.deepEqual(await loadGoogleSyncAccess(1, async () => ({ gmail: false, granted: false })),
+        { gmail: true, granted: false })
 })

@@ -64,6 +64,7 @@ for (const html of [
 for (const html of [
     '<style>@media (prefers-color-scheme: light) { p { color:black; } }</style>',
     '<style>@media print and (prefers-color-scheme: dark) { p { color:black; } }</style>',
+    '<style media="(prefers-color-scheme: light)">@media (prefers-color-scheme: dark) { p { color:white; } }</style>',
     '<style>@media not all and (prefers-color-scheme: dark) { p { color:black; } }</style>',
     '<style>/* @media (prefers-color-scheme: dark) { p { color:white; } } */</style>',
     '<style>p::before { content: "@media (prefers-color-scheme: dark) {" }</style>',

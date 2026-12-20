@@ -59,3 +59,50 @@ test('Blocked Microsoft browser launch offers a copyable link and can be cancell
   await expect(signIn).toBeEnabled()
   await expect(page).toHaveURL(/\/login$/)
 })
+
+test('Microsoft reconnect traps keyboard focus, rejects another identity, and retries cleanly', async ({ page }) => {
+  await page.addInitScript(() => { window.open = () => null })
+  await page.goto('/login')
+  await page.getByRole('button', { name: 'Sign in with Microsoft' }).click()
+  await expect(page).toHaveURL(/\/dashboard$/)
+
+  const settings = await openSettings(page)
+  await settings.getByRole('button', { name: 'Accounts', exact: true }).click()
+  const reconnect = settings.locator('.sp-account-row').filter({ hasText: 'outlook@example.com' })
+    .getByRole('button', { name: 'Reconnect Microsoft' })
+  await page.evaluate(() => {
+    const demoFetch = window.fetch
+    window.reconnectCalls = { starts: 0, completes: 0 }
+    window.fetch = async (input, options) => {
+      const path = new URL(input).pathname
+      if (path.endsWith('/microsoft/start')) window.reconnectCalls.starts++
+      if (path.endsWith('/microsoft/complete')) window.reconnectCalls.completes++
+      if (path.includes('/microsoft/poll/') && window.reconnectCalls.starts === 1) {
+        return Response.json({ status: 'ready', email: 'wrong@example.com' })
+      }
+      return demoFetch(input, options)
+    }
+  })
+
+  await reconnect.press('Enter')
+  await reconnect.evaluate((button) => button.click())
+  const dialog = page.getByRole('dialog', { name: 'Reconnect Microsoft' })
+  await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeFocused()
+  await expect(dialog.getByRole('button', { name: 'Open in browser' })).toBeVisible()
+  await page.keyboard.press('Tab')
+  await expect(dialog.getByRole('button', { name: 'Open in browser' })).toBeFocused()
+  await page.keyboard.press('Shift+Tab')
+  await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeFocused()
+
+  await expect(dialog.getByRole('alert')).toHaveText('Microsoft sign-in failed. Please try again.')
+  await expect(dialog.getByRole('button', { name: 'Close' })).toBeFocused()
+  expect(await page.evaluate(() => window.reconnectCalls)).toEqual({ starts: 1, completes: 0 })
+  await page.keyboard.press('Escape')
+  await expect(dialog).toBeHidden()
+  await expect(settings).toBeVisible()
+  await expect(reconnect).toBeFocused()
+
+  await reconnect.press('Enter')
+  await expect(page.getByText('Microsoft account reconnected.')).toBeVisible()
+  expect(await page.evaluate(() => window.reconnectCalls)).toEqual({ starts: 2, completes: 1 })
+})

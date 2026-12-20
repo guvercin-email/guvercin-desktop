@@ -165,21 +165,27 @@ export function applyThemeVars(vars) {
   }
 }
 
-export async function applyThemePreference(pref) {
-  const effectiveName = resolveEffectiveThemeName(pref)
-  if (!BUILTIN_THEMES.includes(effectiveName)) {
-    const baseName = getSystemPreferredThemeName()
-    try {
-      const base = await loadThemeJson(BUILTIN_THEMES.includes(baseName) ? baseName : 'light')
-      applyThemeVars(base.vars)
-    } catch {
-      
-    }
-  }
+let applyRevision = 0
+let appliedVariables = new Set()
 
-  const theme = await loadThemeJson(effectiveName)
-  applyThemeVars(theme.vars)
-  document.documentElement.dataset.theme = theme.name
+export async function applyThemePreference(pref) {
+  const revision = ++applyRevision
+  const effectiveName = resolveEffectiveThemeName(pref)
+  const baseName = getSystemPreferredThemeName()
+  const [theme, base] = await Promise.all([
+    loadThemeJson(effectiveName),
+    BUILTIN_THEMES.includes(effectiveName) ? null : loadThemeJson(baseName).catch(() => null),
+  ])
+  if (revision === applyRevision) {
+    const vars = { ...base?.vars, ...theme.vars }
+    const root = document.documentElement
+    for (const previous of appliedVariables) {
+      if (!Object.hasOwn(vars, previous)) root.style.removeProperty(previous)
+    }
+    applyThemeVars(vars)
+    appliedVariables = new Set(Object.keys(vars))
+    root.dataset.theme = theme.name
+  }
   return { effectiveName: theme.name, theme }
 }
 

@@ -43,24 +43,24 @@ export function trackWaiting(accountId, { mailbox, uid, messageId, subject, reci
     return request(base(accountId), { method: 'POST', body })
 }
 
-export function snoozeWaiting(accountId, id, days = 2) {
-    return request(one(accountId, id), { method: 'PATCH', body: { snooze_days: days } })
+export function snoozeWaiting(accountId, id, days = 2, { signal } = {}) {
+    return request(one(accountId, id), { method: 'PATCH', body: { snooze_days: days }, signal })
 }
 
 export function remindWaitingAt(accountId, id, remindAfter) {
     return request(one(accountId, id), { method: 'PATCH', body: { remind_after: toIso(remindAfter) } })
 }
 
-export function resolveWaiting(accountId, id) {
-    return request(one(accountId, id), { method: 'PATCH', body: { status: 'resolved' } })
+export function resolveWaiting(accountId, id, { signal } = {}) {
+    return request(one(accountId, id), { method: 'PATCH', body: { status: 'resolved' }, signal })
 }
 
 export function reopenWaiting(accountId, id) {
     return request(one(accountId, id), { method: 'PATCH', body: { status: 'waiting' } })
 }
 
-export function deleteWaiting(accountId, id) {
-    return request(one(accountId, id), { method: 'DELETE' })
+export function deleteWaiting(accountId, id, { signal } = {}) {
+    return request(one(accountId, id), { method: 'DELETE', signal })
 }
 
 function toIso(value) {

@@ -52,7 +52,7 @@ function hasConnectionDetails(data) {
 }
 
 function LoginPage() {
-    const { t } = useTranslation()
+    const { t, i18n } = useTranslation()
     const navigate = useNavigate()
     const location = useLocation()
     const passwordRef = useRef(null)
@@ -93,6 +93,7 @@ function LoginPage() {
     const setupRequestRef = useRef(null)
     const microsoftTitle = t('Sign in with Microsoft')
     const microsoft = useMicrosoftOAuth({
+        language: i18n.resolvedLanguage || i18n.language,
         onSuccess: (account) => {
             hydrateAccountSession(account)
             navigate('/dashboard')
@@ -100,7 +101,7 @@ function LoginPage() {
     })
 
     const handleMicrosoftSignIn = () => {
-        if (googleRequestRef.current || setupRequestRef.current) return
+        if (googleRequestRef.current || setupRequestRef.current || microsoft.flow) return
         setResponseMessage(null)
         void microsoft.start()
     }
@@ -201,13 +202,14 @@ function LoginPage() {
     }, [applyCandidate, formData.email, screenMode])
 
     const handleRegisteredAccountOpen = (account) => {
+        if (googleRequestRef.current || setupRequestRef.current || microsoft.isRunning() || microsoft.flow) return
         hydrateAccountSession(account)
         clearDraft()
         navigate('/dashboard')
     }
 
     const handleGoogleSignIn = async () => {
-        if (googleRequestRef.current || setupRequestRef.current || microsoft.busy) return
+        if (googleRequestRef.current || setupRequestRef.current || microsoft.isRunning() || microsoft.flow) return
         const controller = new AbortController()
         googleRequestRef.current = controller
         const { signal } = controller
@@ -427,7 +429,7 @@ function LoginPage() {
 
     const handleSubmit = async (e) => {
         e.preventDefault()
-        if (setupRequestRef.current || googleRequestRef.current || microsoft.busy) return
+        if (setupRequestRef.current || googleRequestRef.current || microsoft.isRunning() || microsoft.flow) return
 
         if (screenMode === 'landing' || (screenMode === 'auto' && !activeAutoCandidate)) {
             await handleAutoSetup()
@@ -582,11 +584,11 @@ function LoginPage() {
 
     const oauthActions = (
         <div className="login-page__social-actions">
-            <button type="button" className="shortcut-button shortcut-button--alt" onClick={handleGoogleSignIn} disabled={googleBusy || loading || microsoft.busy}>
+            <button type="button" className="shortcut-button shortcut-button--alt" onClick={handleGoogleSignIn} disabled={googleBusy || loading || Boolean(microsoft.flow)}>
                 <img src="/img/icon-google.png" alt="" className="button-icon" />
                 {googleBusy ? t('Signing in…') : t('Continue with Google')}
             </button>
-            <button type="button" className="shortcut-button shortcut-button--alt" onClick={handleMicrosoftSignIn} disabled={googleBusy || loading}>
+            <button type="button" className="shortcut-button shortcut-button--alt" onClick={handleMicrosoftSignIn} aria-disabled={Boolean(microsoft.flow)} disabled={googleBusy || loading}>
                 <MicrosoftIcon />
                 {microsoftTitle}
             </button>
@@ -833,7 +835,7 @@ function LoginPage() {
                                             )}
                                         </div>
 
-                                        <button type="submit" className="setup-primary-button" id="submitButton" disabled={loading || googleBusy || microsoft.busy}>
+                                        <button type="submit" className="setup-primary-button" id="submitButton" disabled={loading || googleBusy || Boolean(microsoft.flow)}>
                                             {manualPasswordPromptVisible ? t('Save Settings and Test') : t('Continue')}
                                         </button>
                                     </div>
@@ -951,7 +953,7 @@ function LoginPage() {
                                         />
                                     </div>
 
-                                    <button type="submit" className="setup-primary-button" id="submitButton" disabled={loading || googleBusy || microsoft.busy}>
+                                    <button type="submit" className="setup-primary-button" id="submitButton" disabled={loading || googleBusy || Boolean(microsoft.flow)}>
                                         {t('Save Settings and Test')}
                                     </button>
                                     <button

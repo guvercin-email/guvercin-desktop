@@ -213,12 +213,13 @@ export async function googleSyncCalendar(accountId) {
 // Whether the stored Google token actually grants Calendar access (does a real
 // probe). Returns { gmail, configured, granted }. Old mail-only accounts report
 // gmail:true, granted:false until the user reconnects.
-export async function googleCalendarAccess(accountId) {
+export async function googleCalendarAccess(accountId, options) {
   try {
-    const res = await apiFetch(`/api/google/${accountId}/calendar-access`)
+    const res = await apiFetch(`/api/google/${accountId}/calendar-access`, options)
     if (!res.ok) return { gmail: false, configured: false, granted: false }
-    return res.json()
+    return await res.json()
   } catch {
+    options?.signal?.throwIfAborted()
     return { gmail: false, configured: false, granted: false }
   }
 }

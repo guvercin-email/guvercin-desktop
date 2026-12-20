@@ -179,27 +179,28 @@ export default function TodoSection({ accountId, toolbarStyle = 'icon_text_small
       setBackend(''); setGoogleGmail(false); setGoogleGranted(false); setCaldavAvailable(false)
       return undefined
     }
-    let alive = true
+    const controller = new AbortController()
+    const { signal } = controller
     ;(async () => {
       const [pref, access, caldav] = await Promise.all([
-        getTasksBackend(accountId).catch(() => ({ backend: '' })),
-        loadGoogleSyncAccess(accountId, googleTasksAccess).catch(() => ({ gmail: false, granted: false })),
+        getTasksBackend(accountId).catch(() => null),
+        loadGoogleSyncAccess(accountId, googleTasksAccess, { signal, cache: 'no-store' }).catch(() => null),
         caldavStatus(accountId).catch(() => ({ available: false })),
       ])
-      if (!alive) return
-      const chosen = pref.backend === 'google' && !access.gmail ? '' : (pref.backend || '')
+      if (signal.aborted) return
+      const chosen = pref?.backend === 'google' && access?.gmail === false ? '' : (pref?.backend || '')
       setBackend(chosen)
-      setGoogleGmail(!!access.gmail)
-      setGoogleGranted(Boolean(access.gmail && access.granted))
+      setGoogleGmail(!!access?.gmail)
+      setGoogleGranted(Boolean(access?.gmail && access.granted))
       setCaldavAvailable(!!caldav.available)
-      if (chosen) return
+      if (chosen || !pref || !access) return
       if (access.gmail && access.granted) {
         setTasksBackend(accountId, 'google').catch((err) => console.warn('[TodoSection] Backend preference update failed:', err)); setBackend('google')
       } else if (caldav.available) {
         setTasksBackend(accountId, 'caldav').catch((err) => console.warn('[TodoSection] Backend preference update failed:', err)); setBackend('caldav')
       }
     })()
-    return () => { alive = false }
+    return () => controller.abort()
   }, [accountId])
 
   const refreshAll = useCallback(async (opts) => { await Promise.all([reload(opts), reloadLists()]) }, [reload, reloadLists])

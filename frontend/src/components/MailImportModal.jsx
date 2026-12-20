@@ -12,6 +12,7 @@ export default function MailImportModal({ open, accountId, mailboxes = [], onClo
 function ImportDialog({ accountId, mailboxes, onClose }) {
   const id = useId()
   const dialogRef = useRef(null)
+  const requestRef = useRef(null)
   const [file, setFile] = useState(null)
   const [mailbox, setMailbox] = useState('Imported')
   const [busy, setBusy] = useState(false)
@@ -19,7 +20,7 @@ function ImportDialog({ accountId, mailboxes, onClose }) {
   const [error, setError] = useState('')
 
   function close() {
-    if (!busy) onClose()
+    if (!requestRef.current) onClose()
   }
 
   const closeOnEscape = useEffectEvent(close)
@@ -29,6 +30,8 @@ function ImportDialog({ accountId, mailboxes, onClose }) {
     dialog.showModal()
     const releaseTrap = createFocusTrap(dialog, { onEscape: closeOnEscape })
     return () => {
+      requestRef.current?.abort()
+      requestRef.current = null
       releaseTrap()
       dialog.close()
       if (previousFocus?.isConnected) previousFocus.focus()
@@ -37,16 +40,23 @@ function ImportDialog({ accountId, mailboxes, onClose }) {
 
   async function submit(event) {
     event.preventDefault()
-    if (busy || !file) return
+    if (requestRef.current || !file) return
+    const controller = new AbortController()
+    requestRef.current = controller
+    const { signal } = controller
     setBusy(true)
     setResult(null)
     setError('')
     try {
-      setResult(await importMailFile(accountId, file, mailbox))
+      const imported = await importMailFile(accountId, file, mailbox, { signal })
+      if (!signal.aborted) setResult(imported)
     } catch (failure) {
-      setError(failure.message || 'Mail import failed.')
+      if (!signal.aborted) setError(failure.message || 'Mail import failed.')
     } finally {
-      setBusy(false)
+      if (requestRef.current === controller) {
+        requestRef.current = null
+        setBusy(false)
+      }
     }
   }
 
@@ -102,7 +112,7 @@ function ImportDialog({ accountId, mailboxes, onClose }) {
           )}
         </div>
         {error && <p className="mail-import-modal__error" role="alert">{error}</p>}
-        {result?.errors.length > 0 && (
+        {result?.errors?.length > 0 && (
           <details>
             <summary>Record errors</summary>
             <ul>

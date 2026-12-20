@@ -46,11 +46,16 @@ export function getFocusableElements(container) {
   }).sort((a, b) => tabOrder(a) - tabOrder(b))
 }
 
+const trapsByDocument = new WeakMap()
+
 /** Activate immediately and return a cleanup function that restores focus. */
 export function createFocusTrap(container, { onEscape } = {}) {
   const document = container.ownerDocument
   const previousFocus = document.activeElement
   let addedTabIndex = false
+  const stack = trapsByDocument.get(document) ?? []
+  trapsByDocument.set(document, stack)
+  stack.push(handleKeyDown)
   let active = true
 
   function focusContainer() {
@@ -62,11 +67,11 @@ export function createFocusTrap(container, { onEscape } = {}) {
   }
 
   function handleKeyDown(event) {
-    if (event.defaultPrevented || event.isComposing) return
+    if (stack.at(-1) !== handleKeyDown || event.defaultPrevented || event.isComposing) return
 
     if (event.key === 'Escape' && onEscape) {
       event.preventDefault()
-      onEscape(event)
+      if (!event.repeat) onEscape(event)
       return
     }
 
@@ -96,10 +101,12 @@ export function createFocusTrap(container, { onEscape } = {}) {
   return () => {
     if (!active) return
     active = false
+    const wasTop = stack.at(-1) === handleKeyDown
+    stack.splice(stack.indexOf(handleKeyDown), 1)
     document.removeEventListener('keydown', handleKeyDown)
     if (addedTabIndex && container.getAttribute('tabindex') === '-1') {
       container.removeAttribute('tabindex')
     }
-    if (previousFocus?.isConnected) previousFocus.focus?.()
+    if (wasTop && previousFocus?.isConnected) previousFocus.focus?.()
   }
 }

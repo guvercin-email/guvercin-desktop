@@ -1,5 +1,5 @@
 import { invoke } from '@tauri-apps/api/core'
-import { useEffect, useId, useRef, useState } from 'react'
+import { useId, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useTranslation } from 'react-i18next'
 import { useNestedFocusTrap } from '../pages/settings/settingsShared.jsx'
@@ -35,7 +35,10 @@ export function MicrosoftIcon() {
     )
 }
 
-export function useMicrosoftOAuth({ accountId, onSuccess }) {
+// Settings search can render more than one reconnect control for the same account.
+let activeRequest = null
+
+export function useMicrosoftOAuth({ accountId, language, onSuccess }) {
     const { t } = useTranslation()
     const requestRef = useRef(null)
     const [flow, setFlow] = useState(null)
@@ -44,15 +47,19 @@ export function useMicrosoftOAuth({ accountId, onSuccess }) {
         requestRef.current = null
         setFlow(null)
     }
-    useEffect(() => () => {
-        requestRef.current?.abort()
-        requestRef.current = null
-    }, [])
+    useLayoutEffect(() => {
+        setFlow(null)
+        return () => {
+            requestRef.current?.abort()
+            requestRef.current = null
+        }
+    }, [accountId])
 
     const start = async () => {
-        if (requestRef.current) return
+        if (activeRequest) return
         const controller = new AbortController()
         const { signal } = controller
+        activeRequest = controller
         requestRef.current = controller
         setFlow({})
 
@@ -63,21 +70,21 @@ export function useMicrosoftOAuth({ accountId, onSuccess }) {
         } catch {
             // The dialog still offers both browser and clipboard actions.
         }
-        const closeUnusedPopup = () => {
+        const release = () => {
             popup?.close()
-            popup = null
+            if (activeRequest === controller) activeRequest = null
         }
-        signal.addEventListener('abort', closeUnusedPopup, { once: true })
+        signal.addEventListener('abort', release, { once: true })
 
         try {
             const account = await runMicrosoftOAuth({
-                t, signal, accountId,
+                t, signal, accountId, language,
                 onAuthUrl: (url) => {
                     setFlow({ url })
-                    void openConsent(url, popup).then(() => {
-                        popup = null
-                    }).catch(() => {
-                        if (!signal.aborted) setFlow((current) => current?.url === url ? { ...current, blocked: true } : current)
+                    void openConsent(url, popup).catch(() => {
+                        if (requestRef.current === controller) {
+                            setFlow((current) => current?.url === url ? { ...current, blocked: true } : current)
+                        }
                     })
                 },
             })
@@ -86,35 +93,45 @@ export function useMicrosoftOAuth({ accountId, onSuccess }) {
             setFlow(null)
         } catch (error) {
             if (!signal.aborted) {
-                setFlow({ error: error.message || t('Microsoft sign-in failed. Please try again.') })
+                setFlow({ error: error?.message || t('Microsoft sign-in failed. Please try again.') })
             }
         } finally {
-            signal.removeEventListener('abort', closeUnusedPopup)
-            closeUnusedPopup()
+            signal.removeEventListener('abort', release)
+            release()
             if (requestRef.current === controller) requestRef.current = null
         }
     }
 
-    return { start, cancel, flow, busy: Boolean(flow && !flow.error) }
+    return { start, cancel, flow, isRunning: () => Boolean(requestRef.current) }
 }
 
 export function MicrosoftOAuthDialog({ flow, cancel, title }) {
     const { t } = useTranslation()
     const dialogRef = useRef(null)
     const titleId = useId()
+    const popupRef = useRef(null)
+    const openingRef = useRef(false)
     const [browserError, setBrowserError] = useState(null)
     const [copyStatus, setCopyStatus] = useState(null)
     useNestedFocusTrap(dialogRef, true, cancel)
 
+    useLayoutEffect(() => () => popupRef.current?.close(), [flow.url])
+
     const openLink = async () => {
-        let popup
+        if (openingRef.current) return
+        openingRef.current = true
         try {
-            if (!isTauri()) popup = prepareBrowserWindow()
-            await openConsent(flow.url, popup)
+            if (!isTauri()) {
+                popupRef.current?.close()
+                popupRef.current = prepareBrowserWindow()
+            }
+            await openConsent(flow.url, popupRef.current)
             setBrowserError(false)
         } catch {
-            popup?.close()
+            popupRef.current?.close()
             setBrowserError(true)
+        } finally {
+            openingRef.current = false
         }
     }
 
@@ -171,7 +188,7 @@ export function MicrosoftReconnect({ accountId, className }) {
     })
     return (
         <>
-            <button type="button" className={className} onClick={oauth.start}>{title}</button>
+            <button type="button" className={className} aria-disabled={Boolean(oauth.flow)} onClick={() => { if (!oauth.flow) void oauth.start() }}>{title}</button>
             {oauth.flow && <MicrosoftOAuthDialog flow={oauth.flow} cancel={oauth.cancel} title={title} />}
         </>
     )

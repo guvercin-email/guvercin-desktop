@@ -1,5 +1,5 @@
 import { useEscapeToClose } from '../utils/useEscapeToClose.js'
-import React, { useState, useEffect, useCallback } from 'react'
+import React, { useState, useEffect, useCallback, useRef } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { apiFetch } from '../utils/api'
@@ -86,22 +86,29 @@ function AccountSettingsPage() {
         }
     }, [hasContextMenu, refreshContextMenu])
 
+    const accountsRequest = useRef(null)
     const fetchAccounts = useCallback(async () => {
+        accountsRequest.current?.abort()
+        const controller = new AbortController()
+        accountsRequest.current = controller
+        const { signal } = controller
+        setLoading(true)
+        setError(null)
         try {
-            setLoading(true)
-            const response = await apiFetch('/api/auth/accounts')
+            const response = await apiFetch('/api/auth/accounts', { signal, cache: 'no-store' })
             if (!response.ok) throw new Error('Failed to fetch accounts')
             const data = await response.json()
-            setAccounts(data.accounts || [])
+            if (!signal.aborted) setAccounts(Array.isArray(data.accounts) ? data.accounts : [])
         } catch (err) {
-            setError(err.message)
+            if (!signal.aborted) setError(err.message)
         } finally {
-            setLoading(false)
+            if (!signal.aborted) setLoading(false)
         }
     }, [])
 
     useEffect(() => {
-        fetchAccounts()
+        void fetchAccounts()
+        return () => accountsRequest.current?.abort()
     }, [fetchAccounts])
 
     const handleDeleteClick = (account) => {

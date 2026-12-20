@@ -114,3 +114,24 @@ test('leaves Escape available when no dismissal callback is supplied', (t) => {
   t.after(createFocusTrap(container))
   assert.equal(press('Escape').defaultPrevented, false)
 })
+
+test('the innermost dialog owns Tab and Escape and restores focus to its trigger', (t) => {
+  const { document, container, opener, press } = setup(t, '<button id="reconnect">Reconnect</button>')
+  const nested = document.createElement('div')
+  nested.innerHTML = '<button id="copy">Copy</button><button id="cancel">Cancel</button>'
+  document.body.append(nested)
+  opener.focus()
+  let parentEscapes = 0
+  const releaseParent = createFocusTrap(container, { onEscape: () => parentEscapes++ })
+  const releaseNested = createFocusTrap(nested, { onEscape: () => releaseNested() })
+  assert.equal(document.activeElement.id, 'copy')
+  press('Tab')
+  assert.equal(document.activeElement.id, 'cancel')
+  press('Escape')
+  assert.equal(parentEscapes, 0)
+  assert.equal(document.activeElement.id, 'reconnect')
+  press('Escape')
+  assert.equal(parentEscapes, 1)
+  releaseParent()
+  assert.equal(document.activeElement, opener)
+})

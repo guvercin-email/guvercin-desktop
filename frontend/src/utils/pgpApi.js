@@ -14,8 +14,8 @@ function base(accountId) {
     return `/api/pgp/${encodeURIComponent(accountId)}`
 }
 
-async function request(path, { method = 'GET', body } = {}) {
-    const options = { method, cache: 'no-store' }
+async function request(path, { method = 'GET', body, signal } = {}) {
+    const options = { method, cache: 'no-store', signal }
     if (body !== undefined) {
         options.headers = { 'Content-Type': 'application/json' }
         options.body = JSON.stringify(body)
@@ -33,12 +33,12 @@ async function request(path, { method = 'GET', body } = {}) {
     return data
 }
 
-export function getPgpStatus(accountId) {
-    return request(`${base(accountId)}/status`)
+export function getPgpStatus(accountId, options) {
+    return request(`${base(accountId)}/status`, options)
 }
 
-export async function listPgpKeys(accountId) {
-    const data = await request(`${base(accountId)}/keys`)
+export async function listPgpKeys(accountId, options) {
+    const data = await request(`${base(accountId)}/keys`, options)
     return Array.isArray(data?.keys) ? data.keys : []
 }
 
