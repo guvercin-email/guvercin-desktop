@@ -1,0 +1,111 @@
+.storage-cleanup {
+  display: grid;
+  gap: 0.75rem;
+  padding: 1rem;
+  border: 1px solid var(--c-border-1);
+  border-radius: 0.75rem;
+  background: var(--c-surface-2);
+  color: var(--c-text-1);
+  overflow-wrap: anywhere;
+}
+
+.storage-cleanup h2,
+.storage-cleanup p,
+.storage-cleanup dl,
+.storage-cleanup dd {
+  margin: 0;
+}
+
+.storage-cleanup h2 {
+  font-size: 1.125rem;
+}
+
+.storage-cleanup__totals {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(9rem, 100%), 1fr));
+  gap: 0.75rem;
+}
+
+.storage-cleanup__totals dt,
+.storage-cleanup__metadata {
+  color: var(--c-text-2);
+  font-size: 0.875rem;
+}
+
+.storage-cleanup__totals dd {
+  font-weight: 600;
+}
+
+.storage-cleanup summary {
+  cursor: pointer;
+}
+
+.storage-cleanup__list {
+  margin: 0.5rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.storage-cleanup__list li {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0.25rem 1rem;
+  padding-block: 0.375rem;
+  border-block-end: 1px solid var(--c-border-1);
+}
+
+.storage-cleanup fieldset {
+  display: grid;
+  gap: 0.5rem;
+  min-inline-size: 0;
+  margin: 0;
+  padding: 0.75rem;
+  border: 1px solid var(--c-border-1);
+  border-radius: 0.5rem;
+}
+
+.storage-cleanup fieldset + div,
+.storage-cleanup [role='alert'] {
+  margin-block-start: 0.5rem;
+}
+
+.storage-cleanup label {
+  display: flex;
+  align-items: baseline;
+  gap: 0.5rem;
+}
+
+.storage-cleanup button,
+.storage-cleanup input[type='number'] {
+  padding: 0.375rem 0.625rem;
+  border: 1px solid var(--c-border-1);
+  border-radius: 0.375rem;
+  background: var(--c-surface-1);
+  color: inherit;
+  font: inherit;
+}
+
+.storage-cleanup input[type='number'] {
+  inline-size: 7rem;
+  max-inline-size: 100%;
+}
+
+.storage-cleanup button {
+  justify-self: start;
+  border-color: var(--c-primary);
+  background: var(--c-primary);
+  color: var(--c-primary-contrast);
+  cursor: pointer;
+}
+
+.storage-cleanup button:disabled,
+.storage-cleanup fieldset:disabled button {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.storage-cleanup :focus-visible {
+  outline: 2px solid var(--c-primary);
+  outline-offset: 2px;
+}
