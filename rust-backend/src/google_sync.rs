@@ -52,7 +52,7 @@ async fn gmail_token(state: &Arc<AppState>, account_id: i64) -> Result<String, A
             "This account is not a Google account, so there is nothing to sync.".into(),
         ));
     }
-    oauth::access_token_for_account(&general, account_id)
+    oauth::access_token_for_account(&general, account_id, oauth::PROVIDER_GMAIL)
         .await
         .map_err(AppError::BadRequest)
 }
@@ -260,13 +260,14 @@ async fn service_access(
         ));
     }
     // Best-effort: any failure (no token, revoked scope, transient) ⇒ not granted.
-    let granted = match oauth::access_token_for_account(&general, account_id).await {
-        Ok(token) => {
-            let http = &*oauth::HTTP;
-            google_get::<Value>(http, probe_url, &token).await.is_ok()
-        }
-        Err(_) => false,
-    };
+    let granted =
+        match oauth::access_token_for_account(&general, account_id, oauth::PROVIDER_GMAIL).await {
+            Ok(token) => {
+                let http = &*oauth::HTTP;
+                google_get::<Value>(http, probe_url, &token).await.is_ok()
+            }
+            Err(_) => false,
+        };
     Ok(Json(
         json!({ "gmail": true, "configured": true, "granted": granted }),
     ))

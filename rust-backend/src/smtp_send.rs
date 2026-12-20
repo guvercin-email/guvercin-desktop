@@ -310,7 +310,7 @@ impl From<&str> for SmtpSendError {
 
 /// Sends `msg` through `server`. When `server.xoauth2` is set the SMTP
 /// `XOAUTH2` mechanism is used and `server.password` is an access token
-/// (Gmail); otherwise plain credentials are used.
+/// for mail OAuth accounts. Password accounts use the usual SMTP mechanisms.
 pub async fn send_mail(
     server: SmtpServer<'_>,
     msg: OutgoingMessage<'_>,
@@ -671,6 +671,35 @@ mod tests {
             );
             assert_eq!(server.await.unwrap(), expected_messages);
         }
+    }
+
+    #[test]
+    fn outlook_imap_and_lettre_smtp_use_the_same_xoauth2_payload() {
+        use imap::Authenticator;
+        use lettre::transport::smtp::authentication::{Credentials, Mechanism};
+
+        let email = "outlook-user@example.test";
+        let access_token = "outlook-access-token";
+        let imap = crate::imap_client::XOAuth2 {
+            user: email.into(),
+            access_token: access_token.into(),
+        };
+        let smtp = Mechanism::Xoauth2;
+        assert_eq!(smtp.to_string(), "XOAUTH2");
+        assert!(smtp.supports_initial_response());
+        let payload = "user=outlook-user@example.test\x01auth=Bearer outlook-access-token\x01\x01";
+        assert_eq!(imap.process(b""), payload);
+        assert_eq!(imap.process(b"authentication rejected"), "");
+        assert_eq!(
+            smtp.response(&Credentials::new(email.into(), access_token.into()), None)
+                .unwrap(),
+            payload
+        );
+        assert!(super::check_xoauth2_transport(
+            crate::imap_client::SecurityMode::StartTls,
+            "smtp.office365.com"
+        )
+        .is_ok());
     }
 
     #[tokio::test]

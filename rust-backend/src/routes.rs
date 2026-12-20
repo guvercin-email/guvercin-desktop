@@ -714,7 +714,7 @@ fn settings_auth_token(
     stored: Option<String>,
     new_password: Option<&str>,
 ) -> Option<String> {
-    let password_based = provider_type != Some(crate::oauth::PROVIDER_GMAIL);
+    let password_based = !provider_type.is_some_and(crate::oauth::uses_xoauth2);
     match new_password.filter(|p| !p.is_empty()) {
         Some(password) if password_based => Some(password.to_string()),
         _ => stored,
@@ -840,11 +840,10 @@ pub async fn delete_account(
     let stored_pw: Option<String> = row.try_get("auth_token").ok().flatten();
     let provider: Option<String> = row.try_get("provider_type").ok().flatten();
 
-    // Gmail accounts authenticate via OAuth, so there is no user-facing password
-    // to confirm against; the stored token is an opaque refresh token.
-    let is_gmail = provider.as_deref() == Some(crate::oauth::PROVIDER_GMAIL);
+    // OAuth accounts store a refresh token and have no password to confirm.
+    let uses_xoauth2 = provider.as_deref().is_some_and(crate::oauth::uses_xoauth2);
 
-    if !is_gmail {
+    if !uses_xoauth2 {
         let password = payload.password.as_deref().unwrap_or("");
         let stored_pw_str = stored_pw.as_deref().unwrap_or("");
 
@@ -1046,14 +1045,19 @@ mod account_settings_tests {
 
     #[tokio::test]
     async fn oauth_refresh_token_survives_a_settings_save_with_a_password() {
-        let pool = pool_with(crate::oauth::PROVIDER_GMAIL, "refresh-token").await;
-        save_account_settings(&pool, 1, &body(Some("typed-password")))
-            .await
-            .unwrap();
-        assert_eq!(
-            stored(&pool).await,
-            ("refresh-token".into(), "imap.changed.test".into())
-        );
+        for provider in [
+            crate::oauth::PROVIDER_GMAIL,
+            crate::oauth::PROVIDER_MICROSOFT,
+        ] {
+            let pool = pool_with(provider, "refresh-token").await;
+            save_account_settings(&pool, 1, &body(Some("typed-password")))
+                .await
+                .unwrap();
+            assert_eq!(
+                stored(&pool).await,
+                ("refresh-token".into(), "imap.changed.test".into())
+            );
+        }
     }
 
     #[tokio::test]

@@ -230,6 +230,22 @@ fn api_router(db_state: Arc<AppState>, mail_state: Arc<MailAppState>, token: Arc
             post(oauth_routes::google_reconnect),
         )
         .route(
+            "/api/oauth/microsoft/status",
+            get(oauth_routes::microsoft_status),
+        )
+        .route(
+            "/api/oauth/microsoft/start",
+            post(oauth_routes::microsoft_start),
+        )
+        .route(
+            "/api/oauth/microsoft/poll/{flow_id}",
+            get(oauth_routes::microsoft_poll),
+        )
+        .route(
+            "/api/oauth/microsoft/complete",
+            post(oauth_routes::microsoft_complete),
+        )
+        .route(
             "/api/account/{account_id}/theme",
             post(routes::set_account_theme),
         )
@@ -842,6 +858,230 @@ mod api_access_tests {
     use tower::ServiceExt;
 
     #[tokio::test]
+    async fn microsoft_oauth_routes_create_and_reconnect_an_outlook_account() {
+        use serde_json::{json, Value};
+
+        let dir = std::env::temp_dir().join(format!("guvercin-outlook-{}", new_api_token()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(
+            dir.join("security_settings.json"),
+            r#"{"data_encrypted":false}"#,
+        )
+        .unwrap();
+        let db = Arc::new(AppState::initialize(Some(dir.clone())).await.unwrap());
+        let mail = Arc::new(MailAppState {
+            _db: db.clone(),
+            imap: Arc::new(ImapState::new()),
+            sync_locks: Default::default(),
+        });
+        let token = new_api_token();
+        let app = api_router(db.clone(), mail.clone(), token.clone().into());
+        let call = |method, uri: String, payload: Value| {
+            let app = app.clone();
+            let request = Request::builder()
+                .method(method)
+                .uri(uri)
+                .header(header::AUTHORIZATION, format!("Bearer {token}"))
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(payload.to_string()))
+                .unwrap();
+            async move {
+                let response = app.oneshot(request).await.unwrap();
+                let status = response.status();
+                let bytes = axum::body::to_bytes(response.into_body(), 65536)
+                    .await
+                    .unwrap();
+                (status, serde_json::from_slice::<Value>(&bytes).unwrap())
+            }
+        };
+        let complete_uri = "/api/oauth/microsoft/complete";
+        assert_eq!(
+            call(
+                Method::GET,
+                "/api/oauth/microsoft/status".into(),
+                Value::Null
+            )
+            .await,
+            (
+                StatusCode::OK,
+                json!({"configured": true, "provider": "microsoft"})
+            )
+        );
+        let (status, start) = call(
+            Method::POST,
+            "/api/oauth/microsoft/start".into(),
+            Value::Null,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(start.as_object().unwrap().len(), 2);
+        let auth_url = reqwest::Url::parse(start["auth_url"].as_str().unwrap()).unwrap();
+        assert_eq!(auth_url.host_str(), Some("login.microsoftonline.com"));
+        let poll_uri = |id: &str| format!("/api/oauth/microsoft/poll/{id}");
+        assert_eq!(
+            call(
+                Method::GET,
+                poll_uri(start["flow_id"].as_str().unwrap()),
+                Value::Null
+            )
+            .await,
+            (StatusCode::OK, json!({"status": "pending"}))
+        );
+
+        let provider = oauth::Provider::Microsoft;
+        let fixture_error = oauth::fixture_flow(provider, Err("Consent denied".into()));
+        assert_eq!(
+            call(Method::GET, poll_uri(&fixture_error), Value::Null).await,
+            (
+                StatusCode::OK,
+                json!({"status": "error", "error": "Consent denied"})
+            )
+        );
+
+        let email = "outlook-user@example.test";
+        let pool = db.require_general_pool().await.unwrap();
+        let mut saved_account = None;
+        for (name, refresh, access) in [
+            ("Outlook User", "first-refresh", "first-access"),
+            ("Updated Name", "second-refresh", "second-access"),
+        ] {
+            let id = oauth::fixture_flow(
+                provider,
+                Ok(oauth::CompletedFlow {
+                    email: email.into(),
+                    display_name: name.into(),
+                    refresh_token: refresh.into(),
+                    access_token: access.into(),
+                    access_expires_at: std::time::Instant::now()
+                        + std::time::Duration::from_secs(3600),
+                }),
+            );
+            assert_eq!(
+                call(Method::GET, poll_uri(&id), Value::Null).await,
+                (
+                    StatusCode::OK,
+                    json!({"status": "ready", "email": email, "display_name": name})
+                )
+            );
+            let payload = json!({
+                "flow_id": id,
+                "offline": {"enabled": false, "initial_sync_policy": {"mode": "all"}},
+            });
+            assert_eq!(
+                call(
+                    Method::POST,
+                    "/api/oauth/google/finalize".into(),
+                    payload.clone()
+                )
+                .await
+                .0,
+                StatusCode::CONFLICT,
+            );
+            let (status, account) = call(Method::POST, complete_uri.into(), payload.clone()).await;
+            assert_eq!(status, StatusCode::OK, "{account}");
+            let account_id = account["account_id"].as_i64().unwrap();
+            assert_eq!(
+                account,
+                json!({
+                    "status": "success", "account_id": account_id, "provider_type": "microsoft",
+                    "email_address": email, "display_name": name,
+                    "imap_host": "outlook.office365.com", "imap_port": 993, "ssl_mode": "SSL",
+                    "smtp_host": "smtp.office365.com", "smtp_port": 587,
+                    "language": "en", "font": "Arial", "theme": "SYSTEM",
+                })
+            );
+            let smtp = offline_send::load_smtp_config(&pool, account_id)
+                .await
+                .unwrap()
+                .unwrap();
+            assert_eq!(
+                (
+                    smtp.smtp_host.as_str(),
+                    smtp.smtp_port,
+                    smtp.ssl_mode.as_str()
+                ),
+                ("smtp.office365.com", 587, "STARTTLS")
+            );
+            assert_eq!(
+                offline_send::resolve_smtp_secret(
+                    &mail,
+                    account_id,
+                    &smtp.provider_type,
+                    String::new()
+                )
+                .await
+                .unwrap(),
+                (access.into(), true),
+            );
+            let settings = format!("/api/account/{account_id}/settings");
+            let (status, stored) = call(Method::GET, settings.clone(), Value::Null).await;
+            assert_eq!(status, StatusCode::OK);
+            assert_eq!(stored["imapServer"], "outlook.office365.com");
+            assert_eq!(stored["imapPort"], 993);
+            assert_eq!(stored["sslMode"], "SSL");
+            assert_eq!(stored["smtpSslMode"], "STARTTLS");
+            assert_eq!(
+                call(
+                    Method::PATCH,
+                    settings,
+                    json!({"password": "ignored-password", "sslMode": "NONE"})
+                )
+                .await
+                .0,
+                StatusCode::OK,
+            );
+            let (status, rejected) = call(
+                Method::POST,
+                format!("/api/mail/{account_id}/connect-stored"),
+                Value::Null,
+            )
+            .await;
+            assert_eq!(status, StatusCode::BAD_GATEWAY);
+            assert_eq!(
+                rejected["error"],
+                "XOAUTH2 requires SSL or STARTTLS; NONE is not allowed."
+            );
+            let credential: String =
+                sqlx::query_scalar("SELECT auth_token FROM accounts WHERE account_id = ?")
+                    .bind(account_id)
+                    .fetch_one(&pool)
+                    .await
+                    .unwrap();
+            assert_eq!(credential, refresh);
+            assert_eq!(
+                call(
+                    Method::GET,
+                    format!("/api/google/{account_id}/calendar-access"),
+                    Value::Null
+                )
+                .await,
+                (
+                    StatusCode::OK,
+                    json!({"gmail": false, "configured": oauth::is_configured(), "granted": false})
+                ),
+            );
+            let (status, diagnostics) =
+                call(Method::GET, "/api/security/diagnostics".into(), Value::Null).await;
+            assert_eq!(status, StatusCode::OK);
+            assert_eq!(diagnostics["accounts"]["by_provider"]["microsoft"], 1);
+            assert!(!diagnostics.to_string().contains(refresh));
+            assert!(!diagnostics.to_string().contains(access));
+            assert_eq!(
+                call(Method::POST, complete_uri.into(), payload).await.0,
+                StatusCode::CONFLICT,
+            );
+            if let Some(previous) = saved_account.replace(account_id) {
+                assert_eq!(account_id, previous);
+            }
+        }
+
+        oauth::invalidate_account_token(saved_account.unwrap());
+        pool.close().await;
+        drop((app, db, mail));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[tokio::test]
     async fn release_routes_are_mounted_behind_the_launch_token() {
         let dir = std::env::temp_dir().join(format!("guvercin-router-{}", new_api_token()));
         std::fs::create_dir_all(&dir).unwrap();
@@ -861,6 +1101,10 @@ mod api_access_tests {
         let router = api_router(db, mail, token.clone().into());
 
         for (method, uri) in [
+            (Method::GET, "/api/oauth/microsoft/status"),
+            (Method::POST, "/api/oauth/microsoft/start"),
+            (Method::GET, "/api/oauth/microsoft/poll/invalid"),
+            (Method::POST, "/api/oauth/microsoft/complete"),
             (Method::POST, "/api/backup/export"),
             (Method::POST, "/api/backup/inspect"),
             (Method::POST, "/api/backup/restore"),

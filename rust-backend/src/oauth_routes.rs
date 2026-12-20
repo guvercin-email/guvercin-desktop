@@ -1,4 +1,4 @@
-//! HTTP handlers for the Gmail (Google OAuth) onboarding flow.
+//! HTTP handlers for Google and Microsoft OAuth onboarding.
 //!
 //! The browser never sees any OAuth token: the loopback exchange happens
 //! entirely in the backend and only the resulting email / display name are
@@ -15,7 +15,11 @@ use serde_json::json;
 use crate::db::AppState;
 use crate::i18n::tr;
 use crate::models::OfflineSetupPayload;
-use crate::{imap_client, oauth, offline_routes};
+use crate::{
+    imap_client,
+    oauth::{self, Provider},
+    offline_routes,
+};
 
 /// GET /api/oauth/google/config — lets the UI know whether to offer Google.
 pub async fn google_config() -> impl IntoResponse {
@@ -35,7 +39,7 @@ pub async fn google_begin() -> impl IntoResponse {
             .into_response();
     }
 
-    match oauth::begin_flow().await {
+    match oauth::begin_flow(Provider::Google).await {
         Ok(begin) => (
             StatusCode::OK,
             Json(json!({
@@ -55,7 +59,7 @@ pub async fn google_begin() -> impl IntoResponse {
 
 /// GET /api/oauth/google/status/:flow_id — poll for completion.
 pub async fn google_status(Path(flow_id): Path<String>) -> impl IntoResponse {
-    match oauth::flow_status(&flow_id) {
+    match oauth::flow_status(Provider::Google, &flow_id) {
         oauth::FlowStatus::Pending => {
             (StatusCode::OK, Json(json!({ "status": "pending" }))).into_response()
         }
@@ -125,8 +129,45 @@ pub async fn google_mailboxes_preview(Json(body): Json<GooglePreviewBody>) -> im
     }
 }
 
+pub async fn microsoft_status() -> impl IntoResponse {
+    Json(json!({
+        "configured": Provider::Microsoft.client_id().is_some(),
+        "provider": oauth::PROVIDER_MICROSOFT,
+    }))
+}
+
+pub async fn microsoft_start() -> impl IntoResponse {
+    match oauth::begin_flow(Provider::Microsoft).await {
+        Ok(begin) => Json(json!({
+            "flow_id": begin.flow_id,
+            "auth_url": begin.auth_url,
+        }))
+        .into_response(),
+        Err(error) => (StatusCode::BAD_GATEWAY, Json(json!({ "error": error }))).into_response(),
+    }
+}
+
+pub async fn microsoft_poll(Path(flow_id): Path<String>) -> impl IntoResponse {
+    let body = match oauth::flow_status(Provider::Microsoft, &flow_id) {
+        oauth::FlowStatus::Pending => json!({ "status": "pending" }),
+        oauth::FlowStatus::Ready {
+            email,
+            display_name,
+        } => json!({
+            "status": "ready",
+            "email": email,
+            "display_name": display_name,
+        }),
+        oauth::FlowStatus::Error(error) => json!({ "status": "error", "error": error }),
+        oauth::FlowStatus::Unknown => json!({
+            "status": "error", "error": tr("Sign-in session expired."),
+        }),
+    };
+    Json(body)
+}
+
 #[derive(Deserialize)]
-pub struct GoogleFinalizeBody {
+pub struct CompleteBody {
     pub flow_id: String,
     pub language: Option<String>,
     pub font: Option<String>,
@@ -137,15 +178,33 @@ pub struct GoogleFinalizeBody {
 /// POST /api/oauth/google/finalize — create/update the Gmail account.
 pub async fn google_finalize(
     State(state): State<Arc<AppState>>,
-    Json(body): Json<GoogleFinalizeBody>,
+    Json(body): Json<CompleteBody>,
 ) -> impl IntoResponse {
-    let Some(completed) = oauth::take_completed(&body.flow_id) else {
+    complete_account(state, body, Provider::Google).await
+}
+
+pub async fn microsoft_complete(
+    State(state): State<Arc<AppState>>,
+    Json(body): Json<CompleteBody>,
+) -> impl IntoResponse {
+    complete_account(state, body, Provider::Microsoft).await
+}
+
+async fn complete_account(
+    state: Arc<AppState>,
+    body: CompleteBody,
+    provider: Provider,
+) -> axum::response::Response {
+    let Some(completed) = oauth::take_completed(provider, &body.flow_id) else {
+        let message = match provider {
+            Provider::Google => tr("Sign-in session expired. Please sign in with Google again."),
+            Provider::Microsoft => {
+                tr("Sign-in session expired. Please sign in with Microsoft again.")
+            }
+        };
         return (
             StatusCode::CONFLICT,
-            Json(json!({
-                "status": "error",
-                "message": tr("Sign-in session expired. Please sign in with Google again."),
-            })),
+            Json(json!({ "status": "error", "message": message })),
         )
             .into_response();
     };
@@ -159,16 +218,60 @@ pub async fn google_finalize(
         Err(e) => return e.into_response(),
     };
 
-    let email = completed.email.trim().to_string();
-    let display_name = completed.display_name.trim().to_string();
+    let email = completed.email.trim();
+    let display_name = completed.display_name.trim();
+    let (imap_host, imap_port, smtp_host, smtp_port, ssl_mode, smtp_ssl_mode) = match provider {
+        Provider::Google => (
+            oauth::GMAIL_IMAP_HOST,
+            oauth::GMAIL_IMAP_PORT,
+            oauth::GMAIL_SMTP_HOST,
+            oauth::GMAIL_SMTP_PORT,
+            oauth::GMAIL_SSL_MODE,
+            oauth::GMAIL_SSL_MODE,
+        ),
+        Provider::Microsoft => (
+            "outlook.office365.com",
+            993,
+            "smtp.office365.com",
+            587,
+            "SSL",
+            "STARTTLS",
+        ),
+    };
 
-    let existing: Result<Option<i64>, _> =
-        sqlx::query_scalar("SELECT account_id FROM accounts WHERE email_address = ?")
-            .bind(&email)
-            .fetch_optional(&inner.general_pool)
-            .await;
-    let existing = match existing {
-        Ok(v) => v,
+    let account_id = sqlx::query_scalar::<_, i64>(
+        r#"
+        INSERT INTO accounts
+            (email_address, display_name, provider_type, imap_host, imap_port,
+             smtp_host, smtp_port, language, theme, font, auth_token, ssl_mode, smtp_ssl_mode)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(email_address) DO UPDATE SET
+            display_name = excluded.display_name, provider_type = excluded.provider_type,
+            imap_host = excluded.imap_host, imap_port = excluded.imap_port,
+            smtp_host = excluded.smtp_host, smtp_port = excluded.smtp_port,
+            language = excluded.language, theme = excluded.theme, font = excluded.font,
+            auth_token = excluded.auth_token, ssl_mode = excluded.ssl_mode,
+            smtp_ssl_mode = excluded.smtp_ssl_mode
+        RETURNING account_id
+        "#,
+    )
+    .bind(email)
+    .bind(display_name)
+    .bind(provider.account_type())
+    .bind(imap_host)
+    .bind(imap_port)
+    .bind(smtp_host)
+    .bind(smtp_port)
+    .bind(&language)
+    .bind(&theme)
+    .bind(&font)
+    .bind(&completed.refresh_token)
+    .bind(ssl_mode)
+    .bind(smtp_ssl_mode)
+    .fetch_one(&inner.general_pool)
+    .await;
+    let account_id = match account_id {
+        Ok(id) => id,
         Err(e) => {
             return (
                 StatusCode::INTERNAL_SERVER_ERROR,
@@ -178,108 +281,38 @@ pub async fn google_finalize(
         }
     };
 
-    let account_id: i64 = if let Some(id) = existing {
-        let res = sqlx::query(
-            r#"
-            UPDATE accounts
-            SET display_name = ?, provider_type = ?, imap_host = ?, imap_port = ?,
-                smtp_host = ?, smtp_port = ?, language = ?, theme = ?, font = ?,
-                auth_token = ?, ssl_mode = ?
-            WHERE account_id = ?
-            "#,
-        )
-        .bind(&display_name)
-        .bind(oauth::PROVIDER_GMAIL)
-        .bind(oauth::GMAIL_IMAP_HOST)
-        .bind(oauth::GMAIL_IMAP_PORT)
-        .bind(oauth::GMAIL_SMTP_HOST)
-        .bind(oauth::GMAIL_SMTP_PORT)
-        .bind(&language)
-        .bind(&theme)
-        .bind(&font)
-        .bind(&completed.refresh_token)
-        .bind(oauth::GMAIL_SSL_MODE)
-        .bind(id)
-        .execute(&inner.general_pool)
-        .await;
-        if let Err(e) = res {
-            return (
-                StatusCode::INTERNAL_SERVER_ERROR,
-                Json(json!({ "status": "error", "message": format!("Database error: {e}") })),
-            )
-                .into_response();
-        }
-        id
-    } else {
-        let res = sqlx::query(
-            r#"
-            INSERT INTO accounts
-                (email_address, display_name, provider_type,
-                 imap_host, imap_port, smtp_host, smtp_port, language, theme, font,
-                 auth_token, ssl_mode)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            "#,
-        )
-        .bind(&email)
-        .bind(&display_name)
-        .bind(oauth::PROVIDER_GMAIL)
-        .bind(oauth::GMAIL_IMAP_HOST)
-        .bind(oauth::GMAIL_IMAP_PORT)
-        .bind(oauth::GMAIL_SMTP_HOST)
-        .bind(oauth::GMAIL_SMTP_PORT)
-        .bind(&language)
-        .bind(&theme)
-        .bind(&font)
-        .bind(&completed.refresh_token)
-        .bind(oauth::GMAIL_SSL_MODE)
-        .execute(&inner.general_pool)
-        .await;
-        match res {
-            Ok(r) => r.last_insert_rowid(),
-            Err(e) => {
-                return (
-                    StatusCode::INTERNAL_SERVER_ERROR,
-                    Json(json!({ "status": "error", "message": format!("Database error: {e}") })),
-                )
-                    .into_response()
-            }
-        }
-    };
-
-    // Seed the token cache so the first sync avoids a refresh round-trip.
     oauth::seed_account_token(
         account_id,
+        provider,
+        &completed.refresh_token,
         completed.access_token,
         completed.access_expires_at,
     );
 
-    if let Err(e) = crate::db::get_user_db_pool(&state, account_id).await {
-        return e.into_response();
-    }
+    let sync_enabled = body.offline.as_ref().is_none_or(|setup| setup.enabled);
     if let Err(e) = offline_routes::save_offline_setup(&state, account_id, body.offline).await {
         return e.into_response();
     }
-    offline_routes::spawn_initial_sync(state.clone(), account_id);
+    if sync_enabled || provider == Provider::Google {
+        offline_routes::spawn_initial_sync(state.clone(), account_id);
+    }
 
-    (
-        StatusCode::OK,
-        Json(json!({
-            "status": "success",
-            "account_id": account_id,
-            "email_address": email,
-            "display_name": display_name,
-            "provider_type": oauth::PROVIDER_GMAIL,
-            "imap_host": oauth::GMAIL_IMAP_HOST,
-            "imap_port": oauth::GMAIL_IMAP_PORT,
-            "smtp_host": oauth::GMAIL_SMTP_HOST,
-            "smtp_port": oauth::GMAIL_SMTP_PORT,
-            "ssl_mode": oauth::GMAIL_SSL_MODE,
-            "language": language,
-            "font": font,
-            "theme": theme,
-        })),
-    )
-        .into_response()
+    Json(json!({
+        "status": "success",
+        "account_id": account_id,
+        "email_address": email,
+        "display_name": display_name,
+        "provider_type": provider.account_type(),
+        "imap_host": imap_host,
+        "imap_port": imap_port,
+        "smtp_host": smtp_host,
+        "smtp_port": smtp_port,
+        "ssl_mode": ssl_mode,
+        "language": language,
+        "font": font,
+        "theme": theme,
+    }))
+    .into_response()
 }
 
 #[derive(Deserialize)]
@@ -300,7 +333,7 @@ pub async fn google_reconnect(
     State(state): State<Arc<AppState>>,
     Json(body): Json<GoogleReconnectBody>,
 ) -> impl IntoResponse {
-    let Some(completed) = oauth::take_completed(&body.flow_id) else {
+    let Some(completed) = oauth::take_completed(Provider::Google, &body.flow_id) else {
         return (
             StatusCode::CONFLICT,
             Json(json!({
@@ -316,21 +349,23 @@ pub async fn google_reconnect(
         Err(e) => return e.into_response(),
     };
 
-    let account_email: Option<String> =
-        match sqlx::query_scalar("SELECT email_address FROM accounts WHERE account_id = ?")
-            .bind(body.account_id)
-            .fetch_optional(&inner.general_pool)
-            .await
-        {
-            Ok(v) => v,
-            Err(e) => {
-                return (
-                    StatusCode::INTERNAL_SERVER_ERROR,
-                    Json(json!({ "status": "error", "message": format!("Database error: {e}") })),
-                )
-                    .into_response()
-            }
-        };
+    let account_email: Option<String> = match sqlx::query_scalar(
+        "SELECT email_address FROM accounts WHERE account_id = ? AND provider_type = ?",
+    )
+    .bind(body.account_id)
+    .bind(oauth::PROVIDER_GMAIL)
+    .fetch_optional(&inner.general_pool)
+    .await
+    {
+        Ok(v) => v,
+        Err(e) => {
+            return (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(json!({ "status": "error", "message": format!("Database error: {e}") })),
+            )
+                .into_response()
+        }
+    };
     let Some(account_email) = account_email else {
         return (
             StatusCode::NOT_FOUND,
@@ -355,23 +390,39 @@ pub async fn google_reconnect(
             .into_response();
     }
 
-    if let Err(e) = sqlx::query("UPDATE accounts SET auth_token = ? WHERE account_id = ?")
-        .bind(&completed.refresh_token)
-        .bind(body.account_id)
-        .execute(&inner.general_pool)
-        .await
-    {
-        return (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            Json(json!({ "status": "error", "message": format!("Database error: {e}") })),
-        )
-            .into_response();
+    let result = sqlx::query(
+        "UPDATE accounts SET auth_token = ? WHERE account_id = ? AND provider_type = ?",
+    )
+    .bind(&completed.refresh_token)
+    .bind(body.account_id)
+    .bind(oauth::PROVIDER_GMAIL)
+    .execute(&inner.general_pool)
+    .await;
+    match result {
+        Ok(result) if result.rows_affected() == 0 => {
+            return (
+                StatusCode::NOT_FOUND,
+                Json(json!({ "status": "error", "message": tr("Account not found.") })),
+            )
+                .into_response();
+        }
+        Err(e) => {
+            return (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(json!({
+                    "status": "error", "message": format!("Database error: {e}"),
+                })),
+            )
+                .into_response();
+        }
+        Ok(_) => {}
     }
 
     // Refresh the cached access token so the very next sync uses the new scopes.
-    oauth::invalidate_account_token(body.account_id);
     oauth::seed_account_token(
         body.account_id,
+        Provider::Google,
+        &completed.refresh_token,
         completed.access_token,
         completed.access_expires_at,
     );

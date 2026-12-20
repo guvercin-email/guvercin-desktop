@@ -1032,6 +1032,13 @@ mod tests {
         let source = dir.state("source").await;
         let source_pool = insert_account(&source, 5, "alice@example.test", "source-oauth").await;
         insert_account(&source, 6, "missing@example.test", "missing-oauth").await;
+        sqlx::query(
+            "UPDATE accounts SET provider_type = 'microsoft', imap_host = 'outlook.office365.com',
+             smtp_host = 'smtp.office365.com' WHERE account_id = 6",
+        )
+        .execute(&source.require_general_pool().await.unwrap())
+        .await
+        .unwrap();
         sqlx::raw_sql(
             r#"INSERT INTO mail_rules (name, expression, actions_json) VALUES ('Unread', 'is:unread', '[{"type":"star"}]');
              INSERT INTO saved_searches (name, query_json) VALUES ('Work', '{"keywords":"work","accessToken":"search-secret"}');
@@ -1086,6 +1093,15 @@ mod tests {
                 "email": "alice@example.test", "provider": "google", "display_name": "Alice",
                 "imap_host": "imap.example.test", "imap_port": 993, "imap_security": "SSL",
                 "smtp_host": "smtp.example.test", "smtp_port": 587, "smtp_security": "STARTTLS"
+            })
+        );
+
+        assert_eq!(
+            manifest["accounts"][1]["config"],
+            json!({
+                "email": "missing@example.test", "provider": "microsoft", "display_name": "Alice",
+                "imap_host": "outlook.office365.com", "imap_port": 993, "imap_security": "SSL",
+                "smtp_host": "smtp.office365.com", "smtp_port": 587, "smtp_security": "STARTTLS"
             })
         );
 

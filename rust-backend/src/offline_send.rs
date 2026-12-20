@@ -15,7 +15,7 @@ use crate::{
 };
 
 /// Resolve the effective SMTP secret for a queued send: a fresh OAuth2 access
-/// token plus `true` (use XOAUTH2) for Gmail accounts, or the stored password
+/// token plus `true` (use XOAUTH2) for OAuth accounts, or the stored password
 /// plus `false` otherwise.
 pub(crate) async fn resolve_smtp_secret(
     state: &Arc<MailAppState>,
@@ -23,13 +23,14 @@ pub(crate) async fn resolve_smtp_secret(
     provider_type: &str,
     password: String,
 ) -> Result<(String, bool), String> {
-    if provider_type == crate::oauth::PROVIDER_GMAIL {
+    if crate::oauth::uses_xoauth2(provider_type) {
         let pool = state
             ._db
             .require_general_pool()
             .await
             .map_err(|e| format!("{e}"))?;
-        let token = crate::oauth::access_token_for_account(&pool, account_id).await?;
+        let token =
+            crate::oauth::access_token_for_account(&pool, account_id, provider_type).await?;
         Ok((token, true))
     } else {
         Ok((password, false))
@@ -110,7 +111,7 @@ pub(crate) fn is_internal_post_send_action(action: &str) -> bool {
 /// Providers whose SMTP submission already files a copy in the Sent folder.
 /// Appending another copy there would show every message twice.
 pub(crate) fn provider_auto_saves_sent(provider_type: &str, smtp_host: &str) -> bool {
-    if provider_type.eq_ignore_ascii_case(crate::oauth::PROVIDER_GMAIL) {
+    if crate::oauth::uses_xoauth2(&provider_type.to_ascii_lowercase()) {
         return true;
     }
     let host = smtp_host.trim().trim_end_matches('.').to_ascii_lowercase();

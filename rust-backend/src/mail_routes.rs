@@ -323,6 +323,26 @@ pub async fn connect_imap(
     State(state): State<Arc<MailAppState>>,
     Json(body): Json<ConnectImapBody>,
 ) -> impl IntoResponse {
+    let inner = match state._db.ensure_ready(false).await {
+        Ok(inner) => inner,
+        Err(e) => return e.into_response(),
+    };
+    let provider = match sqlx::query_scalar::<_, String>(
+        "SELECT provider_type FROM accounts WHERE account_id = ?",
+    )
+    .bind(body.account_id)
+    .fetch_optional(&inner.general_pool)
+    .await
+    {
+        Ok(provider) => provider,
+        Err(e) => return crate::error::AppError::from(e).into_response(),
+    };
+    if provider.as_deref().is_some_and(crate::oauth::uses_xoauth2) {
+        return connect_imap_stored(State(state), Path(body.account_id))
+            .await
+            .into_response();
+    }
+
     let result = tokio::task::spawn_blocking({
         let imap_state = state.imap.clone();
         let email = body.email.clone();
@@ -339,17 +359,15 @@ pub async fn connect_imap(
     .unwrap_or_else(|e| Err(format!("Task panic: {e}")));
 
     if result.is_ok() {
-        let inner = match state._db.ensure_ready(false).await {
-            Ok(inner) => inner,
-            Err(e) => return e.into_response(),
-        };
-        let _ =
-            sqlx::query("UPDATE accounts SET auth_token = ?, ssl_mode = ? WHERE account_id = ?")
-                .bind(&body.password)
-                .bind(&body.ssl_mode)
-                .bind(body.account_id)
-                .execute(&inner.general_pool)
-                .await;
+        let _ = sqlx::query(
+            "UPDATE accounts SET auth_token = ?, ssl_mode = ? WHERE account_id = ? AND provider_type = ?",
+        )
+        .bind(&body.password)
+        .bind(&body.ssl_mode)
+        .bind(body.account_id)
+        .bind(provider)
+        .execute(&inner.general_pool)
+        .await;
     }
 
     match result {
@@ -402,13 +420,11 @@ pub async fn connect_imap_stored(
         .unwrap_or_default()
         .unwrap_or_default();
 
-    let is_gmail = provider == crate::oauth::PROVIDER_GMAIL;
+    let uses_xoauth2 = crate::oauth::uses_xoauth2(&provider);
 
-    // For Gmail we authenticate with a fresh OAuth2 access token; for IMAP we
-    // use the stored password. Resolve the effective secret before entering the
-    // blocking connect closure.
-    let secret: String = if is_gmail {
-        match crate::oauth::access_token_for_account(&pool, account_id).await {
+    // Fetch the access token asynchronously before opening the blocking IMAP connection.
+    let secret: String = if uses_xoauth2 {
+        match crate::oauth::access_token_for_account(&pool, account_id, &provider).await {
             Ok(tok) => tok,
             Err(e) => return (StatusCode::BAD_GATEWAY, Json(json!({"error": e}))).into_response(),
         }
@@ -427,7 +443,7 @@ pub async fn connect_imap_stored(
     let result = tokio::task::spawn_blocking({
         let imap_state = state.imap.clone();
         move || {
-            if is_gmail {
+            if uses_xoauth2 {
                 imap_session::connect_and_login_xoauth2(
                     &imap_state,
                     account_id,

@@ -26,6 +26,10 @@ export const ALLOWED_PROVIDERS = {
   'people.googleapis.com': 'Google People (Contacts) API',
   'tasks.googleapis.com': 'Google Tasks API',
 
+  // Microsoft OAuth2 and Outlook delegated mail scopes
+  'login.microsoftonline.com': 'Microsoft Entra OAuth2 authorization and token endpoints',
+  'outlook.office.com': 'Outlook OAuth2 IMAP/SMTP scope URIs',
+
   // Optional sender avatar & brand icon resolution (rust-backend/src/avatar.rs)
   'dns.google': 'BIMI TXT record lookup via DNS-over-HTTPS',
   'profiles.google.com': 'Google sender profile photo lookup',

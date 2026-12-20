@@ -94,8 +94,8 @@ struct AccountImapSettings {
 }
 
 impl AccountImapSettings {
-    fn is_gmail(&self) -> bool {
-        self.provider_type == crate::oauth::PROVIDER_GMAIL
+    fn uses_xoauth2(&self) -> bool {
+        crate::oauth::uses_xoauth2(&self.provider_type)
     }
 }
 
@@ -2608,7 +2608,9 @@ async fn process_queue_once(
                         provider_type,
                     }) = account_config
                     {
-                        if smtp_host.is_empty() || password.is_empty() {
+                        if smtp_host.is_empty()
+                            || (password.is_empty() && !crate::oauth::uses_xoauth2(&provider_type))
+                        {
                             Err("Missing SMTP configuration for account".to_string())
                         } else {
                             let from = parsed
@@ -2775,7 +2777,11 @@ async fn process_queue_once(
                             provider_type,
                         }) = account_config
                         {
-                            if smtp_host.is_empty() || password.is_empty() || email.is_empty() {
+                            if smtp_host.is_empty()
+                                || (password.is_empty()
+                                    && !crate::oauth::uses_xoauth2(&provider_type))
+                                || email.is_empty()
+                            {
                                 Err("Missing SMTP configuration for account".to_string())
                             } else {
                                 let to = parse_address_list(&parsed, "to");
@@ -3904,14 +3910,16 @@ async fn ensure_imap_connected(
         ));
     }
 
-    let is_gmail = settings.is_gmail();
+    let uses_xoauth2 = settings.uses_xoauth2();
 
-    // Resolve the effective secret: a fresh OAuth2 access token for Gmail, the
-    // stored password otherwise.
-    let secret: String = if is_gmail {
-        crate::oauth::access_token_for_account(&app_state.require_general_pool().await?, account_id)
-            .await
-            .map_err(AppError::BadRequest)?
+    let secret: String = if uses_xoauth2 {
+        crate::oauth::access_token_for_account(
+            &app_state.require_general_pool().await?,
+            account_id,
+            &settings.provider_type,
+        )
+        .await
+        .map_err(AppError::BadRequest)?
     } else {
         settings.password.clone()
     };
@@ -3922,7 +3930,7 @@ async fn ensure_imap_connected(
 
     let imap_state = imap_state.clone();
     let result = tokio::task::spawn_blocking(move || {
-        if is_gmail {
+        if uses_xoauth2 {
             imap_session::connect_and_login_xoauth2(
                 &imap_state,
                 account_id,
