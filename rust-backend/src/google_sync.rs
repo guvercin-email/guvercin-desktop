@@ -185,14 +185,18 @@ fn local_rfc3339(iso: &str) -> String {
 
 fn plus_one_day_date(date: &str) -> String {
     NaiveDate::parse_from_str(date.trim(), "%Y-%m-%d")
-        .map(|d| (d + Duration::days(1)).format("%Y-%m-%d").to_string())
-        .unwrap_or_else(|_| date.to_string())
+        .ok()
+        .and_then(|day| day.succ_opt())
+        .map(|day| day.format("%Y-%m-%d").to_string())
+        .unwrap_or_else(|| date.to_string())
 }
 
 fn minus_one_day(date: &str) -> String {
     NaiveDate::parse_from_str(date.trim(), "%Y-%m-%d")
-        .map(|d| (d - Duration::days(1)).format("%Y-%m-%d").to_string())
-        .unwrap_or_else(|_| date.to_string())
+        .ok()
+        .and_then(|day| day.pred_opt())
+        .map(|day| day.format("%Y-%m-%d").to_string())
+        .unwrap_or_else(|| date.to_string())
 }
 
 fn v_str(v: &Value, key: &str) -> String {
@@ -202,14 +206,85 @@ fn v_str(v: &Value, key: &str) -> String {
         .to_string()
 }
 
-async fn set_remote_id(pool: &SqlitePool, table: &str, id_col: &str, id: i64, remote_id: &str) {
-    let _ = sqlx::query(&format!(
-        "UPDATE {table} SET remote_id = ? WHERE {id_col} = ?"
-    ))
-    .bind(remote_id)
-    .bind(id)
-    .execute(pool)
-    .await;
+#[derive(Clone, Copy)]
+enum Collection {
+    Calendar,
+    TaskList,
+}
+
+impl Collection {
+    fn table_and_key(self) -> (&'static str, &'static str) {
+        match self {
+            Self::Calendar => ("calendars", "calendar_id"),
+            Self::TaskList => ("task_lists", "list_id"),
+        }
+    }
+
+    async fn mirror(
+        self,
+        pool: &SqlitePool,
+        remote_id: &str,
+        title: &str,
+        color: Option<&str>,
+    ) -> Result<i64, AppError> {
+        let (table, key) = self.table_and_key();
+        let name = format!("{title} (Google)");
+        let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
+        // First match the stable Google ID, even if the collection was renamed.
+        // Only adopt a row by name if it has never been linked to a remote ID.
+        let existing: Option<i64> = sqlx::query_scalar(&format!(
+            "SELECT {key} FROM {table}
+             WHERE remote_id = ?1 OR (NULLIF(remote_id, '') IS NULL AND name = ?2)
+             ORDER BY (remote_id IS ?1) DESC, {key} LIMIT 1"
+        ))
+        .bind(remote_id)
+        .bind(&name)
+        .fetch_optional(&mut *tx)
+        .await?;
+        let id = if let Some(id) = existing {
+            sqlx::query(&format!(
+                "UPDATE {table} SET remote_id = ?, color = COALESCE(?, color) WHERE {key} = ?"
+            ))
+            .bind(remote_id)
+            .bind(color)
+            .bind(id)
+            .execute(&mut *tx)
+            .await?;
+            id
+        } else {
+            sqlx::query_scalar(&format!(
+                "INSERT INTO {table} (name, color, remote_id, sort_order)
+                 VALUES (?, ?, ?, (SELECT COALESCE(MAX(sort_order), 0) + 1 FROM {table}))
+                 RETURNING {key}"
+            ))
+            .bind(&name)
+            .bind(color.unwrap_or("#2e7d32"))
+            .bind(remote_id)
+            .fetch_one(&mut *tx)
+            .await?
+        };
+        tx.commit().await?;
+        Ok(id)
+    }
+
+    async fn target(self, pool: &SqlitePool, local_id: i64) -> Result<String, AppError> {
+        let (table, key) = self.table_and_key();
+        let remote_id: Option<String> =
+            sqlx::query_scalar(&format!("SELECT remote_id FROM {table} WHERE {key} = ?"))
+                .bind(local_id)
+                .fetch_optional(pool)
+                .await?
+                .flatten();
+        Ok(remote_id
+            .filter(|value| !value.is_empty())
+            .unwrap_or_else(|| {
+                match self {
+                    Self::Calendar => "primary",
+                    Self::TaskList => "@default",
+                }
+                .to_owned()
+            }))
+    }
 }
 
 // ─────────────────────────── status ───────────────────────────
@@ -549,18 +624,55 @@ fn parse_state(row: &sqlx::sqlite::SqliteRow) -> LocalState {
     }
 }
 
-/// Resolve the Google calendar id a local event should be written to: its local
-/// calendar's mirror, or the primary calendar for local-only calendars.
-async fn target_gcal(pool: &SqlitePool, calendar_id: i64) -> String {
-    sqlx::query_scalar::<_, Option<String>>("SELECT remote_id FROM calendars WHERE calendar_id = ?")
-        .bind(calendar_id)
-        .fetch_optional(pool)
-        .await
-        .ok()
-        .flatten()
-        .flatten()
-        .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| "primary".to_string())
+/// Google item IDs belong to their collection. Use the local collection when
+/// possible and fall back only to an unambiguous ID on both sides: the item was
+/// moved between collections, or a local-only one pushed it to Google's default.
+struct RemoteItemIndex<'a> {
+    scoped: HashMap<(i64, &'a str), usize>,
+    unscoped: HashMap<&'a str, Option<usize>>,
+    repeated_remote_ids: HashSet<&'a str>,
+}
+
+impl<'a> RemoteItemIndex<'a> {
+    fn new(
+        locals: &'a [LocalRow],
+        remote_ids: impl Iterator<Item = &'a str>,
+        legacy_uid_prefix: &str,
+    ) -> Self {
+        let mut remote_seen = HashSet::new();
+        let repeated_remote_ids = remote_ids.filter(|id| !remote_seen.insert(*id)).collect();
+        let mut scoped = HashMap::new();
+        let mut unscoped = HashMap::new();
+        for (index, local) in locals.iter().enumerate() {
+            let remote_id = local
+                .remote_id
+                .as_deref()
+                .filter(|id| !id.is_empty())
+                .or_else(|| local.uid.strip_prefix(legacy_uid_prefix));
+            if let Some(id) = remote_id.filter(|id| !id.is_empty()) {
+                scoped.entry((local.aux, id)).or_insert(index);
+                unscoped
+                    .entry(id)
+                    .and_modify(|item| *item = None)
+                    .or_insert(Some(index));
+            }
+        }
+        Self {
+            scoped,
+            unscoped,
+            repeated_remote_ids,
+        }
+    }
+
+    fn find(&self, collection: i64, id: &str) -> Option<usize> {
+        self.scoped.get(&(collection, id)).copied().or_else(|| {
+            if self.repeated_remote_ids.contains(id) {
+                None
+            } else {
+                self.unscoped.get(id).copied().flatten()
+            }
+        })
+    }
 }
 
 fn events_url(gcal: &str, event: Option<&str>) -> String {
@@ -706,11 +818,17 @@ pub async fn sync_calendar(
         };
         let color = item
             .background_color
-            .clone()
-            .unwrap_or_else(|| "#246bce".into());
-        let local_cal =
-            cal::ensure_named_calendar(&pool, &format!("{summary} (Google)"), &color).await?;
-        set_remote_id(&pool, "calendars", "calendar_id", local_cal, &item.id).await;
+            .as_deref()
+            .filter(|value| {
+                matches!(value.len(), 4 | 7)
+                    && value
+                        .strip_prefix('#')
+                        .is_some_and(|digits| digits.bytes().all(|byte| byte.is_ascii_hexdigit()))
+            })
+            .unwrap_or("#246bce");
+        let local_cal = Collection::Calendar
+            .mirror(&pool, &item.id, &summary, Some(color))
+            .await?;
         gcal_to_local.insert(item.id.clone(), local_cal);
     }
 
@@ -777,17 +895,11 @@ pub async fn sync_calendar(
         })
         .collect();
 
-    let mut by_remote: HashMap<String, usize> = HashMap::new();
-    let mut by_uid: HashMap<String, usize> = HashMap::new();
-    for (i, l) in locals.iter().enumerate() {
-        if let Some(rid) = l.remote_id.as_deref().filter(|s| !s.is_empty()) {
-            by_remote.insert(rid.to_string(), i);
-        }
-        if !l.uid.is_empty() {
-            by_uid.insert(l.uid.clone(), i);
-        }
-    }
-
+    let matches = RemoteItemIndex::new(
+        &locals,
+        remote.iter().map(|(_, event)| event.id.as_str()),
+        "google-",
+    );
     let mut seen: HashSet<usize> = HashSet::new();
     let mut pulled = 0i64;
     let mut pushed = 0i64;
@@ -798,14 +910,14 @@ pub async fn sync_calendar(
     // 4. Reconcile each remote event against local.
     for (gcal, gev) in &remote {
         let local_cal = *gcal_to_local.get(gcal).unwrap_or(&0);
+        let idx = matches.find(local_cal, &gev.id);
+        if let Some(index) = idx {
+            seen.insert(index);
+        }
         let Some(card) = map_event(gev, local_cal) else {
             continue;
         };
         let remote_ms = gev.updated.as_deref().map(rfc3339_to_ms).unwrap_or(0);
-        let idx = by_remote
-            .get(&gev.id)
-            .or_else(|| by_uid.get(&format!("google-{}", gev.id)))
-            .copied();
         match idx {
             None => {
                 let local_id = cal::sync_write_event(
@@ -821,7 +933,6 @@ pub async fn sync_calendar(
                 pulled += 1;
             }
             Some(i) => {
-                seen.insert(i);
                 let local = &locals[i];
                 match local.match_action(remote_ms) {
                     MatchAction::Noop => {
@@ -900,7 +1011,7 @@ pub async fn sync_calendar(
             }
             OrphanAction::CreateRemote | OrphanAction::RecreateRemote => {
                 if let Ok(lcard) = serde_json::from_str::<cal::EventCard>(&local.card_json) {
-                    let gcal = target_gcal(&pool, local.aux).await;
+                    let gcal = Collection::Calendar.target(&pool, local.aux).await?;
                     let body = event_to_google(&lcard);
                     let resp: Value = google_send(
                         http,
@@ -1676,18 +1787,6 @@ fn tasks_url(tasklist: &str, task: Option<&str>) -> String {
     url.to_string()
 }
 
-async fn target_tasklist(pool: &SqlitePool, list_id: i64) -> String {
-    sqlx::query_scalar::<_, Option<String>>("SELECT remote_id FROM task_lists WHERE list_id = ?")
-        .bind(list_id)
-        .fetch_optional(pool)
-        .await
-        .ok()
-        .flatten()
-        .flatten()
-        .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| "@default".to_string())
-}
-
 fn native_children(parent: &str, tasks: &[GTask], depth: usize) -> (Vec<todo::Subtask>, i64) {
     if depth >= 20 {
         return (Vec::new(), 0);
@@ -1935,8 +2034,9 @@ pub async fn sync_tasks(
         } else {
             gl.title.clone()
         };
-        let local_list = todo::ensure_named_list(&pool, &format!("{title} (Google)")).await?;
-        set_remote_id(&pool, "task_lists", "list_id", local_list, &gl.id).await;
+        let local_list = Collection::TaskList
+            .mirror(&pool, &gl.id, &title, None)
+            .await?;
         gl_to_local.insert(gl.id.clone(), local_list);
     }
 
@@ -1990,17 +2090,11 @@ pub async fn sync_tasks(
             recurs: false,
         })
         .collect();
-    let mut by_remote: HashMap<String, usize> = HashMap::new();
-    let mut by_uid: HashMap<String, usize> = HashMap::new();
-    for (i, l) in locals.iter().enumerate() {
-        if let Some(rid) = l.remote_id.as_deref().filter(|s| !s.is_empty()) {
-            by_remote.insert(rid.to_string(), i);
-        }
-        if !l.uid.is_empty() {
-            by_uid.insert(l.uid.clone(), i);
-        }
-    }
-
+    let matches = RemoteItemIndex::new(
+        &locals,
+        remote.values().flatten().map(|task| task.id.as_str()),
+        "gtasks-",
+    );
     let mut seen: HashSet<usize> = HashSet::new();
     let (mut pulled, mut pushed, mut deleted_remote) = (0i64, 0i64, 0i64);
 
@@ -2015,10 +2109,7 @@ pub async fn sync_tasks(
             remote: tasks,
         };
         for gt in tasks {
-            let idx = by_remote
-                .get(&gt.id)
-                .or_else(|| by_uid.get(&format!("gtasks-{}", gt.id)))
-                .copied();
+            let idx = matches.find(local_list, &gt.id);
             if let Some(index) = idx {
                 seen.insert(index);
             }
@@ -2146,7 +2237,7 @@ pub async fn sync_tasks(
             }
             OrphanAction::CreateRemote | OrphanAction::RecreateRemote => {
                 if let Ok(lcard) = serde_json::from_str::<todo::TaskCard>(&local.card_json) {
-                    let tasklist = target_tasklist(&pool, local.aux).await;
+                    let tasklist = Collection::TaskList.target(&pool, local.aux).await?;
                     let body = task_to_google(&lcard)?;
                     let resp: Value = google_send(
                         http,
@@ -2183,6 +2274,70 @@ pub async fn sync_tasks(
 
 #[cfg(test)]
 mod tests {
+    #[tokio::test]
+    async fn google_collections_with_the_same_title_keep_distinct_remote_ids() {
+        let pool = SqlitePool::connect("sqlite::memory:").await.unwrap();
+        db::init_user_db(&pool).await.unwrap();
+        for collection in [Collection::Calendar, Collection::TaskList] {
+            let first = collection
+                .mirror(&pool, "remote-a", "Shared", None)
+                .await
+                .unwrap();
+            let second = collection
+                .mirror(&pool, "remote-b", "Shared", None)
+                .await
+                .unwrap();
+            assert_ne!(first, second);
+            assert_eq!(
+                collection
+                    .mirror(&pool, "remote-a", "Renamed", None)
+                    .await
+                    .unwrap(),
+                first
+            );
+            assert_eq!(collection.target(&pool, first).await.unwrap(), "remote-a");
+            assert_eq!(collection.target(&pool, second).await.unwrap(), "remote-b");
+        }
+    }
+
+    #[test]
+    fn item_matching_keeps_colliding_ids_in_their_own_collections() {
+        let local = |collection, uid: &str, remote_id: Option<&str>| LocalRow {
+            id: collection,
+            remote_id: remote_id.map(str::to_string),
+            uid: uid.to_string(),
+            etag: None,
+            state: LocalState {
+                dirty: false,
+                deleted: false,
+                has_remote_id: remote_id.is_some(),
+                remote_updated_ms: 0,
+                local_updated_ms: 0,
+            },
+            card_json: String::new(),
+            aux: collection,
+            scope_ms: 0,
+            recurs: false,
+        };
+        let locals = [
+            local(1, "", Some("shared")),
+            local(2, "google-shared", None),
+            local(3, "", Some("unique")),
+            local(1, "", Some("moved")),
+        ];
+        let index = RemoteItemIndex::new(
+            &locals,
+            ["shared", "shared", "unique", "moved"].into_iter(),
+            "google-",
+        );
+        assert_eq!(index.find(1, "shared"), Some(0));
+        assert_eq!(index.find(2, "shared"), Some(1));
+        assert_eq!(index.find(3, "shared"), None);
+        assert_eq!(index.find(4, "unique"), Some(2));
+        // A moved item must still match, or the next sync would duplicate it.
+        assert_eq!(index.find(2, "moved"), Some(3));
+    }
+
     use super::*;
     use axum::{extract::Query, routing::get, Router};
 

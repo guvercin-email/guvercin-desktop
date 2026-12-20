@@ -333,9 +333,12 @@ fn guard_idle_parser<T>(read: impl FnOnce() -> Result<T, String>) -> Result<T, S
         .unwrap_or_else(|_| Err("IMAP server sent an invalid IDLE response".into()))
 }
 
+/// UIDVALIDITY and message count last seen on a watched mailbox.
+pub(crate) type IdleMailboxState = Option<(Option<u32>, u32)>;
+
 /// Run one IDLE round on `mailbox`: check CAPABILITY, EXAMINE, IDLE until a
-/// change or `refresh` elapses, then DONE. `known_exists` carries the message
-/// count across rounds so a change that arrived between rounds is not missed.
+/// change or `refresh` elapses, then DONE. Track both UIDVALIDITY and message
+/// count across rounds so changes between rounds trigger a refresh.
 ///
 /// A blocked round is ended from another thread with [`interrupt`].
 pub(crate) fn idle_wait(
@@ -343,7 +346,7 @@ pub(crate) fn idle_wait(
     account_id: i64,
     mailbox: &str,
     refresh: std::time::Duration,
-    known_exists: &mut Option<u32>,
+    known_mailbox: &mut IdleMailboxState,
 ) -> Result<IdleWait, String> {
     use imap::extensions::idle::{SetReadTimeout, WaitOutcome};
     use imap::types::UnsolicitedResponse;
@@ -352,7 +355,7 @@ pub(crate) fn idle_wait(
         session: &mut imap::Session<T>,
         mailbox: &str,
         refresh: std::time::Duration,
-        known_exists: &mut Option<u32>,
+        known_mailbox: &mut IdleMailboxState,
     ) -> Result<IdleWait, String> {
         let capabilities = session.capabilities().map_err(|error| error.to_string())?;
         if !capabilities.has_str("IDLE") {
@@ -361,11 +364,12 @@ pub(crate) fn idle_wait(
         let selected = session
             .examine(crate::imap_utf7::encode(mailbox))
             .map_err(|error| error.to_string())?;
-        let previous = known_exists.replace(selected.exists);
+        let current = (selected.uid_validity, selected.exists);
+        let previous = known_mailbox.replace(current);
         let unsolicited_change = session
             .take_all_unsolicited()
             .any(|response| is_mailbox_change(&response));
-        if unsolicited_change || previous.is_some_and(|count| count != selected.exists) {
+        if unsolicited_change || previous.is_some_and(|known| known != current) {
             return Ok(IdleWait::Changed);
         }
         let mut closed = false;
@@ -385,7 +389,7 @@ pub(crate) fn idle_wait(
                 !is_mailbox_change(&response)
             })
             .map_err(|error| error.to_string())?;
-        *known_exists = Some(exists);
+        *known_mailbox = Some((selected.uid_validity, exists));
         if closed {
             return Err("IMAP server closed the IDLE connection".into());
         }
@@ -398,8 +402,8 @@ pub(crate) fn idle_wait(
     let shared = state.session(account_id).ok_or("No IMAP session")?;
     let mut session = shared.lock().map_err(|error| error.to_string())?;
     let outcome = guard_idle_parser(|| match &mut *session {
-        ImapSession::Plain(session) => wait(session, mailbox, refresh, known_exists),
-        ImapSession::Tls(session) => wait(session, mailbox, refresh, known_exists),
+        ImapSession::Plain(session) => wait(session, mailbox, refresh, known_mailbox),
+        ImapSession::Tls(session) => wait(session, mailbox, refresh, known_mailbox),
     });
     if outcome.is_err() {
         state.interrupt_session(account_id, Some(&shared));
@@ -411,45 +415,6 @@ pub(crate) fn idle_wait(
 /// wait, by shutting its socket down. The session must then be discarded.
 pub(crate) fn interrupt(state: &Arc<ImapState>, account_id: i64) {
     state.interrupt_session(account_id, None);
-}
-
-pub(crate) fn wait_for_mailbox_change(
-    state: &Arc<ImapState>,
-    account_id: i64,
-    mailbox: &str,
-) -> Result<Option<bool>, String> {
-    use imap::extensions::idle::{SetReadTimeout, WaitOutcome};
-
-    fn wait<T: Read + Write + SetReadTimeout>(
-        session: &mut imap::Session<T>,
-        mailbox: &str,
-    ) -> Result<Option<bool>, String> {
-        let capabilities = session.capabilities().map_err(|error| error.to_string())?;
-        if !capabilities.has_str("IDLE") {
-            return Ok(None);
-        }
-        session
-            .examine(crate::imap_utf7::encode(mailbox))
-            .map_err(|error| error.to_string())?;
-        let outcome = session
-            .idle()
-            .timeout(std::time::Duration::from_secs(45))
-            .keepalive(false)
-            .wait_while(imap::extensions::idle::stop_on_any)
-            .map_err(|error| error.to_string())?;
-        Ok(Some(outcome == WaitOutcome::MailboxChanged))
-    }
-
-    let shared = state.session(account_id).ok_or("No IMAP session")?;
-    let mut session = shared.lock().map_err(|error| error.to_string())?;
-    let outcome = guard_idle_parser(|| match &mut *session {
-        ImapSession::Plain(session) => wait(session, mailbox),
-        ImapSession::Tls(session) => wait(session, mailbox),
-    });
-    if outcome.is_err() {
-        state.interrupt_session(account_id, Some(&shared));
-    }
-    outcome
 }
 
 enum ImapSession {
@@ -1125,10 +1090,7 @@ pub fn connect_and_login_xoauth2(
 ) -> Result<(), String> {
     let tls = TlsConnector::new().map_err(|e| format!("{e}"))?;
 
-    let auth = crate::imap_client::XOAuth2 {
-        user: email.to_string(),
-        access_token: access_token.to_string(),
-    };
+    let auth = crate::imap_client::XOAuth2::new(email, access_token);
 
     let mode = crate::imap_client::parse_security_mode(ssl_mode)?;
     let (session, socket) = match mode {
@@ -2726,6 +2688,7 @@ fn split_from(from: &str) -> (String, String) {
 mod tests {
     use super::{build_imap_advanced_query, parse_labels};
     use crate::mail_models::{AdvancedSearchRequest, ReadStatus};
+    use std::time::Duration;
 
     #[test]
     fn fallback_sender_can_contain_a_closing_angle_before_the_address() {
@@ -3519,8 +3482,8 @@ mod tests {
             let state = std::sync::Arc::new(super::ImapState::new());
             state.insert_session(1, super::ImapSession::Plain(session));
             assert_eq!(
-                super::wait_for_mailbox_change(&state, 1, "INBOX").unwrap(),
-                Some(true)
+                super::idle_wait(&state, 1, "INBOX", Duration::from_secs(2), &mut None).unwrap(),
+                super::IdleWait::Changed
             );
             super::disconnect(&state, 1);
         });
@@ -3533,8 +3496,15 @@ mod tests {
             let state = std::sync::Arc::new(super::ImapState::new());
             state.insert_session(9, super::ImapSession::Plain(session));
             assert_eq!(
-                super::wait_for_mailbox_change(&state, 9, "Projects/İstanbul").unwrap(),
-                Some(true)
+                super::idle_wait(
+                    &state,
+                    9,
+                    "Projects/İstanbul",
+                    Duration::from_secs(2),
+                    &mut None
+                )
+                .unwrap(),
+                super::IdleWait::Changed
             );
             super::disconnect(&state, 9);
         });

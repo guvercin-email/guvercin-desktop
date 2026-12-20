@@ -4,7 +4,7 @@
 //! SASL `XOAUTH2` mechanism, so almost all of the mail engine is reused. This
 //! module owns only the OAuth bits:
 //!   * the PKCE loopback authorization flow (opens the system browser, catches
-//!     the redirect on `127.0.0.1:<ephemeral port>`),
+//!     the redirect on a loopback address with an ephemeral port),
 //!   * exchanging the authorization code for tokens and refreshing them,
 //!   * a small in-memory cache of short-lived access tokens keyed by account.
 //!
@@ -24,9 +24,12 @@
 //! resolution order.
 
 use std::collections::HashMap;
-use std::sync::Mutex;
+use std::io::ErrorKind;
+use std::net::{Ipv4Addr, Ipv6Addr};
+use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, Instant};
 
+use futures_util::{stream::FuturesUnordered, StreamExt};
 use once_cell::sync::Lazy;
 
 use base64::engine::general_purpose::URL_SAFE_NO_PAD as B64URL;
@@ -36,7 +39,8 @@ use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use sqlx::SqlitePool;
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
-use tokio::net::TcpListener;
+use tokio::net::{TcpListener, TcpStream};
+use tokio::sync::{Mutex as AsyncMutex, OwnedMutexGuard};
 use tracing::{info, warn};
 
 /// Shared by every Google API call so connections are pooled and no request
@@ -63,6 +67,7 @@ const MICROSOFT_AUTH_ENDPOINT: &str =
     "https://login.microsoftonline.com/common/oauth2/v2.0/authorize";
 const MICROSOFT_TOKEN_ENDPOINT: &str = "https://login.microsoftonline.com/common/oauth2/v2.0/token";
 const MICROSOFT_SCOPES: &str = "offline_access openid email profile https://outlook.office.com/IMAP.AccessAsUser.All https://outlook.office.com/SMTP.Send";
+const MICROSOFT_PERSONAL_TENANT: &str = "9188040d-6c67-4c5b-b112-36a304b66dad";
 const DEFAULT_MICROSOFT_CLIENT_ID: &str = "54f51c49-3e3b-43de-87e7-423e02e49450";
 
 /// Gmail connection defaults used when creating an account.
@@ -152,6 +157,9 @@ const FLOW_TTL: Duration = Duration::from_secs(15 * 60);
 const CONSENT_TIMEOUT: Duration = Duration::from_secs(5 * 60);
 /// Refresh access tokens this long before their real expiry.
 const TOKEN_SKEW: Duration = Duration::from_secs(60);
+const REFRESH_RETRY_DELAY: Duration = Duration::from_secs(2);
+const CREDENTIALS_CHANGED: &str =
+    "Account credentials changed during token refresh. Retry the connection.";
 
 // ---------------------------------------------------------------------------
 // Credential loading
@@ -206,6 +214,7 @@ pub fn is_configured() -> bool {
 struct ReadyTokens {
     email: String,
     display_name: String,
+    microsoft_personal: bool,
     refresh_token: String,
     access_token: String,
     /// Instant at which `access_token` stops being valid.
@@ -230,12 +239,46 @@ static FLOWS: Lazy<Mutex<HashMap<String, PendingFlow>>> = Lazy::new(|| Mutex::ne
 struct CachedToken {
     provider: Provider,
     refresh_token_hash: [u8; 32],
+    state: AccountToken,
+}
+
+#[derive(Clone)]
+enum AccountToken {
+    Cached {
+        result: Result<String, String>,
+        deadline: Instant,
+    },
+    PendingRotation(Rotation),
+}
+
+#[derive(Clone)]
+struct Rotation {
+    refresh_token: String,
     access_token: String,
     expires_at: Instant,
 }
 
 static ACCOUNT_TOKENS: Lazy<Mutex<HashMap<i64, CachedToken>>> =
     Lazy::new(|| Mutex::new(HashMap::new()));
+
+type RefreshLocks = Mutex<HashMap<i64, Weak<AsyncMutex<()>>>>;
+static REFRESH_LOCKS: Lazy<RefreshLocks> = Lazy::new(|| Mutex::new(HashMap::new()));
+
+pub(crate) async fn lock_account_refresh(account_id: i64) -> OwnedMutexGuard<()> {
+    let lock = {
+        let mut locks = REFRESH_LOCKS
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        locks.retain(|_, lock| lock.strong_count() > 0);
+        let entry = locks.entry(account_id).or_default();
+        entry.upgrade().unwrap_or_else(|| {
+            let lock = Arc::new(AsyncMutex::new(()));
+            *entry = Arc::downgrade(&lock);
+            lock
+        })
+    };
+    lock.lock_owned().await
+}
 
 /// Public snapshot of a flow's progress for the frontend.
 pub enum FlowStatus {
@@ -342,13 +385,10 @@ pub(crate) async fn begin_flow(provider: Provider) -> Result<BeginResult, String
         .client_id()
         .ok_or_else(|| format!("{} sign-in is not configured", provider.name()))?;
 
-    let listener = TcpListener::bind("127.0.0.1:0")
+    let listeners = LoopbackListeners::bind(provider)
         .await
-        .map_err(|e| format!("Could not open loopback listener: {e}"))?;
-    let port = listener
-        .local_addr()
-        .map_err(|e| format!("Could not read loopback address: {e}"))?
-        .port();
+        .map_err(|error| format!("Could not open loopback listener: {error}"))?;
+    let port = listeners.port;
     let redirect_uri = match provider {
         Provider::Google => format!("http://127.0.0.1:{port}"),
         Provider::Microsoft => format!("http://localhost:{port}"),
@@ -385,7 +425,7 @@ pub(crate) async fn begin_flow(provider: Provider) -> Result<BeginResult, String
     tokio::spawn(async move {
         let result = wait_for_redirect_and_exchange(
             provider,
-            listener,
+            listeners,
             &client_id,
             &redirect_uri,
             &verifier,
@@ -450,7 +490,7 @@ pub struct CompletedFlow {
 }
 
 /// Consume a ready flow so the account can be created.
-pub(crate) fn take_completed(provider: Provider, flow_id: &str) -> Option<CompletedFlow> {
+pub(crate) fn take_completed(provider: Provider, flow_id: &str) -> Option<(CompletedFlow, bool)> {
     let mut map = FLOWS
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -467,13 +507,16 @@ pub(crate) fn take_completed(provider: Provider, flow_id: &str) -> Option<Comple
     }
     let removed = map.remove(flow_id)?;
     if let FlowState::Ready(t) = removed.state {
-        Some(CompletedFlow {
-            email: t.email,
-            display_name: t.display_name,
-            refresh_token: t.refresh_token,
-            access_token: t.access_token,
-            access_expires_at: t.access_expires_at,
-        })
+        Some((
+            CompletedFlow {
+                email: t.email,
+                display_name: t.display_name,
+                refresh_token: t.refresh_token,
+                access_token: t.access_token,
+                access_expires_at: t.access_expires_at,
+            },
+            t.microsoft_personal,
+        ))
     } else {
         None
     }
@@ -485,7 +528,7 @@ pub(crate) fn take_completed(provider: Provider, flow_id: &str) -> Option<Comple
 
 async fn wait_for_redirect_and_exchange(
     provider: Provider,
-    listener: TcpListener,
+    listeners: LoopbackListeners,
     client_id: &str,
     redirect_uri: &str,
     verifier: &str,
@@ -493,26 +536,32 @@ async fn wait_for_redirect_and_exchange(
 ) -> Result<ReadyTokens, String> {
     let code = tokio::time::timeout(
         CONSENT_TIMEOUT,
-        accept_redirect(provider, listener, expected_state),
+        accept_redirect(provider, listeners, expected_state),
     )
     .await
     .map_err(|_| format!("Timed out waiting for {} sign-in", provider.name()))??;
 
-    let token = send_token_request(provider.token_request(&[
-        ("code", &code),
-        ("client_id", client_id),
-        ("redirect_uri", redirect_uri),
-        ("grant_type", "authorization_code"),
-        ("code_verifier", verifier),
-    ])?)
+    let token = send_token_request(
+        provider,
+        provider.token_request(&[
+            ("code", &code),
+            ("client_id", client_id),
+            ("redirect_uri", redirect_uri),
+            ("grant_type", "authorization_code"),
+            ("code_verifier", verifier),
+        ])?,
+    )
     .await?;
 
     let refresh_token = token
         .refresh_token
         .filter(|value| !value.is_empty())
         .ok_or_else(|| format!("{} did not return a refresh token", provider.name()))?;
-    let (email, display_name) = match provider {
-        Provider::Google => google_identity(&token.access_token).await?,
+    let (email, display_name, microsoft_personal) = match provider {
+        Provider::Google => {
+            let (email, display_name) = google_identity(&token.access_token).await?;
+            (email, display_name, false)
+        }
         Provider::Microsoft => microsoft_identity(
             token
                 .id_token
@@ -526,19 +575,45 @@ async fn wait_for_redirect_and_exchange(
     Ok(ReadyTokens {
         email,
         display_name,
+        microsoft_personal,
         refresh_token,
         access_expires_at: expiry_from(token.expires_in),
         access_token: token.access_token,
     })
 }
 
-async fn send_token_request(request: reqwest::RequestBuilder) -> Result<TokenResponse, String> {
+#[derive(Deserialize)]
+struct TokenErrorResponse {
+    error: String,
+}
+
+async fn send_token_request(
+    provider: Provider,
+    request: reqwest::RequestBuilder,
+) -> Result<TokenResponse, String> {
     let response = request
         .send()
         .await
         .map_err(|e| format!("Token request failed: {e}"))?;
-    if !response.status().is_success() {
-        return Err(format!("Token request rejected ({})", response.status()));
+    let status = response.status();
+    if !status.is_success() {
+        let error = response.json::<TokenErrorResponse>().await.ok();
+        if error.is_some_and(|value| {
+            matches!(
+                value.error.as_str(),
+                "invalid_grant" | "interaction_required"
+            )
+        }) {
+            return Err(format!(
+                "{} authorization expired or was revoked. Sign in with {} again.",
+                provider.name(),
+                provider.name()
+            ));
+        }
+        return Err(format!(
+            "{} token request rejected ({status})",
+            provider.name()
+        ));
     }
     let token: TokenResponse = response
         .json()
@@ -572,76 +647,178 @@ async fn google_identity(access_token: &str) -> Result<(String, String), String>
     Ok((email, display_name))
 }
 
-/// Accept a callback with the flow's state and reply with a small HTML page.
-async fn accept_redirect(
-    provider: Provider,
-    listener: TcpListener,
-    expected_state: &str,
-) -> Result<String, String> {
-    loop {
-        let (mut stream, _) = listener
-            .accept()
-            .await
-            .map_err(|e| format!("Loopback accept failed: {e}"))?;
+struct LoopbackListeners {
+    ipv4: Option<TcpListener>,
+    ipv6: Option<TcpListener>,
+    port: u16,
+}
 
-        let mut request = String::new();
-        let read = tokio::time::timeout(
-            Duration::from_secs(5),
-            BufReader::new((&mut stream).take(8192)).read_line(&mut request),
-        )
-        .await;
-        if !matches!(read, Ok(Ok(n)) if n > 0 && request.ends_with('\n')) {
-            continue;
+impl LoopbackListeners {
+    async fn bind(provider: Provider) -> std::io::Result<Self> {
+        for _ in 0..16 {
+            let ipv4 = match TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await {
+                Ok(listener) => listener,
+                Err(error) if provider == Provider::Microsoft => {
+                    let ipv6 = TcpListener::bind((Ipv6Addr::LOCALHOST, 0))
+                        .await
+                        .map_err(|_| error)?;
+                    return Ok(Self {
+                        port: ipv6.local_addr()?.port(),
+                        ipv4: None,
+                        ipv6: Some(ipv6),
+                    });
+                }
+                Err(error) => return Err(error),
+            };
+            let port = ipv4.local_addr()?.port();
+            let ipv6 = if provider == Provider::Microsoft {
+                match TcpListener::bind((Ipv6Addr::LOCALHOST, port)).await {
+                    Ok(listener) => Some(listener),
+                    Err(error) if error.kind() == ErrorKind::AddrInUse => continue,
+                    Err(error) => {
+                        // An IPv4-only system may not provide an IPv6 loopback.
+                        if TcpListener::bind((Ipv6Addr::LOCALHOST, 0)).await.is_ok() {
+                            return Err(error);
+                        }
+                        None
+                    }
+                }
+            } else {
+                None
+            };
+            return Ok(Self {
+                ipv4: Some(ipv4),
+                ipv6,
+                port,
+            });
         }
-        let mut fields = request.split_whitespace();
-        let (Some("GET"), Some(path)) = (fields.next(), fields.next()) else {
-            continue;
-        };
-        if !path.starts_with("/?") {
-            let _ = respond(&mut stream, "Waiting for sign-in…").await;
-            continue;
-        }
-        let Ok(parsed) = reqwest::Url::parse(&format!("http://127.0.0.1{path}")) else {
-            continue;
-        };
-        let mut code = None;
-        let mut state = None;
-        let mut rejected = false;
-        for (k, v) in parsed.query_pairs() {
-            match k.as_ref() {
-                "code" => code = Some(v.into_owned()),
-                "state" => state = Some(v.into_owned()),
-                "error" => rejected = true,
-                _ => {}
+        Err(std::io::Error::new(
+            ErrorKind::AddrInUse,
+            "No common IPv4/IPv6 loopback port",
+        ))
+    }
+
+    async fn accept(&self) -> std::io::Result<TcpStream> {
+        async fn accept(listener: Option<&TcpListener>) -> std::io::Result<TcpStream> {
+            match listener {
+                Some(listener) => listener.accept().await.map(|(stream, _)| stream),
+                None => std::future::pending().await,
             }
         }
 
-        if state.as_deref() != Some(expected_state) {
-            let _ = respond(
-                &mut stream,
-                "This callback does not match the active sign-in.",
-            )
-            .await;
-            continue;
+        tokio::select! {
+            stream = accept(self.ipv4.as_ref()) => stream,
+            stream = accept(self.ipv6.as_ref()) => stream,
         }
-        if rejected {
-            let _ = respond(&mut stream, "Sign-in was cancelled or denied.").await;
-            return Err(format!(
-                "{} sign-in was cancelled or denied",
-                provider.name()
-            ));
+    }
+}
+
+/// Accept the first callback with the flow's state. Browsers may open more
+/// than one connection, so an idle socket must not block a real redirect.
+async fn accept_redirect(
+    provider: Provider,
+    listeners: LoopbackListeners,
+    expected_state: &str,
+) -> Result<String, String> {
+    let mut requests = FuturesUnordered::new();
+    loop {
+        tokio::select! {
+            stream = listeners.accept(), if requests.len() < 16 => {
+                let stream = stream.map_err(|error| format!("Loopback accept failed: {error}"))?;
+                requests.push(read_callback(provider, stream, expected_state));
+            }
+            Some(result) = requests.next() => {
+                if let Some(result) = result {
+                    return result;
+                }
+            }
         }
-        let Some(code) = code.filter(|value| !value.is_empty()) else {
-            let _ = respond(&mut stream, "Missing authorization code.").await;
-            continue;
+    }
+}
+
+async fn read_callback(
+    provider: Provider,
+    mut stream: TcpStream,
+    expected_state: &str,
+) -> Option<Result<String, String>> {
+    let mut request = String::new();
+    let read = tokio::time::timeout(Duration::from_secs(5), async {
+        let mut reader = BufReader::new((&mut stream).take(16_384));
+        reader.read_line(&mut request).await?;
+        let mut header = Vec::new();
+        loop {
+            header.clear();
+            if reader.read_until(b'\n', &mut header).await? == 0 {
+                return Ok::<_, std::io::Error>(false);
+            }
+            if header == b"\r\n" || header == b"\n" {
+                return Ok(true);
+            }
+        }
+    })
+    .await;
+    if !matches!(read, Ok(Ok(true))) {
+        return None;
+    }
+    let mut fields = request.split_whitespace();
+    let (Some("GET"), Some(path)) = (fields.next(), fields.next()) else {
+        return None;
+    };
+    if !path.starts_with("/?") {
+        let _ = respond(&mut stream, "Waiting for sign-in…").await;
+        return None;
+    }
+    let Ok(parsed) = reqwest::Url::parse(&format!("http://127.0.0.1{path}")) else {
+        return None;
+    };
+    let mut code = None;
+    let mut state = None;
+    let mut error = None;
+    for (key, value) in parsed.query_pairs() {
+        let slot = match key.as_ref() {
+            "code" => &mut code,
+            "state" => &mut state,
+            "error" => &mut error,
+            _ => continue,
         };
+        if slot.replace(value).is_some() {
+            let _ = respond(&mut stream, "Invalid sign-in callback.").await;
+            return None;
+        }
+    }
+
+    if state.as_deref() != Some(expected_state) {
         let _ = respond(
             &mut stream,
-            "Sign-in callback received. Return to guvercin to continue.",
+            "This callback does not match the active sign-in.",
         )
         .await;
-        return Ok(code);
+        return None;
     }
+    if let Some(error) = error {
+        let (page, reason) = match error.as_ref() {
+            "access_denied" => (
+                "Sign-in was cancelled or denied.",
+                "sign-in was cancelled or denied",
+            ),
+            _ => (
+                "The provider could not complete sign-in.",
+                "could not complete sign-in",
+            ),
+        };
+        let _ = respond(&mut stream, page).await;
+        return Some(Err(format!("{} {reason}", provider.name())));
+    }
+    let Some(code) = code.filter(|value| !value.is_empty()) else {
+        let _ = respond(&mut stream, "Missing authorization code.").await;
+        return None;
+    };
+    let _ = respond(
+        &mut stream,
+        "Sign-in callback received. Return to guvercin to continue.",
+    )
+    .await;
+    Some(Ok(code.into_owned()))
 }
 
 async fn respond(stream: &mut tokio::net::TcpStream, message: &str) -> std::io::Result<()> {
@@ -661,8 +838,9 @@ async fn respond(stream: &mut tokio::net::TcpStream, message: &str) -> std::io::
 }
 
 fn expiry_from(expires_in: Option<u64>) -> Instant {
-    let secs = expires_in.unwrap_or(3600);
-    Instant::now() + Duration::from_secs(secs)
+    let now = Instant::now();
+    now.checked_add(Duration::from_secs(expires_in.unwrap_or(3600)))
+        .unwrap_or(now)
 }
 
 // ---------------------------------------------------------------------------
@@ -678,6 +856,25 @@ pub(crate) fn seed_account_token(
     access_token: String,
     expires_at: Instant,
 ) {
+    let lifetime = expires_at.saturating_duration_since(Instant::now());
+    let deadline = expires_at - TOKEN_SKEW.min(lifetime / 10);
+    remember_account_token(
+        account_id,
+        provider,
+        refresh_token,
+        AccountToken::Cached {
+            result: Ok(access_token),
+            deadline,
+        },
+    );
+}
+
+fn remember_account_token(
+    account_id: i64,
+    provider: Provider,
+    refresh_token: &str,
+    state: AccountToken,
+) {
     ACCOUNT_TOKENS
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -686,10 +883,40 @@ pub(crate) fn seed_account_token(
             CachedToken {
                 provider,
                 refresh_token_hash: Sha256::digest(refresh_token.as_bytes()).into(),
-                access_token,
-                expires_at,
+                state,
             },
         );
+}
+
+async fn persist_rotation(
+    pool: &SqlitePool,
+    account_id: i64,
+    provider: Provider,
+    previous: &str,
+    rotation: &Rotation,
+) -> Result<(), String> {
+    let changed = sqlx::query(
+        "UPDATE accounts SET auth_token = ? WHERE account_id = ? AND provider_type = ? AND auth_token = ?",
+    )
+    .bind(&rotation.refresh_token)
+    .bind(account_id)
+    .bind(provider.account_type())
+    .bind(previous)
+    .execute(pool)
+    .await
+    .map_err(|error| format!("Could not persist rotated {} credentials: {error}", provider.name()))?;
+    if changed.rows_affected() == 0 {
+        invalidate_account_token(account_id);
+        return Err(CREDENTIALS_CHANGED.into());
+    }
+    seed_account_token(
+        account_id,
+        provider,
+        &rotation.refresh_token,
+        rotation.access_token.clone(),
+        rotation.expires_at,
+    );
+    Ok(())
 }
 
 /// Drop any cached token for an account (e.g. on deletion).
@@ -716,9 +943,10 @@ async fn access_token_with<F, Fut>(
     send: F,
 ) -> Result<String, String>
 where
-    F: FnOnce(reqwest::RequestBuilder) -> Fut,
-    Fut: std::future::Future<Output = Result<TokenResponse, String>>,
+    F: FnOnce(Provider, reqwest::RequestBuilder) -> Fut + Send + 'static,
+    Fut: std::future::Future<Output = Result<TokenResponse, String>> + Send + 'static,
 {
+    let guard = lock_account_refresh(account_id).await;
     let (provider_type, refresh_token): (String, Option<String>) =
         sqlx::query_as("SELECT provider_type, auth_token FROM accounts WHERE account_id = ?")
             .bind(account_id)
@@ -731,7 +959,7 @@ where
     }
     let provider = Provider::from_account(&provider_type)
         .ok_or_else(|| "Account does not use OAuth for mail".to_string())?;
-    let refresh_token = refresh_token.filter(|s| !s.is_empty()).ok_or_else(|| {
+    let mut refresh_token = refresh_token.filter(|s| !s.is_empty()).ok_or_else(|| {
         format!(
             "No {} refresh token stored for this account",
             provider.name()
@@ -739,62 +967,110 @@ where
     })?;
 
     let refresh_token_hash: [u8; 32] = Sha256::digest(refresh_token.as_bytes()).into();
-    if let Some(tok) = ACCOUNT_TOKENS
-        .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .get(&account_id)
-    {
-        if tok.provider == provider
-            && tok.refresh_token_hash == refresh_token_hash
-            && tok.expires_at.saturating_duration_since(Instant::now()) > TOKEN_SKEW
-        {
-            return Ok(tok.access_token.clone());
+    let cached = {
+        let mut cache = ACCOUNT_TOKENS
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        match cache.get(&account_id) {
+            Some(token)
+                if token.provider == provider && token.refresh_token_hash == refresh_token_hash =>
+            {
+                Some(token.state.clone())
+            }
+            _ => {
+                cache.remove(&account_id);
+                None
+            }
         }
+    };
+    match cached {
+        Some(AccountToken::Cached { result, deadline }) if deadline > Instant::now() => {
+            return result
+        }
+        Some(AccountToken::PendingRotation(rotation)) => {
+            persist_rotation(pool, account_id, provider, &refresh_token, &rotation).await?;
+            if rotation.expires_at > Instant::now() {
+                return Ok(rotation.access_token);
+            }
+            refresh_token = rotation.refresh_token;
+        }
+        _ => {}
     }
 
-    let client_id = provider
-        .client_id()
-        .ok_or_else(|| format!("{} sign-in is not configured", provider.name()))?;
-    let token = send(provider.token_request(&[
-        ("client_id", &client_id),
-        ("refresh_token", &refresh_token),
-        ("grant_type", "refresh_token"),
-    ])?)
-    .await?;
-    let refresh_token = match token
-        .refresh_token
-        .filter(|value| !value.is_empty() && *value != refresh_token)
-    {
-        Some(replacement) => {
-            // A concurrent reconnect or refresh may have already replaced this token.
-            let changed = sqlx::query(
-                "UPDATE accounts SET auth_token = ? WHERE account_id = ? AND provider_type = ? AND auth_token = ?",
-            )
-            .bind(&replacement)
-            .bind(account_id)
-            .bind(&provider_type)
-            .bind(&refresh_token)
-            .execute(pool)
-            .await
-            .map_err(|e| format!("Database error: {e}"))?;
-            if changed.rows_affected() == 0 {
-                return Err(
-                    "Account credentials changed during token refresh. Retry the connection."
-                        .into(),
+    // Finish the exchange and persist any rotated credential even if the
+    // caller drops its request while the provider is responding.
+    let pool = pool.clone();
+    tokio::spawn(async move {
+        let _guard = guard;
+        let client_id = provider
+            .client_id()
+            .ok_or_else(|| format!("{} sign-in is not configured", provider.name()))?;
+        let request = provider.token_request(&[
+            ("client_id", &client_id),
+            ("refresh_token", &refresh_token),
+            ("grant_type", "refresh_token"),
+        ])?;
+        let token = match send(provider, request).await {
+            Ok(token) => token,
+            Err(error) => {
+                // Let concurrent callers observe the same failure before retrying.
+                remember_account_token(
+                    account_id,
+                    provider,
+                    &refresh_token,
+                    AccountToken::Cached {
+                        result: Err(error.clone()),
+                        deadline: Instant::now() + REFRESH_RETRY_DELAY,
+                    },
                 );
+                return Err(error);
             }
-            replacement
+        };
+        let expires_at = expiry_from(token.expires_in);
+        if let Some(replacement) = token
+            .refresh_token
+            .filter(|value| !value.is_empty() && value != &refresh_token)
+        {
+            let rotation = Rotation {
+                refresh_token: replacement,
+                access_token: token.access_token,
+                expires_at,
+            };
+            // If SQLite rejects the write, the next caller retries it before
+            // exchanging the old refresh token again.
+            remember_account_token(
+                account_id,
+                provider,
+                &refresh_token,
+                AccountToken::PendingRotation(rotation.clone()),
+            );
+            persist_rotation(&pool, account_id, provider, &refresh_token, &rotation).await?;
+            return Ok(rotation.access_token);
         }
-        None => refresh_token,
-    };
-    seed_account_token(
-        account_id,
-        provider,
-        &refresh_token,
-        token.access_token.clone(),
-        expiry_from(token.expires_in),
-    );
-    Ok(token.access_token)
+        let unchanged: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM accounts
+             WHERE account_id = ? AND provider_type = ? AND auth_token = ?)",
+        )
+        .bind(account_id)
+        .bind(&provider_type)
+        .bind(&refresh_token)
+        .fetch_one(&pool)
+        .await
+        .map_err(|error| format!("Database error: {error}"))?;
+        if !unchanged {
+            return Err(CREDENTIALS_CHANGED.into());
+        }
+        seed_account_token(
+            account_id,
+            provider,
+            &refresh_token,
+            token.access_token.clone(),
+            expires_at,
+        );
+        Ok(token.access_token)
+    })
+    .await
+    .map_err(|error| format!("OAuth refresh failed: {error}"))?
 }
 
 #[derive(Deserialize)]
@@ -809,7 +1085,7 @@ struct MicrosoftClaims {
     name: Option<String>,
 }
 
-fn microsoft_identity(id_token: &str, client_id: &str) -> Result<(String, String), String> {
+fn microsoft_identity(id_token: &str, client_id: &str) -> Result<(String, String, bool), String> {
     let invalid = || "Microsoft returned an invalid ID token".to_string();
     let mut parts = id_token.split('.');
     let (Some(header), Some(payload), Some(signature), None) =
@@ -850,7 +1126,8 @@ fn microsoft_identity(id_token: &str, client_id: &str) -> Result<(String, String
         .as_deref()
         .map(str::trim)
         .filter(|s| !s.is_empty());
-    Ok((email.clone(), display_name.unwrap_or(&email).to_string()))
+    let display_name = display_name.unwrap_or(&email).to_string();
+    Ok((email, display_name, claims.tid == MICROSOFT_PERSONAL_TENANT))
 }
 
 #[cfg(test)]
@@ -860,6 +1137,7 @@ pub(crate) fn fixture_flow(provider: Provider, ready: Result<CompletedFlow, Stri
         Ok(completed) => FlowState::Ready(ReadyTokens {
             email: completed.email,
             display_name: completed.display_name,
+            microsoft_personal: false,
             refresh_token: completed.refresh_token,
             access_token: completed.access_token,
             access_expires_at: completed.access_expires_at,
@@ -885,8 +1163,8 @@ mod tests {
     fn id_token(claims: Value) -> String {
         let mut payload = json!({
             "aud": DEFAULT_MICROSOFT_CLIENT_ID,
-            "tid": "9188040d-6c67-4c5b-b112-36a304b66dad",
-            "iss": "https://login.microsoftonline.com/9188040d-6c67-4c5b-b112-36a304b66dad/v2.0",
+            "tid": "11111111-2222-3333-4444-555555555555",
+            "iss": "https://login.microsoftonline.com/11111111-2222-3333-4444-555555555555/v2.0",
             "exp": chrono::Utc::now().timestamp() + 3600,
         });
         payload
@@ -917,9 +1195,22 @@ mod tests {
         ] {
             assert_eq!(
                 microsoft_identity(&id_token(claims), DEFAULT_MICROSOFT_CLIENT_ID).unwrap(),
-                (email.into(), name.into())
+                (email.into(), name.into(), false)
             );
         }
+    }
+
+    #[test]
+    fn microsoft_consumer_tenant_is_detected_independently_of_mail_domain() {
+        let token = id_token(json!({
+            "tid": MICROSOFT_PERSONAL_TENANT,
+            "iss": format!("https://login.microsoftonline.com/{MICROSOFT_PERSONAL_TENANT}/v2.0"),
+            "preferred_username": "user@hotmail.com",
+        }));
+        assert_eq!(
+            microsoft_identity(&token, DEFAULT_MICROSOFT_CLIENT_ID).unwrap(),
+            ("user@hotmail.com".into(), "user@hotmail.com".into(), true)
+        );
     }
 
     #[test]
@@ -1013,6 +1304,172 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn microsoft_callback_accepts_ipv6_while_ipv4_connection_is_idle() {
+        if TcpListener::bind((Ipv6Addr::LOCALHOST, 0)).await.is_err() {
+            return;
+        }
+        let listeners = LoopbackListeners::bind(Provider::Microsoft).await.unwrap();
+        let port = listeners.port;
+        let _idle = TcpStream::connect((Ipv4Addr::LOCALHOST, port))
+            .await
+            .unwrap();
+        let task = tokio::spawn(accept_redirect(Provider::Microsoft, listeners, "matched"));
+        let mut ipv6 = TcpStream::connect((Ipv6Addr::LOCALHOST, port))
+            .await
+            .unwrap();
+        ipv6.write_all(b"GET /?state=matched&code=fixture HTTP/1.1\r\nHost: localhost\r\n\r\n")
+            .await
+            .unwrap();
+        assert_eq!(
+            tokio::time::timeout(Duration::from_secs(2), task)
+                .await
+                .unwrap()
+                .unwrap()
+                .unwrap(),
+            "fixture"
+        );
+    }
+
+    #[tokio::test]
+    async fn concurrent_refresh_waits_for_rotation_even_if_request_is_cancelled() {
+        let pool = SqlitePool::connect("sqlite::memory:").await.unwrap();
+        sqlx::raw_sql(
+            "CREATE TABLE accounts (account_id INTEGER, provider_type TEXT, auth_token TEXT);
+             INSERT INTO accounts VALUES (4003, 'microsoft', 'original');",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        let (started, entered) = tokio::sync::oneshot::channel();
+        let (release, proceed) = tokio::sync::oneshot::channel();
+        let caller_pool = pool.clone();
+        let caller = tokio::spawn(async move {
+            access_token_with(&caller_pool, 4003, PROVIDER_MICROSOFT, |_, _| async move {
+                started.send(()).unwrap();
+                proceed.await.unwrap();
+                Ok(TokenResponse {
+                    access_token: "access".into(),
+                    refresh_token: Some("rotated".into()),
+                    expires_in: Some(3600),
+                    id_token: None,
+                })
+            })
+            .await
+        });
+        entered.await.unwrap();
+
+        let waiters = (0..8)
+            .map(|_| {
+                let pool = pool.clone();
+                tokio::spawn(async move {
+                    access_token_with(&pool, 4003, PROVIDER_MICROSOFT, |_, _| async {
+                        panic!("concurrent refresh reached the provider")
+                    })
+                    .await
+                })
+            })
+            .collect::<Vec<_>>();
+        caller.abort();
+        assert!(caller.await.unwrap_err().is_cancelled());
+        release.send(()).unwrap();
+        for waiter in waiters {
+            assert_eq!(
+                tokio::time::timeout(Duration::from_secs(2), waiter)
+                    .await
+                    .unwrap()
+                    .unwrap()
+                    .unwrap(),
+                "access"
+            );
+        }
+        let stored: String =
+            sqlx::query_scalar("SELECT auth_token FROM accounts WHERE account_id = 4003")
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(stored, "rotated");
+        invalidate_account_token(4003);
+    }
+
+    #[tokio::test]
+    async fn refresh_retries_failed_rotation_write_without_reusing_the_old_token() {
+        let pool = SqlitePool::connect("sqlite::memory:").await.unwrap();
+        sqlx::raw_sql(
+            "CREATE TABLE accounts (account_id INTEGER, provider_type TEXT, auth_token TEXT);
+             INSERT INTO accounts VALUES (4004, 'microsoft', 'original');
+             CREATE TRIGGER reject_rotation BEFORE UPDATE ON accounts
+             BEGIN SELECT RAISE(ABORT, 'write unavailable'); END;",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        let error = access_token_with(&pool, 4004, PROVIDER_MICROSOFT, |_, _| async {
+            Ok(TokenResponse {
+                access_token: "access".into(),
+                refresh_token: Some("rotated".into()),
+                expires_in: Some(3600),
+                id_token: None,
+            })
+        })
+        .await
+        .unwrap_err();
+        assert!(error.contains("Could not persist rotated Microsoft credentials"));
+        sqlx::query("DROP TRIGGER reject_rotation")
+            .execute(&pool)
+            .await
+            .unwrap();
+        assert_eq!(
+            access_token_with(&pool, 4004, PROVIDER_MICROSOFT, |_, _| async {
+                panic!("retry must store the pending rotation")
+            })
+            .await
+            .unwrap(),
+            "access"
+        );
+        let stored: String =
+            sqlx::query_scalar("SELECT auth_token FROM accounts WHERE account_id = 4004")
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(stored, "rotated");
+        invalidate_account_token(4004);
+    }
+
+    #[tokio::test]
+    async fn invalid_grant_reports_reconnect_without_provider_details() {
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = tokio::spawn(async move {
+            let (socket, _) = listener.accept().await.unwrap();
+            let mut socket = BufReader::new(socket);
+            loop {
+                let mut line = String::new();
+                assert_ne!(socket.read_line(&mut line).await.unwrap(), 0);
+                if line == "\r\n" {
+                    break;
+                }
+            }
+            let body =
+                r#"{"error":"invalid_grant","error_description":"private provider details"}"#;
+            socket.get_mut().write_all(format!(
+                "HTTP/1.1 400 Bad Request\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+                body.len()
+            ).as_bytes()).await.unwrap();
+        });
+        let error = send_token_request(
+            Provider::Google,
+            TOKEN_HTTP.post(format!("http://{address}/")),
+        )
+        .await
+        .err()
+        .unwrap();
+        assert!(error.contains("Sign in with Google again"));
+        assert!(!error.contains("private provider details"));
+        server.await.unwrap();
+    }
+
+    #[tokio::test]
     async fn refresh_dispatches_by_provider_and_persists_microsoft_rotation() {
         let pool = SqlitePool::connect("sqlite::memory:").await.unwrap();
         sqlx::raw_sql(
@@ -1039,7 +1496,7 @@ mod tests {
                 None,
             ),
         ] {
-            let access = access_token_with(&pool, id, provider, |request| async move {
+            let access = access_token_with(&pool, id, provider, move |_, request| async move {
                 let request = request.build().unwrap();
                 assert_eq!(request.url().as_str(), endpoint);
                 let body = request.body().unwrap().as_bytes().unwrap();
@@ -1076,7 +1533,7 @@ mod tests {
                     .unwrap();
             assert_eq!(stored, rotated.unwrap_or(original));
             assert_eq!(
-                access_token_with(&pool, id, provider, |_| async {
+                access_token_with(&pool, id, provider, |_, _| async {
                     panic!("cache miss");
                 })
                 .await

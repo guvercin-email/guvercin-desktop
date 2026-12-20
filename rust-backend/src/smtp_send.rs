@@ -5,7 +5,7 @@ use lettre::{
     transport::smtp::authentication::{Credentials, Mechanism, DEFAULT_MECHANISMS},
     transport::smtp::{
         client::{AsyncSmtpConnection, TlsParameters},
-        commands::{Data, Ehlo, Mail, Rcpt},
+        commands::{Auth, Data, Ehlo, Mail, Rcpt},
         extension::{ClientId, Extension, MailBodyParameter, MailParameter, RcptParameter},
     },
     Message,
@@ -308,6 +308,37 @@ impl From<&str> for SmtpSendError {
     }
 }
 
+fn smtp_auth_error(error: lettre::transport::smtp::Error) -> SmtpSendError {
+    SmtpSendError {
+        message: format!("SMTP connection or authentication failed: {error}"),
+        delivery_uncertain: false,
+        connection_unavailable: error.is_timeout()
+            || (error.status().is_none() && !error.is_client() && !error.is_tls()),
+    }
+}
+
+async fn authenticate_xoauth2(
+    connection: &mut AsyncSmtpConnection,
+    credentials: Credentials,
+) -> Result<(), SmtpSendError> {
+    let mechanism = Mechanism::Xoauth2;
+    if !connection.server_info().supports_auth_mechanism(mechanism) {
+        return Err("SMTP server does not advertise XOAUTH2".into());
+    }
+    let auth = Auth::new(mechanism, credentials, None).map_err(smtp_auth_error)?;
+    let response = connection.command(auth).await.map_err(smtp_auth_error)?;
+    if response.has_code(334) {
+        // Gmail sends an error challenge after the initial response. An empty
+        // reply lets the server finish the exchange with its actual SMTP error.
+        connection.command("\r\n").await.map_err(smtp_auth_error)?;
+        return Err("SMTP XOAUTH2 authentication was rejected".into());
+    }
+    if !response.has_code(235) {
+        return Err("SMTP server did not confirm XOAUTH2 authentication".into());
+    }
+    Ok(())
+}
+
 /// Sends `msg` through `server`. When `server.xoauth2` is set the SMTP
 /// `XOAUTH2` mechanism is used and `server.password` is an access token
 /// for mail OAuth accounts. Password accounts use the usual SMTP mechanisms.
@@ -389,31 +420,31 @@ pub async fn send_mail_with_delivery_receipt(
             implicit_tls,
             None,
         )
-        .await?;
+        .await
+        .map_err(smtp_auth_error)?;
         if let Some(tls) = upgrade_tls {
-            connection.starttls(tls, &hello).await?;
+            connection
+                .starttls(tls, &hello)
+                .await
+                .map_err(smtp_auth_error)?;
         }
         let credentials = Credentials::new(email.to_owned(), password.to_owned());
-        let mechanisms = if xoauth2 {
-            &[Mechanism::Xoauth2]
+        if xoauth2 {
+            authenticate_xoauth2(&mut connection, credentials).await?;
         } else {
-            DEFAULT_MECHANISMS
-        };
-        connection.auth(mechanisms, &credentials).await?;
-        Ok::<_, lettre::transport::smtp::Error>(connection)
+            connection
+                .auth(DEFAULT_MECHANISMS, &credentials)
+                .await
+                .map_err(smtp_auth_error)?;
+        }
+        Ok::<_, SmtpSendError>(connection)
     })
     .await
     .map_err(|_| SmtpSendError {
         message: "SMTP connection or authentication timed out".into(),
         delivery_uncertain: false,
         connection_unavailable: true,
-    })?
-    .map_err(|error| SmtpSendError {
-        message: format!("SMTP connection or authentication failed: {error}"),
-        delivery_uncertain: false,
-        connection_unavailable: error.is_timeout()
-            || (error.status().is_none() && !error.is_client() && !error.is_tls()),
-    })?;
+    })??;
 
     let formatted = email_message.formatted();
     let envelope = email_message.envelope();
@@ -680,16 +711,14 @@ mod tests {
 
         let email = "outlook-user@example.test";
         let access_token = "outlook-access-token";
-        let imap = crate::imap_client::XOAuth2 {
-            user: email.into(),
-            access_token: access_token.into(),
-        };
+        let imap = crate::imap_client::XOAuth2::new(email, access_token);
         let smtp = Mechanism::Xoauth2;
         assert_eq!(smtp.to_string(), "XOAUTH2");
         assert!(smtp.supports_initial_response());
         let payload = "user=outlook-user@example.test\x01auth=Bearer outlook-access-token\x01\x01";
         assert_eq!(imap.process(b""), payload);
         assert_eq!(imap.process(b"authentication rejected"), "");
+        assert_eq!(imap.process(b""), "");
         assert_eq!(
             smtp.response(&Credentials::new(email.into(), access_token.into()), None)
                 .unwrap(),
@@ -700,6 +729,71 @@ mod tests {
             "smtp.office365.com"
         )
         .is_ok());
+    }
+
+    #[tokio::test]
+    async fn xoauth2_finishes_gmail_error_challenge_and_accepts_outlook_success() {
+        use super::{authenticate_xoauth2, AsyncSmtpConnection, ClientId, Credentials};
+        use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+
+        for accepted in [false, true] {
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let address = listener.local_addr().unwrap();
+            let server = tokio::spawn(async move {
+                let (socket, _) = listener.accept().await.unwrap();
+                let (reader, mut writer) = socket.into_split();
+                let mut lines = BufReader::new(reader).lines();
+                writer.write_all(b"220 localhost SMTP\r\n").await.unwrap();
+                assert!(lines
+                    .next_line()
+                    .await
+                    .unwrap()
+                    .unwrap()
+                    .starts_with("EHLO "));
+                writer
+                    .write_all(b"250-localhost\r\n250 AUTH XOAUTH2\r\n")
+                    .await
+                    .unwrap();
+                let command = lines.next_line().await.unwrap().unwrap();
+                assert!(command.starts_with("AUTH XOAUTH2 "));
+                if accepted {
+                    writer.write_all(b"235 2.7.0 Accepted\r\n").await.unwrap();
+                } else {
+                    writer
+                        .write_all(b"334 eyJzdGF0dXMiOiI0MDEifQ==\r\n")
+                        .await
+                        .unwrap();
+                    assert_eq!(lines.next_line().await.unwrap().as_deref(), Some(""));
+                    writer.write_all(b"535 5.7.8 Rejected\r\n").await.unwrap();
+                }
+            });
+            let mut connection = AsyncSmtpConnection::connect_tokio1(
+                address,
+                None,
+                &ClientId::default(),
+                None,
+                None,
+            )
+            .await
+            .unwrap();
+            let result = tokio::time::timeout(
+                std::time::Duration::from_secs(2),
+                authenticate_xoauth2(
+                    &mut connection,
+                    Credentials::new("fixture@example.test".into(), "fixture-token".into()),
+                ),
+            )
+            .await
+            .unwrap();
+            if accepted {
+                assert!(result.is_ok());
+            } else {
+                let error = result.unwrap_err();
+                assert!(!error.delivery_uncertain && !error.connection_unavailable);
+                assert!(error.message.contains("535"));
+            }
+            server.await.unwrap();
+        }
     }
 
     #[tokio::test]

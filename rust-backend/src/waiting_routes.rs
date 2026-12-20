@@ -119,7 +119,7 @@ pub struct UpdateWaiting {
 }
 
 fn iso(at: DateTime<Utc>) -> String {
-    at.to_rfc3339_opts(SecondsFormat::Secs, true)
+    at.to_rfc3339_opts(SecondsFormat::AutoSi, true)
 }
 
 fn parse_time(value: &str) -> Option<DateTime<Utc>> {
@@ -314,7 +314,7 @@ pub async fn list_waiting(
     let rows = sqlx::query_as::<_, Row>(
         "SELECT id, mailbox, uid, message_id, subject, recipients, sent_at, remind_after,
                 status, resolved_at
-         FROM waiting_for ORDER BY COALESCE(remind_after, sent_at, ''), id",
+         FROM waiting_for ORDER BY julianday(COALESCE(remind_after, sent_at)), id",
     )
     .fetch_all(&pool)
     .await?;
@@ -355,15 +355,14 @@ pub async fn create_waiting(
 
     let pool = open(&state, account_id).await?;
     if message_id.is_none() || subject.is_none() || recipients.is_none() || sent_at.is_none() {
-        let cached: Option<CachedSent> = sqlx::query_as(
+        let cached: Option<CachedSent> = sqlx::query_as(&format!(
             "SELECT message_id, subject, recipient_to, date_ms
-                 FROM local_mail_cache WHERE folder = ? AND uid = ?",
-        )
+             FROM local_mail_cache WHERE folder = ? AND uid = ? AND {VISIBLE_CACHED_MAIL}",
+        ))
         .bind(&mailbox)
         .bind(&uid)
         .fetch_optional(&pool)
-        .await
-        .unwrap_or(None);
+        .await?;
         if let Some((cached_id, cached_subject, cached_to, cached_ms)) = cached {
             message_id = message_id.or(clean(cached_id));
             subject = subject.or(clean(cached_subject));
@@ -489,6 +488,37 @@ pub async fn delete_waiting(
 mod tests {
     use super::*;
     use axum::body::{to_bytes, Body};
+
+    #[tokio::test]
+    async fn reopening_does_not_match_an_earlier_reply_in_the_same_second() {
+        let pool = SqlitePool::connect("sqlite::memory:").await.unwrap();
+        db::init_user_db(&pool).await.unwrap();
+        ensure_table(&pool).await.unwrap();
+        let time = |value| parse_time(value).unwrap();
+        let reopen = time("2026-12-01T12:00:00.900Z");
+        let first_reply = time("2026-12-01T12:00:00.100Z");
+        sqlx::query(
+            "INSERT INTO waiting_for (mailbox, uid, message_id, sent_at, resolved_at)
+             VALUES ('Sent', '1', '<sent@example.test>', '2026-11-30T12:00:00Z', ?)",
+        )
+        .bind(iso(reopen))
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO local_mail_cache (uid, folder, in_reply_to, date_ms)
+             VALUES ('2', 'INBOX', '<sent@example.test>', ?)",
+        )
+        .bind(first_reply.timestamp_millis())
+        .execute(&pool)
+        .await
+        .unwrap();
+        auto_resolve(&pool, reopen).await.unwrap();
+        assert_eq!(
+            fetch_row(&pool, 1).await.unwrap().unwrap().status,
+            "waiting"
+        );
+    }
 
     async fn state(tag: &str) -> Arc<AppState> {
         let directory = std::env::temp_dir().join(format!(

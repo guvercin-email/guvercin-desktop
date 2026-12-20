@@ -175,9 +175,13 @@ fn parse(input: &str) -> Option<SearchExpression> {
 pub(crate) fn strict(input: &str) -> Option<SearchExpression> {
     let tokens = tokens(input)?;
     if tokens.is_empty()
-        || tokens
-            .iter()
-            .any(|token| matches!(token, Token::InvalidOperator(_)))
+        || tokens.iter().any(|token| match token {
+            Token::InvalidOperator(_) => true,
+            Token::Term(_, value) => crate::offline_search_helpers::fold_for_search(value)
+                .trim()
+                .is_empty(),
+            _ => false,
+        })
     {
         return None;
     }
@@ -215,6 +219,13 @@ mod tests {
             Term(Field::Subject, r"C:\work\%_".into())
         );
         assert!(super::strict("is:archived").is_none());
+    }
+
+    #[test]
+    fn strict_rules_reject_terms_that_fold_to_empty() {
+        for invalid in ["subject:\" \"", "NOT from:\"\u{307}\"", "\u{307}"] {
+            assert!(super::strict(invalid).is_none(), "{invalid:?}");
+        }
     }
 
     #[test]

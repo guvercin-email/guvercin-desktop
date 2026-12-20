@@ -169,6 +169,7 @@ pub async fn microsoft_poll(Path(flow_id): Path<String>) -> impl IntoResponse {
 #[derive(Deserialize)]
 pub struct CompleteBody {
     pub flow_id: String,
+    pub account_id: Option<i64>,
     pub language: Option<String>,
     pub font: Option<String>,
     pub theme: Option<String>,
@@ -187,15 +188,28 @@ pub async fn microsoft_complete(
     State(state): State<Arc<AppState>>,
     Json(body): Json<CompleteBody>,
 ) -> impl IntoResponse {
-    complete_account(state, body, Provider::Microsoft).await
+    if let Some(account_id) = body.account_id {
+        reconnect_account(state, account_id, &body.flow_id, Provider::Microsoft).await
+    } else {
+        complete_account(state, body, Provider::Microsoft).await
+    }
 }
+
+const OUTLOOK_PERSONAL_SMTP: &str = "smtp-mail.outlook.com";
+const MICROSOFT_365_SMTP: &str = "smtp.office365.com";
 
 async fn complete_account(
     state: Arc<AppState>,
     body: CompleteBody,
     provider: Provider,
 ) -> axum::response::Response {
-    let Some(completed) = oauth::take_completed(provider, &body.flow_id) else {
+    let inner = match state.ensure_ready(true).await {
+        Ok(inner) => inner,
+        Err(error) => return error.into_response(),
+    };
+
+    let Some((completed, microsoft_personal)) = oauth::take_completed(provider, &body.flow_id)
+    else {
         let message = match provider {
             Provider::Google => tr("Sign-in session expired. Please sign in with Google again."),
             Provider::Microsoft => {
@@ -213,11 +227,6 @@ async fn complete_account(
     let font = body.font.unwrap_or_else(|| "Arial".to_string());
     let theme = body.theme.unwrap_or_else(|| "SYSTEM".to_string());
 
-    let inner = match state.ensure_ready(true).await {
-        Ok(inner) => inner,
-        Err(e) => return e.into_response(),
-    };
-
     let email = completed.email.trim();
     let display_name = completed.display_name.trim();
     let (imap_host, imap_port, smtp_host, smtp_port, ssl_mode, smtp_ssl_mode) = match provider {
@@ -232,7 +241,11 @@ async fn complete_account(
         Provider::Microsoft => (
             "outlook.office365.com",
             993,
-            "smtp.office365.com",
+            if microsoft_personal {
+                OUTLOOK_PERSONAL_SMTP
+            } else {
+                MICROSOFT_365_SMTP
+            },
             587,
             "SSL",
             "STARTTLS",
@@ -333,103 +346,259 @@ pub async fn google_reconnect(
     State(state): State<Arc<AppState>>,
     Json(body): Json<GoogleReconnectBody>,
 ) -> impl IntoResponse {
-    let Some(completed) = oauth::take_completed(Provider::Google, &body.flow_id) else {
+    reconnect_account(state, body.account_id, &body.flow_id, Provider::Google).await
+}
+
+async fn reconnect_account(
+    state: Arc<AppState>,
+    account_id: i64,
+    flow_id: &str,
+    provider: Provider,
+) -> axum::response::Response {
+    let inner = match state.ensure_ready(false).await {
+        Ok(inner) => inner,
+        Err(error) => return error.into_response(),
+    };
+    let _guard = oauth::lock_account_refresh(account_id).await;
+
+    let Some((completed, microsoft_personal)) = oauth::take_completed(provider, flow_id) else {
+        let message = match provider {
+            Provider::Google => tr("Sign-in session expired. Please sign in with Google again."),
+            Provider::Microsoft => {
+                tr("Sign-in session expired. Please sign in with Microsoft again.")
+            }
+        };
         return (
             StatusCode::CONFLICT,
-            Json(json!({
-                "status": "error",
-                "message": tr("Sign-in session expired. Please sign in with Google again."),
-            })),
+            Json(json!({ "status": "error", "message": message })),
         )
             .into_response();
     };
 
-    let inner = match state.ensure_ready(false).await {
-        Ok(inner) => inner,
-        Err(e) => return e.into_response(),
-    };
-
-    let account_email: Option<String> = match sqlx::query_scalar(
-        "SELECT email_address FROM accounts WHERE account_id = ? AND provider_type = ?",
+    let result = replace_refresh_token(
+        &inner.general_pool,
+        account_id,
+        provider,
+        &completed,
+        microsoft_personal,
     )
-    .bind(body.account_id)
-    .bind(oauth::PROVIDER_GMAIL)
-    .fetch_optional(&inner.general_pool)
-    .await
-    {
-        Ok(v) => v,
-        Err(e) => {
-            return (
-                StatusCode::INTERNAL_SERVER_ERROR,
-                Json(json!({ "status": "error", "message": format!("Database error: {e}") })),
-            )
+    .await;
+    match result {
+        Ok(ReconnectResult::Updated) => {
+            oauth::seed_account_token(
+                account_id,
+                provider,
+                &completed.refresh_token,
+                completed.access_token,
+                completed.access_expires_at,
+            );
+            Json(json!({ "status": "success", "granted": true, "account_id": account_id }))
                 .into_response()
         }
-    };
-    let Some(account_email) = account_email else {
-        return (
+        Ok(ReconnectResult::Missing) => (
             StatusCode::NOT_FOUND,
             Json(json!({ "status": "error", "message": tr("Account not found.") })),
         )
-            .into_response();
-    };
+            .into_response(),
+        Ok(ReconnectResult::DifferentAddress) => {
+            let message = match provider {
+                Provider::Google => tr("That is a different Google account. Sign in with the same address as this account."),
+                Provider::Microsoft => tr("That is a different Microsoft account. Sign in with the same address as this account."),
+            };
+            (
+                StatusCode::CONFLICT,
+                Json(json!({ "status": "error", "message": message })),
+            )
+                .into_response()
+        }
+        Err(error) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(json!({ "status": "error", "message": format!("Database error: {error}") })),
+        )
+            .into_response(),
+    }
+}
 
-    // Guard against reconnecting with a different Google identity, which would
-    // silently point one account's calendar at another mailbox.
+#[derive(Debug, PartialEq, Eq)]
+enum ReconnectResult {
+    Updated,
+    Missing,
+    DifferentAddress,
+}
+
+async fn replace_refresh_token(
+    pool: &sqlx::SqlitePool,
+    account_id: i64,
+    provider: Provider,
+    completed: &oauth::CompletedFlow,
+    microsoft_personal: bool,
+) -> Result<ReconnectResult, sqlx::Error> {
+    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
+    let account_email: Option<String> = sqlx::query_scalar(
+        "SELECT email_address FROM accounts WHERE account_id = ? AND provider_type = ?",
+    )
+    .bind(account_id)
+    .bind(provider.account_type())
+    .fetch_optional(&mut *tx)
+    .await?;
+
+    let Some(account_email) = account_email else {
+        return Ok(ReconnectResult::Missing);
+    };
     if !account_email
         .trim()
         .eq_ignore_ascii_case(completed.email.trim())
     {
-        return (
-            StatusCode::CONFLICT,
-            Json(json!({
-                "status": "error",
-                "message": tr("That is a different Google account. Sign in with the same address as this account."),
-            })),
-        )
-            .into_response();
+        return Ok(ReconnectResult::DifferentAddress);
     }
 
-    let result = sqlx::query(
-        "UPDATE accounts SET auth_token = ? WHERE account_id = ? AND provider_type = ?",
+    // Upgrade the previously shipped personal SMTP default when reconnecting.
+    sqlx::query(
+        "UPDATE accounts SET auth_token = ?,
+         smtp_host = CASE WHEN ? AND smtp_host = ? AND smtp_port = 587
+                              AND smtp_ssl_mode = 'STARTTLS' THEN ? ELSE smtp_host END
+         WHERE account_id = ?",
     )
     .bind(&completed.refresh_token)
-    .bind(body.account_id)
-    .bind(oauth::PROVIDER_GMAIL)
-    .execute(&inner.general_pool)
-    .await;
-    match result {
-        Ok(result) if result.rows_affected() == 0 => {
-            return (
-                StatusCode::NOT_FOUND,
-                Json(json!({ "status": "error", "message": tr("Account not found.") })),
+    .bind(provider == Provider::Microsoft && microsoft_personal)
+    .bind(MICROSOFT_365_SMTP)
+    .bind(OUTLOOK_PERSONAL_SMTP)
+    .bind(account_id)
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(ReconnectResult::Updated)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn microsoft_complete_reconnects_without_resetting_offline_setup() {
+        let directory = std::env::temp_dir().join(format!(
+            "guvercin-microsoft-reconnect-{}-{}",
+            std::process::id(),
+            chrono::Utc::now().timestamp_nanos_opt().unwrap()
+        ));
+        std::fs::create_dir_all(&directory).unwrap();
+        std::fs::write(
+            directory.join("security_settings.json"),
+            r#"{"data_encrypted":false}"#,
+        )
+        .unwrap();
+        let state = Arc::new(AppState::initialize(Some(directory.clone())).await.unwrap());
+        let inner = state.ensure_ready(true).await.unwrap();
+        let account_id: i64 = sqlx::query_scalar(
+            "INSERT INTO accounts (account_id, email_address, provider_type, auth_token, theme)
+             VALUES (4100, 'mail@example.test', 'microsoft', 'old', 'DARK') RETURNING account_id",
+        )
+        .fetch_one(&inner.general_pool)
+        .await
+        .unwrap();
+        let pool = crate::db::get_user_db_pool(&state, account_id)
+            .await
+            .unwrap();
+        sqlx::query("UPDATE offline_config SET enabled = 0 WHERE id = 1")
+            .execute(&pool)
+            .await
+            .unwrap();
+
+        for (email, status) in [
+            ("different@example.test", StatusCode::CONFLICT),
+            ("MAIL@EXAMPLE.TEST", StatusCode::OK),
+        ] {
+            let flow_id = oauth::fixture_flow(
+                Provider::Microsoft,
+                Ok(oauth::CompletedFlow {
+                    email: email.into(),
+                    display_name: email.into(),
+                    refresh_token: "new".into(),
+                    access_token: "access".into(),
+                    access_expires_at: std::time::Instant::now(),
+                }),
+            );
+            let response = microsoft_complete(
+                State(state.clone()),
+                Json(CompleteBody {
+                    flow_id,
+                    account_id: Some(account_id),
+                    language: None,
+                    theme: None,
+                    font: None,
+                    offline: None,
+                }),
             )
-                .into_response();
+            .await
+            .into_response();
+            assert_eq!(response.status(), status);
         }
-        Err(e) => {
-            return (
-                StatusCode::INTERNAL_SERVER_ERROR,
-                Json(json!({
-                    "status": "error", "message": format!("Database error: {e}"),
-                })),
-            )
-                .into_response();
-        }
-        Ok(_) => {}
+
+        let stored: (String, String) = sqlx::query_as("SELECT auth_token, theme FROM accounts")
+            .fetch_one(&inner.general_pool)
+            .await
+            .unwrap();
+        assert_eq!(stored, ("new".into(), "DARK".into()));
+        let enabled: bool = sqlx::query_scalar("SELECT enabled FROM offline_config WHERE id = 1")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert!(!enabled);
+        oauth::invalidate_account_token(account_id);
+        pool.close().await;
+        inner.general_pool.close().await;
+        drop((pool, inner, state));
+        std::fs::remove_dir_all(directory).unwrap();
     }
 
-    // Refresh the cached access token so the very next sync uses the new scopes.
-    oauth::seed_account_token(
-        body.account_id,
-        Provider::Google,
-        &completed.refresh_token,
-        completed.access_token,
-        completed.access_expires_at,
-    );
+    #[tokio::test]
+    async fn microsoft_reconnect_updates_only_the_requested_matching_account() {
+        let pool = sqlx::SqlitePool::connect("sqlite::memory:").await.unwrap();
+        sqlx::raw_sql(
+            "CREATE TABLE accounts (account_id INTEGER PRIMARY KEY, provider_type TEXT,
+                email_address TEXT, auth_token TEXT, smtp_host TEXT, language TEXT,
+                smtp_port INTEGER DEFAULT 587, smtp_ssl_mode TEXT DEFAULT 'STARTTLS');
+            INSERT INTO accounts (account_id, provider_type, email_address, auth_token, smtp_host, language) VALUES
+                (1, 'microsoft', 'one@outlook.com', 'old-one', 'smtp.office365.com', 'tr'),
+                (2, 'microsoft', 'two@outlook.com', 'old-two', 'other-smtp', 'en'),
+                (3, 'gmail', 'one@outlook.com', 'old-google', 'google-smtp', 'en');",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        let flow = oauth::CompletedFlow {
+            email: "One@Outlook.com".into(),
+            display_name: "New Name".into(),
+            refresh_token: "fresh".into(),
+            access_token: "access".into(),
+            access_expires_at: std::time::Instant::now(),
+        };
 
-    (
-        StatusCode::OK,
-        Json(json!({ "status": "success", "granted": true })),
-    )
-        .into_response()
+        for (id, expected) in [
+            (2, ReconnectResult::DifferentAddress),
+            (3, ReconnectResult::Missing),
+            (1, ReconnectResult::Updated),
+        ] {
+            assert_eq!(
+                replace_refresh_token(&pool, id, Provider::Microsoft, &flow, true)
+                    .await
+                    .unwrap(),
+                expected
+            );
+        }
+        let rows: Vec<(String, String, String)> = sqlx::query_as(
+            "SELECT auth_token, smtp_host, language FROM accounts ORDER BY account_id",
+        )
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+        assert_eq!(
+            rows,
+            vec![
+                ("fresh".into(), OUTLOOK_PERSONAL_SMTP.into(), "tr".into()),
+                ("old-two".into(), "other-smtp".into(), "en".into()),
+                ("old-google".into(), "google-smtp".into(), "en".into()),
+            ]
+        );
+    }
 }

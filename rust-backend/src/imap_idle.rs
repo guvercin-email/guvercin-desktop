@@ -590,6 +590,7 @@ mod tests {
         RejectedBeforeContinuation,
         MalformedNotification,
         FlagChangeDuringExamine,
+        ValidityChangeDuringExamine,
         /// Never report anything.
         Silent,
     }
@@ -643,9 +644,15 @@ mod tests {
                 if !examined && matches!(on_idle, OnIdle::FlagChangeDuringExamine) {
                     let _ = write!(stream, "* 1 FETCH (FLAGS (\\Seen))\r\n");
                 }
+                let validity = if examined && matches!(on_idle, OnIdle::ValidityChangeDuringExamine)
+                {
+                    2
+                } else {
+                    1
+                };
                 examined = true;
                 format!(
-                    "* {exists} EXISTS\r\n* OK [UIDVALIDITY 1] ok\r\n{tag} OK [READ-ONLY] done\r\n"
+                    "* {exists} EXISTS\r\n* OK [UIDVALIDITY {validity}] ok\r\n{tag} OK [READ-ONLY] done\r\n"
                 )
             } else if command == "LOGOUT" {
                 let _ = write!(stream, "* BYE bye\r\n{tag} OK done\r\n");
@@ -694,7 +701,7 @@ mod tests {
     struct LoopbackBackend {
         port: u16,
         imap: Arc<ImapState>,
-        known_exists: Mutex<Option<u32>>,
+        known_mailbox: Mutex<imap_session::IdleMailboxState>,
         synced: mpsc::UnboundedSender<()>,
         connects: AtomicUsize,
     }
@@ -707,7 +714,7 @@ mod tests {
             let backend = Arc::new(Self {
                 port,
                 imap: Arc::new(ImapState::new()),
-                known_exists: Mutex::new(None),
+                known_mailbox: Mutex::new(None),
                 synced,
                 connects: AtomicUsize::new(0),
             });
@@ -738,7 +745,7 @@ mod tests {
         }
 
         fn wait(&self, refresh: Duration) -> Result<IdleWait, String> {
-            let mut known = self.known_exists.lock().unwrap();
+            let mut known = self.known_mailbox.lock().unwrap();
             imap_session::idle_wait(&self.imap, ACCOUNT, "INBOX", refresh, &mut known)
         }
 
@@ -799,12 +806,34 @@ mod tests {
         let outcome =
             imap_session::idle_wait(&imap, 7, "INBOX", Duration::from_secs(10), &mut known);
         assert_eq!(outcome, Ok(IdleWait::Changed));
-        assert_eq!(known, Some(3));
+        assert_eq!(known, Some((Some(1), 3)));
         // The next round sees the same count and times out quietly.
         let outcome =
             imap_session::idle_wait(&imap, 7, "INBOX", Duration::from_millis(200), &mut known);
         assert_eq!(outcome, Ok(IdleWait::TimedOut));
         assert_eq!(server.idles.load(Ordering::SeqCst), 2);
+        imap_session::disconnect(&imap, 7);
+    }
+
+    #[test]
+    fn idle_reports_uidvalidity_change_with_an_unchanged_message_count() {
+        let server = mock_imap(true, OnIdle::ValidityChangeDuringExamine);
+        let imap = Arc::new(ImapState::new());
+        imap_session::connect_and_login(&imap, 7, "u", "p", "127.0.0.1", server.port, "NONE")
+            .unwrap();
+        let mut known = None;
+        let refresh = Duration::from_millis(100);
+        assert_eq!(
+            imap_session::idle_wait(&imap, 7, "Projects", refresh, &mut known),
+            Ok(IdleWait::TimedOut)
+        );
+        assert_eq!(known, Some((Some(1), 2)));
+        assert_eq!(
+            imap_session::idle_wait(&imap, 7, "Projects", refresh, &mut known),
+            Ok(IdleWait::Changed)
+        );
+        assert_eq!(known, Some((Some(2), 2)));
+        assert_eq!(server.idles.load(Ordering::SeqCst), 1);
         imap_session::disconnect(&imap, 7);
     }
 
@@ -863,11 +892,11 @@ mod tests {
         let imap = Arc::new(ImapState::new());
         imap_session::connect_and_login(&imap, 9, "u", "p", "127.0.0.1", server.port, "NONE")
             .unwrap();
-        let mut known = Some(1);
+        let mut known = Some((Some(1), 1));
         let outcome =
             imap_session::idle_wait(&imap, 9, "INBOX", Duration::from_secs(10), &mut known);
         assert_eq!(outcome, Ok(IdleWait::Changed));
-        assert_eq!(known, Some(2));
+        assert_eq!(known, Some((Some(1), 2)));
         assert_eq!(server.idles.load(Ordering::SeqCst), 0);
         imap_session::disconnect(&imap, 9);
     }

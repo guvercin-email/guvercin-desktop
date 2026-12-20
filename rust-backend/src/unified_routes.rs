@@ -286,16 +286,6 @@ async fn read_account(
         folders
     };
     let mut result = Vec::new();
-    let before = cursor.map(|cursor| {
-        (
-            cursor.date,
-            match account_id.cmp(&cursor.account) {
-                std::cmp::Ordering::Less => i64::MAX,
-                std::cmp::Ordering::Equal => cursor.row,
-                std::cmp::Ordering::Greater => i64::MIN,
-            },
-        )
-    });
     let now = chrono::Utc::now().timestamp_millis();
     {
         let mut query = QueryBuilder::<Sqlite>::new("
@@ -335,15 +325,36 @@ async fn read_account(
                 .push_bind(now)
                 .push(")");
         }
-        if let Some((date, row)) = before {
-            query
-                .push(" AND (COALESCE(date_ms, -9223372036854775808), local_mail_cache.id) < (")
-                .push_bind(date)
-                .push(", ")
-                .push_bind(row)
-                .push(")");
+        if let Some(cursor) = cursor {
+            let date = "COALESCE(date_ms, -9223372036854775808)";
+            match account_id.cmp(&cursor.account) {
+                std::cmp::Ordering::Less => {
+                    query
+                        .push(" AND ")
+                        .push(date)
+                        .push(" <= ")
+                        .push_bind(cursor.date);
+                }
+                std::cmp::Ordering::Greater => {
+                    query
+                        .push(" AND ")
+                        .push(date)
+                        .push(" < ")
+                        .push_bind(cursor.date);
+                }
+                std::cmp::Ordering::Equal => {
+                    query
+                        .push(" AND (")
+                        .push(date)
+                        .push(", local_mail_cache.id) < (")
+                        .push_bind(cursor.date)
+                        .push(", ")
+                        .push_bind(cursor.row)
+                        .push(")");
+                }
+            }
         }
-        query.push(" ORDER BY date_ms DESC, local_mail_cache.id DESC");
+        query.push(" ORDER BY sort_date DESC, local_mail_cache.id DESC");
         if needle.is_empty() {
             query.push(" LIMIT ").push_bind(limit as i64);
         }
@@ -387,6 +398,32 @@ mod tests {
         let pool = SqlitePool::connect("sqlite::memory:").await.unwrap();
         db::init_user_db(&pool).await.unwrap();
         pool
+    }
+
+    #[tokio::test]
+    async fn cursor_order_is_consistent_for_legacy_undated_mail() {
+        let pool = SqlitePool::connect("sqlite::memory:").await.unwrap();
+        db::init_user_db(&pool).await.unwrap();
+        sqlx::query(
+            "INSERT INTO local_mail_cache (uid, folder, date_ms) VALUES
+             ('old', 'INBOX', -9223372036854775808), ('undated', 'INBOX', NULL)",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        let page = read_account(&pool, 1, Role::Inbox, "", None, 1)
+            .await
+            .unwrap();
+        assert_eq!(page[0].id, "undated");
+        let cursor = Cursor {
+            date: page[0].sort_date,
+            account: 1,
+            row: page[0].row_id,
+        };
+        let page = read_account(&pool, 1, Role::Inbox, "", Some(cursor), 1)
+            .await
+            .unwrap();
+        assert_eq!(page[0].id, "old");
     }
 
     #[tokio::test]

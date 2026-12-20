@@ -46,21 +46,29 @@ pub fn resolve_smtp_ssl_mode(
     }
 }
 
-/// SASL `XOAUTH2` authenticator for Gmail (and any OAuth2 IMAP/SMTP server).
-///
-/// On the initial (empty) continuation the client sends
-/// `user=<email>\x01auth=Bearer <token>\x01\x01`; on a *non-empty* challenge
-/// (which Google only sends to describe an auth error) the spec requires an
-/// empty response so the exchange fails cleanly instead of looping.
-pub struct XOAuth2 {
-    pub user: String,
-    pub access_token: String,
+/// SASL XOAUTH2 sends the credentials on the first empty continuation.
+/// Gmail's error challenge is acknowledged with an empty response.
+pub(crate) struct XOAuth2<'a> {
+    user: &'a str,
+    access_token: &'a str,
+    responded: std::cell::Cell<bool>,
 }
 
-impl imap::Authenticator for XOAuth2 {
+impl<'a> XOAuth2<'a> {
+    pub(crate) fn new(user: &'a str, access_token: &'a str) -> Self {
+        Self {
+            user,
+            access_token,
+            responded: std::cell::Cell::new(false),
+        }
+    }
+}
+
+impl imap::Authenticator for XOAuth2<'_> {
     type Response = String;
     fn process(&self, challenge: &[u8]) -> Self::Response {
-        if challenge.is_empty() {
+        let first = !self.responded.replace(true);
+        if first && challenge.is_empty() {
             format!(
                 "user={}\x01auth=Bearer {}\x01\x01",
                 self.user, self.access_token
@@ -100,10 +108,7 @@ fn inner_preview_mailboxes_xoauth2(
 ) -> Result<Vec<String>, String> {
     let tls = TlsConnector::new().map_err(|e| format!("Unexpected error: {e}"))?;
 
-    let auth = XOAuth2 {
-        user: email.to_string(),
-        access_token: access_token.to_string(),
-    };
+    let auth = XOAuth2::new(email, access_token);
 
     match parse_security_mode(ssl_mode)? {
         SecurityMode::StartTls => {

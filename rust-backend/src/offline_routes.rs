@@ -3742,7 +3742,7 @@ struct InboxIdleBackend {
     state: Arc<MailAppState>,
     account_id: i64,
     watcher: Arc<ImapState>,
-    known_exists: std::sync::Mutex<Option<u32>>,
+    known_mailbox: std::sync::Mutex<imap_session::IdleMailboxState>,
 }
 
 impl InboxIdleBackend {
@@ -3751,7 +3751,7 @@ impl InboxIdleBackend {
             state,
             account_id,
             watcher: Arc::new(ImapState::new()),
-            known_exists: std::sync::Mutex::new(None),
+            known_mailbox: std::sync::Mutex::new(None),
         }
     }
 
@@ -3778,8 +3778,8 @@ impl imap_idle::IdleBackend for InboxIdleBackend {
     }
 
     fn wait(&self, refresh: std::time::Duration) -> Result<imap_idle::IdleWait, String> {
-        let mut known_exists = self
-            .known_exists
+        let mut known_mailbox = self
+            .known_mailbox
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         imap_session::idle_wait(
@@ -3787,7 +3787,7 @@ impl imap_idle::IdleBackend for InboxIdleBackend {
             self.account_id,
             "INBOX",
             refresh,
-            &mut known_exists,
+            &mut known_mailbox,
         )
     }
 
@@ -3855,16 +3855,30 @@ async fn watch_mailbox(state: &Arc<MailAppState>, account_id: i64, mailbox: &str
         return;
     }
     let started = std::time::Instant::now();
+    let mut known_mailbox = None;
     while !rotate || started.elapsed() < std::time::Duration::from_secs(90) {
         let result = tokio::task::spawn_blocking({
             let watcher = watcher.imap.clone();
             let mailbox = mailbox.to_owned();
-            move || imap_session::wait_for_mailbox_change(&watcher, account_id, &mailbox)
+            move || {
+                let outcome = imap_session::idle_wait(
+                    &watcher,
+                    account_id,
+                    &mailbox,
+                    std::time::Duration::from_secs(45),
+                    &mut known_mailbox,
+                );
+                (outcome, known_mailbox)
+            }
         })
         .await;
-        match result {
-            Ok(Ok(Some(false))) => (),
-            Ok(Ok(Some(true))) => {
+        let Ok((outcome, exists)) = result else {
+            break;
+        };
+        known_mailbox = exists;
+        match outcome {
+            Ok(imap_session::IdleWait::TimedOut) => (),
+            Ok(imap_session::IdleWait::Changed) => {
                 let lock = state.account_sync_lock(account_id).await;
                 let _guard = lock.lock().await;
                 if state._db.mail_sync_minutes() == 0 {
