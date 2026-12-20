@@ -74,6 +74,22 @@ fn disable_native_webview_context_menus(window: &tauri::WebviewWindow) {
 #[derive(Default)]
 struct MailWindowStore(Mutex<HashMap<String, String>>);
 
+impl MailWindowStore {
+    fn reserve(&self, label: &str, payload: String) -> bool {
+        let mut payloads = self.0.lock().unwrap();
+        if let std::collections::hash_map::Entry::Vacant(entry) = payloads.entry(label.to_owned()) {
+            entry.insert(payload);
+            true
+        } else {
+            false
+        }
+    }
+
+    fn contains(&self, label: &str) -> bool {
+        self.0.lock().unwrap().contains_key(label)
+    }
+}
+
 /// Shared state that maps window labels → compose data JSON.
 #[derive(Default)]
 struct ComposeWindowStore(Mutex<HashMap<String, String>>);
@@ -213,11 +229,16 @@ fn parse_behavior(input: &str) -> Option<LinkClickBehavior> {
 }
 
 fn is_allowed_external_url(url: &str) -> bool {
-    let u = url.trim();
-    u.starts_with("http://")
-        || u.starts_with("https://")
-        || u.starts_with("mailto:")
-        || u.starts_with("tel:")
+    if url.chars().any(char::is_control) {
+        return false;
+    }
+    tauri::Url::parse(url.trim()).is_ok_and(|url| match url.scheme() {
+        "http" | "https" => {
+            url.host().is_some() && url.username().is_empty() && url.password().is_none()
+        }
+        "mailto" | "tel" => true,
+        _ => false,
+    })
 }
 
 /// Files the OS handed us on the command line, kept until the frontend is up.
@@ -276,49 +297,39 @@ fn is_message_file(path: &str) -> bool {
     lower.ends_with(".eml") || lower.ends_with(".msg")
 }
 
-/// Turns a `file://` argument into the plain path it names, percent-decoding it.
-///
-/// The desktop entry declares `%U` because `mailto:` is the association that
-/// matters most, and `%U` is what carries a URL — but the same field is what a
-/// file manager uses to open a `.eml`, and with `%U` it hands over a `file://`
-/// URL rather than a path. Windows and macOS both deliver something the app can
-/// open directly (an argument path, and a deep link the plugin resolves), so
-/// without this a double-clicked message would fail to open on Linux alone.
-/// Anything that is not a `file://` URL is returned unchanged.
-fn decode_file_url(arg: &str) -> String {
-    let Some(rest) = arg.strip_prefix("file://") else {
-        return arg.to_string();
-    };
-    // file:///path — the authority is empty for local files; a non-empty one
-    // (a remote host) names nothing this process can read, so it is left alone.
-    let Some(encoded) = rest.strip_prefix('/') else {
-        return arg.to_string();
-    };
-
-    let bytes = encoded.as_bytes();
-    let mut out: Vec<u8> = Vec::with_capacity(bytes.len() + 1);
-    out.push(b'/');
-    let mut i = 0;
-    while i < bytes.len() {
-        // A percent escape is three bytes; anything else is taken literally, which
-        // keeps a malformed trailing '%' from being swallowed.
-        if bytes[i] == b'%' && i + 2 < bytes.len() {
-            let hex = std::str::from_utf8(&bytes[i + 1..i + 3])
-                .ok()
-                .and_then(|h| u8::from_str_radix(h, 16).ok());
-            if let Some(byte) = hex {
-                out.push(byte);
-                i += 3;
-                continue;
-            }
-        }
-        out.push(bytes[i]);
-        i += 1;
+/// Convert local file URLs, preserving ordinary native paths.
+fn launch_path(arg: &str) -> Option<String> {
+    if arg.trim().is_empty() {
+        return None;
     }
+    if matches!(arg.as_bytes(), [drive, b':', b'/' | b'\\', ..] if drive.is_ascii_alphabetic()) {
+        return Some(arg.to_owned());
+    }
+    match tauri::Url::parse(arg) {
+        Ok(url) => {
+            if url.scheme() != "file"
+                || url.host_str().is_some_and(|host| host != "localhost")
+                || url.query().is_some()
+                || url.fragment().is_some()
+            {
+                return None;
+            }
+            url.to_file_path().ok()?.into_os_string().into_string().ok()
+        }
+        Err(_) => Some(arg.to_owned()),
+    }
+}
 
-    // A path is not required to be UTF-8, but the rest of the app carries paths as
-    // strings; an undecodable name is left as the original URL rather than lost.
-    String::from_utf8(out).unwrap_or_else(|_| arg.to_string())
+fn resolve_launch_paths(paths: Vec<String>, cwd: Option<&Path>) -> Vec<String> {
+    paths
+        .into_iter()
+        .map(|path| match cwd {
+            Some(dir) if Path::new(&path).is_relative() => {
+                dir.join(&path).to_string_lossy().into_owned()
+            }
+            _ => path,
+        })
+        .collect()
 }
 
 /// Splits a process argument list into `(message files, attachment paths)`.
@@ -347,9 +358,7 @@ where
         }
         if let Some(path) = arg.strip_prefix("--file-attachment=") {
             collecting_attachments = true;
-            if !path.trim().is_empty() {
-                attachments.push(decode_file_url(path));
-            }
+            attachments.extend(launch_path(path));
             continue;
         }
         if arg.starts_with('-') {
@@ -358,15 +367,12 @@ where
         }
         // A file manager launching us through the desktop entry's `%U` sends paths
         // as `file://` URLs; everything downstream works on plain paths.
-        let arg = decode_file_url(&arg);
-        if collecting_attachments {
-            if !arg.trim().is_empty() {
-                attachments.push(arg);
+        if let Some(path) = launch_path(&arg) {
+            if collecting_attachments {
+                attachments.push(path);
+            } else if is_message_file(&path) {
+                files.push(path);
             }
-            continue;
-        }
-        if is_message_file(&arg) {
-            files.push(arg);
         }
     }
 
@@ -383,16 +389,10 @@ fn handle_launch_args(
     running: bool,
 ) {
     let (files, attachments) = parse_launch_args(args);
-    let files = files
-        .into_iter()
-        .map(|path| match launch_dir {
-            Some(dir) if Path::new(&path).is_relative() => {
-                dir.join(&path).to_string_lossy().into_owned()
-            }
-            _ => path,
-        })
-        .collect();
-    let files = handle.state::<LaunchQueue>().authorize_messages(files);
+    let files = handle
+        .state::<LaunchQueue>()
+        .authorize_messages(resolve_launch_paths(files, launch_dir));
+    let attachments = resolve_launch_paths(attachments, launch_dir);
     if files.is_empty() && attachments.is_empty() {
         return;
     }
@@ -422,9 +422,12 @@ fn handle_launch_args(
 
 /// Drains the message files the app was launched with.
 #[tauri::command]
-fn take_launch_files(queue: State<'_, LaunchQueue>) -> Vec<String> {
-    let mut files = queue.files.lock().unwrap();
-    std::mem::take(&mut *files)
+fn take_launch_files(window: tauri::WebviewWindow, queue: State<'_, LaunchQueue>) -> Vec<String> {
+    if window.label() == MAIN_WINDOW_LABEL {
+        std::mem::take(&mut *queue.files.lock().unwrap())
+    } else {
+        Vec::new()
+    }
 }
 
 /// Drains the attachment paths the app was launched with.
@@ -442,6 +445,9 @@ async fn open_mail_window(
     };
 
     if let Some(window) = handle.get_webview_window(&label) {
+        if !handle.state::<MailWindowStore>().contains(&label) {
+            return Err("The window label is already in use.".into());
+        }
         log::info!("win[{label}]: mail window already open, showing and focusing it");
         window.show().map_err(|e| e.to_string())?;
         let _ = window.set_focus();
@@ -453,10 +459,9 @@ async fn open_mail_window(
     // Store the payload in shared app state so the new window can retrieve it
     // via `get_mail_window_data`. We cannot use localStorage (isolated per webview)
     // or URL query parameters (PathBuf strips them on App protocol).
-    {
-        let store = handle.state::<MailWindowStore>();
-        let mut map = store.0.lock().unwrap();
-        map.insert(label.clone(), mail_data_json);
+    let store = handle.state::<MailWindowStore>();
+    if !store.reserve(&label, mail_data_json) {
+        return Err("The mail window is already opening.".into());
     }
 
     let init_script = format!(
@@ -480,6 +485,17 @@ async fn open_mail_window(
     .build()
     .map_err(|e| e.to_string())
     .map(|window| {
+        let app = handle.clone();
+        let closed_label = label.clone();
+        window.on_window_event(move |event| {
+            if matches!(event, WindowEvent::Destroyed) {
+                app.state::<MailWindowStore>()
+                    .0
+                    .lock()
+                    .unwrap()
+                    .remove(&closed_label);
+            }
+        });
         #[cfg(any(
             target_os = "linux",
             target_os = "dragonfly",
@@ -496,6 +512,9 @@ async fn open_mail_window(
             target_os = "openbsd"
         )))]
         let _ = window;
+    })
+    .inspect_err(|_| {
+        store.0.lock().unwrap().remove(&label);
     })?;
 
     Ok(())
@@ -534,18 +553,10 @@ fn close_mail_window(handle: tauri::AppHandle, label: String) -> Result<(), Stri
         label
     };
 
-    {
-        let store = handle.state::<MailWindowStore>();
-        let mut map = store.0.lock().unwrap();
-        map.remove(&label);
-    }
-
-    match handle.get_webview_window(&label) {
-        Some(window) => {
-            log::info!("win[{label}]: closing detached mail window");
-            let _ = window.close();
+    if handle.state::<MailWindowStore>().contains(&label) {
+        if let Some(window) = handle.get_webview_window(&label) {
+            window.close().map_err(|error| error.to_string())?;
         }
-        None => log::info!("win[{label}]: close requested but no such mail window"),
     }
     Ok(())
 }
@@ -554,11 +565,20 @@ fn validate_user_file_path(path: &Path) -> Result<(), String> {
     if !path.is_absolute()
         || path.components().any(|component| match component {
             Component::ParentDir | Component::CurDir => true,
+            #[cfg(windows)]
+            Component::Prefix(prefix) => !matches!(
+                prefix.kind(),
+                std::path::Prefix::Disk(_)
+                    | std::path::Prefix::VerbatimDisk(_)
+                    | std::path::Prefix::UNC(..)
+                    | std::path::Prefix::VerbatimUNC(..)
+            ),
             Component::Normal(name) => {
                 let name = name.to_string_lossy();
                 let name = name.trim_end_matches([' ', '.']).to_ascii_lowercase();
                 name.starts_with('.')
                     || name.contains(':')
+                    || name.chars().any(char::is_control)
                     || name.is_empty()
                     || matches!(
                         name.as_str(),
@@ -582,7 +602,11 @@ fn validate_user_file_path(path: &Path) -> Result<(), String> {
 }
 
 #[tauri::command]
-async fn attach_files_to_compose(handle: tauri::AppHandle) -> Result<(), String> {
+async fn attach_files_to_compose(window: tauri::WebviewWindow) -> Result<(), String> {
+    if window.label() != MAIN_WINDOW_LABEL {
+        return Err("This action is only available in the main window.".into());
+    }
+    let handle = window.app_handle().clone();
     let paths = std::mem::take(
         &mut *handle
             .state::<LaunchQueue>()
@@ -621,28 +645,16 @@ async fn open_attachment_compose(
 ) -> Result<(), String> {
     use base64::Engine as _;
 
-    let mut attachments: Vec<Value> = vec![];
-    let mut errors: Vec<String> = vec![];
+    let mut errors = Vec::new();
 
     let paths: Vec<_> = file_paths
         .into_iter()
-        .filter_map(|raw| {
-            let path = PathBuf::from(raw);
-            let result = validate_user_file_path(&path)
-                .and_then(|()| fs::canonicalize(&path).map_err(|error| error.to_string()))
-                .and_then(|resolved| {
-                    validate_user_file_path(&resolved)?;
-                    if !resolved.is_file() {
-                        return Err("Only regular files can be attached".into());
-                    }
-                    Ok(resolved)
-                });
-            match result {
-                Ok(path) => Some(path),
-                Err(error) => {
-                    errors.push(error);
-                    None
-                }
+        .map(PathBuf::from)
+        .filter(|path| match validate_user_file_path(path) {
+            Ok(()) => true,
+            Err(error) => {
+                errors.push(error);
+                false
             }
         })
         .collect();
@@ -670,32 +682,32 @@ async fn open_attachment_compose(
         }
     }
 
-    for path in paths {
-        let file_name = path
-            .file_name()
-            .and_then(|n| n.to_str())
-            .unwrap_or("attachment")
-            .to_string();
-
-        let bytes = match fs::read(&path) {
-            Ok(bytes) => bytes,
-            Err(e) => {
-                errors.push(format!("{}: {e}", path.display()));
-                continue;
+    let (attachments, errors) = tauri::async_runtime::spawn_blocking(move || {
+        let mut remaining = MAX_MESSAGE_FILE_BYTES;
+        let mut attachments = Vec::new();
+        for path in paths {
+            // Resolve only after approval. Even inspecting a path can access
+            // a network share on Windows or trigger a filesystem automount.
+            let result = path.canonicalize().map_err(|error| error.to_string()).and_then(|resolved| {
+                validate_user_file_path(&resolved)?;
+                read_regular_file(&resolved, remaining, "Attachments must total 50 MB or less.")
+            });
+            match result {
+                Ok(bytes) => {
+                    remaining -= bytes.len() as u64;
+                    attachments.push(serde_json::json!({
+                        "name": path.file_name().and_then(|name| name.to_str()).unwrap_or("attachment"),
+                        "data_base64": base64::engine::general_purpose::STANDARD.encode(&bytes),
+                        "mimeType": ""
+                    }));
+                }
+                Err(error) => errors.push(error),
             }
-        };
-        log::info!(
-            "compose: attaching file from the file manager: {} ({} bytes)",
-            file_name,
-            bytes.len()
-        );
-
-        attachments.push(serde_json::json!({
-          "name": file_name,
-          "data_base64": base64::engine::general_purpose::STANDARD.encode(&bytes),
-          "mimeType": ""
-        }));
-    }
+        }
+        (attachments, errors)
+    })
+    .await
+    .map_err(|error| error.to_string())?;
 
     if attachments.is_empty() {
         return Err(if errors.is_empty() {
@@ -706,8 +718,8 @@ async fn open_attachment_compose(
     }
     if !errors.is_empty() {
         log::warn!(
-            "compose: some files could not be attached: {}",
-            errors.join("; ")
+            "compose: {} selected file(s) could not be attached",
+            errors.len()
         );
     }
 
@@ -715,13 +727,12 @@ async fn open_attachment_compose(
 
     // Every file-manager attach gets its own window: reusing a fixed label would
     // focus an already open compose window and silently drop these files.
-    let compose_result = open_compose_window(
+    open_compose_window(
         handle.clone(),
         unique_compose_label("compose-attach"),
         compose_data.to_string(),
     )
-    .await
-    .map(|_| ());
+    .await?;
 
     // The "Send with guvercin" flow is initiated from the file manager, not the
     // app, so the user wants just the compose window — hide the main window (only
@@ -733,7 +744,7 @@ async fn open_attachment_compose(
         let _ = main.hide();
     }
 
-    compose_result
+    Ok(())
 }
 
 static COMPOSE_WINDOW_SEQ: AtomicU64 = AtomicU64::new(0);
@@ -872,12 +883,16 @@ fn close_compose_window(handle: tauri::AppHandle, label: String) -> Result<(), S
     } else {
         label
     };
-    match handle.get_webview_window(&label) {
-        Some(window) => {
-            log::info!("win[{label}]: closing compose window");
-            let _ = window.close();
+    if handle
+        .state::<ComposeWindowStore>()
+        .0
+        .lock()
+        .unwrap()
+        .contains_key(&label)
+    {
+        if let Some(window) = handle.get_webview_window(&label) {
+            window.close().map_err(|error| error.to_string())?;
         }
-        None => log::info!("win[{label}]: close requested but no such compose window"),
     }
     Ok(())
 }
@@ -1049,22 +1064,33 @@ fn read_message_file(path: &Path) -> Result<String, String> {
     if message_file_path(path)? != path {
         return Err("The selected message path changed.".into());
     }
-    let file = fs::File::open(path).map_err(|e| e.to_string())?;
-    let metadata = file.metadata().map_err(|e| e.to_string())?;
-    if !metadata.is_file() {
-        return Err("Only regular message files can be opened.".to_string());
+    let bytes = read_regular_file(path, MAX_MESSAGE_FILE_BYTES, MESSAGE_FILE_TOO_LARGE)?;
+    Ok(base64::engine::general_purpose::STANDARD.encode(bytes))
+}
+
+fn read_regular_file(path: &Path, max: u64, size_error: &str) -> Result<Vec<u8>, String> {
+    if !fs::symlink_metadata(path)
+        .map_err(|error| error.to_string())?
+        .is_file()
+    {
+        return Err("Only regular files can be opened.".into());
     }
-    if metadata.len() > MAX_MESSAGE_FILE_BYTES {
-        return Err(MESSAGE_FILE_TOO_LARGE.to_string());
+    let file = fs::File::open(path).map_err(|error| error.to_string())?;
+    let metadata = file.metadata().map_err(|error| error.to_string())?;
+    if !metadata.is_file() {
+        return Err("Only regular files can be opened.".into());
+    }
+    if metadata.len() > max {
+        return Err(size_error.into());
     }
     let mut bytes = Vec::new();
-    file.take(MAX_MESSAGE_FILE_BYTES + 1)
+    file.take(max + 1)
         .read_to_end(&mut bytes)
-        .map_err(|e| e.to_string())?;
-    if bytes.len() as u64 > MAX_MESSAGE_FILE_BYTES {
-        return Err(MESSAGE_FILE_TOO_LARGE.to_string());
+        .map_err(|error| error.to_string())?;
+    if bytes.len() as u64 > max {
+        return Err(size_error.into());
     }
-    Ok(base64::engine::general_purpose::STANDARD.encode(bytes))
+    Ok(bytes)
 }
 
 /// Event emitted when the embedded backend fails to start or exits unexpectedly.
@@ -1606,9 +1632,13 @@ fn installed_app_location(handle: tauri::AppHandle) -> Option<String> {
 /// message explains what is left to do.
 #[tauri::command]
 fn uninstall_app(
-    handle: tauri::AppHandle,
+    window: tauri::WebviewWindow,
     delete_data: bool,
 ) -> Result<platform::AppRemoval, String> {
+    if window.label() != MAIN_WINDOW_LABEL {
+        return Err("This action is only available in the main window.".into());
+    }
+    let handle = window.app_handle().clone();
     // Data first: it is the part the user explicitly asked about, and it must not
     // depend on whether the app itself could be removed. A file the running
     // process still holds open (the log, on Windows) can refuse to go — that is
@@ -1623,14 +1653,13 @@ fn uninstall_app(
     }
 
     let mut outcome = platform::remove_installed_app(&handle)?;
+    if let Some(e) = leftover_data {
+        outcome.message = format!(
+            "{} Some of your data could not be removed while guvercin was running: {e}",
+            outcome.message
+        );
+    }
     if !outcome.removed {
-        // The app stays up, so this is the one moment the user can be told.
-        if let Some(e) = leftover_data {
-            outcome.message = format!(
-                "{} Some of your data could not be removed while guvercin was running: {e}",
-                outcome.message
-            );
-        }
         log::info!("uninstall: {}", outcome.message);
         return Ok(outcome);
     }
@@ -1667,6 +1696,24 @@ pub fn run() {
             // double-clicked .eml.
             handle_launch_args(&handle, argv, Some(Path::new(&cwd)), true);
         }));
+    }
+
+    #[cfg(target_os = "macos")]
+    {
+        builder = builder.plugin(
+            tauri::plugin::Builder::<_, ()>::new("native-file-authorization")
+                .on_event(|app, event| {
+                    if let tauri::RunEvent::Opened { urls } = event {
+                        let files = urls
+                            .iter()
+                            .filter_map(|url| launch_path(url.as_str()))
+                            .filter(|path| is_message_file(path))
+                            .collect();
+                        app.state::<LaunchQueue>().authorize_messages(files);
+                    }
+                })
+                .build(),
+        );
     }
 
     builder
@@ -1757,7 +1804,9 @@ pub fn run() {
         if let Some(icon) = app.default_window_icon().cloned() {
           tray_builder = tray_builder.icon(icon);
         }
-        tray_builder.build(app)?;
+        if let Err(error) = tray_builder.build(app) {
+          log::warn!("Could not create the system tray icon: {error}");
+        }
       }
 
       // Close-to-background: closing the main window (its close button or Cmd+W)
@@ -1809,6 +1858,9 @@ pub fn run() {
             }
             #[cfg(not(target_os = "macos"))]
             {
+              if handle_for_close.tray_by_id(TRAY_ID).is_none() {
+                return;
+              }
               if let Some(win) = handle_for_close.get_webview_window(MAIN_WINDOW_LABEL) {
                 let _ = win.hide();
               }
@@ -1865,7 +1917,7 @@ pub fn run() {
       // until the frontend asks for them.
       handle_launch_args(
         app.handle(),
-        std::env::args().collect(),
+        std::env::args_os().map(|arg| arg.into_string().unwrap_or_default()).collect(),
         std::env::current_dir().ok().as_deref(),
         false,
       );
@@ -2020,18 +2072,8 @@ pub fn run() {
       // (close-to-tray), the window won't come back on its own — so bring it
       // back explicitly here.
       #[cfg(target_os = "macos")]
-      match event {
-        tauri::RunEvent::Reopen { .. } => show_main_window(app_handle),
-        tauri::RunEvent::Opened { urls } => {
-          let files = urls
-            .into_iter()
-            .filter_map(|url| url.to_file_path().ok())
-            .filter_map(|path| path.into_os_string().into_string().ok())
-            .filter(|path| is_message_file(path))
-            .collect();
-          app_handle.state::<LaunchQueue>().authorize_messages(files);
-        }
-        _ => {}
+      if let tauri::RunEvent::Reopen { .. } = event {
+        show_main_window(app_handle);
       }
       #[cfg(not(target_os = "macos"))]
       {
@@ -2098,6 +2140,18 @@ mod tests {
         assert_eq!(
             read_message_file(&approved).unwrap_err(),
             MESSAGE_FILE_TOO_LARGE
+        );
+    }
+
+    #[test]
+    fn attachment_reads_enforce_the_remaining_byte_budget() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("attachment.txt");
+        fs::write(&file, b"data").unwrap();
+        assert_eq!(read_regular_file(&file, 4, "too large").unwrap(), b"data");
+        assert_eq!(
+            read_regular_file(&file, 3, "too large").unwrap_err(),
+            "too large"
         );
     }
 
@@ -2223,6 +2277,7 @@ mod tests {
         assert!(attachments.is_empty());
     }
 
+    #[cfg(not(windows))]
     #[test]
     fn launch_args_accept_the_file_urls_a_desktop_entry_sends() {
         // `%U` in the desktop entry means a double-clicked message arrives as a URL.
@@ -2253,15 +2308,52 @@ mod tests {
                 "/tmp/ikinci ek.png".to_string()
             ],
         );
+    }
 
-        // A plain path is untouched, and a remote URL names nothing we can read.
-        assert_eq!(decode_file_url("/tmp/plain.eml"), "/tmp/plain.eml");
+    #[test]
+    fn native_launch_paths_exclude_remote_urls_and_use_the_sender_directory() {
+        let (files, attachments) = parse_launch_args(args(&[
+            "guvercin",
+            "https://example.test/note.eml",
+            "file://host/share.eml",
+            "mailto:note.eml",
+            "note.eml",
+            "--file-attachment=report.pdf",
+        ]));
+        let cwd = std::env::current_dir().unwrap();
         assert_eq!(
-            decode_file_url("file://host/share.eml"),
-            "file://host/share.eml"
+            resolve_launch_paths(files, Some(&cwd)),
+            [cwd.join("note.eml").to_str().unwrap()]
         );
-        // A malformed escape is kept rather than swallowed.
-        assert_eq!(decode_file_url("file:///tmp/100%.eml"), "/tmp/100%.eml");
+        assert_eq!(
+            resolve_launch_paths(attachments, Some(&cwd)),
+            [cwd.join("report.pdf").to_str().unwrap()]
+        );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_file_paths_preserve_verbatim_disks_and_reject_devices() {
+        assert_eq!(
+            launch_path("file:///C:/Users/Example/a%20note.eml").as_deref(),
+            Some(r"C:\Users\Example\a note.eml")
+        );
+        assert!(validate_user_file_path(Path::new(r"\\?\C:\Users\Example\note.eml")).is_ok());
+        assert!(
+            validate_user_file_path(Path::new(r"\\?\C:\Users\Example\AppData\note.eml")).is_err()
+        );
+        assert!(validate_user_file_path(Path::new(r"\\.\PhysicalDrive0")).is_err());
+    }
+
+    #[test]
+    fn detached_mail_payload_cannot_be_overwritten_during_window_creation() {
+        let store = MailWindowStore::default();
+        assert!(store.reserve("mail-1", "first".into()));
+        assert!(!store.reserve("mail-1", "second".into()));
+        assert_eq!(
+            detached_payload("mail-1", "mail-1", &store.0).as_deref(),
+            Some("first")
+        );
     }
 
     #[test]
@@ -2270,5 +2362,10 @@ mod tests {
         assert!(is_allowed_external_url("mailto:a@example.com"));
         assert!(!is_allowed_external_url("file:///etc/passwd"));
         assert!(!is_allowed_external_url("javascript:alert(1)"));
+        assert!(!is_allowed_external_url("https://"));
+        assert!(!is_allowed_external_url(
+            "https://user:private@example.com/"
+        ));
+        assert!(!is_allowed_external_url("mailto:a@example.com\n"));
     }
 }

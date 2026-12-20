@@ -224,13 +224,45 @@ async fn restore(
     .fetch_all(&state.require_general_pool().await?)
     .await?;
 
-    // Stage changes before committing. Each account lives in a separate database,
-    // so commits are atomic per account. Retrying the merge is safe.
+    // Prefer an exact match, then a unique case-insensitive match for Microsoft
+    // sign-ins. Two differently cased local rows must not claim the same backup.
+    let exact_emails: HashSet<_> = rows.iter().map(|(_, email, _)| email.clone()).collect();
+    let mut microsoft_aliases = HashMap::new();
+    for (_, email, provider) in &rows {
+        if provider == crate::oauth::PROVIDER_MICROSOFT {
+            *microsoft_aliases
+                .entry(email.to_ascii_lowercase())
+                .or_insert(0) += 1;
+        }
+    }
+    // Each account has its own database. Commits are atomic per account
+    // and retrying the merge is safe.
     let mut staged = Vec::new();
     let mut restored_accounts = Vec::new();
     let mut incompatible_accounts = Vec::new();
     for (account_id, email, provider) in rows {
-        if let Some(account) = accounts.remove(email.as_str()) {
+        let alias = || {
+            if provider != crate::oauth::PROVIDER_MICROSOFT
+                || microsoft_aliases.get(&email.to_ascii_lowercase()) != Some(&1)
+            {
+                return None;
+            }
+            let mut matches = accounts.iter().filter_map(|(&source_email, account)| {
+                (!exact_emails.contains(source_email)
+                    && account.config.provider == crate::oauth::PROVIDER_MICROSOFT
+                    && source_email.eq_ignore_ascii_case(&email))
+                .then_some(source_email)
+            });
+            matches.next().filter(|_| matches.next().is_none())
+        };
+        if let Some(source_email) = accounts
+            .get_key_value(email.as_str())
+            .map(|(&key, _)| key)
+            .or_else(alias)
+        {
+            let account = accounts
+                .remove(source_email)
+                .expect("matched account exists");
             if account.cache.is_some() && account.config.provider != provider {
                 incompatible_accounts.push(email);
                 continue;
@@ -845,6 +877,10 @@ mod tests {
         let source_pool = insert_account(&source, 5, "alice@example.test", "source-oauth").await;
         insert_account(&source, 6, "missing@example.test", "missing-oauth").await;
         insert_account(&source, 7, "provider@example.test", "other-oauth").await;
+        sqlx::query("UPDATE accounts SET provider_type = 'microsoft' WHERE account_id = 5")
+            .execute(&source.require_general_pool().await.unwrap())
+            .await
+            .unwrap();
         sqlx::raw_sql(
             r#"CREATE TABLE local_secrets (password TEXT, oauth_token TEXT, encryption_key TEXT);
                INSERT INTO local_secrets VALUES ('pool-password', 'pool-oauth', 'pool-encryption-key');
@@ -902,7 +938,11 @@ mod tests {
         }
 
         let target = dir.state("target").await;
-        let target_pool = insert_account(&target, 31, "alice@example.test", "target-oauth").await;
+        let target_pool = insert_account(&target, 31, "Alice@example.test", "target-oauth").await;
+        sqlx::query("UPDATE accounts SET provider_type = 'microsoft' WHERE account_id = 31")
+            .execute(&target.require_general_pool().await.unwrap())
+            .await
+            .unwrap();
         insert_account(&target, 32, "provider@example.test", "other-target-oauth").await;
         let general = target.require_general_pool().await.unwrap();
         sqlx::query("UPDATE accounts SET provider_type = 'imap' WHERE account_id = 32")
@@ -964,7 +1004,7 @@ mod tests {
             assert_eq!(restored["summary"], summary);
             assert_eq!(
                 restored["restored_accounts"],
-                json!([{"account_id":31,"email":"alice@example.test"}])
+                json!([{"account_id":31,"email":"Alice@example.test"}])
             );
             assert_eq!(
                 restored["missing_accounts"],

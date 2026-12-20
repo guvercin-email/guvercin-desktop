@@ -173,7 +173,7 @@ fn redirect_allowed(previous: usize, url: &reqwest::Url) -> bool {
 }
 
 /// Shared so connections are pooled.
-pub fn client() -> Result<&'static reqwest::Client, String> {
+fn client() -> Result<&'static reqwest::Client, String> {
     CLIENT.as_ref().map_err(Clone::clone)
 }
 

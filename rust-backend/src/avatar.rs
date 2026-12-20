@@ -36,7 +36,7 @@ fn email_domain(email: &str) -> Option<String> {
         .then_some(domain)
 }
 
-const MAX_AVATAR_BYTES: usize = 5 * 1024 * 1024;
+pub(crate) const MAX_AVATAR_BYTES: usize = 5 * 1024 * 1024;
 const MAX_DOCUMENT_BYTES: usize = 2 * 1024 * 1024;
 
 /// Returns the body, its declared type and the URL after redirects.
@@ -113,6 +113,21 @@ pub struct AvatarStore<'a> {
     pub crypto: Option<&'a CryptoManager>,
 }
 
+pub(crate) fn avatar_filename(hash: &str, content_type: &str) -> String {
+    let extension = if content_type.contains("svg") {
+        "svg"
+    } else if content_type.contains("png") {
+        "png"
+    } else if content_type.contains("webp") {
+        "webp"
+    } else if content_type.contains("gif") {
+        "gif"
+    } else {
+        "jpg"
+    };
+    format!("{hash}.{extension}")
+}
+
 pub async fn cache_avatar(
     store: AvatarStore<'_>,
     email: &str,
@@ -128,19 +143,7 @@ pub async fn cache_avatar(
     } = store;
     tokio::fs::create_dir_all(cache_dir).await?;
 
-    let ext = if content_type.contains("svg") {
-        "svg"
-    } else if content_type.contains("png") {
-        "png"
-    } else if content_type.contains("webp") {
-        "webp"
-    } else if content_type.contains("gif") {
-        "gif"
-    } else {
-        "jpg"
-    };
-    let filename = format!("{hash}.{ext}");
-    let path = cache_dir.join(&filename);
+    let path = cache_dir.join(avatar_filename(hash, content_type));
 
     if let Some(crypto) = crypto {
         let key = crypto.file_key("avatar-cache")?;

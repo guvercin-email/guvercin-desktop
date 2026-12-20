@@ -7,6 +7,7 @@
 //!
 //! Keys encode everything that makes a reminder distinct:
 //! - `event:{event_id}@{occurrence_start_ms}:{minutes_before}`
+//! - `event:{event_id}@{original_start_ms}@{new_start_ms}:{minutes_before}` (moved occurrence)
 //! - `task:{task_id}@{due_ms}`
 //!
 //! Moving an event occurrence or changing a task's due date therefore yields a
@@ -202,7 +203,16 @@ fn event_reminders(instance: &EventInstance, now: i64, window_end: i64) -> Vec<D
         .filter_map(|minutes| {
             let fire_at = instance.start_ms - minutes * MINUTE_MS;
             (fire_at <= window_end).then(|| DueReminder {
-                key: format!("event:{}@{}:{minutes}", instance.id, instance.start_ms),
+                key: if instance.instance_key == format!("{}@{}", instance.id, instance.start_ms) {
+                    format!("event:{}:{minutes}", instance.instance_key)
+                } else {
+                    // A move can put two occurrences at the same time. Include
+                    // the original occurrence as well as its new start.
+                    format!(
+                        "event:{}@{}:{minutes}",
+                        instance.instance_key, instance.start_ms
+                    )
+                },
                 kind: "event",
                 item_id: instance.id,
                 title: card.title.clone(),
@@ -547,6 +557,29 @@ mod tests {
 
     fn keys(due: &[DueReminder]) -> Vec<String> {
         due.iter().map(|r| r.key.clone()).collect()
+    }
+
+    #[test]
+    fn overlapping_moved_occurrences_keep_distinct_reminder_keys() {
+        let mut instance = EventInstance {
+            id: 5,
+            calendar_id: None,
+            calendar_name: String::new(),
+            calendar_color: String::new(),
+            card: super::super::EventCard {
+                reminders: vec![0],
+                ..Default::default()
+            },
+            start_ms: 20,
+            end_ms: 30,
+            is_recurring: true,
+            instance_key: "5@20".into(),
+        };
+        let original = event_reminders(&instance, 10, 25);
+        instance.instance_key = "5@15".into();
+        let moved = event_reminders(&instance, 10, 25);
+        assert_eq!(original[0].key, "event:5@20:0");
+        assert_ne!(original[0].key, moved[0].key);
     }
 
     #[tokio::test]

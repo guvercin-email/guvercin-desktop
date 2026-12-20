@@ -662,12 +662,16 @@ impl Gpg {
             .stderr(Stdio::null())
             .kill_on_drop(true);
         no_window(&mut command);
-        let output = tokio::time::timeout(GPG_PROBE_TIMEOUT, command.output())
-            .await
-            .ok()?
-            .ok()?;
-        let version = parse_version(&String::from_utf8_lossy(&output.stdout))?;
-        output.status.success().then_some(Gpg { program, version })
+        let mut child = command.spawn().ok()?;
+        let stdout = child.stdout.take()?;
+        let (status, output) = tokio::time::timeout(GPG_PROBE_TIMEOUT, async {
+            tokio::try_join!(child.wait(), read_gpg_output(stdout, MAX_GPG_STATUS))
+        })
+        .await
+        .ok()?
+        .ok()?;
+        let version = parse_version(&String::from_utf8_lossy(&output))?;
+        status.success().then_some(Gpg { program, version })
     }
 
     async fn run(
@@ -902,13 +906,13 @@ impl IsolatedHome {
         let mut suffix = [0_u8; 12];
         OsRng.fill_bytes(&mut suffix);
         let path = std::env::temp_dir().join(format!("guv-gpg-{}", hex::encode(suffix)));
-        let mut builder = std::fs::DirBuilder::new();
         #[cfg(unix)]
         {
             use std::os::unix::fs::DirBuilderExt;
-            builder.mode(0o700);
+            std::fs::DirBuilder::new().mode(0o700).create(&path)?;
         }
-        builder.create(&path)?;
+        #[cfg(not(unix))]
+        std::fs::create_dir(&path)?;
         Ok(Self { path })
     }
 

@@ -126,7 +126,11 @@ async fn write_encrypted(key: &[u8; 32], data: &[u8], path: &Path) -> Result<()>
     Ok(())
 }
 
-pub async fn decrypt_file_to_bytes(key: &[u8; 32], path: &Path) -> Result<Vec<u8>> {
+pub async fn decrypt_file_to_bytes(
+    key: &[u8; 32],
+    path: &Path,
+    max_bytes: usize,
+) -> Result<Vec<u8>> {
     let mut file = tokio::fs::File::open(path).await?;
     let (version, chunk_size, base_nonce) = read_encrypted_header(&mut file).await?;
     let header = header_bytes(version, chunk_size, &base_nonce);
@@ -134,12 +138,13 @@ pub async fn decrypt_file_to_bytes(key: &[u8; 32], path: &Path) -> Result<Vec<u8
 
     let mut counter: u64 = 0;
     let mut out = Vec::new();
-    let mut next = read_frame(&mut file, chunk_size + FILE_TAG_LEN).await?;
+    let frame_limit = chunk_size.min(max_bytes) + FILE_TAG_LEN;
+    let mut next = read_frame(&mut file, frame_limit).await?;
     if next.is_none() {
         bail!("encrypted file is truncated");
     }
     while let Some(ciphertext) = next {
-        next = read_frame(&mut file, chunk_size + FILE_TAG_LEN).await?;
+        next = read_frame(&mut file, frame_limit).await?;
         let nonce = stream_nonce(&base_nonce, counter);
         let aad = if version == FILE_VERSION_V1 {
             Vec::new()
@@ -155,6 +160,9 @@ pub async fn decrypt_file_to_bytes(key: &[u8; 32], path: &Path) -> Result<Vec<u8
                 },
             )
             .map_err(|e| anyhow!("failed to decrypt file chunk: {:?}", e))?;
+        if plaintext.len() > max_bytes - out.len() {
+            bail!("decrypted file exceeds its size limit");
+        }
         out.extend_from_slice(&plaintext);
         counter = counter.saturating_add(1);
     }
@@ -274,7 +282,12 @@ mod tests {
         let path = dir.join("file");
         let data = vec![5; DEFAULT_CHUNK_SIZE * 2 + 7];
         encrypt_bytes_to_file(&KEY, &data, &path).await.unwrap();
-        assert_eq!(decrypt_file_to_bytes(&KEY, &path).await.unwrap(), data);
+        assert_eq!(
+            decrypt_file_to_bytes(&KEY, &path, usize::MAX)
+                .await
+                .unwrap(),
+            data
+        );
         assert_eq!(
             std::fs::read_dir(&dir).unwrap().count(),
             1,
@@ -296,14 +309,19 @@ mod tests {
         for bytes in bad {
             std::fs::write(&path, &bytes).unwrap();
             assert!(
-                decrypt_file_to_bytes(&KEY, &path).await.is_err(),
+                decrypt_file_to_bytes(&KEY, &path, usize::MAX)
+                    .await
+                    .is_err(),
                 "{} bytes",
                 bytes.len()
             );
         }
 
         encrypt_bytes_to_file(&KEY, &[], &path).await.unwrap();
-        assert!(decrypt_file_to_bytes(&KEY, &path).await.unwrap().is_empty());
+        assert!(decrypt_file_to_bytes(&KEY, &path, usize::MAX)
+            .await
+            .unwrap()
+            .is_empty());
         std::fs::remove_dir_all(dir).unwrap();
     }
 
@@ -313,7 +331,9 @@ mod tests {
         let path = dir.join("avatar");
         let header = header_bytes(FILE_VERSION_V1, DEFAULT_CHUNK_SIZE, &[0; FILE_NONCE_LEN]);
         std::fs::write(&path, header).unwrap();
-        assert!(decrypt_file_to_bytes(&KEY, &path).await.is_err());
+        assert!(decrypt_file_to_bytes(&KEY, &path, usize::MAX)
+            .await
+            .is_err());
         std::fs::remove_dir_all(dir).unwrap();
     }
 
@@ -332,9 +352,28 @@ mod tests {
         write_frame(&mut bytes, &ciphertext).await.unwrap();
         std::fs::write(&path, bytes).unwrap();
         assert_eq!(
-            decrypt_file_to_bytes(&KEY, &path).await.unwrap(),
+            decrypt_file_to_bytes(&KEY, &path, usize::MAX)
+                .await
+                .unwrap(),
             b"old avatar"
         );
         std::fs::remove_dir_all(dir).unwrap();
+    }
+    #[tokio::test]
+    async fn decrypted_size_limit_covers_the_entire_file() {
+        let path =
+            std::env::temp_dir().join(format!("guv-file-limit-{:016x}", rand::random::<u64>()));
+        let data = vec![42; DEFAULT_CHUNK_SIZE + 1];
+        encrypt_bytes_to_file(&KEY, &data, &path).await.unwrap();
+        assert!(decrypt_file_to_bytes(&KEY, &path, DEFAULT_CHUNK_SIZE)
+            .await
+            .is_err());
+        assert_eq!(
+            decrypt_file_to_bytes(&KEY, &path, data.len())
+                .await
+                .unwrap(),
+            data
+        );
+        tokio::fs::remove_file(path).await.unwrap();
     }
 }

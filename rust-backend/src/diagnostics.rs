@@ -49,19 +49,13 @@ struct CachedProviderOnly {
 }
 
 fn normalize_provider(raw: Option<&str>) -> String {
-    let trimmed = raw.unwrap_or("").trim().to_ascii_lowercase();
-    if trimmed.is_empty() {
-        return "imap".to_string();
+    match raw.unwrap_or("").trim().to_ascii_lowercase().as_str() {
+        "" | "imap" => "imap",
+        "google" | crate::oauth::PROVIDER_GMAIL => "gmail",
+        crate::oauth::PROVIDER_MICROSOFT => "microsoft",
+        _ => "unknown",
     }
-    if trimmed.len() <= 32
-        && trimmed
-            .bytes()
-            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' || b == b'-')
-    {
-        trimmed
-    } else {
-        "unknown".to_string()
-    }
+    .to_owned()
 }
 
 fn summarize_providers<I, S>(providers: I) -> AccountsSummary
@@ -337,28 +331,23 @@ fn redact_url_credentials(input: &str) -> String {
 }
 
 fn is_sensitive_key(key: &str) -> bool {
-    let lower = key.to_ascii_lowercase();
+    let normalized: String = key
+        .bytes()
+        .filter(u8::is_ascii_alphanumeric)
+        .map(|byte| byte.to_ascii_lowercase() as char)
+        .collect();
     matches!(
-        lower.as_str(),
-        "password"
-            | "passwd"
-            | "pwd"
-            | "passphrase"
-            | "secret"
-            | "access_token"
-            | "refresh_token"
-            | "id_token"
-            | "oauth_token"
-            | "auth_token"
-            | "api_token"
-            | "client_secret"
-            | "x-api-key"
-            | "api_key"
-    ) || lower.ends_with("_password")
-        || lower.ends_with("_passwd")
-        || lower.ends_with("_passphrase")
-        || lower.ends_with("_secret")
-        || lower.ends_with("_token")
+        normalized.as_str(),
+        "pwd"
+            | "codeverifier"
+            | "authorizationcode"
+            | "apikey"
+            | "xapikey"
+            | "authorization"
+            | "proxyauthorization"
+    ) || ["password", "passwd", "passphrase", "secret", "token"]
+        .iter()
+        .any(|suffix| normalized.ends_with(suffix))
 }
 
 fn is_key_char(b: u8) -> bool {
@@ -444,7 +433,11 @@ fn redact_sensitive_kv_fields(input: &str) -> String {
                             }
                             if val_end > val_start {
                                 let existing = &input[val_start..val_end];
-                                if !matches!(existing, "null" | "true" | "false" | "[REDACTED]") {
+                                let already_redacted_auth = matches!(existing, "Basic" | "Bearer")
+                                    && input[val_end..].starts_with(" [REDACTED]");
+                                if !already_redacted_auth
+                                    && !matches!(existing, "null" | "true" | "false" | "[REDACTED]")
+                                {
                                     out.push_str(&input[key_start..val_start]);
                                     out.push_str("[REDACTED]");
                                     i = val_end;
@@ -664,18 +657,30 @@ mod tests {
     }
 
     #[test]
+    fn redacts_microsoft_oauth_field_spellings() {
+        let raw = r#"{"accessToken":"opaque-access","refreshToken":"opaque-refresh","clientSecret":"opaque-secret","code_verifier":"opaque-verifier","authorizationCode":"opaque-code"}"#;
+        let output = redact_sensitive_text(raw);
+        assert!(!output.contains("opaque-"));
+        assert_eq!(output.matches("[REDACTED]").count(), 5);
+    }
+
+    #[test]
     fn provider_normalization_rejects_pii_or_arbitrary_strings() {
         let summary = summarize_providers([
             Some("gmail"),
             Some("IMAP"),
             Some("imap"),
             Some("alice@example.com"),
+            Some("credentialfixture"),
+            Some("Microsoft"),
             None,
         ]);
-        assert_eq!(summary.total, 5);
+        assert_eq!(summary.total, 7);
         assert_eq!(summary.by_provider.get("gmail"), Some(&1));
         assert_eq!(summary.by_provider.get("imap"), Some(&3));
-        assert_eq!(summary.by_provider.get("unknown"), Some(&1));
+        assert_eq!(summary.by_provider.get("unknown"), Some(&2));
+        assert_eq!(summary.by_provider.get("microsoft"), Some(&1));
+        assert!(!summary.by_provider.contains_key("credentialfixture"));
         assert!(!summary.by_provider.contains_key("alice@example.com"));
     }
 
