@@ -212,6 +212,7 @@ fn row_to_record(row: &sqlx::sqlite::SqliteRow) -> ContactRecord {
 /// `card_json` column existed.
 fn legacy_card_from_row(row: &sqlx::sqlite::SqliteRow) -> ContactCard {
     let mut card = ContactCard {
+        is_favorite: row.try_get("is_favorite").unwrap_or_default(),
         display_name: row
             .try_get::<Option<String>, _>("display_name")
             .ok()
@@ -231,6 +232,17 @@ fn legacy_card_from_row(row: &sqlx::sqlite::SqliteRow) -> ContactCard {
             value: mail,
         });
     }
+    if let Some(phone) = row
+        .try_get::<Option<String>, _>("phone_number")
+        .ok()
+        .flatten()
+        .filter(|value| !value.trim().is_empty())
+    {
+        card.phones.push(LabeledValue {
+            label: "work".into(),
+            value: phone,
+        });
+    }
     if let Some(site) = row
         .try_get::<Option<String>, _>("website")
         .ok()
@@ -246,7 +258,7 @@ fn legacy_card_from_row(row: &sqlx::sqlite::SqliteRow) -> ContactCard {
 }
 
 const SELECT_COLS: &str =
-    "contact_id, name, display_name, mail_address, website, card_json, created_at, updated_at";
+    "contact_id, name, display_name, mail_address, phone_number, website, is_favorite, card_json, created_at, updated_at";
 
 async fn upsert_card(
     conn: &mut SqliteConnection,
@@ -522,7 +534,10 @@ pub async fn list_contacts(
         ));
     }
     if q.address_book.is_some() {
-        clauses.push("json_extract(card_json, '$.addressBook') = ?".to_string());
+        clauses.push(
+            "CASE WHEN json_valid(card_json) THEN json_extract(card_json, '$.addressBook') END = ?"
+                .to_string(),
+        );
     }
     if !clauses.is_empty() {
         sql.push_str(" WHERE ");
@@ -804,7 +819,7 @@ async fn find_existing_id(pool: &SqlitePool, card: &ContactCard) -> Option<i64> 
     if !card.uid.trim().is_empty() {
         if let Ok(Some(id)) = sqlx::query_scalar::<_, i64>(
             "SELECT contact_id FROM contacts WHERE uid = ? AND deleted = 0
-                    AND (? IS NULL OR json_extract(card_json, '$.addressBook') = ?) LIMIT 1",
+                    AND (? IS NULL OR CASE WHEN json_valid(card_json) THEN json_extract(card_json, '$.addressBook') END = ?) LIMIT 1",
         )
         .bind(card.uid.trim())
         .bind(&card.address_book)
@@ -819,7 +834,7 @@ async fn find_existing_id(pool: &SqlitePool, card: &ContactCard) -> Option<i64> 
     if !email.is_empty() {
         if let Ok(Some(id)) = sqlx::query_scalar::<_, i64>(
             "SELECT contact_id FROM contacts WHERE LOWER(mail_address) = LOWER(?) AND deleted = 0
-                AND (? IS NULL OR json_extract(card_json, '$.addressBook') = ?) LIMIT 1",
+                AND (? IS NULL OR CASE WHEN json_valid(card_json) THEN json_extract(card_json, '$.addressBook') END = ?) LIMIT 1",
         )
         .bind(&email)
         .bind(&card.address_book)
@@ -927,7 +942,7 @@ pub async fn suggest_contacts(
                COUNT(*) AS cnt
         FROM local_mail_cache
         WHERE sender_address IS NOT NULL AND TRIM(sender_address) <> ''
-          AND LOWER(sender_address) NOT IN (SELECT LOWER(COALESCE(mail_address,'')) FROM contacts)
+          AND LOWER(sender_address) NOT IN (SELECT LOWER(COALESCE(mail_address,'')) FROM contacts WHERE deleted = 0)
         GROUP BY LOWER(sender_address)
         ORDER BY cnt DESC
         LIMIT 30
@@ -2228,5 +2243,22 @@ mod tests {
         }
         pool.close().await;
         std::fs::remove_dir_all(directory).unwrap();
+    }
+    #[tokio::test]
+    async fn legacy_contact_search_folds_names_and_keeps_phone_and_favorite() {
+        let pool = SqlitePool::connect("sqlite::memory:").await.unwrap();
+        sqlx::raw_sql("CREATE TABLE contacts (contact_id INTEGER, name TEXT, display_name TEXT,
+            mail_address TEXT, phone_number TEXT, website TEXT, is_favorite BOOLEAN, card_json TEXT,
+            created_at TEXT, updated_at TEXT);
+            INSERT INTO contacts VALUES (1, 'IŞIK', NULL, NULL, '+90 555 0100', NULL, 1, '{', NULL, NULL);")
+            .execute(&pool).await.unwrap();
+        let row = sqlx::query(&format!("SELECT {SELECT_COLS} FROM contacts"))
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        let record = row_to_record(&row);
+        assert!(record.card.is_favorite);
+        assert!(card_matches(&record.card, &fold_for_search("ışık")));
+        assert!(card_matches(&record.card, "555 0100"));
     }
 }

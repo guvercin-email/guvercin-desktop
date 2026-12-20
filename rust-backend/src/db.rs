@@ -214,7 +214,10 @@ impl AppState {
     pub(crate) async fn plaintext_databases(&self) -> std::io::Result<Vec<String>> {
         let mut plaintext = Vec::new();
         for path in database_files(&self.databases_dir).await? {
-            for file in std::iter::once(path.clone()).chain(recovery_candidates(&path)) {
+            for file in std::iter::once(path.clone())
+                .chain(recovery_candidates(&path))
+                .chain([path.with_extension("db.recovering")])
+            {
                 if database_format(&file).await? == DatabaseFormat::Plaintext {
                     if let Some(name) = path.file_name().and_then(|name| name.to_str()) {
                         plaintext.push(name.to_owned());
@@ -333,16 +336,13 @@ async fn connect_sqlite(
     }
 
     let pool = connect_sqlcipher(path, &key_hex, max_connections).await?;
-    let backup = path.with_extension("db.bak");
-    if is_plaintext_sqlite(&backup).await {
-        // The backup may also be left by an interrupted or older migration.
-        sqlx::query("SELECT count(*) FROM sqlite_master")
-            .fetch_one(&pool)
-            .await?;
-        if let Err(error) = tokio::fs::remove_file(&backup).await {
-            if error.kind() != std::io::ErrorKind::NotFound {
-                return Err(error.into());
-            }
+    // Validate the live database before removing plaintext migration snapshots.
+    sqlx::query("SELECT count(*) FROM sqlite_master")
+        .fetch_one(&pool)
+        .await?;
+    for snapshot in recovery_candidates(path).chain([path.with_extension("db.recovering")]) {
+        if database_format(&snapshot).await? == DatabaseFormat::Plaintext {
+            remove_if_exists(&snapshot).await?;
         }
     }
     Ok(pool)
@@ -413,7 +413,9 @@ async fn database_files(dir: &Path) -> std::io::Result<Vec<PathBuf>> {
             continue;
         };
         let is_ours = stem == "general" || stem.parse::<i64>().is_ok();
-        if is_ours && (rest == "db" || RECOVERY_EXTENSIONS.contains(&rest)) {
+        if is_ours
+            && (matches!(rest, "db" | "db.recovering") || RECOVERY_EXTENSIONS.contains(&rest))
+        {
             found.insert(dir.join(format!("{stem}.db")));
         }
     }
@@ -693,15 +695,32 @@ async fn migrate_plaintext_to_sqlcipher(path: &Path, key_hex: &str) -> sqlx::Res
         sqlx::query("PRAGMA journal_mode = DELETE;")
             .execute(&mut conn)
             .await?;
-        let attach = format!(
-            "ATTACH DATABASE '{}' AS encrypted KEY \"x'{}'\";",
-            tmp_path.to_string_lossy().replace('\'', "''"),
-            key_hex
-        );
-        sqlx::query(&attach).execute(&mut conn).await?;
+        let user_version: i32 = sqlx::query_scalar("PRAGMA main.user_version")
+            .fetch_one(&mut conn)
+            .await?;
+        let application_id: i32 = sqlx::query_scalar("PRAGMA main.application_id")
+            .fetch_one(&mut conn)
+            .await?;
+        let target = tmp_path
+            .to_str()
+            .ok_or_else(|| sqlx::Error::Protocol("Database migration path is not UTF-8".into()))?;
+        sqlx::query("ATTACH DATABASE ? AS encrypted KEY ?")
+            .bind(target)
+            .bind(format!("x'{key_hex}'"))
+            .execute(&mut conn)
+            .await?;
         sqlx::query("SELECT sqlcipher_export('encrypted');")
             .execute(&mut conn)
             .await?;
+        // SQLCipher exports schema and rows, while SQLite maintains these separately.
+        sqlx::query(&format!("PRAGMA encrypted.user_version = {user_version}"))
+            .execute(&mut conn)
+            .await?;
+        sqlx::query(&format!(
+            "PRAGMA encrypted.application_id = {application_id}"
+        ))
+        .execute(&mut conn)
+        .await?;
         sqlx::query("DETACH DATABASE encrypted;")
             .execute(&mut conn)
             .await?;
@@ -2981,6 +3000,43 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(total, 108);
+        pool.close().await;
+    }
+    #[tokio::test]
+    async fn plaintext_migration_preserves_database_metadata_and_removes_old_snapshots() {
+        let dir = Scratch::new();
+        let path = dir.0.join("profile's database.db");
+        let pool = connect_plain(&path, 1).await.unwrap();
+        sqlx::raw_sql(
+            "PRAGMA user_version = 42; PRAGMA application_id = 1234;
+            CREATE TABLE fixture (value TEXT); INSERT INTO fixture VALUES ('kept');",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        pool.close().await;
+        let old_snapshot = path.with_extension("db.enc.bak");
+        tokio::fs::copy(&path, &old_snapshot).await.unwrap();
+        let crypto = CryptoManager::from_raw(vec![29; 32]).unwrap();
+        let pool = connect_sqlite(&path, &crypto, 1).await.unwrap();
+        for (pragma, expected) in [("PRAGMA user_version", 42), ("PRAGMA application_id", 1234)] {
+            assert_eq!(
+                sqlx::query_scalar::<_, i32>(pragma)
+                    .fetch_one(&pool)
+                    .await
+                    .unwrap(),
+                expected
+            );
+        }
+        assert_eq!(
+            sqlx::query_scalar::<_, String>("SELECT value FROM fixture")
+                .fetch_one(&pool)
+                .await
+                .unwrap(),
+            "kept"
+        );
+        assert!(!old_snapshot.exists());
+        assert!(!path.with_extension("db.bak").exists());
         pool.close().await;
     }
 }

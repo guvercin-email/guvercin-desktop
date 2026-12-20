@@ -149,6 +149,15 @@ fn row_to_record(row: &sqlx::sqlite::SqliteRow) -> TaskRecord {
         .as_deref()
         .and_then(|s| serde_json::from_str::<TaskCard>(s).ok())
         .unwrap_or_default();
+    // The indexed columns remain authoritative even for legacy or corrupt JSON.
+    if let Ok(Some(title)) = row.try_get::<Option<String>, _>("title") {
+        card.title = title;
+    }
+    if let Ok(Some(notes)) = row.try_get::<Option<String>, _>("notes") {
+        card.notes = notes;
+    }
+    card.completed = row.try_get("completed").unwrap_or(card.completed);
+    card.starred = row.try_get("starred").unwrap_or(card.starred);
     if let Ok(lid) = row.try_get::<Option<i64>, _>("list_id") {
         card.list_id = lid;
     }
@@ -1116,5 +1125,20 @@ mod tests {
 
         pool.close().await;
         std::fs::remove_dir_all(directory).unwrap();
+    }
+    #[tokio::test]
+    async fn legacy_task_rows_return_the_indexed_display_fields() {
+        let pool = SqlitePool::connect("sqlite::memory:").await.unwrap();
+        let row = sqlx::query(
+            "SELECT 4 AS task_id, 2 AS list_id, 'İş' AS title, 'Not' AS notes,
+            1 AS completed, 1 AS starred, 'broken' AS task_json",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        let record = row_to_record(&row);
+        assert_eq!(record.card.title, "İş");
+        assert_eq!(record.card.notes, "Not");
+        assert!(record.card.completed && record.card.starred);
     }
 }

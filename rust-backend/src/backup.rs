@@ -230,6 +230,8 @@ pub(crate) fn validate_mode_settings(
                     "apikey",
                     "privatekey",
                     "authorization",
+                    "codeverifier",
+                    "clientassertion",
                 ]
                 .iter()
                 .any(|word| normalized.contains(word))

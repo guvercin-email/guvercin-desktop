@@ -6,7 +6,8 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use serde::Deserialize;
-use std::sync::Arc;
+use std::{path::Path as FilePath, sync::Arc};
+use tokio::io::AsyncReadExt;
 
 #[derive(Deserialize)]
 pub struct AvatarQuery {
@@ -48,17 +49,12 @@ pub async fn get_avatar(
 
     let external = crate::security_routes::external_avatar_lookup(&state).await;
     if let Ok(Some(cached)) = avatar::query_cache(pool, &hash).await {
-        let data = if let Some(crypto) = inner.crypto.as_ref() {
-            let key = match crypto.file_key("avatar-cache") {
-                Ok(k) => k,
-                Err(_) => return StatusCode::INTERNAL_SERVER_ERROR.into_response(),
-            };
-            crate::crypto::decrypt_file_to_bytes(&key, cached.file_path.as_ref())
-                .await
-                .ok()
+        let expected = avatar::build_avatar_cache_dir(&state.databases_dir)
+            .join(avatar::avatar_filename(&hash, &cached.content_type));
+        let data = if expected == FilePath::new(&cached.file_path) {
+            read_cached_avatar(&expected, inner.crypto.as_deref()).await
         } else {
-            // Unencrypted mode: read raw file
-            tokio::fs::read(cached.file_path.as_str()).await.ok()
+            None
         };
         let Some(data) = data else {
             // Drop the unusable entry, otherwise it would never be fetched again.
@@ -81,6 +77,33 @@ pub async fn get_avatar(
     }
     avatar::spawn_resolve(email, state);
     StatusCode::ACCEPTED.into_response()
+}
+
+async fn read_cached_avatar(
+    path: &FilePath,
+    crypto: Option<&crate::crypto::CryptoManager>,
+) -> Option<Vec<u8>> {
+    if !tokio::fs::symlink_metadata(path).await.ok()?.is_file() {
+        return None;
+    }
+    if let Some(crypto) = crypto {
+        let key = crypto.file_key("avatar-cache").ok()?;
+        return crate::crypto::decrypt_file_to_bytes(&key, path, avatar::MAX_AVATAR_BYTES)
+            .await
+            .ok();
+    }
+
+    let file = tokio::fs::File::open(path).await.ok()?;
+    let metadata = file.metadata().await.ok()?;
+    if !metadata.is_file() || metadata.len() > avatar::MAX_AVATAR_BYTES as u64 {
+        return None;
+    }
+    let mut data = Vec::new();
+    file.take(avatar::MAX_AVATAR_BYTES as u64 + 1)
+        .read_to_end(&mut data)
+        .await
+        .ok()?;
+    (data.len() <= avatar::MAX_AVATAR_BYTES).then_some(data)
 }
 
 fn image_response(data: Vec<u8>, content_type: &str, cache_control: &'static str) -> Response {
@@ -143,6 +166,18 @@ mod tests {
             "default-src 'none'; sandbox"
         );
         assert_eq!(response(2).await.status(), StatusCode::NO_CONTENT);
+        // A stale cache row may point outside the cache directory.
+        let other_file = dir.join("unrelated.png");
+        tokio::fs::write(&other_file, b"fixture").await.unwrap();
+        sqlx::query("UPDATE avatar_cache SET source = 'bimi', file_path = ? WHERE email_hash = ?")
+            .bind(other_file.to_str().unwrap())
+            .bind(&hash)
+            .execute(&general)
+            .await
+            .unwrap();
+        assert_eq!(response(2).await.status(), StatusCode::NO_CONTENT);
+        assert_eq!(tokio::fs::read(other_file).await.unwrap(), b"fixture");
+
         avatar::cache_not_found(&general, email, &hash).await;
         assert!(avatar::is_negative_cached(&general, &hash).await);
         assert_eq!(response(1).await.status(), StatusCode::OK);
