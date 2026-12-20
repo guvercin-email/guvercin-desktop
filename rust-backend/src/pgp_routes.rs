@@ -18,7 +18,10 @@ use sqlx::SqlitePool;
 use crate::{
     db::{self, AppState},
     error::AppError,
-    pgp::{self, Gpg, GpgError, PgpError, PublicKey, UserId, Verification},
+    pgp::{
+        self, Gpg, GpgError, GpgHome, PgpError, PublicKey, SignatureStatus, UserId, Verification,
+    },
+    safe_fetch,
 };
 
 const MAX_PLAINTEXT_BYTES: usize = 8 * 1024 * 1024;
@@ -30,11 +33,13 @@ pub(crate) fn routes() -> Router<Arc<AppState>> {
         .route("/api/pgp/{account_id}/status", get(status))
         .route("/api/pgp/{account_id}/keys", get(list_keys))
         .route("/api/pgp/{account_id}/keys/import", post(import_keys))
+        .route("/api/pgp/{account_id}/keys/discover", post(discover_key))
         .route(
             "/api/pgp/{account_id}/keys/{fingerprint}",
             delete(delete_key),
         )
         .route("/api/pgp/{account_id}/encrypt", post(encrypt))
+        .route("/api/pgp/{account_id}/decrypt", post(decrypt))
         .route("/api/pgp/{account_id}/verify", post(verify))
         .layer(DefaultBodyLimit::max(BODY_LIMIT))
 }
@@ -526,6 +531,218 @@ pub async fn verify(
     Ok(Json(verify_with(&pool, gpg.as_ref(), payload).await?))
 }
 
+#[derive(Debug, Deserialize)]
+pub struct DiscoverRequest {
+    email: String,
+    #[serde(default)]
+    import: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct DiscoverResult {
+    found: bool,
+    source: Option<&'static str>,
+    fingerprint: Option<String>,
+    key_id: Option<String>,
+    algorithm: Option<String>,
+    created_at: Option<String>,
+    user_ids: Vec<UserId>,
+    armored_key: Option<String>,
+    imported: bool,
+}
+
+impl DiscoverResult {
+    fn not_found() -> Self {
+        Self {
+            found: false,
+            source: None,
+            fingerprint: None,
+            key_id: None,
+            algorithm: None,
+            created_at: None,
+            user_ids: Vec::new(),
+            armored_key: None,
+            imported: false,
+        }
+    }
+}
+
+fn openpgp_keyserver_url(email: &str) -> Option<reqwest::Url> {
+    let mut url = reqwest::Url::parse("https://keys.openpgp.org/vks/v1/by-email/").ok()?;
+    url.path_segments_mut().ok()?.pop_if_empty().push(email);
+    Some(url)
+}
+
+fn discovery_candidates(email: &str) -> Result<Vec<(&'static str, reqwest::Url)>, PgpRouteError> {
+    let normalized = pgp::normalize_email(email)
+        .ok_or_else(|| bad_request("Enter a valid email address to discover a public key."))?;
+    let mut candidates = Vec::new();
+    if let Some((advanced, direct)) = pgp::wkd_urls(email) {
+        if let Ok(url) = reqwest::Url::parse(&advanced) {
+            candidates.push(("wkd", url));
+        }
+        if let Ok(url) = reqwest::Url::parse(&direct) {
+            candidates.push(("wkd", url));
+        }
+    }
+    if let Some(url) = openpgp_keyserver_url(&normalized) {
+        candidates.push(("keys.openpgp.org", url));
+    }
+    Ok(candidates)
+}
+
+fn pick_discovered_key(keys: Vec<PublicKey>, email: &str) -> Option<PublicKey> {
+    keys.iter()
+        .find(|key| {
+            key.user_ids.iter().any(|uid| {
+                uid.email
+                    .as_deref()
+                    .is_some_and(|addr| addr.eq_ignore_ascii_case(email))
+            })
+        })
+        .cloned()
+        .or_else(|| keys.into_iter().next())
+}
+
+async fn fetch_public_key_bytes(url: reqwest::Url) -> Option<Vec<u8>> {
+    if url.scheme() != "https" {
+        return None;
+    }
+    let response = safe_fetch::get(url).await.ok()?;
+    safe_fetch::read_limited(response, pgp::MAX_ARMOR_BYTES)
+        .await
+        .ok()
+}
+
+async fn discover_with_fetcher<F, Fut>(
+    pool: &SqlitePool,
+    request: DiscoverRequest,
+    mut fetch: F,
+) -> Result<DiscoverResult, PgpRouteError>
+where
+    F: FnMut(reqwest::Url) -> Fut,
+    Fut: std::future::Future<Output = Option<Vec<u8>>>,
+{
+    let normalized = pgp::normalize_email(&request.email)
+        .ok_or_else(|| bad_request("Enter a valid email address to discover a public key."))?;
+    let candidates = discovery_candidates(&request.email)?;
+    for (source, url) in candidates {
+        let Some(bytes) = fetch(url).await else {
+            continue;
+        };
+        let Ok(keys) = pgp::parse_public_keys_auto(&bytes) else {
+            continue;
+        };
+        let Some(key) = pick_discovered_key(keys, &normalized) else {
+            continue;
+        };
+        let imported = if request.import {
+            import_into(pool, &key.armored).await?;
+            true
+        } else {
+            false
+        };
+        return Ok(DiscoverResult {
+            found: true,
+            source: Some(source),
+            fingerprint: Some(key.fingerprint),
+            key_id: Some(key.key_id),
+            algorithm: Some(key.algorithm),
+            created_at: Some(iso(key.created_at)),
+            user_ids: key.user_ids,
+            armored_key: Some(key.armored),
+            imported,
+        });
+    }
+    Ok(DiscoverResult::not_found())
+}
+
+pub async fn discover_key(
+    State(state): State<Arc<AppState>>,
+    Path(account_id): Path<i64>,
+    Json(payload): Json<DiscoverRequest>,
+) -> Result<Json<DiscoverResult>, PgpRouteError> {
+    let pool = open(&state, account_id).await?;
+    let result = discover_with_fetcher(&pool, payload, fetch_public_key_bytes).await?;
+    Ok(Json(result))
+}
+
+#[derive(Debug, Deserialize)]
+pub struct DecryptRequest {
+    armored_message: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct DecryptResult {
+    decrypted: bool,
+    plaintext: Option<String>,
+    signature_valid: Option<bool>,
+    signer_fingerprint: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    signer_user_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    error: Option<String>,
+}
+
+async fn decrypt_with(
+    gpg: Option<&Gpg>,
+    home: GpgHome<'_>,
+    request: DecryptRequest,
+) -> Result<DecryptResult, PgpRouteError> {
+    let message = request.armored_message.trim();
+    if message.len() > MAX_PLAINTEXT_BYTES {
+        return Err(bad_request("The message is too large to decrypt."));
+    }
+    if !message.contains("-----BEGIN PGP MESSAGE-----") {
+        return Err(bad_request(
+            "Provide an ASCII-armored OpenPGP encrypted message.",
+        ));
+    }
+    let gpg = gpg.ok_or(PgpRouteError::GpgUnavailable)?;
+    match gpg.decrypt_with_status(home, message.as_bytes()).await {
+        Ok(output) => {
+            let plaintext = String::from_utf8_lossy(&output.plaintext).into_owned();
+            let signature_valid = match output.verification.result {
+                SignatureStatus::NoSignature => None,
+                SignatureStatus::Good => Some(true),
+                _ => Some(false),
+            };
+            let signer_fingerprint = output
+                .verification
+                .primary_fingerprint
+                .or(output.verification.fingerprint);
+            Ok(DecryptResult {
+                decrypted: true,
+                plaintext: Some(plaintext),
+                signature_valid,
+                signer_fingerprint,
+                signer_user_id: output.verification.signer_user_id,
+                error: None,
+            })
+        }
+        Err(error) => Ok(DecryptResult {
+            decrypted: false,
+            plaintext: None,
+            signature_valid: None,
+            signer_fingerprint: None,
+            signer_user_id: None,
+            error: Some(error.to_string()),
+        }),
+    }
+}
+
+pub async fn decrypt(
+    State(state): State<Arc<AppState>>,
+    Path(account_id): Path<i64>,
+    Json(payload): Json<DecryptRequest>,
+) -> Result<Json<DecryptResult>, PgpRouteError> {
+    let _pool = open(&state, account_id).await?;
+    let gpg = Gpg::detect().await;
+    Ok(Json(
+        decrypt_with(gpg.as_ref(), GpgHome::User, payload).await?,
+    ))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -841,5 +1058,169 @@ mod tests {
         drop(pool);
         drop(state);
         let _ = std::fs::remove_dir_all(directory);
+    }
+
+    #[tokio::test]
+    async fn discover_checks_wkd_then_keys_openpgp_and_does_not_auto_import() {
+        let pool = SqlitePool::connect("sqlite::memory:").await.unwrap();
+        ensure_table(&pool).await.unwrap();
+
+        let candidates = discovery_candidates("Ada@Example.test").unwrap();
+        assert_eq!(candidates.len(), 3);
+        assert_eq!(candidates[0].0, "wkd");
+        assert!(candidates[0].1.as_str().starts_with(
+            "https://openpgpkey.example.test/.well-known/openpgpkey/example.test/hu/"
+        ));
+        assert_eq!(candidates[1].0, "wkd");
+        assert!(candidates[1]
+            .1
+            .as_str()
+            .starts_with("https://example.test/.well-known/openpgpkey/hu/"));
+        assert_eq!(candidates[2].0, "keys.openpgp.org");
+        assert_eq!(
+            candidates[2].1.as_str(),
+            "https://keys.openpgp.org/vks/v1/by-email/ada@example.test"
+        );
+
+        // WKD direct returns binary OpenPGP packets -> parsed & re-armored, not auto-imported.
+        let binary_ada = pgp::dearmor(ADA_PUBLIC).unwrap().data;
+        let mut seen_urls = Vec::new();
+        let result = discover_with_fetcher(
+            &pool,
+            DiscoverRequest {
+                email: "ada@example.test".into(),
+                import: false,
+            },
+            |url| {
+                let binary_ada = binary_ada.clone();
+                let url_str = url.to_string();
+                seen_urls.push(url_str.clone());
+                async move {
+                    if url_str.starts_with("https://example.test/.well-known/openpgpkey/hu/") {
+                        Some(binary_ada)
+                    } else {
+                        None
+                    }
+                }
+            },
+        )
+        .await
+        .unwrap();
+        assert_eq!(seen_urls.len(), 2);
+        assert!(result.found);
+        assert_eq!(result.source, Some("wkd"));
+        assert_eq!(result.fingerprint.as_deref(), Some(ADA_FINGERPRINT));
+        assert!(!result.imported);
+        assert!(result
+            .armored_key
+            .as_deref()
+            .unwrap()
+            .starts_with("-----BEGIN PGP PUBLIC KEY BLOCK-----"));
+        assert!(fetch_all(&pool).await.unwrap().is_empty());
+
+        // Fallback to keys.openpgp.org with import: true stores the key.
+        let fallback = discover_with_fetcher(
+            &pool,
+            DiscoverRequest {
+                email: "ada@example.test".into(),
+                import: true,
+            },
+            |url| {
+                let url_str = url.to_string();
+                async move {
+                    if url_str.starts_with("https://keys.openpgp.org/vks/v1/by-email/") {
+                        Some(ADA_PUBLIC.as_bytes().to_vec())
+                    } else {
+                        None
+                    }
+                }
+            },
+        )
+        .await
+        .unwrap();
+        assert!(fallback.found);
+        assert_eq!(fallback.source, Some("keys.openpgp.org"));
+        assert!(fallback.imported);
+        assert_eq!(fetch_all(&pool).await.unwrap().len(), 1);
+
+        // When all sources fail, found is false.
+        let missing = discover_with_fetcher(
+            &pool,
+            DiscoverRequest {
+                email: "nobody@example.test".into(),
+                import: false,
+            },
+            |_| async { None },
+        )
+        .await
+        .unwrap();
+        assert!(!missing.found);
+        assert!(missing.armored_key.is_none());
+
+        // Invalid email is rejected.
+        assert!(matches!(
+            discover_with_fetcher(
+                &pool,
+                DiscoverRequest {
+                    email: "not-an-email".into(),
+                    import: false,
+                },
+                |_| async { None },
+            )
+            .await,
+            Err(PgpRouteError::App(AppError::BadRequest(_)))
+        ));
+    }
+
+    #[tokio::test]
+    async fn decrypt_validates_input_and_handles_gpg_availability() {
+        assert!(matches!(
+            decrypt_with(
+                None,
+                GpgHome::User,
+                DecryptRequest {
+                    armored_message: "not pgp".into(),
+                }
+            )
+            .await,
+            Err(PgpRouteError::App(AppError::BadRequest(_)))
+        ));
+        assert!(matches!(
+            decrypt_with(
+                None,
+                GpgHome::User,
+                DecryptRequest {
+                    armored_message: "-----BEGIN PGP MESSAGE-----\nfoo\n-----END PGP MESSAGE-----"
+                        .into(),
+                }
+            )
+            .await,
+            Err(PgpRouteError::GpgUnavailable)
+        ));
+
+        if let Some(gpg) = crate::pgp::tests::test_gpg().await {
+            let empty_home = pgp::IsolatedHome::create().unwrap();
+            let encrypted = gpg
+                .encrypt(
+                    &[ADA_PUBLIC.to_owned()],
+                    &[ADA_FINGERPRINT.to_owned()],
+                    b"top secret",
+                )
+                .await
+                .unwrap();
+            // Empty isolated home has no secret key -> structured error response.
+            let failed = decrypt_with(
+                Some(&gpg),
+                GpgHome::Isolated(empty_home.path()),
+                DecryptRequest {
+                    armored_message: encrypted,
+                },
+            )
+            .await
+            .unwrap();
+            assert!(!failed.decrypted);
+            assert!(failed.plaintext.is_none());
+            assert!(failed.error.is_some());
+        }
     }
 }

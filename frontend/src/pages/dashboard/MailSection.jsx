@@ -56,7 +56,7 @@ import { trackWaiting } from '../../utils/waitingApi.js'
 import { folderKind } from '../../utils/threadApi.js'
 import { BlockSenderDialog, ComposeExitDialog, SnoozeDialog } from './MailDialogs.jsx'
 import { ImportedMailPreview } from './ImportedMailPreview.jsx'
-import { ReadingHtmlMail } from './ReadingHtmlMail.jsx'
+import { PgpMessageBanner, ReadingHtmlMail } from './ReadingHtmlMail.jsx'
 import { MailToolsSidebarItems, OutboxSidebarItem } from './MailSidebarTools.jsx'
 
 export function MailSection({
@@ -4379,6 +4379,14 @@ export function MailSection({
                             <div className="db-mail-meta"><strong>{t('Date:')}</strong> {formatMailDateLong(activeTabContent?.date || activeTabMail?.date)}</div>
                             {renderMailSafetyBanners(activeTabContent)}
                             <hr className="db-mail-divider" />
+                            {activeTabContent && (
+                                <PgpMessageBanner
+                                    key={JSON.stringify(['tab-pgp', accountId, activeTabId])}
+                                    accountId={accountId}
+                                    plainBody={activeTabContent.plain_body}
+                                    htmlBody={activeTabContent.html_body}
+                                />
+                            )}
                             {!activeTabContent ? (
                                 <div className="db-mail-body">
                                     <div style={{ textAlign: 'center', padding: '2rem', color: 'var(--text-tertiary, #888)' }}>
@@ -4402,6 +4410,7 @@ export function MailSection({
                                     uidValidity={activeTabMail?.uid_validity}
                                     attachments={activeTabContent.attachments}
                                     dark={darkReader}
+                                    suppressPgpBanner
                                 />
                             ) : (
                                 <div className="db-mail-body">{activeTabContent.plain_body || t('(No content)')}</div>
@@ -5669,19 +5678,36 @@ export function MailSection({
                                                                             </div>
                                                                         </div>
                                                                     ) : content.html_body ? (
-                                                                        <ReadingHtmlMail
-                                                                            title={`mail-content-${id}`}
-                                                                            html={content.html_body}
-                                                                            onLinkClick={onExternalLink}
-                                                                            accountId={accountId}
-                                                                            mailbox={m.mailbox || selectedFolder || 'INBOX'}
-                                                                            uid={content.id ?? m.id}
-                                                                            uidValidity={m.uid_validity}
-                                                                            attachments={content.attachments}
-                                                                            dark={darkReader}
-                                                                        />
+                                                                        <>
+                                                                            <PgpMessageBanner
+                                                                                key={JSON.stringify(['thread-pgp', accountId, id])}
+                                                                                accountId={accountId}
+                                                                                plainBody={content.plain_body}
+                                                                                htmlBody={content.html_body}
+                                                                            />
+                                                                            <ReadingHtmlMail
+                                                                                title={`mail-content-${id}`}
+                                                                                html={content.html_body}
+                                                                                onLinkClick={onExternalLink}
+                                                                                accountId={accountId}
+                                                                                mailbox={m.mailbox || selectedFolder || 'INBOX'}
+                                                                                uid={content.id ?? m.id}
+                                                                                uidValidity={m.uid_validity}
+                                                                                attachments={content.attachments}
+                                                                                dark={darkReader}
+                                                                                suppressPgpBanner
+                                                                            />
+                                                                        </>
                                                                     ) : (
-                                                                        <QuoteFold text={content.plain_body} />
+                                                                        <>
+                                                                            <PgpMessageBanner
+                                                                                key={JSON.stringify(['thread-pgp', accountId, id])}
+                                                                                accountId={accountId}
+                                                                                plainBody={content.plain_body}
+                                                                                htmlBody={content.html_body}
+                                                                            />
+                                                                            <QuoteFold text={content.plain_body} />
+                                                                        </>
                                                                     )}
                                                                 </div>
                                                             )}
@@ -5696,6 +5722,14 @@ export function MailSection({
                                                 {!!(mailContent?.bcc || '').trim() && <div className="db-mail-meta"><strong>{t('BCC:')}</strong> {mailContent.bcc}</div>}
                                                 <div className="db-mail-meta"><strong>{t('Date:')}</strong> {formatMailDateLong(mailContent?.date || selectedMail.date)}</div>
                                                 <hr className="db-mail-divider" />
+                                                {mailContent && (
+                                                    <PgpMessageBanner
+                                                        key={JSON.stringify(['mail-pgp', accountId, selectedMessageKey])}
+                                                        accountId={accountId}
+                                                        plainBody={mailContent.plain_body}
+                                                        htmlBody={mailContent.html_body}
+                                                    />
+                                                )}
                                                 {!mailContent ? (
                                                     <div className="db-mail-body">
                                                         <div style={{ textAlign: 'center', padding: '2rem', color: 'var(--text-tertiary, #888)' }}>
@@ -5719,6 +5753,7 @@ export function MailSection({
                                                         attachments={mailContent.attachments}
                                                         dark={darkReader}
                                                         foldQuotes
+                                                        suppressPgpBanner
                                                     />
                                                 ) : (
                                                     <QuoteFold text={mailContent.plain_body} />

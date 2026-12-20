@@ -36,6 +36,9 @@ export const ALLOWED_PROVIDERS = {
   'www.gravatar.com': 'Gravatar sender avatar lookup',
   'www.google.com': 'Domain favicon lookup (/s2/favicons)',
 
+  // Optional OpenPGP public key discovery fallback (rust-backend/src/pgp_routes.rs)
+  'keys.openpgp.org': 'OpenPGP VKS public key discovery fallback (opt-in)',
+
   // App release check (frontend/src/utils/updater.js)
   'github.com': 'Guvercin GitHub Releases update check',
 
