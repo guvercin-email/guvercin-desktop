@@ -9,6 +9,7 @@ import React, {
 import { useNavigate } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import RulesEditor from '../components/RulesEditor.jsx'
+import UpdateCard from '../components/UpdateCard.jsx'
 import { MicrosoftReconnect } from '../components/MicrosoftOAuth.jsx'
 import { getAccountProvider, isOAuthAccount } from '../components/accountProvider.js'
 import EmptyState from '../components/common/EmptyState.jsx'
@@ -104,6 +105,7 @@ const CATEGORIES = [
             { id: 'language', label: 'Language', parentId: 'general' },
             { id: 'sync', label: 'Auto-sync', parentId: 'general' },
             { id: 'keyboard_shortcuts', label: 'Keyboard Shortcuts', parentId: 'general' },
+            { id: 'updates', label: 'Updates', parentId: 'general' },
         ],
     },
     {
@@ -162,6 +164,7 @@ const PANEL_SEARCH_INDEX = {
     language: 'language lang locale translation translate dil türkçe english deutsch french español',
     sync: 'sync synchronize interval auto automatic refresh mail periodic background',
     keyboard_shortcuts: 'keyboard shortcut shortcuts hotkey hotkeys custom keybinding keybindings key binding chord input cmd ctrl alt shift send enter kısayol',
+    updates: 'update updates updater upgrade new version release check install restart automatic about güncelleme sürüm',
     theme: 'theme themes light dark system import imported theme file json custom appearance colors colours mode manual choose tema',
     font: 'font typeface typography family inter sans serif system appearance text readability',
     layout: 'layout drag drop sidebar toolbar tabs top bottom left right',
@@ -2872,6 +2875,20 @@ function GeneralBehaviorSettings({ searchQuery = '' }) {
     )
 }
 
+/* ─── Updates panel ────────────────────────────────────────────── */
+function UpdateSettings({ searchQuery = '' }) {
+    const { t } = useTranslation()
+    return (
+        <div className="sp-section">
+            <h2 className="sp-section__title"><HighlightMatch text={t('Updates')} query={searchQuery} /></h2>
+            <p className="sp-section__desc">
+                <HighlightMatch text={t('Check for new versions of guvercin and install them. Every update is verified against guvercin’s signing key before it is installed.')} query={searchQuery} />
+            </p>
+            <UpdateCard />
+        </div>
+    )
+}
+
 /* ─── Language settings panel ──────────────────────────────────── */
 function LanguageSettings({ searchQuery = '' }) {
     const { t } = useTranslation()
@@ -4074,6 +4091,7 @@ function renderSinglePanel(id, accountId, onClose, onRefreshAccount, searchQuery
         case 'language': return <LanguageSettings key="language" searchQuery={q} />
         case 'sync': return <SyncSettings key="sync" searchQuery={q} />
         case 'keyboard_shortcuts': return <KeyboardShortcutsSettings key="keyboard-shortcuts" searchQuery={q} />
+        case 'updates': return <UpdateSettings key="updates" searchQuery={q} />
         case 'theme': return (
             <ThemeSettings
                 accountId={accountId}

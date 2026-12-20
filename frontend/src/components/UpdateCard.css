@@ -1,0 +1,240 @@
+/* Settings → General → Updates. Theme tokens only, so every builtin and custom
+   theme styles it without overrides. */
+
+.update-card {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.update-card__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px 16px;
+  padding: 14px 16px;
+  background: var(--c-surface-2);
+  border: 1.5px solid var(--c-border-1);
+  border-radius: 12px;
+}
+
+.update-card__version,
+.update-card__auto-info {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.update-card__label {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--c-text-1);
+}
+
+.update-card__value {
+  font-size: 13px;
+  color: var(--c-text-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.update-card__hint {
+  font-size: 12px;
+  color: var(--c-text-3);
+}
+
+.update-card__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.update-card__primary,
+.update-card__secondary {
+  padding: 8px 16px;
+  border-radius: 10px;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: opacity 0.15s;
+}
+
+.update-card__primary {
+  border: none;
+  background: var(--c-primary);
+  color: var(--c-primary-contrast);
+}
+
+.update-card__secondary {
+  border: 1px solid var(--c-border-2);
+  background: transparent;
+  color: var(--c-text-1);
+}
+
+.update-card__primary:hover:not(:disabled),
+.update-card__secondary:hover:not(:disabled) {
+  opacity: 0.88;
+}
+
+.update-card__primary:disabled,
+.update-card__secondary:disabled {
+  background: var(--c-disabled-bg);
+  color: var(--c-disabled-text);
+  cursor: not-allowed;
+}
+
+.update-card__primary:focus-visible,
+.update-card__secondary:focus-visible,
+.update-card__switch:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring-primary);
+}
+
+.update-card__status {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--c-text-2);
+}
+
+.update-card__status--ok {
+  color: var(--c-success-text);
+}
+
+.update-card__status--new {
+  color: var(--c-text-1);
+  font-weight: 600;
+}
+
+.update-card__status--error {
+  padding: 10px 14px;
+  border: 1px solid var(--c-danger);
+  border-radius: 8px;
+  background: var(--c-danger-bg);
+  color: var(--c-danger-text);
+}
+
+.update-card__available {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.update-card__notes {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 14px;
+  border: 1px solid var(--c-border-1);
+  border-radius: 8px;
+  background: var(--c-surface-1);
+}
+
+.update-card__notes-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--c-text-3);
+}
+
+.update-card__notes-body {
+  margin: 0;
+  max-height: 180px;
+  overflow-y: auto;
+  font-size: 13px;
+  color: var(--c-text-1);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.update-card__progress {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--c-text-2);
+}
+
+.update-card__bar {
+  width: 100%;
+  height: 6px;
+  appearance: none;
+  border: none;
+  border-radius: 999px;
+  background: var(--c-surface-3);
+  overflow: hidden;
+  accent-color: var(--c-primary);
+}
+
+.update-card__bar::-webkit-progress-bar {
+  background: var(--c-surface-3);
+  border-radius: 999px;
+}
+
+.update-card__bar::-webkit-progress-value {
+  background: var(--c-primary);
+  border-radius: 999px;
+}
+
+.update-card__bar::-moz-progress-bar {
+  background: var(--c-primary);
+  border-radius: 999px;
+}
+
+.update-card__auto {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 14px 16px;
+  background: var(--c-surface-2);
+  border: 1.5px solid var(--c-border-1);
+  border-radius: 12px;
+}
+
+.update-card__switch {
+  position: relative;
+  flex-shrink: 0;
+  width: 44px;
+  height: 24px;
+  padding: 0;
+  border: none;
+  border-radius: 999px;
+  background: var(--c-border-strong);
+  cursor: pointer;
+  transition: background 0.22s;
+}
+
+.update-card__switch.is-on {
+  background: var(--c-primary);
+}
+
+.update-card__knob {
+  position: absolute;
+  top: 3px;
+  inset-inline-start: 3px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: var(--c-primary-contrast);
+  box-shadow: var(--shadow-1);
+  transition: transform 0.22s ease;
+}
+
+.update-card__switch.is-on .update-card__knob {
+  transform: translateX(20px);
+}
+
+[dir="rtl"] .update-card__switch.is-on .update-card__knob {
+  transform: translateX(-20px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .update-card__switch,
+  .update-card__knob,
+  .update-card__primary,
+  .update-card__secondary {
+    transition: none;
+  }
+}
