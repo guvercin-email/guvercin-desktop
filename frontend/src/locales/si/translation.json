@@ -1637,5 +1637,13 @@
   "The local AI server took too long to respond.": "දේශීය AI සේවාදායකය ප්‍රතිචාර දැක්වීමට වැඩි කාලයක් ගත විය.",
   "Could not open the reply composer.": "පිළිතුරු රචකය විවෘත කිරීමට නොහැකි විය.",
   "Could not save Local AI preferences.": "දේශීය AI මනාප සුරැකීමට නොහැකි විය.",
-  "Could not get a response from the local AI server.": "දේශීය AI සේවාදායකයෙන් ප්‍රතිචාරයක් ලබා ගැනීමට නොහැකි විය."
+  "Could not get a response from the local AI server.": "දේශීය AI සේවාදායකයෙන් ප්‍රතිචාරයක් ලබා ගැනීමට නොහැකි විය.",
+  "Could not open the browser. Copy the link to continue.": "බ්‍රවුසරය විවෘත කළ නොහැකි විය. ඉදිරියට යාමට සබැඳිය පිටපත් කරන්න.",
+  "Microsoft OAuth": "Microsoft OAuth",
+  "Microsoft account reconnected.": "Microsoft ගිණුම නැවත සම්බන්ධ කරන ලදී.",
+  "Microsoft sign-in failed. Please try again.": "Microsoft පිවිසුම අසාර්ථක විය. කරුණාකර නැවත උත්සාහ කරන්න.",
+  "Microsoft sign-in timed out. Please try again.": "Microsoft පිවිසුමේ කාලය ඉකුත් විය. කරුණාකර නැවත උත්සාහ කරන්න.",
+  "Reconnect Microsoft": "Microsoft නැවත සම්බන්ධ කරන්න",
+  "Sign in with Microsoft": "Microsoft සමඟ පිවිසෙන්න",
+  "Unable to load server settings.": "සේවාදායක සැකසුම් පූරණය කළ නොහැකි විය."
 }

@@ -1637,5 +1637,13 @@
   "The local AI server took too long to respond.": "Místní server AI odpovídal příliš dlouho.",
   "Could not open the reply composer.": "Editor odpovědi se nepodařilo otevřít.",
   "Could not save Local AI preferences.": "Nastavení místní AI se nepodařilo uložit.",
-  "Could not get a response from the local AI server.": "Z místního serveru AI se nepodařilo získat odpověď."
+  "Could not get a response from the local AI server.": "Z místního serveru AI se nepodařilo získat odpověď.",
+  "Could not open the browser. Copy the link to continue.": "Prohlížeč se nepodařilo otevřít. Pokračujte zkopírováním odkazu.",
+  "Microsoft OAuth": "Microsoft OAuth",
+  "Microsoft account reconnected.": "Účet Microsoft byl znovu připojen.",
+  "Microsoft sign-in failed. Please try again.": "Přihlášení přes Microsoft se nezdařilo. Zkuste to prosím znovu.",
+  "Microsoft sign-in timed out. Please try again.": "Časový limit přihlášení přes Microsoft vypršel. Zkuste to prosím znovu.",
+  "Reconnect Microsoft": "Znovu připojit Microsoft",
+  "Sign in with Microsoft": "Přihlásit se pomocí Microsoftu",
+  "Unable to load server settings.": "Nepodařilo se načíst nastavení serveru."
 }

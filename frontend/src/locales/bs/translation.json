@@ -1637,5 +1637,13 @@
   "The local AI server took too long to respond.": "Lokalni AI server je predugo odgovarao.",
   "Could not open the reply composer.": "Uređivač odgovora se nije mogao otvoriti.",
   "Could not save Local AI preferences.": "Postavke lokalnog AI-ja se nisu mogle sačuvati.",
-  "Could not get a response from the local AI server.": "Nije dobijen odgovor od lokalnog AI servera."
+  "Could not get a response from the local AI server.": "Nije dobijen odgovor od lokalnog AI servera.",
+  "Could not open the browser. Copy the link to continue.": "Nije moguće otvoriti preglednik. Kopirajte link da nastavite.",
+  "Microsoft OAuth": "Microsoft OAuth",
+  "Microsoft account reconnected.": "Microsoft račun je ponovo povezan.",
+  "Microsoft sign-in failed. Please try again.": "Prijava putem Microsofta nije uspjela. Pokušajte ponovo.",
+  "Microsoft sign-in timed out. Please try again.": "Vrijeme za prijavu putem Microsofta je isteklo. Pokušajte ponovo.",
+  "Reconnect Microsoft": "Ponovo poveži Microsoft",
+  "Sign in with Microsoft": "Prijavi se putem Microsofta",
+  "Unable to load server settings.": "Nije moguće učitati postavke servera."
 }

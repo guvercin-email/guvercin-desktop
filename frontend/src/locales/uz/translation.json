@@ -1637,5 +1637,13 @@
   "The local AI server took too long to respond.": "Mahalliy AI serveri javob berish uchun juda uzoq vaqt talab qildi.",
   "Could not open the reply composer.": "Javob muallifini ochib bo‘lmadi.",
   "Could not save Local AI preferences.": "Mahalliy AI sozlamalarini saqlab bo‘lmadi.",
-  "Could not get a response from the local AI server.": "Mahalliy AI serveridan javob ololmadi."
+  "Could not get a response from the local AI server.": "Mahalliy AI serveridan javob ololmadi.",
+  "Could not open the browser. Copy the link to continue.": "Brauzerni ochib bo‘lmadi. Davom etish uchun havoladan nusxa oling.",
+  "Microsoft OAuth": "Microsoft OAuth",
+  "Microsoft account reconnected.": "Microsoft hisobi qayta ulandi.",
+  "Microsoft sign-in failed. Please try again.": "Microsoft orqali kirish amalga oshmadi. Iltimos, qayta urinib ko‘ring.",
+  "Microsoft sign-in timed out. Please try again.": "Microsoft orqali kirish vaqti tugadi. Iltimos, qayta urinib ko‘ring.",
+  "Reconnect Microsoft": "Microsoft’ni qayta ulash",
+  "Sign in with Microsoft": "Microsoft orqali kirish",
+  "Unable to load server settings.": "Server sozlamalarini yuklab bo‘lmadi."
 }

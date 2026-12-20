@@ -1637,5 +1637,13 @@
   "The local AI server took too long to respond.": "Орон нутгийн AI сервер хариу өгөхөд хэтэрхий удсан.",
   "Could not open the reply composer.": "Хариу бичих зохиогчийг нээж чадсангүй.",
   "Could not save Local AI preferences.": "Орон нутгийн AI тохиргоог хадгалж чадсангүй.",
-  "Could not get a response from the local AI server.": "Орон нутгийн AI серверээс хариу авч чадсангүй."
+  "Could not get a response from the local AI server.": "Орон нутгийн AI серверээс хариу авч чадсангүй.",
+  "Could not open the browser. Copy the link to continue.": "Хөтчийг нээж чадсангүй. Үргэлжлүүлэхийн тулд холбоосыг хуулна уу.",
+  "Microsoft OAuth": "Microsoft OAuth",
+  "Microsoft account reconnected.": "Microsoft бүртгэл дахин холбогдлоо.",
+  "Microsoft sign-in failed. Please try again.": "Microsoft-оор нэвтрэхэд алдаа гарлаа. Дахин оролдоно уу.",
+  "Microsoft sign-in timed out. Please try again.": "Microsoft-оор нэвтрэх хугацаа дууслаа. Дахин оролдоно уу.",
+  "Reconnect Microsoft": "Microsoft-ийг дахин холбох",
+  "Sign in with Microsoft": "Microsoft-оор нэвтрэх",
+  "Unable to load server settings.": "Серверийн тохиргоог ачаалж чадсангүй."
 }

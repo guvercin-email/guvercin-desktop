@@ -1637,5 +1637,13 @@
   "The local AI server took too long to respond.": "ເຊີບເວີ AI ທ້ອງຖິ່ນໃຊ້ເວລາດົນເກີນໄປທີ່ຈະຕອບສະໜອງ.",
   "Could not open the reply composer.": "ບໍ່ສາມາດເປີດຕົວປະກອບການຕອບກັບໄດ້.",
   "Could not save Local AI preferences.": "ບໍ່ສາມາດບັນທຶກການຕັ້ງຄ່າ AI ທ້ອງຖິ່ນໄດ້.",
-  "Could not get a response from the local AI server.": "ບໍ່ສາມາດຮັບຄຳຕອບຈາກເຊີບເວີ AI ທ້ອງຖິ່ນໄດ້."
+  "Could not get a response from the local AI server.": "ບໍ່ສາມາດຮັບຄຳຕອບຈາກເຊີບເວີ AI ທ້ອງຖິ່ນໄດ້.",
+  "Could not open the browser. Copy the link to continue.": "ບໍ່ສາມາດເປີດບຣາວເຊີໄດ້. ກະລຸນາຄັດລອກລິ້ງເພື່ອດຳເນີນການຕໍ່.",
+  "Microsoft OAuth": "Microsoft OAuth",
+  "Microsoft account reconnected.": "ເຊື່ອມຕໍ່ບັນຊີ Microsoft ຄືນໃໝ່ແລ້ວ.",
+  "Microsoft sign-in failed. Please try again.": "ການເຂົ້າສູ່ລະບົບດ້ວຍ Microsoft ລົ້ມເຫຼວ. ກະລຸນາລອງໃໝ່ອີກຄັ້ງ.",
+  "Microsoft sign-in timed out. Please try again.": "ໝົດເວລາການເຂົ້າສູ່ລະບົບດ້ວຍ Microsoft. ກະລຸນາລອງໃໝ່ອີກຄັ້ງ.",
+  "Reconnect Microsoft": "ເຊື່ອມຕໍ່ Microsoft ຄືນໃໝ່",
+  "Sign in with Microsoft": "ເຂົ້າສູ່ລະບົບດ້ວຍ Microsoft",
+  "Unable to load server settings.": "ບໍ່ສາມາດໂຫຼດການຕັ້ງຄ່າເຊີບເວີໄດ້."
 }

@@ -1637,5 +1637,13 @@
   "The local AI server took too long to respond.": "स्थानीय AI सर्वर ने प्रतिक्रिया देने में बहुत लंबा समय लिया।",
   "Could not open the reply composer.": "उत्तर संगीतकार नहीं खोल सका.",
   "Could not save Local AI preferences.": "स्थानीय AI प्राथमिकताएँ सहेजी नहीं जा सकीं.",
-  "Could not get a response from the local AI server.": "स्थानीय एआई सर्वर से प्रतिक्रिया नहीं मिल सकी."
+  "Could not get a response from the local AI server.": "स्थानीय एआई सर्वर से प्रतिक्रिया नहीं मिल सकी.",
+  "Could not open the browser. Copy the link to continue.": "ब्राउज़र नहीं खुल सका। जारी रखने के लिए लिंक कॉपी करें।",
+  "Microsoft OAuth": "Microsoft OAuth",
+  "Microsoft account reconnected.": "Microsoft खाता पुनः कनेक्ट हो गया।",
+  "Microsoft sign-in failed. Please try again.": "Microsoft साइन-इन विफल रहा। कृपया पुनः प्रयास करें।",
+  "Microsoft sign-in timed out. Please try again.": "Microsoft साइन-इन का समय समाप्त हो गया। कृपया पुनः प्रयास करें।",
+  "Reconnect Microsoft": "Microsoft पुनः कनेक्ट करें",
+  "Sign in with Microsoft": "Microsoft से साइन इन करें",
+  "Unable to load server settings.": "सर्वर सेटिंग्स लोड करने में असमर्थ।"
 }

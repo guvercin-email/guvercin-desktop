@@ -1637,5 +1637,13 @@
   "The local AI server took too long to respond.": "Vietinis AI serveris per ilgai atsakė.",
   "Could not open the reply composer.": "Nepavyko atidaryti atsakymo kūrėjo.",
   "Could not save Local AI preferences.": "Nepavyko išsaugoti vietinio AI nuostatų.",
-  "Could not get a response from the local AI server.": "Nepavyko gauti atsakymo iš vietinio AI serverio."
+  "Could not get a response from the local AI server.": "Nepavyko gauti atsakymo iš vietinio AI serverio.",
+  "Could not open the browser. Copy the link to continue.": "Nepavyko atidaryti naršyklės. Norėdami tęsti, nukopijuokite nuorodą.",
+  "Microsoft OAuth": "Microsoft OAuth",
+  "Microsoft account reconnected.": "„Microsoft“ paskyra prijungta iš naujo.",
+  "Microsoft sign-in failed. Please try again.": "Nepavyko prisijungti prie „Microsoft“. Bandykite dar kartą.",
+  "Microsoft sign-in timed out. Please try again.": "Baigėsi prisijungimo prie „Microsoft“ laikas. Bandykite dar kartą.",
+  "Reconnect Microsoft": "Iš naujo prijungti „Microsoft“",
+  "Sign in with Microsoft": "Prisijungti su „Microsoft“",
+  "Unable to load server settings.": "Nepavyko įkelti serverio nustatymų."
 }

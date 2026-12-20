@@ -1637,5 +1637,13 @@
   "The local AI server took too long to respond.": "ဒေသတွင်း AI ဆာဗာသည် တုံ့ပြန်ရန် အလွန်ကြာပါသည်။",
   "Could not open the reply composer.": "အကြောင်းပြန်စာရေးဆရာကို ဖွင့်၍မရပါ။",
   "Could not save Local AI preferences.": "Local AI စိတ်ကြိုက်ရွေးချယ်မှုများကို မသိမ်းဆည်းနိုင်ပါ။",
-  "Could not get a response from the local AI server.": "ဒေသတွင်း AI ဆာဗာထံမှ တုံ့ပြန်မှုကို မရရှိနိုင်ပါ။"
+  "Could not get a response from the local AI server.": "ဒေသတွင်း AI ဆာဗာထံမှ တုံ့ပြန်မှုကို မရရှိနိုင်ပါ။",
+  "Could not open the browser. Copy the link to continue.": "ဘရောက်ဇာကို ဖွင့်၍မရပါ။ ဆက်လက်လုပ်ဆောင်ရန် လင့်ခ်ကို ကူးယူပါ။",
+  "Microsoft OAuth": "Microsoft OAuth",
+  "Microsoft account reconnected.": "Microsoft အကောင့်ကို ပြန်လည်ချိတ်ဆက်ပြီးပါပြီ။",
+  "Microsoft sign-in failed. Please try again.": "Microsoft ဖြင့် ဝင်ရောက်ခြင်း မအောင်မြင်ပါ။ ကျေးဇူးပြု၍ ထပ်မံကြိုးစားပါ။",
+  "Microsoft sign-in timed out. Please try again.": "Microsoft ဖြင့် ဝင်ရောက်ခြင်း အချိန်ကုန်သွားပါပြီ။ ကျေးဇူးပြု၍ ထပ်မံကြိုးစားပါ။",
+  "Reconnect Microsoft": "Microsoft ပြန်လည်ချိတ်ဆက်ရန်",
+  "Sign in with Microsoft": "Microsoft ဖြင့် ဝင်ရောက်ရန်",
+  "Unable to load server settings.": "ဆာဗာ ဆက်တင်များကို ဖွင့်၍မရပါ။"
 }

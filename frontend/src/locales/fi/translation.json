@@ -1637,5 +1637,13 @@
   "The local AI server took too long to respond.": "Paikallinen tekoälypalvelin vastasi liian hitaasti.",
   "Could not open the reply composer.": "Vastauksen muokkainta ei voitu avata.",
   "Could not save Local AI preferences.": "Paikallisen tekoälyn asetuksia ei voitu tallentaa.",
-  "Could not get a response from the local AI server.": "Paikalliselta tekoälypalvelimelta ei saatu vastausta."
+  "Could not get a response from the local AI server.": "Paikalliselta tekoälypalvelimelta ei saatu vastausta.",
+  "Could not open the browser. Copy the link to continue.": "Selainta ei voitu avata. Jatka kopioimalla linkki.",
+  "Microsoft OAuth": "Microsoft OAuth",
+  "Microsoft account reconnected.": "Microsoft-tili yhdistetty uudelleen.",
+  "Microsoft sign-in failed. Please try again.": "Microsoft-kirjautuminen epäonnistui. Yritä uudelleen.",
+  "Microsoft sign-in timed out. Please try again.": "Microsoft-kirjautuminen aikakatkaistiin. Yritä uudelleen.",
+  "Reconnect Microsoft": "Yhdistä Microsoft uudelleen",
+  "Sign in with Microsoft": "Kirjaudu Microsoftilla",
+  "Unable to load server settings.": "Palvelinasetusten lataaminen epäonnistui."
 }
