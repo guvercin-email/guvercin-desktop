@@ -137,7 +137,15 @@
 }
 
 .login-page__social-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
     margin-top: 14px;
+}
+
+.login-page__social-actions .shortcut-button {
+    flex: 1 1 210px;
+    margin: 0;
 }
 
 .setup-primary-button,
@@ -587,12 +595,9 @@
 }
 
 /* ---------------------------------------------------------------------------
-   Google consent link
-   The sign-in URL is presented rather than opened, so the user can read where
-   they are being sent before they follow it. Logical properties throughout, so
-   the row reads left-to-right or right-to-left with the rest of the UI.
+   OAuth consent dialog
 --------------------------------------------------------------------------- */
-.google-link-overlay {
+.oauth-link-overlay {
     position: fixed;
     inset: 0;
     display: flex;
@@ -604,7 +609,11 @@
     z-index: 50;
 }
 
-.google-link-dialog {
+.oauth-link-overlay--microsoft {
+    z-index: 8200;
+}
+
+.oauth-link-dialog {
     width: min(560px, 100%);
     max-height: 100%;
     overflow-y: auto;
@@ -616,19 +625,19 @@
     text-align: center;
 }
 
-.google-link-dialog__title {
+.oauth-link-dialog__title {
     margin: 0 0 8px;
     color: var(--c-text-1);
     font-size: 1.05rem;
 }
 
-.google-link-dialog__hint {
+.oauth-link-dialog__hint {
     margin: 0 0 16px;
     color: var(--c-text-2);
     font-size: 0.875rem;
 }
 
-.google-link-dialog__url {
+.oauth-link-dialog__url {
     margin: 0 0 20px;
     padding: 12px;
     border: 1px solid var(--c-border-1);
@@ -650,13 +659,13 @@
     unicode-bidi: isolate;
 }
 
-.google-link-dialog__actions {
+.oauth-link-dialog__actions {
     display: grid;
-    grid-template-columns: repeat(3, 1fr);
+    grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
     gap: 10px;
 }
 
-.google-link-dialog__button {
+.oauth-link-dialog__button {
     padding: 10px 12px;
     border: 1.5px solid var(--c-primary-2);
     border-radius: 10px;
@@ -668,19 +677,19 @@
     transition: all 0.2s ease;
 }
 
-.google-link-dialog__button:hover {
+.oauth-link-dialog__button:hover {
     background-color: var(--c-primary-hover);
     border-color: var(--c-primary);
 }
 
-.google-link-dialog__button--open {
+.oauth-link-dialog__button--open {
     border-color: var(--c-primary);
     background-color: var(--c-primary);
     color: var(--c-primary-contrast);
 }
 
 @media (max-width: 480px) {
-    .google-link-dialog__actions {
+    .oauth-link-dialog__actions {
         grid-template-columns: 1fr;
     }
 }

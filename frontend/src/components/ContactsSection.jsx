@@ -1,3 +1,4 @@
+import { loadGoogleSyncAccess } from './accountProvider.js'
 import { copyTextToClipboard } from '../utils/externalLinks.js'
 import { useToasts } from '../utils/useToasts.js'
 import { confirmDialog } from '../utils/dialog.js'
@@ -223,14 +224,14 @@ export default function ContactsSection({ accountId, toolbarStyle = 'icon_text_s
     ;(async () => {
       const [pref, access, carddav] = await Promise.all([
         getContactsBackend(accountId).catch(() => ({ backend: '' })),
-        googleContactsAccess(accountId).catch(() => ({ gmail: false, granted: false })),
+        loadGoogleSyncAccess(accountId, googleContactsAccess).catch(() => ({ gmail: false, granted: false })),
         carddavStatus(accountId).catch(() => ({ available: false })),
       ])
       if (!alive) return
-      const chosen = pref.backend || ''
+      const chosen = pref.backend === 'google' && !access.gmail ? '' : (pref.backend || '')
       setBackend(chosen)
       setGoogleGmail(!!access.gmail)
-      setGoogleGranted(!!access.granted)
+      setGoogleGranted(Boolean(access.gmail && access.granted))
       setCarddavAvailable(!!carddav.available)
       if (chosen) return
       if (access.gmail && access.granted) {

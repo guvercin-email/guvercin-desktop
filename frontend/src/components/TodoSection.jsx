@@ -1,3 +1,4 @@
+import { loadGoogleSyncAccess } from './accountProvider.js'
 import { useEscapeToClose } from '../utils/useEscapeToClose.js'
 import { useToasts } from '../utils/useToasts.js'
 import { confirmDialog } from '../utils/dialog.js'
@@ -182,14 +183,14 @@ export default function TodoSection({ accountId, toolbarStyle = 'icon_text_small
     ;(async () => {
       const [pref, access, caldav] = await Promise.all([
         getTasksBackend(accountId).catch(() => ({ backend: '' })),
-        googleTasksAccess(accountId).catch(() => ({ gmail: false, granted: false })),
+        loadGoogleSyncAccess(accountId, googleTasksAccess).catch(() => ({ gmail: false, granted: false })),
         caldavStatus(accountId).catch(() => ({ available: false })),
       ])
       if (!alive) return
-      const chosen = pref.backend || ''
+      const chosen = pref.backend === 'google' && !access.gmail ? '' : (pref.backend || '')
       setBackend(chosen)
       setGoogleGmail(!!access.gmail)
-      setGoogleGranted(!!access.granted)
+      setGoogleGranted(Boolean(access.gmail && access.granted))
       setCaldavAvailable(!!caldav.available)
       if (chosen) return
       if (access.gmail && access.granted) {

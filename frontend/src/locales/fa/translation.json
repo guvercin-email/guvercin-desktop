@@ -1637,5 +1637,13 @@
   "The local AI server took too long to respond.": "پاسخ سرور محلی هوش مصنوعی خیلی طول کشید.",
   "Could not open the reply composer.": "آهنگساز پاسخ باز نشد.",
   "Could not save Local AI preferences.": "تنظیمات برگزیده هوش مصنوعی محلی ذخیره نشد.",
-  "Could not get a response from the local AI server.": "پاسخی از سرور AI محلی دریافت نشد."
+  "Could not get a response from the local AI server.": "پاسخی از سرور AI محلی دریافت نشد.",
+  "Could not open the browser. Copy the link to continue.": "باز کردن مرورگر ممکن نشد. برای ادامه، پیوند را کپی کنید.",
+  "Microsoft OAuth": "Microsoft OAuth",
+  "Microsoft account reconnected.": "حساب Microsoft دوباره متصل شد.",
+  "Microsoft sign-in failed. Please try again.": "ورود با Microsoft ناموفق بود. لطفاً دوباره تلاش کنید.",
+  "Microsoft sign-in timed out. Please try again.": "مهلت ورود با Microsoft به پایان رسید. لطفاً دوباره تلاش کنید.",
+  "Reconnect Microsoft": "اتصال مجدد Microsoft",
+  "Sign in with Microsoft": "ورود با Microsoft",
+  "Unable to load server settings.": "بارگذاری تنظیمات سرور ممکن نشد."
 }

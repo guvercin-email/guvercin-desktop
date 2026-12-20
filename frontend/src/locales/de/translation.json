@@ -1637,5 +1637,13 @@
   "The local AI server took too long to respond.": "Der lokale KI-Server hat zu lange für eine Antwort gebraucht.",
   "Could not open the reply composer.": "Der Antwort-Editor konnte nicht geöffnet werden.",
   "Could not save Local AI preferences.": "Einstellungen der lokalen KI konnten nicht gespeichert werden.",
-  "Could not get a response from the local AI server.": "Keine Antwort vom lokalen KI-Server erhalten."
+  "Could not get a response from the local AI server.": "Keine Antwort vom lokalen KI-Server erhalten.",
+  "Could not open the browser. Copy the link to continue.": "Der Browser konnte nicht geöffnet werden. Kopieren Sie den Link, um fortzufahren.",
+  "Microsoft OAuth": "Microsoft OAuth",
+  "Microsoft account reconnected.": "Microsoft-Konto erneut verbunden.",
+  "Microsoft sign-in failed. Please try again.": "Anmeldung bei Microsoft fehlgeschlagen. Bitte versuchen Sie es erneut.",
+  "Microsoft sign-in timed out. Please try again.": "Zeitüberschreitung bei der Microsoft-Anmeldung. Bitte versuchen Sie es erneut.",
+  "Reconnect Microsoft": "Microsoft erneut verbinden",
+  "Sign in with Microsoft": "Mit Microsoft anmelden",
+  "Unable to load server settings.": "Servereinstellungen konnten nicht geladen werden."
 }

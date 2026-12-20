@@ -1637,5 +1637,13 @@
   "The local AI server took too long to respond.": "Masyadong matagal bago tumugon ang lokal na AI server.",
   "Could not open the reply composer.": "Hindi mabuksan ang composer ng tugon.",
   "Could not save Local AI preferences.": "Hindi ma-save ang mga kagustuhan sa Lokal na AI.",
-  "Could not get a response from the local AI server.": "Hindi makakuha ng tugon mula sa lokal na AI server."
+  "Could not get a response from the local AI server.": "Hindi makakuha ng tugon mula sa lokal na AI server.",
+  "Could not open the browser. Copy the link to continue.": "Hindi mabuksan ang browser. Kopyahin ang link upang magpatuloy.",
+  "Microsoft OAuth": "Microsoft OAuth",
+  "Microsoft account reconnected.": "Muling naikonekta ang Microsoft account.",
+  "Microsoft sign-in failed. Please try again.": "Nabigo ang pag-sign in gamit ang Microsoft. Pakisubukan muli.",
+  "Microsoft sign-in timed out. Please try again.": "Nag-time out ang pag-sign in gamit ang Microsoft. Pakisubukan muli.",
+  "Reconnect Microsoft": "Ikonekta muli ang Microsoft",
+  "Sign in with Microsoft": "Mag-sign in gamit ang Microsoft",
+  "Unable to load server settings.": "Hindi ma-load ang mga setting ng server."
 }

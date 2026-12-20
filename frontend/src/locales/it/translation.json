@@ -1637,5 +1637,13 @@
   "The local AI server took too long to respond.": "Il server di IA locale ha impiegato troppo tempo a rispondere.",
   "Could not open the reply composer.": "Impossibile aprire l’editor di risposta.",
   "Could not save Local AI preferences.": "Impossibile salvare le preferenze dell’IA locale.",
-  "Could not get a response from the local AI server.": "Impossibile ottenere una risposta dal server di IA locale."
+  "Could not get a response from the local AI server.": "Impossibile ottenere una risposta dal server di IA locale.",
+  "Could not open the browser. Copy the link to continue.": "Impossibile aprire il browser. Copia il link per continuare.",
+  "Microsoft OAuth": "Microsoft OAuth",
+  "Microsoft account reconnected.": "Account Microsoft riconnesso.",
+  "Microsoft sign-in failed. Please try again.": "Accesso con Microsoft non riuscito. Riprova.",
+  "Microsoft sign-in timed out. Please try again.": "Accesso con Microsoft scaduto. Riprova.",
+  "Reconnect Microsoft": "Riconnetti Microsoft",
+  "Sign in with Microsoft": "Accedi con Microsoft",
+  "Unable to load server settings.": "Impossibile caricare le impostazioni del server."
 }

@@ -1637,5 +1637,13 @@
   "The local AI server took too long to respond.": "Локальний сервер ШІ надто довго не відповідав.",
   "Could not open the reply composer.": "Не вдалося відкрити редактор відповіді.",
   "Could not save Local AI preferences.": "Не вдалося зберегти налаштування локального ШІ.",
-  "Could not get a response from the local AI server.": "Не вдалося отримати відповідь від локального сервера ШІ."
+  "Could not get a response from the local AI server.": "Не вдалося отримати відповідь від локального сервера ШІ.",
+  "Could not open the browser. Copy the link to continue.": "Не вдалося відкрити браузер. Скопіюйте посилання, щоб продовжити.",
+  "Microsoft OAuth": "Microsoft OAuth",
+  "Microsoft account reconnected.": "Обліковий запис Microsoft повторно підключено.",
+  "Microsoft sign-in failed. Please try again.": "Не вдалося увійти через Microsoft. Будь ласка, спробуйте ще раз.",
+  "Microsoft sign-in timed out. Please try again.": "Час очікування входу через Microsoft вичерпано. Будь ласка, спробуйте ще раз.",
+  "Reconnect Microsoft": "Повторно підключити Microsoft",
+  "Sign in with Microsoft": "Увійти через Microsoft",
+  "Unable to load server settings.": "Не вдалося завантажити налаштування сервера."
 }

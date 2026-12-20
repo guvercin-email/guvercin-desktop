@@ -1637,5 +1637,13 @@
   "The local AI server took too long to respond.": "مقامی AI سرور نے جواب دینے میں بہت زیادہ وقت لیا۔",
   "Could not open the reply composer.": "جوابی کمپوزر کو نہیں کھول سکا۔",
   "Could not save Local AI preferences.": "مقامی AI ترجیحات کو محفوظ نہیں کیا جا سکا۔",
-  "Could not get a response from the local AI server.": "مقامی AI سرور سے جواب نہیں مل سکا۔"
+  "Could not get a response from the local AI server.": "مقامی AI سرور سے جواب نہیں مل سکا۔",
+  "Could not open the browser. Copy the link to continue.": "براؤزر نہیں کھل سکا۔ جاری رکھنے کے لیے لنک کاپی کریں۔",
+  "Microsoft OAuth": "Microsoft OAuth",
+  "Microsoft account reconnected.": "Microsoft اکاؤنٹ دوبارہ منسلک ہو گیا۔",
+  "Microsoft sign-in failed. Please try again.": "Microsoft سائن ان ناکام ہو گیا۔ براہ کرم دوبارہ کوشش کریں۔",
+  "Microsoft sign-in timed out. Please try again.": "Microsoft سائن ان کا وقت ختم ہو گیا۔ براہ کرم دوبارہ کوشش کریں۔",
+  "Reconnect Microsoft": "Microsoft دوبارہ منسلک کریں",
+  "Sign in with Microsoft": "Microsoft کے ساتھ سائن ان کریں",
+  "Unable to load server settings.": "سرور کی ترتیبات لوڈ کرنے سے قاصر۔"
 }

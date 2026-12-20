@@ -1637,5 +1637,13 @@
   "The local AI server took too long to respond.": "Den lokala AI-servern tog för lång tid att svara.",
   "Could not open the reply composer.": "Det gick inte att öppna svarsredigeraren.",
   "Could not save Local AI preferences.": "Det gick inte att spara inställningarna för lokal AI.",
-  "Could not get a response from the local AI server.": "Det gick inte att få något svar från den lokala AI-servern."
+  "Could not get a response from the local AI server.": "Det gick inte att få något svar från den lokala AI-servern.",
+  "Could not open the browser. Copy the link to continue.": "Kunde inte öppna webbläsaren. Kopiera länken för att fortsätta.",
+  "Microsoft OAuth": "Microsoft OAuth",
+  "Microsoft account reconnected.": "Microsoft-kontot har återanslutits.",
+  "Microsoft sign-in failed. Please try again.": "Inloggning med Microsoft misslyckades. Försök igen.",
+  "Microsoft sign-in timed out. Please try again.": "Tidsgränsen för inloggning med Microsoft överskreds. Försök igen.",
+  "Reconnect Microsoft": "Återanslut Microsoft",
+  "Sign in with Microsoft": "Logga in med Microsoft",
+  "Unable to load server settings.": "Kunde inte läsa in serverinställningar."
 }

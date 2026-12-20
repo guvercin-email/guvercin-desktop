@@ -1,17 +1,19 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { apiFetch } from '../../utils/api'
+import { getAccountProvider, isOAuthAccount, loadAccountProvider } from '../../components/accountProvider.js'
+import { MicrosoftReconnect } from '../../components/MicrosoftOAuth.jsx'
 import { HighlightMatch, useSettingsDraft } from './settingsShared.jsx'
 
 /* ─── Server settings (shared by IMAP and SMTP) ─────────────────── */
 // Mirrors the backend's SMTP resolver: the SMTP mode is its own setting, and
 // the IMAP mode is only a fallback for accounts saved before they were split.
 function resolveSmtpSslMode(data) {
-    const explicit = String(data?.smtpSslMode || '').trim()
+    const explicit = String(data?.smtp_ssl_mode || data?.smtpSslMode || '').trim()
     if (explicit) return explicit.toUpperCase()
-    const legacy = String(data?.sslMode || '').trim()
+    const legacy = String(data?.ssl_mode || data?.sslMode || '').trim()
     if (legacy) return legacy.toUpperCase()
-    return Number(data?.smtpPort) === 465 ? 'SSL' : 'STARTTLS'
+    return Number(data?.smtp_port ?? data?.smtpPort) === 465 ? 'SSL' : 'STARTTLS'
 }
 
 export function ServerSettings({ accountId, type, searchQuery = '' }) {
@@ -26,10 +28,13 @@ export function ServerSettings({ accountId, type, searchQuery = '' }) {
         sslMode: 'STARTTLS',
     })
     const [loading, setLoading] = useState(true)
+    const [loadFailed, setLoadFailed] = useState(false)
+    const [provider, setProvider] = useState('')
     const [saving, setSaving] = useState(false)
     const [message, setMessage] = useState(null)
     const baselineRef = useRef(null)
     const formRef = useRef(form)
+    const oauthAccount = isOAuthAccount({ oauth_provider: provider })
     useLayoutEffect(() => {
         formRef.current = form
     }, [form])
@@ -40,29 +45,35 @@ export function ServerSettings({ accountId, type, searchQuery = '' }) {
             setLoading(false)
             return
         }
-        let active = true
-        apiFetch(`/api/account/${accountId}/settings`, { cache: 'no-store' })
-            .then((r) => (r.ok ? r.json() : Promise.reject(r)))
-            .then((data) => {
-                if (!active) return
+        const controller = new AbortController()
+        const { signal } = controller
+        const options = { cache: 'no-store', signal }
+        apiFetch(`/api/account/${accountId}/settings`, options)
+            .then(async (response) => {
+                if (!response.ok) throw new Error('Failed to load server settings')
+                const data = await response.json()
+                const accountProvider = getAccountProvider(data) || await loadAccountProvider(accountId, options)
+                if (signal.aborted) return
+                const port = isImap ? data.imap_port ?? data.imapPort : data.smtp_port ?? data.smtpPort
                 const next = {
-                    server: isImap ? (data.imapServer || '') : (data.smtpServer || ''),
-                    port: isImap ? (data.imapPort != null ? String(data.imapPort) : '') : (data.smtpPort != null ? String(data.smtpPort) : ''),
+                    server: isImap ? (data.imap_server || data.imapServer || '') : (data.smtp_server || data.smtpServer || ''),
+                    port: port == null ? '' : String(port),
                     password: '',
                     sslMode: isImap
-                        ? (data.sslMode || 'STARTTLS')
+                        ? (data.ssl_mode || data.sslMode || 'STARTTLS')
                         : resolveSmtpSslMode(data),
                 }
                 baselineRef.current = { server: next.server, port: next.port, sslMode: next.sslMode }
+                setProvider(accountProvider)
                 setForm(next)
                 setLoading(false)
             })
             .catch(() => {
-                if (active) setLoading(false)
+                if (signal.aborted) return
+                setLoadFailed(true)
+                setLoading(false)
             })
-        return () => {
-            active = false
-        }
+        return () => controller.abort()
     }, [accountId, isImap])
 
     const handleChange = (e) => {
@@ -81,14 +92,13 @@ export function ServerSettings({ accountId, type, searchQuery = '' }) {
                     imapServer: f.server,
                     imapPort: f.port,
                     sslMode: f.sslMode,
-                    ...(f.password ? { password: f.password } : {}),
                 }
                 : {
                     smtpServer: f.server,
                     smtpPort: f.port,
                     smtpSslMode: f.sslMode,
-                    ...(f.password ? { password: f.password } : {}),
                 }
+            if (!oauthAccount && f.password) body.password = f.password
 
             const res = await apiFetch(`/api/account/${accountId}/settings`, {
                 method: 'PATCH',
@@ -105,7 +115,7 @@ export function ServerSettings({ accountId, type, searchQuery = '' }) {
         } finally {
             setSaving(false)
         }
-    }, [t, accountId, isImap])
+    }, [t, accountId, isImap, oauthAccount])
 
     const handleSave = (e) => {
         e.preventDefault()
@@ -129,14 +139,16 @@ export function ServerSettings({ accountId, type, searchQuery = '' }) {
         },
     })
 
-    if (loading) {
+    if (loading || loadFailed) {
         return (
             <div className="sp-section">
                 <h2 className="sp-section__title"><HighlightMatch text={isImap ? 'IMAP' : 'SMTP'} query={searchQuery} /></h2>
-                <div className="sp-loading-row">
-                    <div className="sp-spinner" />
-                    <span>{t('Loading settings…')}</span>
-                </div>
+                {loadFailed ? <p role="alert">{t('Unable to load server settings.')}</p> : (
+                    <div className="sp-loading-row">
+                        <div className="sp-spinner" />
+                        <span>{t('Loading settings…')}</span>
+                    </div>
+                )}
             </div>
         )
     }
@@ -148,6 +160,12 @@ export function ServerSettings({ accountId, type, searchQuery = '' }) {
                 <HighlightMatch text={isImap ? t('Incoming mail server settings.') : t('Outgoing mail server settings.')} query={searchQuery} />
             </p>
 
+            {provider === 'microsoft' && (
+                <div className="sp-accounts-actions">
+                    <span className="sp-badge">{t('Microsoft OAuth')}</span>
+                    <MicrosoftReconnect accountId={accountId} className="sp-ghost-btn" />
+                </div>
+            )}
             <form className="sp-server-form" onSubmit={handleSave}>
                 <div className="sp-form-row sp-form-row--2col">
                     <div className="sp-form-field">
@@ -181,17 +199,19 @@ export function ServerSettings({ accountId, type, searchQuery = '' }) {
                     </div>
                 </div>
 
-                <div className="sp-form-field">
-                    <label htmlFor={`${type}-password`}><HighlightMatch text={t('Password')} query={searchQuery} /></label>
-                    <input
-                        id={`${type}-password`}
-                        type="password"
-                        name="password"
-                        placeholder={t('Leave blank to keep current password')}
-                        value={form.password}
-                        onChange={handleChange}
-                    />
-                </div>
+                {!oauthAccount && (
+                    <div className="sp-form-field">
+                        <label htmlFor={`${type}-password`}><HighlightMatch text={t('Password')} query={searchQuery} /></label>
+                        <input
+                            id={`${type}-password`}
+                            type="password"
+                            name="password"
+                            placeholder={t('Leave blank to keep current password')}
+                            value={form.password}
+                            onChange={handleChange}
+                        />
+                    </div>
+                )}
 
                 <div className="sp-form-field">
                     <label><HighlightMatch text={t('Connection Encryption Mode')} query={searchQuery} /></label>

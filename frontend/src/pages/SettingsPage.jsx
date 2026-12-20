@@ -9,6 +9,8 @@ import React, {
 import { useNavigate } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import RulesEditor from '../components/RulesEditor.jsx'
+import { MicrosoftReconnect } from '../components/MicrosoftOAuth.jsx'
+import { getAccountProvider, isOAuthAccount } from '../components/accountProvider.js'
 import EmptyState from '../components/common/EmptyState.jsx'
 import IdentitiesSnippetsEditor from '../components/IdentitiesSnippetsEditor.jsx'
 import MailReadingControls, { useMailReadingSettings } from '../components/MailReadingControls.jsx'
@@ -156,7 +158,7 @@ const CATEGORIES = [
 
 /** Searchable content per panel (titles, descriptions, labels, keywords). */
 const PANEL_SEARCH_INDEX = {
-    accounts_manage: 'account accounts manage switch add remove delete erase log out logout sign out session gmail imap google oauth hesap',
+    accounts_manage: 'account accounts manage switch add remove delete erase log out logout sign out session gmail imap google microsoft outlook oauth hesap',
     general_behavior: 'behavior startup launch login tray close quit minimize window behavior app start',
     language: 'language lang locale translation translate dil türkçe english deutsch french español',
     sync: 'sync synchronize interval auto automatic refresh mail periodic background',
@@ -3682,7 +3684,6 @@ function AccountsSettings({ accountId, searchQuery = '' }) {
 
     const currentId = accountId != null ? Number(accountId) : null
     const isCurrent = (a) => currentId != null && Number(a.account_id) === currentId
-    const isGmail = (a) => String(a.provider_type || '').toLowerCase() === 'gmail'
 
     const handleSwitch = (a) => {
         if (isCurrent(a)) return
@@ -3771,10 +3772,15 @@ function AccountsSettings({ accountId, searchQuery = '' }) {
                                 <span className="sp-account-name">{a.display_name || a.email_address}</span>
                                 <span className="sp-account-email">{a.email_address}</span>
                                 <span className="sp-account-meta">
-                                    <span className="sp-badge">{isGmail(a) ? 'Gmail' : 'IMAP'}</span>
+                                    <span className="sp-badge">
+                                        {getAccountProvider(a) === 'microsoft' ? t('Microsoft OAuth') : getAccountProvider(a) === 'gmail' ? 'Gmail' : 'IMAP'}
+                                    </span>
                                     {isCurrent(a) && <span className="sp-badge sp-badge--recommended">{t('Current')}</span>}
                                 </span>
                             </button>
+                            {getAccountProvider(a) === 'microsoft' && (
+                                <MicrosoftReconnect accountId={a.account_id} className="sp-ghost-btn" />
+                            )}
                             <button
                                 type="button"
                                 className="sp-ghost-btn sp-account-delete gv-danger-outline"
@@ -3810,7 +3816,7 @@ function AccountsSettings({ accountId, searchQuery = '' }) {
                             <p id="sp-delete-account-desc" className="sp-confirm-box__desc">
                                 {t('This permanently erases all local data for {{email}} from this computer. This action cannot be undone.', { email: deleteCandidate.email_address })}
                             </p>
-                            {!isGmail(deleteCandidate) && (
+                            {!isOAuthAccount(deleteCandidate) && (
                                 <div className="sp-form-field" style={{ marginTop: 8 }}>
                                     <label htmlFor="sp-del-pwd">{t('Enter the account password to confirm:')}</label>
                                     <input

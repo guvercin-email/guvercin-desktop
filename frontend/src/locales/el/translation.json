@@ -1637,5 +1637,13 @@
   "The local AI server took too long to respond.": "Ο τοπικός διακομιστής ΤΝ άργησε πολύ να απαντήσει.",
   "Could not open the reply composer.": "Δεν ήταν δυνατό το άνοιγμα του επεξεργαστή απάντησης.",
   "Could not save Local AI preferences.": "Δεν ήταν δυνατή η αποθήκευση των ρυθμίσεων τοπικής ΤΝ.",
-  "Could not get a response from the local AI server.": "Δεν ήταν δυνατή η λήψη απάντησης από τον τοπικό διακομιστή ΤΝ."
+  "Could not get a response from the local AI server.": "Δεν ήταν δυνατή η λήψη απάντησης από τον τοπικό διακομιστή ΤΝ.",
+  "Could not open the browser. Copy the link to continue.": "Δεν ήταν δυνατό το άνοιγμα του προγράμματος περιήγησης. Αντιγράψτε τον σύνδεσμο για να συνεχίσετε.",
+  "Microsoft OAuth": "Microsoft OAuth",
+  "Microsoft account reconnected.": "Ο λογαριασμός Microsoft επανασυνδέθηκε.",
+  "Microsoft sign-in failed. Please try again.": "Η σύνδεση με Microsoft απέτυχε. Προσπαθήστε ξανά.",
+  "Microsoft sign-in timed out. Please try again.": "Έληξε ο χρόνος σύνδεσης με Microsoft. Προσπαθήστε ξανά.",
+  "Reconnect Microsoft": "Επανασύνδεση Microsoft",
+  "Sign in with Microsoft": "Σύνδεση με Microsoft",
+  "Unable to load server settings.": "Δεν ήταν δυνατή η φόρτωση των ρυθμίσεων διακομιστή."
 }

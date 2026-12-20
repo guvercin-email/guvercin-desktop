@@ -1,3 +1,4 @@
+import { loadGoogleSyncAccess } from './accountProvider.js'
 import { useEscapeToClose } from '../utils/useEscapeToClose.js'
 import { useToasts } from '../utils/useToasts.js'
 import { confirmDialog } from '../utils/dialog.js'
@@ -235,19 +236,19 @@ export default function CalendarSection({ accountId, toolbarStyle = 'icon_text_s
     ;(async () => {
       const [pref, access, caldav] = await Promise.all([
         getCalendarBackend(accountId).catch(() => ({ backend: '' })),
-        googleCalendarAccess(accountId).catch(() => ({ gmail: false, granted: false })),
+        loadGoogleSyncAccess(accountId, googleCalendarAccess).catch(() => ({ gmail: false, granted: false })),
         caldavStatus(accountId).catch(() => ({ available: false })),
       ])
       if (!alive) return
-      const chosen = pref.backend || ''
+      const chosen = pref.backend === 'google' && !access.gmail ? '' : (pref.backend || '')
       setGoogleGmail(!!access.gmail)
-      setGoogleGranted(!!access.granted)
+      setGoogleGranted(Boolean(access.gmail && access.granted))
       setCaldavAvailable(!!caldav.available)
       setBackend(chosen)
 
       if (chosen) return // already decided — respect it
       // Unset: adopt whatever already works, else ask the user.
-      if (access.granted) {
+      if (access.gmail && access.granted) {
         setCalendarBackend(accountId, 'google').catch((err) => console.warn('[CalendarSection] Backend preference update failed:', err)); setBackend('google')
       } else if (caldav.available) {
         setCalendarBackend(accountId, 'caldav').catch((err) => console.warn('[CalendarSection] Backend preference update failed:', err)); setBackend('caldav')
