@@ -79,7 +79,6 @@ import {
 import {
     HighlightMatch,
     SettingsDraftContext,
-    SettingsNestedModalContext,
     useNestedFocusTrap,
     useSettingsDraft,
 } from './settings/settingsShared.jsx'
@@ -3665,22 +3664,30 @@ function AccountsSettings({ accountId, searchQuery = '' }) {
     const [isDeleting, setIsDeleting] = useState(false)
     const deleteModalRef = useRef(null)
 
+    const accountsRequest = useRef(null)
     const load = useCallback(async () => {
+        accountsRequest.current?.abort()
+        const controller = new AbortController()
+        accountsRequest.current = controller
+        const { signal } = controller
         setLoading(true)
         setError('')
         try {
-            const res = await apiFetch('/api/auth/accounts')
+            const res = await apiFetch('/api/auth/accounts', { signal, cache: 'no-store' })
             if (!res.ok) throw new Error('Failed to fetch accounts')
             const data = await res.json()
-            setAccounts(Array.isArray(data.accounts) ? data.accounts : [])
+            if (!signal.aborted) setAccounts(Array.isArray(data.accounts) ? data.accounts : [])
         } catch {
-            setError(t('Unable to load accounts. Please try again.'))
+            if (!signal.aborted) setError(t('Unable to load accounts. Please try again.'))
         } finally {
-            setLoading(false)
+            if (!signal.aborted) setLoading(false)
         }
     }, [t])
 
-    useEffect(() => { load() }, [load])
+    useEffect(() => {
+        void load()
+        return () => accountsRequest.current?.abort()
+    }, [load])
 
     const currentId = accountId != null ? Number(accountId) : null
     const isCurrent = (a) => currentId != null && Number(a.account_id) === currentId
@@ -4163,15 +4170,6 @@ function SettingsPage(props) {
     const searchRef = useRef(null)
     const settingsWrapRef = useRef(null)
     const quitDialogRef = useRef(null)
-    const [nestedModalCount, setNestedModalCount] = useState(0)
-    const nestedModalContextValue = useMemo(
-        () => ({
-            enter: () => setNestedModalCount((c) => c + 1),
-            leave: () => setNestedModalCount((c) => Math.max(0, c - 1)),
-        }),
-        [],
-    )
-
     const draftsRef = useRef(new Map())
     const [draftTick, setDraftTick] = useState(0)
     const bumpDrafts = useCallback(() => setDraftTick((t) => t + 1), [])
@@ -4406,11 +4404,11 @@ function SettingsPage(props) {
     })
 
     useEffect(() => {
-        if (quitOpen || nestedModalCount > 0 || !settingsWrapRef.current) return undefined
+        if (!settingsWrapRef.current) return undefined
         return createFocusTrap(settingsWrapRef.current, {
             onEscape: () => requestCloseRef.current(),
         })
-    }, [quitOpen, nestedModalCount])
+    }, [])
 
     useEffect(() => {
         if (!quitOpen || !quitDialogRef.current) return undefined
@@ -4462,7 +4460,6 @@ function SettingsPage(props) {
     return (
         <div className="sp-backdrop" onClick={requestClose}>
             <div ref={settingsWrapRef} className="sp-settings-wrap" role="dialog" aria-modal="true" aria-label={t('Settings')}>
-            <SettingsNestedModalContext.Provider value={nestedModalContextValue}>
             <SettingsDraftContext.Provider value={draftContextValue}>
                 <div className="sp-modal" onClick={(e) => e.stopPropagation()}>
                     <div className="sp-modal__body">
@@ -4591,7 +4588,6 @@ function SettingsPage(props) {
                     </div>
                 </div>
             </SettingsDraftContext.Provider>
-            </SettingsNestedModalContext.Provider>
 
             {dirtyCount > 0 && (
                 <div className="sp-dock" role="region" aria-label={t('Unsaved settings')} onClick={(e) => e.stopPropagation()}>

@@ -9,7 +9,7 @@ import { getGeneralSettings } from '../utils/generalSettings.js'
 import { getNotificationSettings, isWithinQuietHours, shouldNotifyForMail } from '../utils/notificationSettings.js'
 import { buildDraftSavePayload, closeLinkedDraftEditors, normalizeComposeDraft, rememberDraftMessageContext } from '../utils/compose.js'
 import { getUIPreferences } from '../utils/uiPreferences.js'
-import { copyTextToClipboard, getLinkClickBehavior, getUrlDomain, installIframeLinkInterceptor, openExternalUrl, sanitizeMailHtml, setDomainLinkBehavior, setLinkClickBehavior } from '../utils/externalLinks.js'
+import { copyTextToClipboard, getLinkClickBehavior, getUrlDomain, openExternalUrl, setDomainLinkBehavior, setLinkClickBehavior } from '../utils/externalLinks.js'
 import { dedupeMailboxes, mailKey, mailQuery, mailboxIdentity, queueMailActions, sameMail } from '../utils/mailIdentity.js'
 import { markAuthenticationComplete, saveWindowPreferences, shouldUseFullscreen } from '../utils/windowPreferences.js'
 import { formatCombo, getActiveComboMap, isMac, matchShortcut } from '../utils/keyboardShortcuts.js'
@@ -21,12 +21,11 @@ import { normalizeMailboxResponse } from '../utils/mailboxes'
 import { requestNewCompose } from '../utils/mailtoInbox.js'
 import { queueComposeSend } from '../utils/composeSend.js'
 import { invoke } from '@tauri-apps/api/core'
-import { getMailSanitizeOptions } from '../utils/mailRenderOptions.js'
 import Avatar from '../components/Avatar.jsx'
 import UnifiedInbox from '../components/UnifiedInbox.jsx'
 import ExternalLinkPrompt from '../components/ExternalLinkPrompt.jsx'
 import UpdateBanner from '../components/UpdateBanner.jsx'
-import { LayoutFrame, buildAdvancedSearchPayload, createDefaultAdvancedSearchDraft, fetchMessageContent, folderDisplayName, folderInfo, isMailboxSectionRoot, normalizeToolbarStyle, resizeIframeToContent, systemHour12Preference, useClock, useSnoozedMail } from './dashboard/dashboardShared.jsx'
+import { LayoutFrame, buildAdvancedSearchPayload, createDefaultAdvancedSearchDraft, fetchMessageContent, folderDisplayName, folderInfo, isMailboxSectionRoot, normalizeToolbarStyle, systemHour12Preference, useClock, useSnoozedMail } from './dashboard/dashboardShared.jsx'
 import { MailSection } from './dashboard/MailSection.jsx'
 import './DashboardPage.css'
 import { uiLocale } from '../utils/uiLocale.js'
@@ -201,6 +200,8 @@ const DashboardPage = () => {
     useEffect(() => () => previewRequestRef.current?.abort(), [accountId])
 
     const accountIdRef = useRef(accountId)
+    const accountRequestRef = useRef(null)
+    useEffect(() => () => accountRequestRef.current?.abort(), [])
     const selectedFolderRef = useRef(selectedFolder)
     const listModeRef = useRef(listMode)
     const backendReachableRef = useRef(false)
@@ -240,8 +241,6 @@ const DashboardPage = () => {
     const accountMenuRef = useRef(null)
     const accountWrapperRef = useRef(null)
     const notifWrapperRef = useRef(null)
-    const iframeRef = useRef(null)
-    const mailIframeLinkCleanupRef = useRef(null)
 
     const [externalLinkPromptUrl, setExternalLinkPromptUrl] = useState(null)
 
@@ -572,27 +571,37 @@ const DashboardPage = () => {
     }, [accountId])
 
     const fetchAccount = async (id) => {
+        if (!id || String(id) !== localStorage.getItem('current_account_id')) return
+        accountRequestRef.current?.abort()
+        const controller = new AbortController()
+        accountRequestRef.current = controller
+        const { signal } = controller
         try {
-            const res = await apiFetch('/api/auth/accounts', { cache: 'no-store' })
+            const res = await apiFetch('/api/auth/accounts', { cache: 'no-store', signal })
+            if (!res.ok) throw new Error(`HTTP ${res.status}`)
             const data = await res.json()
+            if (signal.aborted || String(id) !== localStorage.getItem('current_account_id')) return
             const accounts = Array.isArray(data?.accounts) ? data.accounts : []
             const acc = accounts.find((a) => a.account_id?.toString() === id.toString())
-            if (acc) {
-                setAccountForm(acc)
-                setEmail(acc.email_address || '')
-                const nextToolbarStyle = normalizeToolbarStyle(acc.toolbar_style || acc.toolbarStyle || localStorage.getItem('toolbar_style'))
-                setToolbarStyle(nextToolbarStyle)
-                localStorage.setItem('toolbar_style', nextToolbarStyle)
-                if (acc.layout) {
-                    try {
-                        const parsed = JSON.parse(acc.layout)
-                        setAppLayout(parsed)
-                        localStorage.setItem('layout', acc.layout)
-                    } catch (e) {}
+            if (!acc) return
+            setAccountForm(acc)
+            setEmail(acc.email_address || '')
+            const nextToolbarStyle = normalizeToolbarStyle(acc.toolbar_style || acc.toolbarStyle || localStorage.getItem('toolbar_style'))
+            setToolbarStyle(nextToolbarStyle)
+            localStorage.setItem('toolbar_style', nextToolbarStyle)
+            if (acc.layout) {
+                try {
+                    const parsed = JSON.parse(acc.layout)
+                    setAppLayout(parsed)
+                    localStorage.setItem('layout', acc.layout)
+                } catch (error) {
+                    console.warn('[Dashboard] Invalid account layout:', error)
                 }
             }
-        } catch {
-
+        } catch (error) {
+            if (!signal.aborted) console.warn('[Dashboard] Failed to load account:', error)
+        } finally {
+            if (accountRequestRef.current === controller) accountRequestRef.current = null
         }
     }
 
@@ -1374,22 +1383,28 @@ const DashboardPage = () => {
     // switch to that account, select the mailbox, then open the message.
     const [pendingDeepLink, setPendingDeepLink] = useState(null)
     useEffect(() => {
+        let openingAccount
         const onDeepLink = async (event) => {
             const detail = event?.detail
             if (!detail?.accountId || !detail.mailbox || !detail.uid) return
+            openingAccount?.abort()
+            const controller = new AbortController()
+            openingAccount = controller
+            const { signal } = controller
             const targetId = String(detail.accountId)
             setActiveSection('mail')
             setSettingsPageOpen(false)
             if (targetId !== String(accountIdRef.current ?? '')) {
                 try {
-                    const res = await apiFetch('/api/auth/accounts', { cache: 'no-store' })
+                    const res = await apiFetch('/api/auth/accounts', { cache: 'no-store', signal })
+                    if (!res.ok) throw new Error(`HTTP ${res.status}`)
                     const data = await res.json()
                     const account = (Array.isArray(data?.accounts) ? data.accounts : [])
                         .find((candidate) => String(candidate?.account_id) === targetId)
-                    if (!account) return
+                    if (signal.aborted || !account) return
                     hydrateAccountSession(account)
                 } catch (error) {
-                    console.error('Failed to switch account for notification:', error)
+                    if (!signal.aborted) console.error('Failed to switch account for notification:', error)
                     return
                 }
                 foldersLoadedRef.current = null
@@ -1399,6 +1414,10 @@ const DashboardPage = () => {
                 setMailboxRoles({})
                 setNoselectMailboxes([])
                 setInlineComposeSession(null)
+                setImportMailOpen(false)
+                setOutboxOpen(false)
+                setAttachmentsOpen(false)
+                setSectionSearch('')
                 setTabs([])
                 setActiveTabId(null)
                 setTabContents({})
@@ -1411,7 +1430,10 @@ const DashboardPage = () => {
         }
         const listener = (event) => { void onDeepLink(event) }
         window.addEventListener(OPEN_MAIL_DEEPLINK, listener)
-        return () => window.removeEventListener(OPEN_MAIL_DEEPLINK, listener)
+        return () => {
+            openingAccount?.abort()
+            window.removeEventListener(OPEN_MAIL_DEEPLINK, listener)
+        }
     }, [refreshStatus])
 
     useEffect(() => {
@@ -1557,16 +1579,16 @@ const DashboardPage = () => {
     }
 
     const prefetchInlineAssets = useCallback(
-        async (uid, mailbox, uidValidity) => {
+        async (uid, mailbox, uidValidity, signal) => {
             if (!accountId || !backendReachable || !networkOnline) return null
             try {
                 const res = await apiFetch(
                     `/api/offline/${accountId}/local-content/${encodeURIComponent(uid)}/prefetch-inline?${mailQuery(mailbox, uidValidity)}`,
-                    { method: 'POST', cache: 'no-store' },
+                    { method: 'POST', cache: 'no-store', signal },
                 )
                 if (!res.ok) return null
                 const data = await res.json().catch(() => null)
-                return data?.html_body || null
+                return data?.cached_count > 0 ? data.html_body : null
             } catch {
                 return null
             }
@@ -1589,11 +1611,14 @@ const DashboardPage = () => {
             if (!data || signal.aborted) return
             setMailContent(data)
 
-            void prefetchInlineAssets(mail.id, mailbox, mail.uid_validity).then((html) => {
-                if (html && !signal.aborted) {
-                    setMailContent((prev) => (prev ? { ...prev, html_body: html } : prev))
-                }
-            })
+            if (data.html_body && data.attachments?.some((attachment) => attachment.content_id)
+                && /\bcid:/i.test(data.html_body)) {
+                void prefetchInlineAssets(mail.id, mailbox, mail.uid_validity, signal).then((html) => {
+                    if (html && !signal.aborted) {
+                        setMailContent((prev) => (prev === data ? { ...prev, html_body: html } : prev))
+                    }
+                })
+            }
         } catch (error) {
             if (!signal.aborted) console.error('Failed to load message:', error)
         } finally {
@@ -2162,47 +2187,6 @@ const DashboardPage = () => {
         return `${p.direction}: ${p.resource}${mailbox}${detail}`
     }
 
-    useEffect(() => {
-        if (!iframeRef.current || !mailContent?.html_body) return
-        const iframe = iframeRef.current
-        try {
-            const doc = iframe.contentDocument
-            doc.open()
-            doc.write(sanitizeMailHtml(mailContent.html_body, getMailSanitizeOptions(accountId, t)))
-            doc.close()
-            resizeIframeToContent(iframe)
-            window.setTimeout(() => resizeIframeToContent(iframe), 50)
-            window.setTimeout(() => resizeIframeToContent(iframe), 250)
-            if (mailIframeLinkCleanupRef.current) mailIframeLinkCleanupRef.current()
-            mailIframeLinkCleanupRef.current = installIframeLinkInterceptor(iframe, (href) => {
-                handleExternalLink(href)
-            })
-            const images = Array.from(doc?.images || [])
-            images.forEach((img) => {
-                if (!img) return
-                if (img.complete && img.naturalWidth > 0) return
-                img.addEventListener('load', () => resizeIframeToContent(iframe), { once: true })
-                img.addEventListener('error', () => resizeIframeToContent(iframe), { once: true })
-            })
-        } catch {
-            // ignore
-        }
-        return () => {
-            if (mailIframeLinkCleanupRef.current) {
-                mailIframeLinkCleanupRef.current()
-                mailIframeLinkCleanupRef.current = null
-            }
-        }
-    }, [iframeRef, mailContent, handleExternalLink, activeSection, accountId, t])
-
-    useEffect(() => {
-        if (mailContent?.html_body) return
-        if (mailIframeLinkCleanupRef.current) {
-            mailIframeLinkCleanupRef.current()
-            mailIframeLinkCleanupRef.current = null
-        }
-    }, [mailContent])
-
     const nowForClock = new Date()
     const hour12Pref = systemHour12Preference()
     const timeFormatter = new Intl.DateTimeFormat(uiLocale(), {
@@ -2721,7 +2705,6 @@ const DashboardPage = () => {
                                 openMail={openMail}
                                 detachMailToWindow={detachMailToWindow}
                                 detachMailToWindowFromList={detachMailToWindowFromList}
-                                iframeRef={iframeRef}
                                 getShortTime={getShortTime}
                                 currentPage={currentPage}
                                 setCurrentPage={setCurrentPage}
@@ -2767,9 +2750,9 @@ const DashboardPage = () => {
                             <Suspense fallback={null}>
                                 {activeSection === 'unified' && <UnifiedInbox onOpen={openUnifiedMessage}
                                     online={networkOnline && backendReachable} searchQuery={sectionSearch} />}
-                                {activeSection === 'calendar' && <CalendarSection accountId={accountId} toolbarStyle={toolbarStyle} searchQuery={sectionSearch} />}
-                                {activeSection === 'contacts' && <ContactsSection accountId={accountId} toolbarStyle={toolbarStyle} searchQuery={sectionSearch} />}
-                                {activeSection === 'todo' && <TodoSection accountId={accountId} toolbarStyle={toolbarStyle} searchQuery={sectionSearch} />}
+                                {activeSection === 'calendar' && <CalendarSection key={accountId} accountId={accountId} toolbarStyle={toolbarStyle} searchQuery={sectionSearch} />}
+                                {activeSection === 'contacts' && <ContactsSection key={accountId} accountId={accountId} toolbarStyle={toolbarStyle} searchQuery={sectionSearch} />}
+                                {activeSection === 'todo' && <TodoSection key={accountId} accountId={accountId} toolbarStyle={toolbarStyle} searchQuery={sectionSearch} />}
                             </Suspense>
                         </div>
                     </div>

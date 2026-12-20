@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { confirmDialog } from '../utils/dialog.js'
 import {
@@ -37,7 +37,11 @@ function formatLocalTimestamp(value) {
     return date.toLocaleString(uiLocale())
 }
 
-export default function OutboxPanel({
+export default function OutboxPanel(props) {
+    return <AccountOutbox key={props.accountId} {...props} />
+}
+
+function AccountOutbox({
     accountId,
     items: controlledItems = null,
     api = DEFAULT_API,
@@ -57,44 +61,46 @@ export default function OutboxPanel({
     const [error, setError] = useState('')
     const [statusMessage, setStatusMessage] = useState('')
     const [nowMs, setNowMs] = useState(() => Date.now())
-    const accountIdRef = useRef(accountId)
-    const loadReqIdRef = useRef(0)
+    const scopeRef = useRef(null)
+    const loadRef = useRef(null)
+    const actionRef = useRef(false)
 
-    useEffect(() => {
-        accountIdRef.current = accountId
-        loadReqIdRef.current += 1
-        setFetchedItems([])
-        setFilter('all')
-        setError('')
-        setStatusMessage('')
-        setBusyId(null)
-        setBatchBusy(false)
-    }, [accountId])
+    useLayoutEffect(() => {
+        const scope = new AbortController()
+        scopeRef.current = scope.signal
+        return () => {
+            scope.abort()
+            loadRef.current?.abort()
+        }
+    }, [])
 
     const items = isControlled ? controlledItems : fetchedItems
     const canReachServer = networkOnline && backendReachable
 
     const load = useCallback(async () => {
         if (isControlled) return
-        const reqId = ++loadReqIdRef.current
+        loadRef.current?.abort()
         if (!accountId) {
             setFetchedItems([])
             setLoading(false)
             return
         }
+        const controller = new AbortController()
+        loadRef.current = controller
+        const { signal } = controller
         setLoading(true)
         try {
-            const list = await api.listOutboxItems(accountId)
-            if (reqId !== loadReqIdRef.current || accountIdRef.current !== accountId) return
+            const list = await api.listOutboxItems(accountId, { signal })
+            if (signal.aborted) return
             setFetchedItems(Array.isArray(list) ? list : [])
             setNowMs(Date.now())
             setError('')
         } catch (err) {
-            if (reqId !== loadReqIdRef.current || accountIdRef.current !== accountId) return
+            if (signal.aborted) return
             console.warn('[OutboxPanel] Failed to load outbox:', err)
             setError(err?.message || t('Could not load the outbox.'))
         } finally {
-            if (reqId === loadReqIdRef.current && accountIdRef.current === accountId) {
+            if (!signal.aborted) {
                 setLoading(false)
             }
         }
@@ -104,6 +110,7 @@ export default function OutboxPanel({
         if (!isControlled) {
             void load()
         }
+        return () => loadRef.current?.abort()
     }, [isControlled, load])
 
     const counts = useMemo(() => summarizeOutboxCounts(items, nowMs), [items, nowMs])
@@ -138,108 +145,73 @@ export default function OutboxPanel({
         [classifiedEntries],
     )
 
-    const handleRetryItem = async (entry, meta) => {
-        if (!accountId || !entry || busyId !== null || batchBusy) return
-        let confirmDuplicateSend = false
+    const runAction = async (entry, action, { success, failure, confirm, remove = false, reload = false }) => {
+        if (!accountId || actionRef.current) return
+        actionRef.current = true
+        const signal = scopeRef.current
+        if (entry) setBusyId(entry.id)
+        else setBatchBusy(true)
+        setError('')
+        setStatusMessage('')
+        try {
+            if (confirm && !(await confirmAction(...confirm))) return
+            if (signal.aborted) return
+            await action()
+            if (signal.aborted) return
+            if (remove && !isControlled) {
+                setFetchedItems((prev) => prev.filter((item) => item.id !== entry.id))
+            }
+            setStatusMessage(success)
+            if (reload) await load()
+            if (!signal.aborted) onChanged?.()
+        } catch (err) {
+            if (signal.aborted) return
+            console.warn('[OutboxPanel] Outbox action failed:', err)
+            setError(err?.message || failure)
+        } finally {
+            actionRef.current = false
+            if (!signal.aborted) {
+                setBusyId(null)
+                setBatchBusy(false)
+            }
+        }
+    }
 
-        if (meta.isUncertain) {
-            const confirmed = await confirmAction(
-                t(
-                    'This message may have already been accepted by the mail server. Check your Sent folder first. Resending may deliver a duplicate message. Continue?',
-                ),
+    const handleRetryItem = (entry, meta) => runAction(
+        entry,
+        () => api.retryOutboxItem(accountId, entry, { confirmDuplicateSend: meta.isUncertain }),
+        {
+            confirm: meta.isUncertain ? [
+                t('This message may have already been accepted by the mail server. Check your Sent folder first. Resending may deliver a duplicate message. Continue?'),
                 t('Confirm resend'),
-            )
-            if (!confirmed || accountIdRef.current !== accountId) return
-            confirmDuplicateSend = true
-        }
+            ] : null,
+            success: t('Message queued for retry.'),
+            failure: t('Could not retry message.'),
+            reload: true,
+        },
+    )
 
-        setBusyId(entry.id)
-        setError('')
-        setStatusMessage('')
-        try {
-            await api.retryOutboxItem(accountId, entry, { confirmDuplicateSend })
-            if (accountIdRef.current !== accountId) return
-            setStatusMessage(t('Message queued for retry.'))
-            await load()
-            onChanged?.()
-        } catch (err) {
-            if (accountIdRef.current !== accountId) return
-            console.warn('[OutboxPanel] Failed to retry outbox item:', err)
-            setError(err?.message || t('Could not retry message.'))
-        } finally {
-            if (accountIdRef.current === accountId) setBusyId(null)
-        }
+    const handleRetryAllFailed = () => {
+        if (!hasSafeRetryable) return
+        return runAction(null, () => api.retryFailedOutboxItems(accountId, items), {
+            success: t('Failed messages queued for retry.'),
+            failure: t('Could not retry failed messages.'),
+            reload: true,
+        })
     }
 
-    const handleRetryAllFailed = async () => {
-        if (!accountId || !hasSafeRetryable || batchBusy || busyId !== null) return
-        setBatchBusy(true)
-        setError('')
-        setStatusMessage('')
-        try {
-            await api.retryFailedOutboxItems(accountId, items)
-            if (accountIdRef.current !== accountId) return
-            setStatusMessage(t('Failed messages queued for retry.'))
-            await load()
-            onChanged?.()
-        } catch (err) {
-            if (accountIdRef.current !== accountId) return
-            console.warn('[OutboxPanel] Failed to retry failed messages:', err)
-            setError(err?.message || t('Could not retry failed messages.'))
-        } finally {
-            if (accountIdRef.current === accountId) setBatchBusy(false)
-        }
-    }
+    const handleCancelScheduled = (entry) => runAction(entry, () => api.cancelScheduledSend(accountId, entry.id), {
+        success: t('Scheduled send cancelled.'),
+        failure: t('Could not cancel scheduled send.'),
+        remove: true,
+    })
 
-    const handleCancelScheduled = async (entry) => {
-        if (!accountId || !entry || busyId !== null || batchBusy) return
-        setBusyId(entry.id)
-        setError('')
-        setStatusMessage('')
-        try {
-            await api.cancelScheduledSend(accountId, entry.id)
-            if (accountIdRef.current !== accountId) return
-            if (!isControlled) {
-                setFetchedItems((prev) => prev.filter((item) => item.id !== entry.id))
-            }
-            setStatusMessage(t('Scheduled send cancelled.'))
-            onChanged?.()
-        } catch (err) {
-            if (accountIdRef.current !== accountId) return
-            console.warn('[OutboxPanel] Failed to cancel scheduled send:', err)
-            setError(err?.message || t('Could not cancel scheduled send.'))
-        } finally {
-            if (accountIdRef.current === accountId) setBusyId(null)
-        }
-    }
-
-    const handleDiscardItem = async (entry) => {
-        if (!accountId || !entry || busyId !== null || batchBusy) return
-        const confirmed = await confirmAction(
-            t('Discard this message from the outbox? This cannot be undone.'),
-            t('Discard message'),
-        )
-        if (!confirmed || accountIdRef.current !== accountId) return
-
-        setBusyId(entry.id)
-        setError('')
-        setStatusMessage('')
-        try {
-            await api.deleteOutboxItem(accountId, entry.id, entry)
-            if (accountIdRef.current !== accountId) return
-            if (!isControlled) {
-                setFetchedItems((prev) => prev.filter((item) => item.id !== entry.id))
-            }
-            setStatusMessage(t('Message discarded from outbox.'))
-            onChanged?.()
-        } catch (err) {
-            if (accountIdRef.current !== accountId) return
-            console.warn('[OutboxPanel] Failed to discard outbox item:', err)
-            setError(err?.message || t('Could not discard message.'))
-        } finally {
-            if (accountIdRef.current === accountId) setBusyId(null)
-        }
-    }
+    const handleDiscardItem = (entry) => runAction(entry, () => api.deleteOutboxItem(accountId, entry.id, entry), {
+        confirm: [t('Discard this message from the outbox? This cannot be undone.'), t('Discard message')],
+        success: t('Message discarded from outbox.'),
+        failure: t('Could not discard message.'),
+        remove: true,
+    })
 
     const filterCount = (key) => {
         if (key === 'all') return counts.total
@@ -335,7 +307,7 @@ export default function OutboxPanel({
             {visibleEntries.length > 0 && (
                 <ul className="outbox-panel__list">
                     {visibleEntries.map(({ entry, meta }) => {
-                        const isBusy = busyId === entry.id || batchBusy
+                        const isBusy = busyId !== null || batchBusy
                         const countdown =
                             meta.state === 'scheduled'
                                 ? formatScheduledCountdown(entry.scheduled_at, nowMs)

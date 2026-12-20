@@ -220,27 +220,28 @@ export default function ContactsSection({ accountId, toolbarStyle = 'icon_text_s
       setBackend(''); setGoogleGmail(false); setGoogleGranted(false); setCarddavAvailable(false)
       return undefined
     }
-    let alive = true
+    const controller = new AbortController()
+    const { signal } = controller
     ;(async () => {
       const [pref, access, carddav] = await Promise.all([
-        getContactsBackend(accountId).catch(() => ({ backend: '' })),
-        loadGoogleSyncAccess(accountId, googleContactsAccess).catch(() => ({ gmail: false, granted: false })),
+        getContactsBackend(accountId).catch(() => null),
+        loadGoogleSyncAccess(accountId, googleContactsAccess, { signal, cache: 'no-store' }).catch(() => null),
         carddavStatus(accountId).catch(() => ({ available: false })),
       ])
-      if (!alive) return
-      const chosen = pref.backend === 'google' && !access.gmail ? '' : (pref.backend || '')
+      if (signal.aborted) return
+      const chosen = pref?.backend === 'google' && access?.gmail === false ? '' : (pref?.backend || '')
       setBackend(chosen)
-      setGoogleGmail(!!access.gmail)
-      setGoogleGranted(Boolean(access.gmail && access.granted))
+      setGoogleGmail(!!access?.gmail)
+      setGoogleGranted(Boolean(access?.gmail && access.granted))
       setCarddavAvailable(!!carddav.available)
-      if (chosen) return
+      if (chosen || !pref || !access) return
       if (access.gmail && access.granted) {
         setContactsBackend(accountId, 'google').catch((err) => console.warn('[ContactsSection] Backend preference update failed:', err)); setBackend('google')
       } else if (carddav.available) {
         setContactsBackend(accountId, 'carddav').catch((err) => console.warn('[ContactsSection] Backend preference update failed:', err)); setBackend('carddav')
       }
     })()
-    return () => { alive = false }
+    return () => controller.abort()
   }, [accountId])
 
   const refreshAll = useCallback(async (opts) => {

@@ -296,6 +296,34 @@ describe('createKeysetPager', () => {
         assert.deepEqual(pager.cachedPages, [])
     })
 
+    test('concurrent successful pages do not silently retry a failed visible page', async () => {
+        const server = fakeServer(500)
+        let finishPage
+        const laterPage = new Promise((resolve) => { finishPage = resolve })
+        let failures = 0
+        const pager = createKeysetPager({
+            pageSize: 100,
+            fetchPage: async (options) => {
+                if (options.cursor?.cursor_uid === '99' && ++failures > 1) {
+                    throw new DOMException('Read cancelled by the source', 'AbortError')
+                }
+                if (options.cursor?.cursor_uid === '199' && failures > 1) await laterPage
+                return server.fetchPage(options)
+            },
+            maxCachedPages: 2,
+        })
+        for (let page = 0; page < 4; page += 1) await pager.ensureRange(page * 100, page * 100 + 1)
+        const loading = pager.ensureRange(100, 300)
+        await new Promise((resolve) => setImmediate(resolve))
+        assert.equal(pager.error?.name, 'AbortError')
+        finishPage()
+        await loading
+        assert.equal(pager.error?.name, 'AbortError')
+        assert.equal(failures, 2)
+        assert.equal(pager.getRow(200)?.id, '200')
+        assert.equal(pager.isLoading, false)
+    })
+
     test('requires a fetchPage function', () => {
         assert.throws(() => createKeysetPager({}), TypeError)
     })

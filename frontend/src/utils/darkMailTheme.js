@@ -11,9 +11,12 @@ export function hasDarkEmailStyles(doc) {
     return Array.from(doc.querySelectorAll('style')).some((style) => {
         const media = style.getAttribute('media') || ''
         if (hasDarkPreference(media)) return true
-        // A dark rule nested inside a print-only stylesheet never applies
-        // to the reading pane.
-        if (media && media.split(',').every((query) => /^\s*(?:only\s+)?print\b/i.test(query))) return false
+        // Rules in a light-only or print-only stylesheet cannot supply
+        // dark colors in the reading pane.
+        if (media && media.split(',').every((query) => (
+            /^\s*(?:only\s+)?print\b/i.test(query)
+            || (!/\bnot\b/i.test(query) && /\(\s*prefers-color-scheme\s*:\s*light\s*\)/i.test(query))
+        ))) return false
         const css = style.textContent.replace(/\/\*[\s\S]*?\*\/|"[^"\\]*(?:\\.[^"\\]*)*"|'[^'\\]*(?:\\.[^'\\]*)*'/g, '')
         return Array.from(css.matchAll(/@media\b\s*([^{}]+)\{/gi), ([, query]) => query)
             .some(hasDarkPreference)

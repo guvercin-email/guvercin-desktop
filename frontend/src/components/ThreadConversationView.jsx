@@ -43,38 +43,43 @@ export default function ThreadConversationView({
 }) {
     const { t } = useTranslation()
     const baseId = useId()
-    const [loaded, setLoaded] = useState({ key: '', thread: null, error: '' })
+    const [loaded, setLoaded] = useState(null)
+    const [retry, setRetry] = useState(0)
     const [expandedState, setExpandedState] = useState({ key: '', keys: new Set() })
 
-    const requestKey = providedThread ? '' : `${accountId ?? ''}\u0000${mailbox ?? ''}\u0000${uid ?? ''}`
-    const canLoad = !providedThread && accountId != null && accountId !== '' && Boolean(mailbox)
-        && uid != null && uid !== ''
+    const request = useMemo(() => (
+        !providedThread && accountId != null && accountId !== '' && Boolean(mailbox) && uid != null && uid !== ''
+            ? { accountId, mailbox, uid, api, retry }
+            : null
+    ), [accountId, mailbox, uid, providedThread, api, retry])
 
     useEffect(() => {
-        if (!canLoad) return undefined
+        if (!request) return
         const controller = new AbortController()
-        let active = true
-        api.fetchThreadByMessage(accountId, { mailbox, uid }, { signal: controller.signal })
-            .then((result) => {
-                if (active) setLoaded({ key: requestKey, thread: normalizeThread(result), error: '' })
-            })
-            .catch((err) => {
-                if (!active || err?.name === 'AbortError') return
-                console.warn('[ThreadConversationView] Failed to load thread:', err)
-                setLoaded({ key: requestKey, thread: null, error: err?.message || 'error' })
-            })
-        return () => {
-            active = false
-            controller.abort()
+        const { signal } = controller
+        async function load() {
+            try {
+                const result = await request.api.fetchThreadByMessage(
+                    request.accountId, { mailbox: request.mailbox, uid: request.uid }, { signal },
+                )
+                if (!signal.aborted) setLoaded({ request, thread: normalizeThread(result) })
+            } catch (error) {
+                if (signal.aborted) return
+                console.warn('[ThreadConversationView] Failed to load thread:', error)
+                setLoaded({ request, error: true })
+            }
         }
-    }, [api, accountId, mailbox, uid, canLoad, requestKey])
+        void load()
+        return () => controller.abort()
+    }, [request])
 
+    const current = request && loaded?.request === request ? loaded : null
     const thread = useMemo(() => {
         if (providedThread) return normalizeThread(providedThread)
-        return loaded.key === requestKey ? loaded.thread : null
-    }, [providedThread, loaded, requestKey])
-    const error = !providedThread && loaded.key === requestKey ? loaded.error : ''
-    const loading = canLoad && loaded.key !== requestKey
+        return current?.thread
+    }, [providedThread, current])
+    const error = current?.error
+    const loading = request && !current
     const messages = useMemo(() => thread?.messages ?? [], [thread])
 
     const threadKey = useMemo(() => JSON.stringify([accountId, thread?.anchor, messages.map(threadMessageKey)]), [accountId, thread, messages])
@@ -112,6 +117,9 @@ export default function ThreadConversationView({
                 <p className="thread-view__status thread-view__status--error" role="alert">
                     {t('Could not load the conversation.')}
                 </p>
+                <button type="button" className="thread-view__tool" onClick={() => setRetry((attempt) => attempt + 1)}>
+                    {t('Try again')}
+                </button>
             </section>
         )
     }

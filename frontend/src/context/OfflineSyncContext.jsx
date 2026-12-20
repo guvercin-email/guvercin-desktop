@@ -41,6 +41,7 @@ export function OfflineSyncProvider({ children }) {
   const [workspaceVersion, setWorkspaceVersion] = useState(0)
   const [openedMail, setOpenedMail] = useState(null)
   const openedMailDialog = useRef(null)
+  const openingMailRef = useRef(null)
   const activeAccountIdRef = useRef(activeAccountId)
   const statusRequestIdRef = useRef(0)
   const hasSession = Boolean(activeAccountId)
@@ -57,7 +58,6 @@ export function OfflineSyncProvider({ children }) {
     const polling = new Set()
     const activeAtLastPoll = new Set()
     let nativeActions
-    let openingMail
 
     const openMail = async ({ detail }) => {
       const account = accounts.get(String(detail?.accountId ?? ''))
@@ -76,12 +76,17 @@ export function OfflineSyncProvider({ children }) {
         return
       }
 
-      openingMail?.abort()
-      openingMail = new AbortController()
+      openingMailRef.current?.abort()
+      const openingMail = new AbortController()
+      openingMailRef.current = openingMail
       const mailSignal = AbortSignal.any([signal, openingMail.signal])
       const path = `/api/offline/${encodeURIComponent(detail.accountId)}/local-content/${encodeURIComponent(detail.uid)}`
-      const mail = await requestAccountData(`${path}?${mailQuery(detail.mailbox, detail.uidValidity)}`, mailSignal)
-      if (!mailSignal.aborted) setOpenedMail(mail)
+      try {
+        const mail = await requestAccountData(`${path}?${mailQuery(detail.mailbox, detail.uidValidity)}`, mailSignal)
+        if (!mailSignal.aborted) setOpenedMail(mail)
+      } finally {
+        if (openingMailRef.current === openingMail) openingMailRef.current = null
+      }
     }
     const onOpenMail = (event) => {
       void openMail(event).catch((error) => {
@@ -197,6 +202,7 @@ export function OfflineSyncProvider({ children }) {
     }
 
     const onKeyDown = (event) => {
+      if (event.defaultPrevented || event.repeat || document.querySelector('dialog[open]')) return
       if (!['/dashboard', '/settings', '/account-settings'].includes(window.location.pathname)) return
       const index = resolveAccountShortcutIndex(event, accounts.size)
       if (index < 0) return
@@ -262,10 +268,11 @@ export function OfflineSyncProvider({ children }) {
     const onSessionChanged = (event) => {
       const next = event?.detail?.accountId
       activeAccountIdRef.current = next ? next.toString() : null
-      if (!next) {
-        setAccountMail({})
-        setOpenedMail(null)
-      }
+      openingMailRef.current?.abort()
+      if (!next) setAccountMail({})
+      setOpenedMail(null)
+      setImapReachable(false)
+      setSmtpReachable(false)
       statusRequestIdRef.current += 1
       setSyncState('idle')
       setQueueDepth(0)
@@ -282,11 +289,11 @@ export function OfflineSyncProvider({ children }) {
   }, [])
 
   const refreshStatus = useCallback(async (accountId) => {
-    if (!accountId || (activeAccountIdRef.current && String(accountId) !== activeAccountIdRef.current)) return null
+    if (!accountId || String(accountId) !== activeAccountIdRef.current) return null
     const requestId = ++statusRequestIdRef.current
     let blockedByKeyring = false
     try {
-      const response = await apiFetch(`/api/offline/${accountId}/status`, { cache: 'no-store' })
+      const response = await apiFetch(`/api/offline/${accountId}/status`, { cache: 'no-store', signal: AbortSignal.timeout(8_000) })
       if (!response.ok) {
         blockedByKeyring = response.status === 428 || response.status === 403
         throw new Error('Status endpoint failed')

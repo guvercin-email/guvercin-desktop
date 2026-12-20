@@ -91,38 +91,30 @@ export function ResizableHtmlIframe({ html, title, onLinkClick, accountId }) {
     useEffect(() => {
         const iframe = ref.current
         if (!iframe) return
-        let disposeLinks = null
-
+        let cleanupDocument
         const handleResize = () => resizeIframeToContent(iframe)
-        const attachImageListeners = () => {
-            try {
-                const doc = iframe.contentDocument
-                const images = Array.from(doc?.images || [])
-                images.forEach((img) => {
-                    if (!img) return
-                    if (img.complete && img.naturalWidth > 0) return
-                    img.addEventListener('load', handleResize, { once: true })
-                    img.addEventListener('error', handleResize, { once: true })
-                })
-            } catch {
-                // ignore
+
+        iframe.onload = () => {
+            cleanupDocument?.()
+            const doc = iframe.contentDocument
+            if (!doc || doc.URL !== 'about:srcdoc') return
+            doc.addEventListener('load', handleResize, true)
+            doc.addEventListener('error', handleResize, true)
+            const disposeLinks = installIframeLinkInterceptor(iframe, onLinkClick)
+            const timers = [50, 250].map((delay) => window.setTimeout(handleResize, delay))
+            handleResize()
+            cleanupDocument = () => {
+                doc.removeEventListener('load', handleResize, true)
+                doc.removeEventListener('error', handleResize, true)
+                timers.forEach((timer) => window.clearTimeout(timer))
+                disposeLinks()
             }
         }
 
-        iframe.onload = () => {
-            handleResize()
-            attachImageListeners()
-            if (disposeLinks) disposeLinks()
-            disposeLinks = installIframeLinkInterceptor(iframe, onLinkClick)
-            window.setTimeout(handleResize, 50)
-            window.setTimeout(handleResize, 250)
-        }
-
         iframe.srcdoc = sanitizeMailHtml(html, getMailSanitizeOptions(accountId, t)) || ''
-        window.setTimeout(handleResize, 50)
         return () => {
-            if (iframe) iframe.onload = null
-            if (disposeLinks) disposeLinks()
+            iframe.onload = null
+            cleanupDocument?.()
         }
     }, [html, onLinkClick, accountId, t])
 

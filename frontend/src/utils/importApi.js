@@ -2,7 +2,7 @@ import { apiFetch } from './api.js'
 
 const MAX_IMPORT_BYTES = 50 * 1024 * 1024
 
-export async function importMailFile(accountId, file, mailbox) {
+export async function importMailFile(accountId, file, mailbox, { signal } = {}) {
   if (!accountId) throw new Error('An account is required.')
   const name = file?.name?.toLowerCase()
   const format = name?.endsWith('.eml') ? 'eml'
@@ -20,6 +20,7 @@ export async function importMailFile(accountId, file, mailbox) {
     method: 'POST',
     headers: { 'Content-Type': 'application/octet-stream' },
     body: file,
+    signal,
   })
   if (!response.ok) {
     if (response.status === 413) throw new Error('The mail file exceeds 50 MiB.')

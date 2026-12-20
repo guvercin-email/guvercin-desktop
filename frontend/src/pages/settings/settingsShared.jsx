@@ -4,10 +4,8 @@ import { createContext, useContext, useEffect, useRef } from 'react'
 import { createFocusTrap } from '../../utils/focusTrap.js'
 
 export const SettingsDraftContext = createContext(null)
-export const SettingsNestedModalContext = createContext(null)
 
 export function useNestedFocusTrap(ref, active, onEscape) {
-    const nestedModalCtx = useContext(SettingsNestedModalContext)
     const onEscapeRef = useRef(onEscape)
     useEffect(() => {
         onEscapeRef.current = onEscape
@@ -15,15 +13,10 @@ export function useNestedFocusTrap(ref, active, onEscape) {
 
     useEffect(() => {
         if (!active || !ref.current) return undefined
-        nestedModalCtx?.enter()
-        const release = createFocusTrap(ref.current, {
+        return createFocusTrap(ref.current, {
             onEscape: () => onEscapeRef.current?.(),
         })
-        return () => {
-            release()
-            nestedModalCtx?.leave()
-        }
-    }, [active, ref, nestedModalCtx])
+    }, [active, ref])
 }
 
 export function useSettingsDraft(id, label, { isDirty, save, revert }) {

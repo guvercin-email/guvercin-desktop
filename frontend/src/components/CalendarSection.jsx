@@ -231,22 +231,23 @@ export default function CalendarSection({ accountId, toolbarStyle = 'icon_text_s
       setBackend(''); setGoogleGmail(false); setGoogleGranted(false); setCaldavAvailable(false)
       return
     }
-    let alive = true
+    const controller = new AbortController()
+    const { signal } = controller
     onboardDecidedRef.current = false
     ;(async () => {
       const [pref, access, caldav] = await Promise.all([
-        getCalendarBackend(accountId).catch(() => ({ backend: '' })),
-        loadGoogleSyncAccess(accountId, googleCalendarAccess).catch(() => ({ gmail: false, granted: false })),
+        getCalendarBackend(accountId).catch(() => null),
+        loadGoogleSyncAccess(accountId, googleCalendarAccess, { signal, cache: 'no-store' }).catch(() => null),
         caldavStatus(accountId).catch(() => ({ available: false })),
       ])
-      if (!alive) return
-      const chosen = pref.backend === 'google' && !access.gmail ? '' : (pref.backend || '')
-      setGoogleGmail(!!access.gmail)
-      setGoogleGranted(Boolean(access.gmail && access.granted))
+      if (signal.aborted) return
+      const chosen = pref?.backend === 'google' && access?.gmail === false ? '' : (pref?.backend || '')
+      setGoogleGmail(!!access?.gmail)
+      setGoogleGranted(Boolean(access?.gmail && access.granted))
       setCaldavAvailable(!!caldav.available)
       setBackend(chosen)
 
-      if (chosen) return // already decided — respect it
+      if (chosen || !pref || !access) return // already decided — respect it
       // Unset: adopt whatever already works, else ask the user.
       if (access.gmail && access.granted) {
         setCalendarBackend(accountId, 'google').catch((err) => console.warn('[CalendarSection] Backend preference update failed:', err)); setBackend('google')
@@ -257,7 +258,7 @@ export default function CalendarSection({ accountId, toolbarStyle = 'icon_text_s
         setCloudOpen(true)
       }
     })()
-    return () => { alive = false }
+    return () => controller.abort()
   }, [accountId])
 
   const refreshAll = useCallback(async (opts) => {

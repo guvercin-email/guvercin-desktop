@@ -18,25 +18,29 @@ const PREVIEW_TYPES = new Set(['image/avif', 'image/gif', 'image/jpeg', 'image/p
 
 function AttachmentPreview({ attachment }) {
   const box = useRef(null)
-  const [url, setUrl] = useState(null)
+  const [preview, setPreview] = useState(null)
   const path = attachmentPath(attachment)
-  const canPreview = PREVIEW_TYPES.has(attachment.content_type.toLowerCase())
+  const canPreview = PREVIEW_TYPES.has(attachment.content_type?.split(';', 1)[0].trim().toLowerCase())
     && attachment.size_bytes <= 2 * 1024 * 1024
+
+  const url = canPreview && preview?.path === path ? preview.url : null
 
   useEffect(() => {
     if (!canPreview || !box.current || typeof IntersectionObserver === 'undefined') return
     const controller = new AbortController()
     let objectUrl
+    let started = false
     const observer = new IntersectionObserver(async ([entry]) => {
-      if (!entry.isIntersecting) return
+      if (!entry?.isIntersecting || started || controller.signal.aborted) return
+      started = true
       observer.disconnect()
       try {
         const response = await apiFetch(path, { signal: controller.signal })
         if (!response.ok) return
         const blob = await response.blob()
-        if (controller.signal.aborted || !PREVIEW_TYPES.has(blob.type)) return
+        if (controller.signal.aborted || blob.size > 2 * 1024 * 1024 || !PREVIEW_TYPES.has(blob.type)) return
         objectUrl = URL.createObjectURL(blob)
-        setUrl(objectUrl)
+        setPreview({ url: objectUrl, path })
       } catch {
         // Keep the file label if the cached preview is unavailable.
       }
@@ -56,7 +60,7 @@ function AttachmentPreview({ attachment }) {
 
   return (
     <div className="attachments-hub__preview" ref={box} aria-hidden="true">
-      {url ? <img src={url} alt="" onError={() => setUrl(null)} /> : <span>{label}</span>}
+      {url ? <img src={url} alt="" onError={() => { URL.revokeObjectURL(url); setPreview(null) }} /> : <span>{label}</span>}
     </div>
   )
 }

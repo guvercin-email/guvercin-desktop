@@ -8,18 +8,25 @@ import { resizeIframeToContent } from './dashboardShared.jsx'
 
 // Own this iframe so the color toggle updates the live document, including
 // any remote images the user has already loaded and any expanded quotes.
-export function ReadingHtmlMail({ html, title, accountId, onLinkClick, dark, foldQuotes = false }) {
+export function ReadingHtmlMail({
+    html, title, accountId, mailbox, uid, uidValidity, attachments,
+    onLinkClick, dark, foldQuotes = false,
+}) {
     const { t } = useTranslation()
     const [showOriginal, setShowOriginal] = useState(false)
     const frameCleanup = useRef(null)
     const readerStyle = useRef(null)
     const scheme = dark && !showOriginal ? 'dark' : 'light'
+    const messageScope = useMemo(() => ({
+        accountId, mailbox, uid, uidValidity, attachments: attachments ?? [],
+    }), [accountId, mailbox, uid, uidValidity, attachments])
     const srcDoc = useMemo(() => sanitizeMailHtml(html, {
         ...getMailSanitizeOptions(accountId, t),
+        ...messageScope,
         // Skip the sanitizer's blanket color rules while retaining its CSP,
         // remote asset controls and neutralized links.
         forPrint: true,
-    }), [accountId, html, t])
+    }), [accountId, html, messageScope, t])
 
     const applyColors = useCallback((frame) => {
         const { iframe, style } = frame
@@ -63,7 +70,7 @@ export function ReadingHtmlMail({ html, title, accountId, onLinkClick, dark, fol
         doc.addEventListener('toggle', resize, true)
         doc.addEventListener('load', resize, true)
         doc.addEventListener('error', resize, true)
-        const disposeLinks = installIframeLinkInterceptor(iframe, onLinkClick)
+        const disposeLinks = installIframeLinkInterceptor(iframe, onLinkClick, messageScope)
         frameCleanup.current = () => {
             doc.removeEventListener('toggle', resize, true)
             doc.removeEventListener('load', resize, true)

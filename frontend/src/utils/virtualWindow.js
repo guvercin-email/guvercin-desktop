@@ -174,6 +174,7 @@ export function createKeysetPager({ fetchPage, pageSize = 100, maxCachedPages = 
     let generation = 0
     let controller = new AbortController()
     let error = null
+    let disposed = false
 
     const notify = () => onChange?.()
 
@@ -195,11 +196,10 @@ export function createKeysetPager({ fetchPage, pageSize = 100, maxCachedPages = 
                     includeTotal: totalCount == null,
                     signal,
                 })
-                if (gen !== generation) return
+                if (gen !== generation || (lastPage != null && page > lastPage)) return
                 const rows = Array.isArray(result?.rows) ? result.rows : []
                 pages.set(page, rows)
-                error = null
-                if (result?.totalCount != null) totalCount = Math.max(0, Number(result.totalCount) || 0)
+                if (lastPage == null && result?.totalCount != null) totalCount = Math.max(0, Number(result.totalCount) || 0)
                 if (result?.nextCursor && rows.length) {
                     if (cursors.length === page + 1) cursors.push(result.nextCursor)
                     else cursors[page + 1] = result.nextCursor
@@ -209,13 +209,13 @@ export function createKeysetPager({ fetchPage, pageSize = 100, maxCachedPages = 
                     totalCount = page * size + rows.length
                 }
             } catch (err) {
-                if (gen !== generation || err?.name === 'AbortError') return
+                if (gen !== generation || (lastPage != null && page > lastPage)) return
                 error = err
             } finally {
                 if (gen === generation) {
                     inflight.delete(page)
                     notify()
-                    if (!error) pump()
+                    pump()
                 }
             }
         })
@@ -224,7 +224,7 @@ export function createKeysetPager({ fetchPage, pageSize = 100, maxCachedPages = 
     }
 
     function pump() {
-        if (!wanted) return
+        if (disposed || !wanted || error) return
         const [first, last] = wanted
         const limit = Math.min(last, knownPages() - 1)
         for (let page = first; page <= limit && inflight.size < concurrentLimit; page += 1) {
@@ -258,6 +258,7 @@ export function createKeysetPager({ fetchPage, pageSize = 100, maxCachedPages = 
             // Never want more pages than the cache holds, or loading the last
             // would evict the first and the two would refetch each other.
             const last = Math.min(first + pages.maxSize - 1, Math.max(first, Math.floor(Math.max(0, end - 1) / size)))
+            if (!wanted || wanted[0] !== first || wanted[1] !== last) error = null
             wanted = [first, last]
             for (let page = first; page <= last; page += 1) pages.get(page)
             pump()
@@ -284,6 +285,7 @@ export function createKeysetPager({ fetchPage, pageSize = 100, maxCachedPages = 
             notify()
         },
         dispose() {
+            disposed = true
             generation += 1
             controller.abort()
             inflight.clear()

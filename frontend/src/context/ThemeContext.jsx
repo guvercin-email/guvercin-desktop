@@ -28,58 +28,38 @@ export function ThemeProvider({ children }) {
   const setThemeMode = useCallback(async (mode) => {
     const nextMode = mode || 'system'
     setThemeModeState(nextMode)
-    await apply(nextMode, themeName)
-  }, [apply, themeName])
+    await apply(nextMode, getStoredThemePreference().name)
+  }, [apply])
 
   const setThemeName = useCallback(async (name) => {
     const nextName = name || 'light'
     setThemeNameState(nextName)
-    await apply(themeMode, nextName)
-  }, [apply, themeMode])
+    await apply(getStoredThemePreference().mode, nextName)
+  }, [apply])
 
   useLayoutEffect(() => {
-    let unsubscribe = () => {}
-    let active = true
-    const handleExternalChange = async () => {
-      if (!active) return
+    const applyCurrentTheme = async () => {
       const pref = getStoredThemePreference()
       setThemeModeState(pref.mode)
       setThemeNameState(pref.name)
       try {
-        await refreshThemes()
         await applyThemePreference(pref)
-      } catch (err) {
-        console.warn('[ThemeContext] Failed to apply external theme change:', err)
+      } catch (error) {
+        console.warn('[ThemeContext] Failed to apply theme:', error)
       }
     }
 
-    const run = async () => {
-      try {
-        await refreshThemes()
-        await apply(themeMode, themeName)
-      } catch (err) {
-        console.warn('[ThemeContext] Failed to initialize theme:', err)
-      }
-
-      unsubscribe = listenToSystemThemeChanges(async () => {
-        if (!active) return
-        if (getStoredThemePreference().mode !== 'system') return
-        try {
-          await applyThemePreference(getStoredThemePreference())
-        } catch (err) {
-          console.warn('[ThemeContext] Failed to apply system theme change:', err)
-        }
-      })
-    }
-
-    run()
-    window.addEventListener('guvercin-theme-changed', handleExternalChange)
+    void refreshThemes()
+    void applyCurrentTheme()
+    const unsubscribe = listenToSystemThemeChanges(() => {
+      if (getStoredThemePreference().mode === 'system') void applyCurrentTheme()
+    })
+    window.addEventListener('guvercin-theme-changed', applyCurrentTheme)
     return () => {
-      active = false
       unsubscribe()
-      window.removeEventListener('guvercin-theme-changed', handleExternalChange)
+      window.removeEventListener('guvercin-theme-changed', applyCurrentTheme)
     }
-  }, [apply, refreshThemes, themeMode, themeName])
+  }, [refreshThemes])
 
   const value = useMemo(() => ({
     themeMode,

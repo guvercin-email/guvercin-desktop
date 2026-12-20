@@ -395,7 +395,7 @@ export function isAllowedAttachmentImagePath(rawPath, options = {}) {
  * Put back what blockRemoteAssets() withheld, in a live document. Used by the
  * "load images" control so the message does not have to be re-fetched.
  */
-export function allowRemoteAssets(doc, accountId) {
+export function allowRemoteAssets(doc, accountId, options) {
   if (!doc) return 0
   let restored = 0
   doc.querySelectorAll('[data-blocked-src]').forEach((el) => {
@@ -407,12 +407,13 @@ export function allowRemoteAssets(doc, accountId) {
   })
   doc.getElementById?.(REMOTE_BAR_ID)?.remove()
   if (doc.body) doc.body.removeAttribute(BLOCKED_REMOTE_ATTR)
-  void loadMailImages(doc, { accountId })
+  void loadMailImages(doc, { ...options, accountId })
   return restored
 }
 
 export async function loadMailImages(doc, options = {}) {
   const scope = normalizeMailImageScope(options)
+  const { signal } = options
   const hasMessageScope = Boolean(scope.accountId && scope.mailbox && scope.uid)
   await Promise.all(Array.from(doc?.querySelectorAll('img[data-guv-image]') ?? [], async (img) => {
     const path = img.getAttribute('data-guv-image')
@@ -426,21 +427,24 @@ export async function loadMailImages(doc, options = {}) {
           if (scope.accountId !== null && parsed.accountId !== scope.accountId) return false
           return true
         })())
-    if (!allowed) return
+    if (!allowed || signal?.aborted) return
     try {
-      const response = await apiFetch(path)
+      const response = await apiFetch(path, { signal })
       if (!response.ok) return
       const blob = await response.blob()
+      if (signal?.aborted) return
       const mime = blob.type.split(';', 1)[0].trim()
       if (!/^image\/(?:png|jpe?g|gif|webp|avif|bmp|x-icon|vnd\.microsoft\.icon)$/i.test(mime)) return
       const reader = new FileReader()
-      reader.onload = () => img.setAttribute('src', reader.result)
+      reader.onload = () => {
+        if (!signal?.aborted) img.setAttribute('src', reader.result)
+      }
       await new Promise((resolve) => {
         reader.onloadend = resolve
         reader.readAsDataURL(blob)
       })
     } catch (error) {
-      console.error('Could not load the mail image:', error)
+      if (!signal?.aborted) console.error('Could not load the mail image:', error)
     }
   }))
 }
@@ -848,6 +852,8 @@ export function installIframeLinkInterceptor(iframe, onUrl, options = {}) {
   if (!iframe) return () => {}
 
   let disposed = false
+  const controller = new AbortController()
+  const imageOptions = { ...options, signal: controller.signal }
   let attachedDoc = null
   let handler = null
   let keyHandler = null
@@ -891,13 +897,13 @@ export function installIframeLinkInterceptor(iframe, onUrl, options = {}) {
     if (!doc || doc === attachedDoc) return
 
     attachedDoc = doc
-    void loadMailImages(doc, options)
+    void loadMailImages(doc, imageOptions)
     handler = (event) => {
       try {
         const remoteButton = doc.getElementById(REMOTE_BAR_ID)?.querySelector('button')
         if (remoteButton && event.target === remoteButton) {
           if (event.type === 'click' && event.isTrusted) {
-            allowRemoteAssets(doc, remoteButton.dataset.accountId)
+            allowRemoteAssets(doc, remoteButton.dataset.accountId, imageOptions)
           }
           return
         }
@@ -943,6 +949,7 @@ export function installIframeLinkInterceptor(iframe, onUrl, options = {}) {
 
   return () => {
     disposed = true
+    controller.abort()
     try {
       if (attachedDoc && handler) {
         attachedDoc.removeEventListener('click', handler, true)

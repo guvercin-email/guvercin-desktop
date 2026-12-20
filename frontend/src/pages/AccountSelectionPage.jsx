@@ -67,54 +67,58 @@ function AccountSelectionPage() {
   const [accounts, setAccounts] = useState([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
-  const restoredRef = useRef(false)
+  const selectingRef = useRef(false)
+  const sizingRef = useRef(Promise.resolve())
+  const activeRef = useRef(false)
 
   useEffect(() => {
-    setSelectionWindowSize()
+    activeRef.current = true
+    sizingRef.current = sizingRef.current.then(setSelectionWindowSize)
     return () => {
-      if (!restoredRef.current) {
-        restoreMainWindow()
-      }
+      activeRef.current = false
+      if (!selectingRef.current) sizingRef.current = sizingRef.current.then(restoreMainWindow)
     }
   }, [])
 
   useEffect(() => {
-    let active = true
+    const controller = new AbortController()
+    const { signal } = controller
 
     const loadAccounts = async () => {
       setLoading(true)
+      setError('')
       try {
-        const response = await apiFetch('/api/auth/accounts')
+        const response = await apiFetch('/api/auth/accounts', { signal, cache: 'no-store' })
         if (!response.ok) {
           throw new Error('Unable to fetch accounts')
         }
         const data = await response.json()
-        if (!active) {
+        if (signal.aborted) {
           return
         }
         setAccounts(Array.isArray(data.accounts) ? data.accounts : [])
       } catch {
-        if (!active) {
+        if (signal.aborted) {
           return
         }
         setError(t('Unable to load accounts. Please try again.'))
       } finally {
-        if (active) {
+        if (!signal.aborted) {
           setLoading(false)
         }
       }
     }
 
     loadAccounts()
-    return () => {
-      active = false
-    }
+    return () => controller.abort()
   }, [t])
 
   const handleSelect = async (account) => {
-    // Restore window before navigation to ensure timing is correct
-    restoredRef.current = true
-    await restoreMainWindow()
+    if (selectingRef.current) return
+    selectingRef.current = true
+    sizingRef.current = sizingRef.current.then(restoreMainWindow)
+    await sizingRef.current
+    if (!activeRef.current) return
     hydrateAccountSession(account)
     navigate('/dashboard')
   }
@@ -166,7 +170,7 @@ function AccountSelectionPage() {
               </div>
               <div className="account-card__email">{account.email_address}</div>
               <div className="account-card__meta">
-                {getAccountProvider(account) === 'microsoft' ? t('Microsoft OAuth') : account.provider_type || 'IMAP'}
+                {getAccountProvider(account) === 'microsoft' ? t('Microsoft OAuth') : getAccountProvider(account) === 'gmail' ? 'Gmail' : 'IMAP'}
                 {account.language ? ` • ${account.language}` : ''}
               </div>
             </button>
