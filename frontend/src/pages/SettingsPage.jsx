@@ -10,6 +10,7 @@ import { useNavigate } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import RulesEditor from '../components/RulesEditor.jsx'
 import UpdateCard from '../components/UpdateCard.jsx'
+import StorageCleanupCard from '../components/StorageCleanupCard.jsx'
 import { MicrosoftReconnect } from '../components/MicrosoftOAuth.jsx'
 import { getAccountProvider, isOAuthAccount } from '../components/accountProvider.js'
 import EmptyState from '../components/common/EmptyState.jsx'
@@ -146,6 +147,7 @@ const CATEGORIES = [
         label: 'Security',
         children: [
             { id: 'encryption', label: 'Encryption', parentId: 'security' },
+            { id: 'storage', label: 'Mail storage', parentId: 'security' },
         ],
     },
     {
@@ -187,6 +189,7 @@ const PANEL_SEARCH_INDEX = {
     blocked: 'blocked senders block delete spam archive email addresses automatically moved',
     spam_filter: 'spam filter junk automatically move suspected spam otomatik şüpheli posta spam filtresi',
     encryption: 'security encryption encrypt encrypted stored data at rest sqlite decrypt plaintext AES-256 SQLCipher XChaCha20 encrypted backup encrypted profile backup export import inspect restore guvercin-backup passphrase password import mail mbox eml thunderbird apple mail migrate messages e-posta içe aktar local diagnostics diagnostic bundle logs troubleshooting report redacted support güvenlik şifreleme yedek openpgp pgp gpg gnupg public key keys fingerprint import asc pub encrypt sign verify signature anahtar parmak izi imza doğrula',
+    storage: 'mail storage disk space usage size cache cached message bodies avatar avatars cleanup clean up purge clear compact vacuum database largest messages folders reclaim depolama alan önbellek temizle e-posta',
     uninstall: 'uninstall remove delete app application data local data wipe erase clean reset kaldır sil',
 }
 
@@ -2889,6 +2892,23 @@ function UpdateSettings({ searchQuery = '' }) {
     )
 }
 
+/* ─── Mail storage panel ───────────────────────────────────────── */
+function StorageSettings({ accountId, searchQuery = '' }) {
+    const { t } = useTranslation()
+    return (
+        <div className="sp-section">
+            {accountId
+                ? <StorageCleanupCard accountId={accountId} />
+                : (
+                    <>
+                        <h2 className="sp-section__title"><HighlightMatch text={t('Mail storage')} query={searchQuery} /></h2>
+                        <p className="sp-section__desc">{t('Select an account to manage its mail storage.')}</p>
+                    </>
+                )}
+        </div>
+    )
+}
+
 /* ─── Language settings panel ──────────────────────────────────── */
 function LanguageSettings({ searchQuery = '' }) {
     const { t } = useTranslation()
@@ -4156,6 +4176,7 @@ function renderSinglePanel(id, accountId, onClose, onRefreshAccount, searchQuery
         case 'blocked': return <BlockedSendersSettings accountId={accountId} key={`blocked-${accountId}`} searchQuery={q} />
         case 'spam_filter': return <SpamFilterSettings accountId={accountId} key={`spam-filter-${accountId}`} searchQuery={q} />
         case 'encryption': return <EncryptionSettings accountId={accountId} searchQuery={q} />
+        case 'storage': return <StorageSettings accountId={accountId} key={`storage-${accountId}`} searchQuery={q} />
         case 'uninstall': return <UninstallSettings key="uninstall" searchQuery={q} />
         case 'accounts_manage': return <AccountsSettings accountId={accountId} onClose={onClose} searchQuery={q} />
         default: return null

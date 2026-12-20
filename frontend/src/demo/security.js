@@ -60,6 +60,33 @@ export function registerSecurityRoutes(add, { accountId, json, notFound }) {
     key = null
     return json({ status: 'ok' })
   })
+  pgp('POST', 'keys/discover', (_params, body) => {
+    const email = String(body?.email ?? '').trim()
+    if (!email) return json({ message: 'An email address is required.' }, 400)
+    return json({
+      found: true,
+      source: 'wkd',
+      fingerprint: SAMPLE_KEY.fingerprint,
+      key_id: SAMPLE_KEY.key_id,
+      algorithm: SAMPLE_KEY.algorithm,
+      created_at: SAMPLE_KEY.created_at,
+      user_ids: SAMPLE_KEY.user_ids,
+      armored_key: SAMPLE_ARMOR,
+      imported: false,
+    })
+  })
+  pgp('POST', 'decrypt', (_params, body) => {
+    if (!String(body?.armored_message ?? '').includes('-----BEGIN PGP MESSAGE-----')) {
+      return json({ message: 'Provide an ASCII-armored OpenPGP encrypted message.' }, 400)
+    }
+    return json({
+      decrypted: true,
+      plaintext: 'Hi,\n\nThe signed contract is in the shared folder. The access code for the archive is 4417-HARBOUR.\nPlease delete this message once you have it.\n\n— Ada',
+      signature_valid: true,
+      signer_fingerprint: SAMPLE_KEY.fingerprint,
+      signer_user_id: SAMPLE_KEY.user_ids[0].raw,
+    })
+  })
   pgp('POST', 'encrypt', unavailable)
   pgp('POST', 'verify', unavailable)
 

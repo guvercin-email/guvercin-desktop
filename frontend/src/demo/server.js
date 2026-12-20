@@ -1001,6 +1001,109 @@ registerSecurityRoutes((method, template, handler) => route(method, P(template),
   accountId: store.account.account_id, json, notFound,
 })
 
+// ── Mail storage + local archive import ──
+
+const KIB = 1024
+const MIB = 1024 * KIB
+const storageState = { purgedBodies: false, avatarCacheBytes: Math.round(3.4 * MIB), vacuumed: false }
+
+// A rough on-disk size per message: headers + cached body + attachments.
+function demoMessageBytes(mail) {
+  const attachments = (mail.content?.attachments || []).reduce((sum, file) => sum + (file.size || 0), 0)
+  const body = storageState.purgedBodies ? 0 : (mail.content?.html_body || '').length + (mail.content?.plain_body || '').length
+  return Math.max(mail.preview.size || 0, 6 * KIB + body * 2 + attachments)
+}
+
+function storageSummary() {
+  const mails = store.mails
+  const folders = store.mailboxes
+    .map((mailbox) => {
+      const rows = mails.filter((mail) => mail.mailbox.toLowerCase() === mailbox.toLowerCase())
+      return {
+        mailbox,
+        message_count: rows.length,
+        estimated_bytes: rows.reduce((sum, mail) => sum + demoMessageBytes(mail), 0),
+      }
+    })
+    .filter((folder) => folder.message_count > 0)
+    .sort((a, b) => b.estimated_bytes - a.estimated_bytes)
+  const largest = [...mails]
+    .sort((a, b) => demoMessageBytes(b) - demoMessageBytes(a))
+    .slice(0, 5)
+    .map((mail) => ({
+      uid: mail.preview.id,
+      mailbox: mail.mailbox,
+      subject: mail.preview.subject,
+      sender: mail.preview.name ? `${mail.preview.name} <${mail.preview.address}>` : mail.preview.address,
+      date: mail.preview.date,
+      estimated_bytes: demoMessageBytes(mail),
+      has_attachments: (mail.content?.attachments || []).length > 0,
+    }))
+  const attachments = mails.flatMap((mail) => mail.content?.attachments || [])
+  const cachedBodyBytes = storageState.purgedBodies ? 0 : mails.reduce((sum, mail) =>
+    sum + (mail.content?.html_body || '').length + (mail.content?.plain_body || '').length, 0)
+  return {
+    db_bytes: (storageState.vacuumed ? 18.2 : 24.6) * MIB + cachedBodyBytes,
+    avatar_cache_bytes: storageState.avatarCacheBytes,
+    total_messages: mails.length,
+    total_attachments: attachments.length,
+    cached_body_bytes: cachedBodyBytes,
+    attachment_bytes: attachments.reduce((sum, file) => sum + (file.size || 0), 0),
+    folders,
+    largest_messages: largest,
+  }
+}
+
+route('GET', P('/api/storage/:id/summary'), () => json(storageSummary()))
+route('POST', P('/api/storage/:id/purge-cache'), (_m, _p, body) => {
+  const before = storageSummary()
+  let clearedBodies = 0
+  let clearedAvatarFiles = 0
+  if (Number.isInteger(body?.clear_bodies_older_than_days) && !storageState.purgedBodies) {
+    const cutoff = Date.now() - body.clear_bodies_older_than_days * 86_400_000
+    clearedBodies = store.mails.filter((mail) => Date.parse(mail.preview.date) < cutoff).length
+    if (clearedBodies > 0) storageState.purgedBodies = true
+  }
+  if (body?.clear_avatars && storageState.avatarCacheBytes > 0) {
+    clearedAvatarFiles = 42
+    storageState.avatarCacheBytes = 0
+  }
+  if (body?.vacuum) storageState.vacuumed = true
+  const after = storageSummary()
+  return json({
+    cleared_bodies: clearedBodies,
+    cleared_avatar_files: clearedAvatarFiles,
+    reclaimed_bytes: Math.max(0, Math.round(before.db_bytes + before.avatar_cache_bytes - after.db_bytes - after.avatar_cache_bytes)),
+  })
+})
+
+const DEMO_ARCHIVES = [
+  {
+    client: 'thunderbird',
+    label: 'Thunderbird — default-release / Inbox',
+    path: '/Users/demo/Library/Thunderbird/Profiles/k3x9q2ab.default-release/ImapMail/imap.guvercin.email/INBOX',
+    size_bytes: Math.round(12.8 * MIB),
+    format: 'mbox',
+  },
+  {
+    client: 'apple_mail',
+    label: 'Apple Mail — Archive',
+    path: '/Users/demo/Library/Mail/V10/3F2A9C1E-7B4D-4E8A-9C61-0D5B2E7A1F44/Archive.mbox',
+    size_bytes: Math.round(7.3 * MIB),
+    format: 'eml',
+  },
+]
+
+route('GET', P('/api/offline/:id/import/detect'), () => json(DEMO_ARCHIVES))
+route('POST', P('/api/offline/:id/import/local-path'), (_m, _p, body) => {
+  const archive = DEMO_ARCHIVES.find((entry) => entry.path === body?.path)
+  if (!archive) return json({ status: 'error', message: 'That archive is no longer available.' }, 404)
+  const mailbox = String(body?.mailbox || '').trim() || 'Imported'
+  return json(archive.client === 'thunderbird'
+    ? { imported: 214, skipped_duplicates: 9, failed: 1, mailbox, errors: [{ record: 87, message: 'Message has no headers.' }] }
+    : { imported: 96, skipped_duplicates: 3, failed: 0, mailbox, errors: [] })
+})
+
 // ── Dispatch ──
 
 async function handle(request, url) {

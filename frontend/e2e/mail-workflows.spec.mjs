@@ -137,6 +137,24 @@ test('finds PGP, Backup, Ollama, and Diagnostics cards in Settings', async ({ pa
   await expect(settings).toBeHidden()
 })
 
+test('finds the Updates and Mail storage cards in Settings', async ({ page }) => {
+  const settings = await openSettings(page)
+  const search = settings.getByRole('textbox', { name: 'Search settings…' })
+
+  await search.fill('Updates')
+  await expect(settings.getByRole('heading', { name: 'Updates', exact: true })).toBeVisible()
+  await expect(settings.getByText('Updates are installed by the desktop app.')).toBeVisible()
+
+  await search.fill('Mail storage')
+  const storage = settings.getByRole('region', { name: 'Mail storage' })
+  await expect(storage).toBeVisible()
+  await expect(storage.getByText('Account database')).toBeVisible()
+  await expect(storage.getByRole('button', { name: 'Clean up storage' })).toBeDisabled()
+
+  await settings.getByRole('button', { name: 'Close settings' }).click()
+  await expect(settings).toBeHidden()
+})
+
 test('loads PGP keys and uses the Local AI demo from Settings', async ({ page }) => {
   const settings = await openSettings(page)
   const search = settings.getByRole('textbox', { name: 'Search settings…' })
