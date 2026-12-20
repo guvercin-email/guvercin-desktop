@@ -98,7 +98,7 @@ jobs:
         run: |
           mkdir -p artifacts
           cd "frontend/src-tauri/${{ matrix.bundle }}"
-          find . -type f \( -name '*.dmg' -o -name '*.exe' -o -name '*.msi' \
+          find . -type f ! -name 'linuxdeploy*' \( -name '*.dmg' -o -name '*.exe' -o -name '*.msi' \
             -o -name '*.deb' -o -name '*.rpm' -o -name '*.AppImage' \
             -o -name '*.app.tar.gz' -o -name '*.app.tar.gz.sig' \
             -o -name '*.exe.sig' -o -name '*.msi.sig' -o -name '*.AppImage.sig' \
