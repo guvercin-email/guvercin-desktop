@@ -52,6 +52,7 @@ mod security_routes;
 pub mod smtp_send;
 mod snooze_routes;
 mod spam_filter;
+mod storage_routes;
 mod sync_reconcile;
 mod thread_routes;
 mod todo_routes;
@@ -634,6 +635,7 @@ fn api_router(db_state: Arc<AppState>, mail_state: Arc<MailAppState>, token: Arc
         .merge(identity_routes::routes())
         .merge(mbox_routes::routes())
         .merge(import_routes::routes())
+        .merge(storage_routes::routes())
         .merge(list_routes::routes())
         .merge(thread_routes::routes())
         .with_state(mail_state);
@@ -1126,6 +1128,10 @@ mod api_access_tests {
             (Method::DELETE, "/api/waiting/invalid/1"),
             (Method::POST, "/api/offline/invalid/import/mbox"),
             (Method::POST, "/api/offline/invalid/import/eml"),
+            (Method::GET, "/api/offline/invalid/import/detect"),
+            (Method::POST, "/api/offline/invalid/import/local-path"),
+            (Method::GET, "/api/storage/invalid/summary"),
+            (Method::POST, "/api/storage/invalid/purge-cache"),
             (Method::GET, "/api/pgp/invalid/status"),
             (Method::GET, "/api/pgp/invalid/keys"),
             (Method::POST, "/api/pgp/invalid/keys/import"),
