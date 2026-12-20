@@ -2368,4 +2368,38 @@ mod tests {
         ));
         assert!(!is_allowed_external_url("mailto:a@example.com\n"));
     }
+
+    /// The in-app updater only works when the release build emits signed
+    /// updater bundles, trusts a minisign key and knows where `latest.json`
+    /// lives — and when the webview may call it and restart afterwards.
+    #[test]
+    fn updater_is_configured_end_to_end() {
+        let config: serde_json::Value =
+            serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
+        assert_eq!(config["bundle"]["createUpdaterArtifacts"], true);
+
+        let updater = &config["plugins"]["updater"];
+        let pubkey = updater["pubkey"].as_str().unwrap_or_default();
+        let decoded = base64::Engine::decode(&base64::engine::general_purpose::STANDARD, pubkey)
+            .expect("updater pubkey is base64");
+        assert!(String::from_utf8_lossy(&decoded).contains("minisign public key"));
+
+        let endpoints = updater["endpoints"].as_array().unwrap();
+        assert!(!endpoints.is_empty());
+        for endpoint in endpoints {
+            let endpoint = endpoint.as_str().unwrap();
+            assert!(endpoint.starts_with("https://"), "{endpoint}");
+            assert!(endpoint.ends_with("/latest.json"), "{endpoint}");
+        }
+
+        let capability: serde_json::Value =
+            serde_json::from_str(include_str!("../capabilities/default.json")).unwrap();
+        let permissions = capability["permissions"].as_array().unwrap();
+        for wanted in ["updater:default", "process:allow-restart"] {
+            assert!(
+                permissions.iter().any(|p| p == wanted),
+                "missing capability {wanted}"
+            );
+        }
+    }
 }

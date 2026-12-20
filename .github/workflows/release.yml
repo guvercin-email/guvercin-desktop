@@ -22,9 +22,11 @@ jobs:
         include:
           # macos-latest is Apple silicon, so an unqualified build would leave
           # Intel Macs with nothing. universal-apple-darwin fuses both arches
-          # into one .dmg at the cost of a second compile.
+          # into one .dmg at the cost of a second compile. The `app` bundle is
+          # requested explicitly because the updater's guvercin.app.tar.gz is
+          # made from it, and tauri.macos.conf.json only lists dmg.
           - os: macos-latest
-            args: --target universal-apple-darwin
+            args: --target universal-apple-darwin --bundles app,dmg
             bundle: target/universal-apple-darwin/release/bundle
           - os: ubuntu-latest
             args: ""
@@ -67,22 +69,65 @@ jobs:
         run: echo "PERL=C:\Strawberry\perl\bin\perl.exe" >> $env:GITHUB_ENV
       # app:build already points tauri at frontend/src-tauri/tauri.conf.json and
       # runs the frontend build first, so this is the same command used locally.
+      #
+      # With the minisign key in the environment, tauri signs the updater bundles
+      # (.app.tar.gz, NSIS -setup.exe, .AppImage) and writes a .sig next to each;
+      # the publish job turns those into latest.json. Without it (a fork, say)
+      # the bundler would refuse to build updater artifacts, so they are switched
+      # off and the release ships installers only.
       - name: Build installers
         shell: bash
-        run: npm run app:build -- ${{ matrix.args }}
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          extra=()
+          if [ -z "$TAURI_SIGNING_PRIVATE_KEY" ]; then
+            echo "::warning::TAURI_SIGNING_PRIVATE_KEY is not set; building without signed updater artifacts."
+            extra=(--config '{"bundle":{"createUpdaterArtifacts":false}}')
+          fi
+          npm run app:build -- ${{ matrix.args }} "${extra[@]}"
 
-      # Only the installers are kept. The raw .app and the unpacked linux tree
-      # are build intermediates and would double the size of every release.
+      # Only the installers, the updater bundles and their signatures are kept.
+      # The raw .app and the unpacked linux tree are build intermediates and
+      # would double the size of every release.
       - name: Collect installers
         shell: bash
+        env:
+          SIGNED: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY != '' }}
         run: |
           mkdir -p artifacts
           cd "frontend/src-tauri/${{ matrix.bundle }}"
           find . -type f \( -name '*.dmg' -o -name '*.exe' -o -name '*.msi' \
             -o -name '*.deb' -o -name '*.rpm' -o -name '*.AppImage' \
-            -o -name '*.app.tar.gz' -o -name '*.sig' \) \
+            -o -name '*.app.tar.gz' -o -name '*.app.tar.gz.sig' \
+            -o -name '*.exe.sig' -o -name '*.msi.sig' -o -name '*.AppImage.sig' \
+            -o -name '*.deb.sig' -o -name '*.rpm.sig' \) \
             -exec sh -c 'cp -f -- "$@" "$0"' "$GITHUB_WORKSPACE/artifacts/" {} +
           ls -la "$GITHUB_WORKSPACE/artifacts/"
+          # A signed build must have produced this platform's updater bundle and
+          # its signature; catching it here names the runner that went wrong.
+          if [ "$SIGNED" = "true" ]; then
+            cd "$GITHUB_WORKSPACE/artifacts"
+            case "$RUNNER_OS" in
+              macOS) pattern='*.app.tar.gz' ;;
+              Windows) pattern='*-setup.exe' ;;
+              Linux) pattern='*.AppImage' ;;
+            esac
+            found=0
+            for bundle in $pattern; do
+              [ -f "$bundle" ] || continue
+              found=1
+              if [ ! -s "$bundle.sig" ]; then
+                echo "::error::$bundle has no updater signature ($bundle.sig)" >&2
+                exit 1
+              fi
+            done
+            if [ "$found" = 0 ]; then
+              echo "::error::No updater bundle matching $pattern was built" >&2
+              exit 1
+            fi
+          fi
       - name: Check macOS installation
         if: runner.os == 'macOS'
         shell: bash
@@ -154,6 +199,13 @@ jobs:
       contents: write
     runs-on: ubuntu-latest
     steps:
+      # Only for scripts/generate-latest-json.mjs.
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           path: artifacts
@@ -164,6 +216,23 @@ jobs:
           cat SHA256SUMS-*.txt | LC_ALL=C sort -k2 > SHA256SUMS.txt
           sha256sum --strict --check SHA256SUMS.txt
           rm SHA256SUMS-*.txt
+      # latest.json is the manifest the in-app updater polls
+      # (releases/latest/download/latest.json). It maps each platform to its
+      # signed bundle on this release. With no .sig files (signing secret
+      # absent) it is skipped; a partially signed set fails the release rather
+      # than strand some platforms on an old version.
+      - name: Generate updater manifest
+        run: |
+          node scripts/generate-latest-json.mjs --dir artifacts \
+            --tag "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" \
+            --out artifacts/latest.json
+          if [ -f artifacts/latest.json ]; then
+            cat artifacts/latest.json
+          else
+            echo "::warning::No updater signatures were built; this release has no latest.json, so installed apps will not see it."
+          fi
+      # artifacts/* includes the updater bundles, their .sig files and
+      # latest.json alongside the installers.
       - name: Publish installers and checksums
         env:
           GH_TOKEN: ${{ github.token }}
