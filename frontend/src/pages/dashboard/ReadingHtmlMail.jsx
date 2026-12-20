@@ -1,16 +1,19 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { PgpMessageBanner } from '../../components/PgpKeyManager.jsx'
 import { installIframeLinkInterceptor, sanitizeMailHtml } from '../../utils/externalLinks.js'
 import { adaptInlineEmailColors, buildDarkEmailStyleSheet, hasDarkEmailStyles } from '../../utils/darkMailTheme.js'
 import { getMailSanitizeOptions } from '../../utils/mailRenderOptions.js'
 import { foldQuotesInDocument } from '../../utils/quoteDetect.js'
 import { resizeIframeToContent } from './dashboardShared.jsx'
 
+export { PgpMessageBanner }
+
 // Own this iframe so the color toggle updates the live document, including
 // any remote images the user has already loaded and any expanded quotes.
 export function ReadingHtmlMail({
     html, title, accountId, mailbox, uid, uidValidity, attachments,
-    onLinkClick, dark, foldQuotes = false,
+    onLinkClick, dark, foldQuotes = false, suppressPgpBanner = false,
 }) {
     const { t } = useTranslation()
     const [showOriginal, setShowOriginal] = useState(false)
@@ -81,6 +84,9 @@ export function ReadingHtmlMail({
 
     return (
         <div className="db-mail-body-html">
+            {!suppressPgpBanner && (
+                <PgpMessageBanner accountId={accountId} htmlBody={html} />
+            )}
             {dark && (
                 <button
                     type="button"

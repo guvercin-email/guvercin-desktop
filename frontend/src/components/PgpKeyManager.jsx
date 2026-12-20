@@ -1,16 +1,20 @@
-import { useCallback, useId, useLayoutEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { confirmDialog } from '../utils/dialog.js'
 import { notify } from '../utils/notify.js'
 import {
     classifyArmoredKey,
+    decryptPgpMessage,
     deletePgpKey,
+    detectPgpInMail,
+    discoverPgpKey,
     formatFingerprint,
     getPgpStatus,
     importPgpKey,
     KEY_FILE_ACCEPT,
     listPgpKeys,
     readKeyFile,
+    verifyPgpMessage,
 } from '../utils/pgpApi.js'
 import './PgpKeyManager.css'
 
@@ -54,6 +58,10 @@ function AccountKeys({ accountId, titleId }) {
     const [keys, setKeys] = useState(null)
     const [loadError, setLoadError] = useState('')
     const [armored, setArmored] = useState('')
+    const [discoverEmail, setDiscoverEmail] = useState('')
+    const [discovering, setDiscovering] = useState(false)
+    const [discovered, setDiscovered] = useState(null)
+    const [discoverNotFound, setDiscoverNotFound] = useState('')
     const [busy, setBusy] = useState(false)
 
     const describeError = (error, fallback) => {
@@ -117,6 +125,40 @@ function AccountKeys({ accountId, titleId }) {
     const handlePaste = (event) => {
         event.preventDefault()
         if (armored.trim()) void runAction((signal) => importText(armored, signal), 'Could not import the OpenPGP key.')
+    }
+
+    const handleDiscover = (event) => {
+        event.preventDefault()
+        const email = discoverEmail.trim()
+        if (!email) return
+        void runAction(async (signal) => {
+            setDiscovering(true)
+            setDiscovered(null)
+            setDiscoverNotFound('')
+            try {
+                const result = await discoverPgpKey(accountId, email, { signal })
+                if (signal.aborted) return
+                if (result?.found && result?.armored_key) {
+                    setDiscovered(result)
+                } else {
+                    setDiscoverNotFound(email)
+                }
+            } finally {
+                if (!signal.aborted) setDiscovering(false)
+            }
+        }, 'Could not discover an OpenPGP public key.')
+    }
+
+    const handleImportDiscovered = () => {
+        if (!discovered?.armored_key) return
+        void runAction(async (signal) => {
+            await importText(discovered.armored_key, signal)
+            if (!signal.aborted) {
+                setDiscovered(null)
+                setDiscoverEmail('')
+                setDiscoverNotFound('')
+            }
+        }, 'Could not import the OpenPGP key.')
     }
 
     const handleFile = (event) => {
@@ -215,6 +257,88 @@ function AccountKeys({ accountId, titleId }) {
                 </ul>
             )}
 
+            <form className="pgp-keys__import" onSubmit={handleDiscover}>
+                <label htmlFor={`${id}-discover`} className="pgp-keys__label">
+                    {t('Discover public key by email (WKD / keys.openpgp.org)')}
+                </label>
+                <div className="pgp-keys__actions">
+                    <input
+                        id={`${id}-discover`}
+                        type="email"
+                        className="pgp-keys__textarea"
+                        style={{ flex: '1 1 220px', resize: 'none', minHeight: 'unset' }}
+                        value={discoverEmail}
+                        onChange={(event) => {
+                            setDiscoverEmail(event.target.value)
+                            setDiscoverNotFound('')
+                        }}
+                        placeholder="alice@example.com"
+                        autoComplete="off"
+                        disabled={busy}
+                    />
+                    <button
+                        type="submit"
+                        className="pgp-keys__file-btn"
+                        disabled={busy || !discoverEmail.trim()}
+                    >
+                        {discovering ? t('Discovering…') : t('Discover Key')}
+                    </button>
+                </div>
+                {discoverNotFound && (
+                    <p className="pgp-keys__hint" role="status">
+                        {t('No public key was found via WKD or keys.openpgp.org for {{email}}.', { email: discoverNotFound })}
+                    </p>
+                )}
+                {discovered && (
+                    <div className="pgp-keys__item" role="region" aria-label={t('Discovered OpenPGP key')}>
+                        <div className="pgp-keys__identity">
+                            <div className="pgp-keys__status">
+                                <span className="pgp-keys__badge pgp-keys__badge--ok">
+                                    {discovered.source === 'wkd'
+                                        ? t('Found via WKD')
+                                        : t('Found via keys.openpgp.org')}
+                                </span>
+                            </div>
+                            <span className="pgp-keys__name">
+                                {discovered.user_ids?.[0]?.name || discovered.user_ids?.[0]?.email || discovered.user_ids?.[0]?.raw || discoverEmail.trim()}
+                            </span>
+                            {discovered.user_ids?.[0]?.email && discovered.user_ids?.[0]?.name && (
+                                <span className="pgp-keys__email">{discovered.user_ids[0].email}</span>
+                            )}
+                            <code className="pgp-keys__fingerprint" aria-label={t('Fingerprint')}>
+                                {formatFingerprint(discovered.fingerprint)}
+                            </code>
+                            {discovered.algorithm && (
+                                <span className="pgp-keys__meta">
+                                    {t('{{algorithm}} · created {{date}}', {
+                                        algorithm: discovered.algorithm,
+                                        date: formatDate(discovered.created_at),
+                                    })}
+                                </span>
+                            )}
+                            <div className="pgp-keys__actions" style={{ marginTop: 6 }}>
+                                <button
+                                    type="button"
+                                    className="sp-save-btn"
+                                    disabled={busy}
+                                    onClick={handleImportDiscovered}
+                                >
+                                    {busy ? t('Importing…') : t('Import Discovered Key')}
+                                </button>
+                                <button
+                                    type="button"
+                                    className="pgp-keys__file-btn"
+                                    disabled={busy}
+                                    onClick={() => setDiscovered(null)}
+                                >
+                                    {t('Dismiss')}
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                )}
+            </form>
+
             <form className="pgp-keys__import" onSubmit={handlePaste}>
                 <label htmlFor={`${id}-armor`} className="pgp-keys__label">
                     {t('Paste an armored public key')}
@@ -254,5 +378,246 @@ function AccountKeys({ accountId, titleId }) {
                 </div>
             </form>
         </div>
+    )
+}
+
+function verifyStatusText(t, result) {
+    switch (result) {
+        case 'good':
+            return t('Valid OpenPGP signature')
+        case 'bad':
+            return t('Invalid OpenPGP signature — message may have been altered.')
+        case 'expired_signature':
+            return t('OpenPGP signature has expired.')
+        case 'expired_key':
+            return t('Signing key has expired.')
+        case 'revoked_key':
+            return t('Signing key has been revoked.')
+        case 'unknown_key':
+            return t('Signer public key is not imported.')
+        default:
+            return t('Could not verify OpenPGP signature.')
+    }
+}
+
+export function PgpMessageBanner({ accountId, plainBody, htmlBody }) {
+    const { t } = useTranslation()
+    const detected = useMemo(() => detectPgpInMail(plainBody, htmlBody), [plainBody, htmlBody])
+    const [busy, setBusy] = useState(false)
+    const [error, setError] = useState('')
+    const [decryptResult, setDecryptResult] = useState(null)
+    const [verifyResult, setVerifyResult] = useState(null)
+    const [showPlaintext, setShowPlaintext] = useState(true)
+    const mountedRef = useRef(true)
+
+    useEffect(() => {
+        mountedRef.current = true
+        return () => { mountedRef.current = false }
+    }, [])
+
+    useEffect(() => {
+        setBusy(false)
+        setError('')
+        setDecryptResult(null)
+        setVerifyResult(null)
+        setShowPlaintext(true)
+    }, [accountId, detected?.block])
+
+    if (!detected || !accountId) return null
+
+    const isEncrypted = detected.kind === 'encrypted'
+
+    const handleDecrypt = async () => {
+        if (busy) return
+        setBusy(true)
+        setError('')
+        try {
+            const result = await decryptPgpMessage(accountId, detected.block)
+            if (!mountedRef.current) return
+            if (result?.decrypted) {
+                setDecryptResult(result)
+                setShowPlaintext(true)
+            } else {
+                setDecryptResult(null)
+                setError(result?.error || t('Could not decrypt this OpenPGP message.'))
+            }
+        } catch (err) {
+            if (!mountedRef.current) return
+            setError(
+                err?.code === 'gpg_unavailable'
+                    ? t('GnuPG is not installed. Install GnuPG to decrypt OpenPGP messages.')
+                    : err?.message || t('Could not decrypt this OpenPGP message.'),
+            )
+        } finally {
+            if (mountedRef.current) setBusy(false)
+        }
+    }
+
+    const handleVerify = async () => {
+        if (busy) return
+        setBusy(true)
+        setError('')
+        try {
+            const result = await verifyPgpMessage(accountId, detected.block)
+            if (!mountedRef.current) return
+            setVerifyResult(result)
+        } catch (err) {
+            if (!mountedRef.current) return
+            setError(
+                err?.code === 'gpg_unavailable'
+                    ? t('GnuPG is not installed. Install GnuPG to verify OpenPGP messages.')
+                    : err?.message || t('Could not verify OpenPGP signature.'),
+            )
+        } finally {
+            if (mountedRef.current) setBusy(false)
+        }
+    }
+
+    const signerLabel = verifyResult?.signer?.display_name
+        || verifyResult?.signer?.email
+        || verifyResult?.signer_user_id
+        || ''
+    const verifiedFingerprint = verifyResult?.signer?.fingerprint || verifyResult?.fingerprint || ''
+
+    return (
+        <section
+            className="db-pgp-banner"
+            aria-label={isEncrypted ? t('OpenPGP Encrypted Message') : t('OpenPGP Signed Message')}
+            style={{
+                margin: '8px 0 12px',
+                padding: '10px 12px',
+                borderRadius: 8,
+                border: '1px solid var(--c-border-2, var(--border-color))',
+                background: 'var(--c-surface-1, var(--bg-secondary))',
+                color: 'var(--c-text-1, inherit)',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 8,
+            }}
+        >
+            <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                <strong>
+                    {isEncrypted ? t('OpenPGP Encrypted Message') : t('OpenPGP Signed Message')}
+                </strong>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+                    {isEncrypted ? (
+                        <>
+                            <button
+                                type="button"
+                                className="db-advanced-search-btn db-advanced-search-btn--secondary"
+                                disabled={busy}
+                                onClick={() => void handleDecrypt()}
+                            >
+                                {busy ? t('Decrypting…') : t('Decrypt with GPG')}
+                            </button>
+                            {decryptResult && (
+                                <button
+                                    type="button"
+                                    className="db-advanced-search-btn db-advanced-search-btn--secondary"
+                                    onClick={() => setShowPlaintext((prev) => !prev)}
+                                >
+                                    {showPlaintext ? t('Hide decrypted text') : t('Show decrypted text')}
+                                </button>
+                            )}
+                        </>
+                    ) : (
+                        <button
+                            type="button"
+                            className="db-advanced-search-btn db-advanced-search-btn--secondary"
+                            disabled={busy}
+                            onClick={() => void handleVerify()}
+                        >
+                            {busy ? t('Verifying…') : t('Verify signature')}
+                        </button>
+                    )}
+                </div>
+            </div>
+
+            {error && (
+                <div role="alert" style={{ color: 'var(--c-danger-text, var(--danger-color))', fontSize: '0.9em' }}>
+                    {error}
+                </div>
+            )}
+
+            {decryptResult && (
+                <div role="status" style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8, fontSize: '0.85em' }}>
+                        <span style={{
+                            padding: '2px 8px',
+                            borderRadius: 999,
+                            fontWeight: 600,
+                            background: 'var(--c-success-bg)',
+                            color: 'var(--c-success-text)',
+                        }}>
+                            {t('Decrypted with GnuPG')}
+                        </span>
+                        {decryptResult.signature_valid === true && (
+                            <span style={{
+                                padding: '2px 8px',
+                                borderRadius: 999,
+                                fontWeight: 600,
+                                background: 'var(--c-success-bg)',
+                                color: 'var(--c-success-text)',
+                            }}>
+                                {t('Valid signature')}
+                            </span>
+                        )}
+                        {decryptResult.signature_valid === false && (
+                            <span style={{
+                                padding: '2px 8px',
+                                borderRadius: 999,
+                                fontWeight: 600,
+                                background: 'var(--c-warning-bg)',
+                                color: 'var(--c-warning-text)',
+                            }}>
+                                {t('Signature could not be verified')}
+                            </span>
+                        )}
+                        {decryptResult.signer_fingerprint && (
+                            <code style={{ fontSize: '0.85em', color: 'var(--c-text-2)' }}>
+                                {formatFingerprint(decryptResult.signer_fingerprint)}
+                            </code>
+                        )}
+                    </div>
+                    {showPlaintext && (
+                        <pre style={{
+                            margin: 0,
+                            padding: '10px 12px',
+                            borderRadius: 6,
+                            border: '1px solid var(--c-border-2, var(--border-color))',
+                            background: 'var(--c-surface-2, var(--bg-primary))',
+                            whiteSpace: 'pre-wrap',
+                            wordBreak: 'break-word',
+                            fontFamily: 'inherit',
+                            fontSize: '0.95em',
+                        }}>
+                            {decryptResult.plaintext}
+                        </pre>
+                    )}
+                </div>
+            )}
+
+            {verifyResult && (
+                <div role="status" style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: '0.88em' }}>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
+                        <span style={{
+                            padding: '2px 8px',
+                            borderRadius: 999,
+                            fontWeight: 600,
+                            background: verifyResult.result === 'good' ? 'var(--c-success-bg)' : 'var(--c-warning-bg)',
+                            color: verifyResult.result === 'good' ? 'var(--c-success-text)' : 'var(--c-warning-text)',
+                        }}>
+                            {verifyStatusText(t, verifyResult.result)}
+                        </span>
+                        {signerLabel && <span>{signerLabel}</span>}
+                    </div>
+                    {verifiedFingerprint && (
+                        <code style={{ fontSize: '0.85em', color: 'var(--c-text-2)' }}>
+                            {formatFingerprint(verifiedFingerprint)}
+                        </code>
+                    )}
+                </div>
+            )}
+        </section>
     )
 }

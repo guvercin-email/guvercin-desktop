@@ -432,29 +432,16 @@ pub fn parse_user_id(raw: &str) -> UserId {
     }
 }
 
-/// Parses every certificate in an armored public key block. Fails on secret
-/// key material, a bad checksum, or anything other than v4 public keys.
-pub fn parse_public_keys(text: &str) -> Result<Vec<PublicKey>, PgpError> {
-    if text.len() > MAX_ARMOR_BYTES {
+/// Parses every certificate in a binary OpenPGP packet stream. Fails on
+/// secret key material or anything other than v4 public keys.
+pub fn parse_public_keys_binary(data: &[u8]) -> Result<Vec<PublicKey>, PgpError> {
+    if data.len() > MAX_ARMOR_BYTES {
         return Err(PgpError::TooLarge);
     }
-    // Judge the block by its header first: a clearsigned message or a
-    // private key should be named as such, not reported as damaged armor.
-    let mut kinds = text
-        .lines()
-        .map(str::trim)
-        .filter_map(|line| armor_kind(line, "-----BEGIN PGP "));
-    let kind = kinds.next().ok_or(PgpError::NoArmor)?;
-    if kinds.any(|kind| matches!(kind, "PRIVATE KEY BLOCK" | "SECRET KEY BLOCK")) {
-        return Err(PgpError::PrivateKey);
+    if data.is_empty() {
+        return Err(PgpError::Malformed("the key block is empty"));
     }
-    match kind {
-        "PUBLIC KEY BLOCK" => {}
-        "PRIVATE KEY BLOCK" | "SECRET KEY BLOCK" => return Err(PgpError::PrivateKey),
-        other => return Err(PgpError::WrongBlock(other.to_lowercase())),
-    }
-    let block = dearmor(text)?;
-    let packets = packets(&block.data)?;
+    let packets = packets(data)?;
     if packets
         .iter()
         .any(|p| p.tag == TAG_SECRET_KEY || p.tag == TAG_SECRET_SUBKEY)
@@ -509,6 +496,105 @@ pub fn parse_public_keys(text: &str) -> Result<Vec<PublicKey>, PgpError> {
             key
         })
         .collect())
+}
+
+/// Parses every certificate in an armored public key block. Fails on secret
+/// key material, a bad checksum, or anything other than v4 public keys.
+pub fn parse_public_keys(text: &str) -> Result<Vec<PublicKey>, PgpError> {
+    if text.len() > MAX_ARMOR_BYTES {
+        return Err(PgpError::TooLarge);
+    }
+    // Judge the block by its header first: a clearsigned message or a
+    // private key should be named as such, not reported as damaged armor.
+    let mut kinds = text
+        .lines()
+        .map(str::trim)
+        .filter_map(|line| armor_kind(line, "-----BEGIN PGP "));
+    let kind = kinds.next().ok_or(PgpError::NoArmor)?;
+    if kinds.any(|kind| matches!(kind, "PRIVATE KEY BLOCK" | "SECRET KEY BLOCK")) {
+        return Err(PgpError::PrivateKey);
+    }
+    match kind {
+        "PUBLIC KEY BLOCK" => {}
+        "PRIVATE KEY BLOCK" | "SECRET KEY BLOCK" => return Err(PgpError::PrivateKey),
+        other => return Err(PgpError::WrongBlock(other.to_lowercase())),
+    }
+    let block = dearmor(text)?;
+    parse_public_keys_binary(&block.data)
+}
+
+/// Parses public keys from either ASCII-armored text or raw binary OpenPGP
+/// packets (as returned by WKD `application/octet-stream` endpoints),
+/// re-armoring each certificate into `PublicKey::armored`.
+pub fn parse_public_keys_auto(bytes: &[u8]) -> Result<Vec<PublicKey>, PgpError> {
+    if bytes.len() > MAX_ARMOR_BYTES {
+        return Err(PgpError::TooLarge);
+    }
+    if let Ok(text) = std::str::from_utf8(bytes) {
+        if text.contains("-----BEGIN PGP ") {
+            return parse_public_keys(text);
+        }
+    }
+    parse_public_keys_binary(bytes)
+}
+
+/* ─── Web Key Directory (draft-koch-openpgp-webkey-service) ──────── */
+
+const ZBASE32_ALPHABET: &[u8; 32] = b"ybndrfg8ejkmcpqxot1uwisza345h769";
+
+fn encode_zbase32(bytes: &[u8]) -> String {
+    let mut out = String::with_capacity((bytes.len() * 8).div_ceil(5));
+    let mut buffer: u32 = 0;
+    let mut bits: u32 = 0;
+    for &byte in bytes {
+        buffer = (buffer << 8) | u32::from(byte);
+        bits += 8;
+        while bits >= 5 {
+            bits -= 5;
+            let idx = ((buffer >> bits) & 0x1F) as usize;
+            out.push(char::from(ZBASE32_ALPHABET[idx]));
+        }
+    }
+    if bits > 0 {
+        let idx = ((buffer << (5 - bits)) & 0x1F) as usize;
+        out.push(char::from(ZBASE32_ALPHABET[idx]));
+    }
+    out
+}
+
+/// Computes the OpenPGP Web Key Directory (WKD) z-base-32 SHA-1 hash of an
+/// email local-part per `draft-koch-openpgp-webkey-service`.
+pub fn wkd_hash(local_part: &str) -> String {
+    let digest = Sha1::digest(local_part.to_lowercase().as_bytes());
+    encode_zbase32(&digest)
+}
+
+/// Builds the `(advanced_url, direct_url)` Web Key Directory HTTPS URLs for
+/// `email`, or `None` if `email` is not a valid `local@domain` address.
+pub fn wkd_urls(email: &str) -> Option<(String, String)> {
+    let trimmed = email.trim();
+    let normalized = normalize_email(trimmed)?;
+    let (local_raw, _) = trimmed.split_once('@')?;
+    let (_, domain) = normalized.split_once('@')?;
+    if !domain.contains('.') || domain.starts_with('.') || domain.ends_with('.') {
+        return None;
+    }
+    let hash = wkd_hash(local_raw);
+
+    let advanced_host = format!("openpgpkey.{domain}");
+    let mut advanced = reqwest::Url::parse(&format!(
+        "https://{advanced_host}/.well-known/openpgpkey/{domain}/hu/{hash}"
+    ))
+    .ok()?;
+    advanced.query_pairs_mut().append_pair("l", local_raw);
+
+    let mut direct = reqwest::Url::parse(&format!(
+        "https://{domain}/.well-known/openpgpkey/hu/{hash}"
+    ))
+    .ok()?;
+    direct.query_pairs_mut().append_pair("l", local_raw);
+
+    Some((advanced.to_string(), direct.to_string()))
 }
 
 /// Uppercase 40-hex fingerprint with spaces removed, or `None`.
@@ -570,7 +656,6 @@ enum StatusFd {
 pub enum GpgHome<'a> {
     /// The user's own keyring, for operations that need their secret keys.
     /// Passphrases are asked by gpg-agent's pinentry, never passed by us.
-    #[allow(dead_code)] // Used by clearsign/decrypt once compose and the reader call them.
     User,
     /// A private, temporary directory.
     Isolated(&'a Path),
@@ -868,22 +953,46 @@ impl Gpg {
         String::from_utf8(output.stdout).map_err(|_| GpgError::Failed("invalid output".into()))
     }
 
-    /// Decrypts an armored message with the user's own secret keys.
-    #[allow(dead_code)] // Bridge surface for the reader; covered by tests.
-    pub async fn decrypt(&self, home: GpgHome<'_>, message: &[u8]) -> Result<Vec<u8>, GpgError> {
+    /// Decrypts an armored message with the user's own secret keys and returns
+    /// both the plaintext bytes and any embedded signature verification status.
+    pub async fn decrypt_with_status(
+        &self,
+        home: GpgHome<'_>,
+        message: &[u8],
+    ) -> Result<DecryptOutput, GpgError> {
         let output = self
             .run(home, &["--decrypt"], message, StatusFd::Stderr)
             .await?;
-        if !output.success
-            || !output
-                .status
-                .iter()
-                .any(|l| l.starts_with("DECRYPTION_OKAY"))
-        {
+        let decrypted_ok = output
+            .status
+            .iter()
+            .any(|l| l.starts_with("DECRYPTION_OKAY"));
+        if !decrypted_ok {
+            if output.status.iter().any(|l| l.starts_with("NO_SECKEY")) {
+                return Err(GpgError::Failed(
+                    "no matching secret key was found in your local GnuPG keyring".into(),
+                ));
+            }
             return Err(GpgError::Failed("decryption failed".into()));
         }
-        Ok(output.stdout)
+        let verification = output.verification();
+        Ok(DecryptOutput {
+            plaintext: output.stdout,
+            verification,
+        })
     }
+
+    /// Decrypts an armored message with the user's own secret keys.
+    #[allow(dead_code)]
+    pub async fn decrypt(&self, home: GpgHome<'_>, message: &[u8]) -> Result<Vec<u8>, GpgError> {
+        Ok(self.decrypt_with_status(home, message).await?.plaintext)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DecryptOutput {
+    pub plaintext: Vec<u8>,
+    pub verification: Verification,
 }
 
 #[cfg(windows)]
@@ -1430,6 +1539,55 @@ pub(crate) mod tests {
             "NO_PUBKEY 2222222222222222".into(),
         ]);
         assert_eq!(result.result, SignatureStatus::Error);
+    }
+
+    #[test]
+    fn wkd_hash_and_urls_match_rfc_vectors() {
+        // RFC draft-koch-openpgp-webkey-service section 3.1 test vector.
+        assert_eq!(wkd_hash("Joe.Doe"), "iy9q119eutrkn8s1mk4r39qejnbu3n5q");
+        assert_eq!(wkd_hash("joe.doe"), "iy9q119eutrkn8s1mk4r39qejnbu3n5q");
+        assert_eq!(wkd_hash("JOE.DOE"), "iy9q119eutrkn8s1mk4r39qejnbu3n5q");
+
+        let (advanced, direct) = wkd_urls("Joe.Doe@Example.ORG").unwrap();
+        assert_eq!(
+            advanced,
+            "https://openpgpkey.example.org/.well-known/openpgpkey/example.org/hu/iy9q119eutrkn8s1mk4r39qejnbu3n5q?l=Joe.Doe"
+        );
+        assert_eq!(
+            direct,
+            "https://example.org/.well-known/openpgpkey/hu/iy9q119eutrkn8s1mk4r39qejnbu3n5q?l=Joe.Doe"
+        );
+
+        let (plus_adv, _) = wkd_urls("alice+pgp@example.org").unwrap();
+        assert!(plus_adv.ends_with("?l=alice%2Bpgp"));
+
+        assert_eq!(wkd_urls("not-an-email"), None);
+        assert_eq!(wkd_urls("alice@localhost"), None);
+        assert_eq!(wkd_urls("@example.org"), None);
+    }
+
+    #[test]
+    fn parse_public_keys_auto_handles_binary_and_armored_and_rejects_secret() {
+        let binary = dearmor(ADA_PUBLIC).unwrap().data;
+        let from_binary = parse_public_keys_auto(&binary).unwrap();
+        assert_eq!(from_binary.len(), 1);
+        assert_eq!(from_binary[0].fingerprint, ADA_FINGERPRINT);
+        assert!(from_binary[0]
+            .armored
+            .starts_with("-----BEGIN PGP PUBLIC KEY BLOCK-----"));
+        assert_eq!(
+            parse_public_keys(&from_binary[0].armored).unwrap()[0].fingerprint,
+            ADA_FINGERPRINT
+        );
+
+        let from_armored = parse_public_keys_auto(ADA_PUBLIC.as_bytes()).unwrap();
+        assert_eq!(from_armored[0].fingerprint, ADA_FINGERPRINT);
+
+        let secret_binary = packet(TAG_SECRET_KEY, &synthetic_rsa_body());
+        assert_eq!(
+            parse_public_keys_auto(&secret_binary),
+            Err(PgpError::PrivateKey)
+        );
     }
 
     #[test]

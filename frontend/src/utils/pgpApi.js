@@ -49,6 +49,16 @@ export function importPgpKey(accountId, armoredKey) {
     })
 }
 
+export function discoverPgpKey(accountId, email, { importKey = false, signal } = {}) {
+    const trimmed = String(email ?? '').trim()
+    if (!trimmed) throw new TypeError('An email address is required.')
+    return request(`${base(accountId)}/keys/discover`, {
+        method: 'POST',
+        body: importKey ? { email: trimmed, import: true } : { email: trimmed },
+        signal,
+    })
+}
+
 export function deletePgpKey(accountId, fingerprint) {
     const compact = normalizeFingerprint(fingerprint)
     if (!compact) throw new TypeError('A fingerprint has 40 hexadecimal digits.')
@@ -62,11 +72,63 @@ export function encryptPgpMessage(accountId, recipientEmails, plaintext) {
     })
 }
 
+export function decryptPgpMessage(accountId, armoredMessage, { signal } = {}) {
+    return request(`${base(accountId)}/decrypt`, {
+        method: 'POST',
+        body: { armored_message: String(armoredMessage ?? '') },
+        signal,
+    })
+}
+
 export function verifyPgpMessage(accountId, signedMessage) {
     return request(`${base(accountId)}/verify`, {
         method: 'POST',
         body: { signed_message: String(signedMessage ?? '') },
     })
+}
+
+const PGP_ENCRYPTED_START = '-----BEGIN PGP MESSAGE-----'
+const PGP_ENCRYPTED_END = '-----END PGP MESSAGE-----'
+const PGP_SIGNED_START = '-----BEGIN PGP SIGNED MESSAGE-----'
+const PGP_SIGNATURE_END = '-----END PGP SIGNATURE-----'
+
+function extractBlock(text, startMarker, endMarker) {
+    const start = text.indexOf(startMarker)
+    if (start === -1) return null
+    const end = text.indexOf(endMarker, start)
+    return end === -1 ? text.slice(start).trim() : text.slice(start, end + endMarker.length).trim()
+}
+
+/**
+ * Detects an ASCII-armored OpenPGP encrypted or clearsigned block in plain text.
+ * Returns `{ kind: 'encrypted' | 'signed', block: string }` or `null`.
+ */
+export function detectPgpBlock(text) {
+    const value = String(text ?? '')
+    if (!value) return null
+    const encrypted = extractBlock(value, PGP_ENCRYPTED_START, PGP_ENCRYPTED_END)
+    if (encrypted) return { kind: 'encrypted', block: encrypted }
+    const signed = extractBlock(value, PGP_SIGNED_START, PGP_SIGNATURE_END)
+    if (signed) return { kind: 'signed', block: signed }
+    return null
+}
+
+function htmlToRoughText(html) {
+    return String(html ?? '')
+        .replace(/<br\s*\/?>/gi, '\n')
+        .replace(/<\/(p|div|pre|li|tr|h[1-6])>/gi, '\n')
+        .replace(/<[^>]+>/g, '')
+        .replace(/&nbsp;/gi, ' ')
+        .replace(/&lt;/gi, '<')
+        .replace(/&gt;/gi, '>')
+        .replace(/&amp;/gi, '&')
+        .replace(/&quot;/gi, '"')
+        .replace(/&#39;/gi, "'")
+}
+
+/** Detects an inline OpenPGP block in a message's plain or HTML body. */
+export function detectPgpInMail(plainBody, htmlBody) {
+    return detectPgpBlock(plainBody) || (htmlBody ? detectPgpBlock(htmlToRoughText(htmlBody)) : null)
 }
 
 /** Uppercase 40-hex fingerprint without spaces, or '' when it is not one. */
