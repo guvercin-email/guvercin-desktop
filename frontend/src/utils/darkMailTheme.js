@@ -1,5 +1,9 @@
 // Match positive dark media queries in style elements and their media attributes.
 const darkPreference = /\(\s*prefers-color-scheme\s*:\s*dark\s*\)/i
+const darkSurface = '#202225'
+const darkText = '#f2f3f5'
+const darkLink = '#6cc1e8'
+const responsiveMedia = ':where(img, video, table) { max-width: 100%; }\n:where(img, video) { height: auto; }'
 
 function hasDarkPreference(media) {
     return media.split(',').some((query) => (
@@ -29,25 +33,28 @@ export function hasDarkEmailStyles(doc) {
  */
 export function buildDarkEmailStyleSheet(doc, { dark = true } = {}) {
     if (!dark) {
-        return ':where(:root) { color-scheme: only light; background-color: #fff; color: #1a1a1a; }'
+        return `:where(:root) { color-scheme: only light; background-color: #fff; color: #1a1a1a; }
+${responsiveMedia}`
     }
 
-    const canvas = ':where(:root) { color-scheme: dark; background-color: #181a1e; color: #e8ebef; }'
+    const canvas = `:where(:root) { color-scheme: dark; background-color: ${darkSurface}; color: ${darkText}; }
+:where(a[href], [data-external-href]) { color: ${darkLink}; }
+${responsiveMedia}`
     if (hasDarkEmailStyles(doc)) return canvas
 
     // Important rules in a layer outrank unlayered sender styles. Preserve
     // image pixels, CSS background images, and the backing color on images.
     return `${canvas}
 @layer guvercin-reader {
-    :root { background-color: #181a1e !important; }
+    :root { background-color: ${darkSurface} !important; }
     body, body :not(img, picture, picture *) {
         background-color: transparent !important;
-        color: #e8ebef !important;
+        color: ${darkText} !important;
         -webkit-text-fill-color: currentColor !important;
     }
     body :is(a[href], [data-external-href]),
     body :is(a[href], [data-external-href]) :not(img, picture, picture *) {
-        color: #9dccff !important;
+        color: ${darkLink} !important;
         text-decoration: underline;
     }
 }`

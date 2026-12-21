@@ -15,11 +15,11 @@ test('adapts light-only HTML and covers inline mail colors, legacy backgrounds a
         </body>
     `)
     const css = buildDarkEmailStyleSheet(doc)
-    assert.match(css, /:root \{ background-color: #181a1e !important/)
+    assert.match(css, /:root \{ background-color: #202225 !important/)
     assert.match(css, /background-color: transparent !important/)
-    assert.match(css, /color: #e8ebef !important/)
+    assert.match(css, /color: #f2f3f5 !important/)
     assert.match(css, /body :is\(a\[href\], \[data-external-href\]\) :not/)
-    assert.match(css, /color: #9dccff !important/)
+    assert.match(css, /color: #6cc1e8 !important/)
     assert.match(css, /text-decoration: underline/)
 })
 

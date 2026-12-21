@@ -75,8 +75,19 @@ export function ReadingHtmlMail({
         doc.addEventListener('toggle', resize, true)
         doc.addEventListener('load', resize, true)
         doc.addEventListener('error', resize, true)
+        let frameWidth = iframe.clientWidth
+        const widthObserver = new ResizeObserver(() => {
+            const width = iframe.clientWidth
+            if (width === frameWidth || width === 0) return
+            frameWidth = width
+            // Measure reflowed content without the previous viewport height as a floor.
+            iframe.style.height = '0px'
+            resize()
+        })
+        widthObserver.observe(iframe)
         const disposeLinks = installIframeLinkInterceptor(iframe, onLinkClick, messageScope)
         frameCleanup.current = () => {
+            widthObserver.disconnect()
             doc.removeEventListener('toggle', resize, true)
             doc.removeEventListener('load', resize, true)
             doc.removeEventListener('error', resize, true)
@@ -111,7 +122,7 @@ export function ReadingHtmlMail({
                 sandbox="allow-same-origin"
                 referrerPolicy="no-referrer"
                 srcDoc={srcDoc}
-                style={{ colorScheme: scheme }}
+                style={{ colorScheme: scheme, backgroundColor: scheme === 'dark' ? 'var(--c-surface-2)' : undefined }}
                 onLoad={handleLoad}
             />
         </div>

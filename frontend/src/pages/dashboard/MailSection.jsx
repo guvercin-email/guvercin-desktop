@@ -14,6 +14,7 @@ import { buildThreads } from '../../utils/threading.js'
 import { MAIL_LIST_ESTIMATED_ROW_HEIGHT, computeMailListWindow, nextMailRowHeight, scrollTopForMailIndex, shouldWindowMailList } from '../../utils/mailListWindow.js'
 import { applyDraftMessageContext, createComposeWindowLabel, getComposeTitle, listenForComposeWindowAck, isComposeDraftDirty, isComposeDraftModified, normalizeComposeDraft, parseComposeBody, parseComposeRecipients, recallDraftMessageContext } from '../../utils/compose.js'
 import { persistDraftRecovery } from '../../utils/draftRecovery.js'
+import { formatAttachmentSize } from '../../utils/composeAttachments.js'
 import { invoke } from '@tauri-apps/api/core'
 import { requestNewCompose, subscribeMailto } from '../../utils/mailtoInbox.js'
 import { autoCcRecipients, buildNewMailFields, buildReplyPlainBody, getComposeSettings } from '../../utils/composeSettings.js'
@@ -35,7 +36,7 @@ import OfficeAttachmentPreview from '../../components/OfficeAttachmentPreview.js
 import CalendarInvitation from '../../components/CalendarInvitation.jsx'
 import Avatar from '../../components/Avatar.jsx'
 import { ComposeEditorProvider } from '../../context/ComposeEditorContext.jsx'
-import { CollapsedTab, buildAdvancedSearchPayload, EMPTY_OBJECT, LABEL_NAMESPACE_ROOTS, LayoutFrame, MAIL_FILTER_OPTIONS, MAIL_IDS_DRAG_MIME, MAIL_SORT_OPTIONS, MailDynamicLayout, MarkOpenThreadMessageRead, ROLE_SIDEBAR_PRIORITY, ResizableHtmlIframe, applyMailboxNamespace, attachmentUrl, createComposeSessionId, downloadMailAttachment, fetchMessageContent, folderDisplayName, folderInfo, formatBytes, getMailCategory, getMailLabels, getMailType, getMailboxNamespacePrefix, getSortDirectionLabel, isCurrentLabelMailbox, isLabelMailbox, isMailboxSectionRoot, isMoveTargetMailbox, isValidImapLabelKeyword, mailHasAttachments, normalizeMailText, normalizeToolbarStyle, parseDraggedMailIds, requestWindowClose, stripLabelMailboxNamespace, systemHour12Preference, toggleMailLabelState } from './dashboardShared.jsx'
+import { CollapsedTab, buildAdvancedSearchPayload, EMPTY_OBJECT, LABEL_NAMESPACE_ROOTS, LayoutFrame, MAIL_FILTER_OPTIONS, MAIL_IDS_DRAG_MIME, MAIL_SORT_OPTIONS, MailDynamicLayout, MarkOpenThreadMessageRead, ROLE_SIDEBAR_PRIORITY, ResizableHtmlIframe, applyMailboxNamespace, attachmentUrl, createComposeSessionId, downloadMailAttachment, fetchMessageContent, folderDisplayName, folderInfo, getMailCategory, getMailLabels, getMailType, getMailboxNamespacePrefix, getSortDirectionLabel, isCurrentLabelMailbox, isLabelMailbox, isMailboxSectionRoot, isMoveTargetMailbox, isValidImapLabelKeyword, mailHasAttachments, normalizeMailText, normalizeToolbarStyle, parseDraggedMailIds, requestWindowClose, stripLabelMailboxNamespace, systemHour12Preference, toggleMailLabelState } from './dashboardShared.jsx'
 import { buildExportBaseName, buildFallbackEmlContent, buildMailHtmlDocument, buildMailPlainText, buildSimplePdfBytes, buildVisualPdfBytesFromHtml, htmlToPlainText, printMailHtml, saveBlobWithPicker } from '../../utils/mailExport.js'
 import { uiLocale } from '../../utils/uiLocale.js'
 import { confirmDialog, promptDialog } from '../../utils/dialog.js'
@@ -117,7 +118,7 @@ export function MailSection({
     onOpenMessageAt,
     folderActions = null,
 }) {
-    const { t } = useTranslation()
+    const { t, i18n } = useTranslation()
     const localAi = useLocalAiPreferences()
     const readingSettings = useMailReadingSettings()
     const [darkReader, setDarkReader] = useState(false)
@@ -2657,7 +2658,7 @@ export function MailSection({
     }
     const renderMailboxDisplaySettings = () => (
         <details className="db-mailbox-display">
-            <summary>{t('Folder visibility and label colors')}</summary>
+            <summary className="db-folder-visibility-toggle">{t('Folder visibility and label colors')}</summary>
             {folderMailboxes.filter((folder) => folder.toUpperCase() !== 'INBOX' && mailboxRoles[folder] !== 'inbox').map((folder) => (
                 <label key={folder}>
                     <input type="checkbox" checked={!hiddenFolders.includes(folder)} onChange={(event) => {
@@ -2819,7 +2820,7 @@ export function MailSection({
 
         return (
             <li key={node.fullPath} className="db-folder-node">
-                <div className={`db-folder-item ${isSelected ? 'selected' : ''}`} style={{ paddingLeft: `${depth * 12}px` }}>
+                <div className={`db-folder-item${labelKey ? ' db-folder-item--label' : ''}${isSelected ? ' selected' : ''}`} style={{ paddingInlineStart: `${depth * 12}px` }}>
                     <div
                         className={`db-folder-item-content${isDroppable ? ' dnd-target' : ''}${dragOverTarget === node.fullPath ? ' dnd-over' : ''}`}
                         onClick={() => (onSelectFolder ? onSelectFolder(node.fullPath) : setSelectedFolder(node.fullPath))}
@@ -4268,11 +4269,11 @@ export function MailSection({
                                         {activeTabContent.attachments.map((at) => (
                                             <li key={at.id} className="db-attachments__item">
                                                 <div className="db-attachments__info">
-                                                    <span className="db-attachments__name">{at.filename}</span>
-                                                    <span className="db-attachments__meta">{at.content_type}</span>
+                                                    <span className="db-attachments__name" title={at.filename} dir="auto">{at.filename}</span>
+                                                    <span className="db-attachments__meta" title={at.content_type}>
+                                                        {Number.isFinite(at.size) ? formatAttachmentSize(at.size, i18n.language) : at.content_type}
+                                                    </span>
                                                 </div>
-                                                <OfficeAttachmentPreview name={at.filename} base64={at.data_base64} href={attachmentUrl(accountId, activeTabContent.id, at.id, activeTab.mailbox, canUseRemoteMail, activeTab.mail?.uid_validity)} />
-                                                <CalendarInvitation attachment={at} href={attachmentUrl(accountId, activeTabContent.id, at.id, activeTab.mailbox, canUseRemoteMail, activeTab.mail?.uid_validity)} accountId={accountId} email={accountEmail} />
                                                 {at.data_base64 || activeTabMail?.isImported ? (
                                                     <button
                                                         type="button"
@@ -4297,6 +4298,8 @@ export function MailSection({
                                                         })}
                                                     >{t('Download')}</button>
                                                 )}
+                                                <OfficeAttachmentPreview name={at.filename} base64={at.data_base64} href={attachmentUrl(accountId, activeTabContent.id, at.id, activeTab.mailbox, canUseRemoteMail, activeTab.mail?.uid_validity)} />
+                                                <CalendarInvitation attachment={at} href={attachmentUrl(accountId, activeTabContent.id, at.id, activeTab.mailbox, canUseRemoteMail, activeTab.mail?.uid_validity)} accountId={accountId} email={accountEmail} />
                                             </li>
                                         ))}
                                     </ul>
@@ -5375,24 +5378,25 @@ export function MailSection({
                                                 )}
                                                 {mailContent?.attachments?.length > 0 && (
                                                     <div className="db-attachments">
-                                                        <div
+                                                        <button
+                                                            type="button"
                                                             className="db-attachments__header"
-                                                            onClick={() => setAttachmentsExpanded(!attachmentsExpanded)}
-                                                            style={{ cursor: 'pointer', display: 'flex', alignItems: 'center', userSelect: 'none' }}
+                                                            aria-expanded={attachmentsExpanded}
+                                                            onClick={() => setAttachmentsExpanded((expanded) => !expanded)}
                                                         >
-                                                            {attachmentsExpanded ? <img alt="" src="/img/icons/dock-shown.svg" className="svg-icon-inline" style={{ marginRight: "6px" }} /> : <img alt="" src="/img/icons/dock-hidden.svg" className="svg-icon-inline" style={{ marginRight: "6px" }} />}
+                                                            <img alt="" src={attachmentsExpanded ? '/img/icons/dock-shown.svg' : '/img/icons/dock-hidden.svg'} className="svg-icon-inline" />
                                                             {t('Attachments (')}{mailContent.attachments.length})
-                                                        </div>
+                                                        </button>
                                                         {attachmentsExpanded && (
                                                             <ul className="db-attachments__list">
                                                                 {mailContent.attachments.map((at) => (
                                                                     <li key={at.id} className="db-attachments__item">
                                                                         <div className="db-attachments__info">
-                                                                            <span className="db-attachments__name">{at.filename}</span>
-                                                                            <span className="db-attachments__meta">{at.content_type} · {formatBytes(at.size)}</span>
+                                                                            <span className="db-attachments__name" title={at.filename} dir="auto">{at.filename}</span>
+                                                                            <span className="db-attachments__meta" title={at.content_type}>
+                                                                                {Number.isFinite(at.size) ? formatAttachmentSize(at.size, i18n.language) : at.content_type}
+                                                                            </span>
                                                                         </div>
-                                                                        <OfficeAttachmentPreview name={at.filename} base64={at.data_base64} href={attachmentUrl(accountId, mailContent.id, at.id, selectedMail?.mailbox || selectedFolder || 'INBOX', canUseRemoteMail, selectedMail?.uid_validity)} />
-                                                                        <CalendarInvitation attachment={at} href={attachmentUrl(accountId, mailContent.id, at.id, selectedMail?.mailbox || selectedFolder || 'INBOX', canUseRemoteMail, selectedMail?.uid_validity)} accountId={accountId} email={accountEmail} />
                                                                         <button
                                                                             type="button"
                                                                             className="db-attachments__link"
@@ -5411,6 +5415,8 @@ export function MailSection({
                                                                         >
                                                                             {t('Download')}
                                                                         </button>
+                                                                        <OfficeAttachmentPreview name={at.filename} base64={at.data_base64} href={attachmentUrl(accountId, mailContent.id, at.id, selectedMail?.mailbox || selectedFolder || 'INBOX', canUseRemoteMail, selectedMail?.uid_validity)} />
+                                                                        <CalendarInvitation attachment={at} href={attachmentUrl(accountId, mailContent.id, at.id, selectedMail?.mailbox || selectedFolder || 'INBOX', canUseRemoteMail, selectedMail?.uid_validity)} accountId={accountId} email={accountEmail} />
                                                                     </li>
                                                                 ))}
                                                             </ul>
@@ -5422,14 +5428,23 @@ export function MailSection({
                                         {!!mailContent && !!selectedMail && (() => {
                                             const quickRecipients = quickReplyRecipients(selectedMail, mailContent)
                                             return (
-                                                <ComposeInline
-                                                    key={`quick-reply-${mailKey(selectedMail, selectedFolder)}`}
-                                                    replyRecipients={quickRecipients.reply}
-                                                    replyAllRecipients={quickRecipients.replyAll}
-                                                    canReplyAll={quickRecipients.canReplyAll}
-                                                    onSend={(request) => handleQuickReplySend(selectedMail, request)}
-                                                    onPopOut={(request) => { void handleQuickReplyPopOut(selectedMail, request) }}
-                                                />
+                                                <div className="db-reader-reply-actions" key={`quick-reply-${mailKey(selectedMail, selectedFolder)}`}>
+                                                    <ComposeInline
+                                                        replyRecipients={quickRecipients.reply}
+                                                        replyAllRecipients={quickRecipients.replyAll}
+                                                        canReplyAll={quickRecipients.canReplyAll}
+                                                        onSend={(request) => handleQuickReplySend(selectedMail, request)}
+                                                        onPopOut={(request) => { void handleQuickReplyPopOut(selectedMail, request) }}
+                                                    />
+                                                    <button
+                                                        type="button"
+                                                        className="guv-quick-reply__start"
+                                                        onClick={() => { void composeForwardDraft([selectedMail]) }}
+                                                    >
+                                                        <img alt="" src="/img/icons/forward.svg" className="svg-icon-inline" />
+                                                        {t('Forward')}
+                                                    </button>
+                                                </div>
                                             )
                                         })()}
                                     </div>
