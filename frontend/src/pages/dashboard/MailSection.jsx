@@ -34,7 +34,7 @@ import OfficeAttachmentPreview from '../../components/OfficeAttachmentPreview.js
 import CalendarInvitation from '../../components/CalendarInvitation.jsx'
 import Avatar from '../../components/Avatar.jsx'
 import { ComposeEditorProvider } from '../../context/ComposeEditorContext.jsx'
-import { CollapsedTab, buildAdvancedSearchPayload, EMPTY_OBJECT, LABEL_NAMESPACE_ROOTS, LayoutFrame, MAIL_FILTER_OPTIONS, MAIL_IDS_DRAG_MIME, MAIL_SORT_OPTIONS, MailDynamicLayout, MarkOpenThreadMessageRead, ROLE_SIDEBAR_PRIORITY, ResizableHtmlIframe, SubmenuBar, applyMailboxNamespace, attachmentUrl, createComposeSessionId, downloadMailAttachment, fetchMessageContent, folderDisplayName, folderInfo, formatBytes, getMailCategory, getMailLabels, getMailType, getMailboxNamespacePrefix, getSortDirectionLabel, isCurrentLabelMailbox, isLabelMailbox, isMailboxSectionRoot, isMoveTargetMailbox, isValidImapLabelKeyword, normalizeMailText, normalizeToolbarStyle, parseDraggedMailIds, requestWindowClose, stripLabelMailboxNamespace, systemHour12Preference, toggleMailLabelState } from './dashboardShared.jsx'
+import { CollapsedTab, buildAdvancedSearchPayload, EMPTY_OBJECT, LABEL_NAMESPACE_ROOTS, LayoutFrame, MAIL_FILTER_OPTIONS, MAIL_IDS_DRAG_MIME, MAIL_SORT_OPTIONS, MailDynamicLayout, MarkOpenThreadMessageRead, ROLE_SIDEBAR_PRIORITY, ResizableHtmlIframe, applyMailboxNamespace, attachmentUrl, createComposeSessionId, downloadMailAttachment, fetchMessageContent, folderDisplayName, folderInfo, formatBytes, getMailCategory, getMailLabels, getMailType, getMailboxNamespacePrefix, getSortDirectionLabel, isCurrentLabelMailbox, isLabelMailbox, isMailboxSectionRoot, isMoveTargetMailbox, isValidImapLabelKeyword, mailHasAttachments, normalizeMailText, normalizeToolbarStyle, parseDraggedMailIds, requestWindowClose, stripLabelMailboxNamespace, systemHour12Preference, toggleMailLabelState } from './dashboardShared.jsx'
 import { buildExportBaseName, buildFallbackEmlContent, buildMailHtmlDocument, buildMailPlainText, buildSimplePdfBytes, buildVisualPdfBytesFromHtml, htmlToPlainText, printMailHtml, saveBlobWithPicker } from '../../utils/mailExport.js'
 import { uiLocale } from '../../utils/uiLocale.js'
 import { confirmDialog, promptDialog } from '../../utils/dialog.js'
@@ -42,7 +42,8 @@ import { notify } from '../../utils/notify.js'
 import MailAuthBanner from '../../components/MailAuthBanner.jsx'
 import ListUnsubscribeBanner from '../../components/ListUnsubscribeBanner.jsx'
 import SenderScreenerBanner from '../../components/SenderScreenerBanner.jsx'
-import FollowUpBanner from '../../components/FollowUpBanner.jsx'
+import FollowUpBanner, { buildThreeDayReminderPayload } from '../../components/FollowUpBanner.jsx'
+import { saveFollowUp } from '../../utils/followupsApi.js'
 import SmartInboxTabs from '../../components/SmartInboxTabs.jsx'
 import SavedSearchesList from '../../components/SavedSearchesList.jsx'
 import { classifyMail } from '../../utils/smartInbox.js'
@@ -58,6 +59,8 @@ import { BlockSenderDialog, ComposeExitDialog, SnoozeDialog } from './MailDialog
 import { ImportedMailPreview } from './ImportedMailPreview.jsx'
 import { PgpMessageBanner, ReadingHtmlMail } from './ReadingHtmlMail.jsx'
 import { MailToolsSidebarItems, OutboxSidebarItem } from './MailSidebarTools.jsx'
+import MailToolbar, { Icon } from './MailToolbar.jsx'
+import ReaderHeader, { ReaderNotices } from './ReaderHeader.jsx'
 
 export function MailSection({
     quickReplyRequested, setQuickReplyRequested,
@@ -75,6 +78,7 @@ export function MailSection({
     listMode,
     activeSearch,
     threadViewEnabled,
+    messageListDensity = 'normal',
     onClearSearch,
     onSearchBySender,
     onSelectFolder,
@@ -130,21 +134,10 @@ export function MailSection({
     const hasMailSource = canUseRemoteMail || hasFolderAccess
     const safeToolbarStyle = normalizeToolbarStyle(toolbarStyle)
     const [isManualRefreshing, setIsManualRefreshing] = useState(false)
-    const [activeRibbonTab, setActiveRibbonTab] = useState('home')
-    // Auto-focus the "Format" ribbon tab while composing inline; fall back to
-    // "Home" once composing ends so the Format-only submenu never lingers empty.
-    const inlineComposeActive = !activeTabId && !!inlineComposeSession
-    useEffect(() => {
-        if (inlineComposeActive) {
-            setActiveRibbonTab('format')
-        } else {
-            setActiveRibbonTab((prev) => (prev === 'format' ? 'home' : prev))
-        }
-    }, [inlineComposeActive])
     const [expandedFolders, setExpandedFolders] = useState(['INBOX'])
     const [folderWidth, setFolderWidth] = useState(240)
     const [listWidth, setListWidth] = useState(360)
-    const [minListWidth, setMinListWidth] = useState(360)
+    const [minListWidth, setMinListWidth] = useState(300)
 	    const [expandedThreadIds, setExpandedThreadIds] = useState(() => new Set())
 	    const [activeThreadReaderId, setActiveThreadReaderId] = useState(null)
 	    const [threadReaderOpenIds, setThreadReaderOpenIds] = useState(() => new Set())
@@ -158,7 +151,8 @@ export function MailSection({
 	    const [foldersHidden, setFoldersHidden] = useState(false)
 	    const [mailsHidden, setMailsHidden] = useState(false)
 	    const [layoutMode, setLayoutMode] = useState('full') // 'full' | 'medium' | 'narrow'
-	    const [overlayPanel, setOverlayPanel] = useState(null) // null | 'folders' | 'mails'
+	    const [overlayPanel, setOverlayPanel] = useState(null) // null | 'folders'
+    const isNarrow = layoutMode === 'narrow'
     // track if user manually closed each panel (so auto-expand doesn't override)
     const userClosedFolders = useRef(false)
     const userClosedMails = useRef(false)
@@ -170,11 +164,9 @@ export function MailSection({
     const [isSortMenuOpen, setIsSortMenuOpen] = useState(false)
     const [isMoveMenuOpen, setIsMoveMenuOpen] = useState(false)
     const [isLabelMenuOpen, setIsLabelMenuOpen] = useState(false)
-    const [isDownloadAsMenuOpen, setIsDownloadAsMenuOpen] = useState(false)
     const [activeFilter, setActiveFilter] = useState('all')
     const [sortBy, setSortBy] = useState('date')
     const [sortDirection, setSortDirection] = useState('desc')
-    const [isPerPageOpen, setIsPerPageOpen] = useState(false)
     const [attachmentsExpanded, setAttachmentsExpanded] = useState(true)
     const [fileActionLoading, setFileActionLoading] = useState('')
     const [importPreview, setImportPreview] = useState(null) // { mail, content, kind, fileName }
@@ -183,7 +175,6 @@ export function MailSection({
     const [layoutCols, setLayoutCols] = useState(1)
     const [movePopoverStyle, setMovePopoverStyle] = useState(null)
     const [labelPopoverStyle, setLabelPopoverStyle] = useState(null)
-    const [downloadAsPopoverStyle, setDownloadAsPopoverStyle] = useState(null)
     const [headersPanel, setHeadersPanel] = useState({
         open: false,
         key: '',
@@ -579,11 +570,9 @@ export function MailSection({
     const actionableMailIds = actionableMails.map((mail) => mailKey(mail, selectedFolder))
     const bulkVisibilityGuard = isBulkSelection ? { getVisibleKeys: getVisibleMailKeys } : {}
     const hasAnyActionMail = actionableMails.length > 0
-    const canForwardActionMail = hasAnyActionMail
     const canOpenActionMail = actionableMails.length === 1
     const allActionMailsSeen = hasAnyActionMail && actionableMails.every((mail) => mail.seen === true)
-    const homeReplyLabel = 'Reply'
-    const readToggleLabel = allActionMailsSeen ? 'Unread' : 'Read'
+    const readToggleLabel = allActionMailsSeen ? 'Mark as unread' : 'Mark as read'
     const moveFolderOptions = useMemo(() => folders.filter(isMoveTargetMailbox), [folders])
     const labelOptions = useMemo(() => {
         const seen = new Set()
@@ -610,7 +599,6 @@ export function MailSection({
         [labels],
     )
     const selectionRequiredTitle = hasAnyActionMail ? undefined : 'Select a mail first'
-    const forwardSelectionTitle = canForwardActionMail ? undefined : selectionRequiredTitle
     const openActionTitle = canOpenActionMail ? undefined : (hasAnyActionMail ? 'Select a single mail to open' : selectionRequiredTitle)
 
     // Memoised: six of the callbacks below list it as a dependency, so a fresh
@@ -1666,7 +1654,6 @@ export function MailSection({
     const closeActionMenus = () => {
         setIsMoveMenuOpen(false)
         setIsLabelMenuOpen(false)
-        setIsDownloadAsMenuOpen(false)
         closeMailItemMenu()
     }
 
@@ -1696,17 +1683,13 @@ export function MailSection({
         return kind
     }
 
-    const perPageRef = useRef(null)
     const selectionMenuRef = useRef(null)
     const filterMenuRef = useRef(null)
     const sortMenuRef = useRef(null)
     const containerRef = useRef(null)
-    const submenuScrollRef = useRef(null)
     const moveMenuRef = useRef(null)
-    const labelMenuRef = useRef(null)
-    const downloadAsMenuRef = useRef(null)
-    const submenuMoreRef = useRef(null)
-    const [submenuVisibleCount, setSubmenuVisibleCount] = useState(99)
+    const overflowMenuRef = useRef(null)
+    const labelPopoverRef = useRef(null)
     const importFileInputRef = useRef(null)
     const mailItemMenuRef = useRef(null)
     const isResizingFolder = useRef(false)
@@ -1796,7 +1779,7 @@ export function MailSection({
     // threaded view render exactly as before.
     const [mailListNode, setMailListNode] = useState(null)
     const mailListWindowed = !threadedEnabled && shouldWindowMailList(pagedVisibleMails.length)
-    const mailListLayoutKey = JSON.stringify([accountId, selectedFolder, displayCols])
+    const mailListLayoutKey = JSON.stringify([accountId, selectedFolder, displayCols, messageListDensity])
     const [mailListViewport, setMailListViewport] = useState({ top: 0, height: 0 })
     const [mailRowMetrics, setMailRowMetrics] = useState({ key: '', height: 0, gap: 0, paddingTop: 0 })
     const mailRowHeight = mailRowMetrics.key === mailListLayoutKey ? mailRowMetrics.height : 0
@@ -2062,17 +2045,16 @@ export function MailSection({
         const el = mailToolbarRef.current
         if (!el) return
 
-        const rect = el.getBoundingClientRect()
+        // Sum the controls rather than taking the last one's right edge, which
+        // the spacer pins to the current width.
         const style = window.getComputedStyle(el)
-        const padRight = parseFloat(style.paddingRight) || 0
-
-        let maxRight = 0
-        for (const child of Array.from(el.children)) {
-            const cr = child.getBoundingClientRect()
-            maxRight = Math.max(maxRight, cr.right - rect.left)
-        }
-
-        const needed = Math.ceil(maxRight + padRight + 2)
+        const controls = Array.from(el.children).filter((child) => !child.classList.contains('db-toolbar-spacer'))
+        const needed = Math.max(300, Math.ceil(
+            controls.reduce((sum, child) => sum + child.getBoundingClientRect().width, 0)
+            + (parseFloat(style.columnGap) || 0) * Math.max(0, el.children.length - 1)
+            + (parseFloat(style.paddingLeft) || 0)
+            + (parseFloat(style.paddingRight) || 0),
+        ))
         setMinListWidth((prev) => (prev === needed ? prev : needed))
         setListWidth((prev) => (prev < needed ? needed : prev))
     }, [])
@@ -2257,9 +2239,6 @@ export function MailSection({
 
     useEffect(() => {
         const handleClickOutside = (e) => {
-            if (perPageRef.current && !perPageRef.current.contains(e.target)) {
-                setIsPerPageOpen(false)
-            }
             if (selectionMenuRef.current && !selectionMenuRef.current.contains(e.target)) {
                 setIsSelectionMenuOpen(false)
             }
@@ -2272,11 +2251,8 @@ export function MailSection({
             if (moveMenuRef.current && !moveMenuRef.current.contains(e.target)) {
                 setIsMoveMenuOpen(false)
             }
-            if (labelMenuRef.current && !labelMenuRef.current.contains(e.target)) {
+            if (!overflowMenuRef.current?.contains(e.target) && !labelPopoverRef.current?.contains(e.target)) {
                 setIsLabelMenuOpen(false)
-            }
-            if (downloadAsMenuRef.current && !downloadAsMenuRef.current.contains(e.target)) {
-                setIsDownloadAsMenuOpen(false)
             }
             if (mailItemMenuRef.current && !mailItemMenuRef.current.contains(e.target)) {
                 closeMailItemMenu()
@@ -2292,34 +2268,27 @@ export function MailSection({
                 syncPopoverPosition(moveMenuRef, setMovePopoverStyle, 220)
             }
             if (isLabelMenuOpen) {
-                syncPopoverPosition(labelMenuRef, setLabelPopoverStyle, 260)
-            }
-            if (isDownloadAsMenuOpen) {
-                syncPopoverPosition(downloadAsMenuRef, setDownloadAsPopoverStyle, 240, 6, 'underAnchor')
+                syncPopoverPosition(overflowMenuRef, setLabelPopoverStyle, 260)
             }
         }
 
-        if (!isMoveMenuOpen && !isLabelMenuOpen && !isDownloadAsMenuOpen) {
+        if (!isMoveMenuOpen && !isLabelMenuOpen) {
             setMovePopoverStyle(null)
             setLabelPopoverStyle(null)
-            setDownloadAsPopoverStyle(null)
             return
         }
 
         const frameId = window.requestAnimationFrame(sync)
-        const scrollNode = submenuScrollRef.current
 
         window.addEventListener('resize', sync)
         window.addEventListener('scroll', sync, true)
-        scrollNode?.addEventListener('scroll', sync)
 
         return () => {
             window.cancelAnimationFrame(frameId)
             window.removeEventListener('resize', sync)
             window.removeEventListener('scroll', sync, true)
-            scrollNode?.removeEventListener('scroll', sync)
         }
-    }, [activeRibbonTab, activeTabId, isDownloadAsMenuOpen, isLabelMenuOpen, isMoveMenuOpen, syncPopoverPosition])
+    }, [activeTabId, isLabelMenuOpen, isMoveMenuOpen, syncPopoverPosition])
 
     useEffect(() => {
         const handleKeyDown = (e) => {
@@ -2348,6 +2317,10 @@ export function MailSection({
                     setIsSortMenuOpen(false)
                     return
                 }
+                if (overlayPanel) {
+                    setOverlayPanel(null)
+                    return
+                }
                 if (selectMode) {
                     setSelectMode(false)
                     setSelectedMailIds(new Set())
@@ -2362,7 +2335,7 @@ export function MailSection({
         }
         window.addEventListener('keydown', handleKeyDown)
         return () => window.removeEventListener('keydown', handleKeyDown)
-    }, [shortcutsBlocked, isMailFullscreen, composeExitPrompt, closeMailItemMenu, isFilterMenuOpen, isLabelMenuOpen, isMoveMenuOpen, isSelectionMenuOpen, isSortMenuOpen, mailItemMenu, selectMode, selectedMail, setMailContent, setSelectedMail])
+    }, [shortcutsBlocked, isMailFullscreen, composeExitPrompt, closeMailItemMenu, overlayPanel, isFilterMenuOpen, isLabelMenuOpen, isMoveMenuOpen, isSelectionMenuOpen, isSortMenuOpen, mailItemMenu, selectMode, selectedMail, setMailContent, setSelectedMail])
 
     useEffect(() => {
         if (!mailItemMenu) return
@@ -2415,7 +2388,7 @@ export function MailSection({
                 const newWidth = Math.max(160, Math.min(500, e.clientX - appMenuLeftPad))
                 setFolderWidth(newWidth)
             } else if (isResizingList.current) {
-                const newWidth = Math.max(minListWidth, Math.min(900, e.clientX - appMenuLeftPad - folderWidth))
+                const newWidth = Math.max(minListWidth, Math.min(900, e.clientX - appMenuLeftPad - (foldersHidden ? 0 : folderWidth)))
                 setListWidth(newWidth)
             }
         }
@@ -2430,7 +2403,7 @@ export function MailSection({
             document.removeEventListener('mousemove', handleMouseMove)
             document.removeEventListener('mouseup', handleMouseUp)
         }
-    }, [folderWidth, minListWidth, appMenuLeftPad])
+    }, [folderWidth, foldersHidden, minListWidth, appMenuLeftPad])
 
     useEffect(() => {
         const el = mailToolbarRef.current
@@ -2463,12 +2436,12 @@ export function MailSection({
         if (!el || typeof ResizeObserver === 'undefined') return
 
         const MIN_CONTENT = 480 // minimum px for mail content to be comfortably visible
-        const SIDEBAR_WIDTH = 48 * 3 // 3 icon bars on left
 
         const compute = () => {
             const available = el.offsetWidth
-            const needsForFull = folderWidth + listWidth + MIN_CONTENT
-            const needsForMedium = listWidth + MIN_CONTENT
+            const listNeeds = Math.max(listWidth, minListWidth)
+            const needsForFull = folderWidth + listNeeds + MIN_CONTENT
+            const needsForMedium = listNeeds + MIN_CONTENT
 
             if (available >= needsForFull) {
                 // Full mode: show everything
@@ -2483,10 +2456,9 @@ export function MailSection({
                 setFoldersHidden(true)
                 if (!userClosedMails.current) setMailsHidden(false)
             } else {
-                // Narrow mode: hide both, use overlay
+                // Narrow mode: one pane at a time, the list or the open message
                 setLayoutMode('narrow')
                 setFoldersHidden(true)
-                setMailsHidden(true)
             }
         }
 
@@ -2494,7 +2466,7 @@ export function MailSection({
         ro.observe(el)
         compute()
         return () => ro.disconnect()
-    }, [folderWidth, listWidth])
+    }, [folderWidth, listWidth, minListWidth])
 
     const toggleMailSelected = (mailId) => {
         setSelectedMailIds((prev) => {
@@ -2739,21 +2711,12 @@ export function MailSection({
         if (!raw || typeof raw !== 'object') return null
         const unread = Number(raw.unread) || 0
         const total = Number(raw.total) || 0
-        const showUnread = mailboxCountDisplayMode === 'unread_only' || mailboxCountDisplayMode === 'both'
-        const showTotal = mailboxCountDisplayMode === 'total_only' || mailboxCountDisplayMode === 'both'
-        if (!showUnread && !showTotal) return null
+        // One quiet number per folder; the totals stay available on hover.
+        const count = mailboxCountDisplayMode === 'total_only' ? total : unread
+        if (count <= 0) return null
         return (
-            <span className="db-folder-counts">
-                {showUnread && (
-                    <span className="db-folder-count-pill db-folder-count-pill--unread" title={t('Unread')}>
-                        {unread}
-                    </span>
-                )}
-                {showTotal && (
-                    <span className="db-folder-count-pill db-folder-count-pill--total" title={t('Total')}>
-                        {total}
-                    </span>
-                )}
+            <span className="db-folder-count" title={`${t('Unread')}: ${unread} · ${t('Total')}: ${total}`}>
+                {count}
             </span>
         )
     }
@@ -2943,27 +2906,18 @@ export function MailSection({
         )
     }
 
+    const handleNewFolder = async () => {
+        const name = await promptDialog(t('New folder name:'))
+        if (!name?.trim()) return
+        const mailboxName = applyMailboxNamespace(name.trim(), getMailboxNamespacePrefix(folders, ['Folders']))
+        if (folderActions) await folderActions.create(mailboxName)
+        else await createMailbox(mailboxName)
+    }
+
     const renderFolderSection = (title, nodes, withDivider = false) => (
         <li className={`db-folder-section${withDivider ? ' db-folder-section--divided' : ''}`}>
             <div className="db-folder-section__header">
                 <span>{title}</span>
-                {title === t('Folders') && (
-                    <button
-                        type="button"
-                        className="db-folder-add-btn"
-                        disabled={!!folderActions?.blocked}
-                        onClick={async () => {
-                            const name = await promptDialog(t('New folder name:'))
-                            if (!name?.trim()) return
-                            const mailboxName = applyMailboxNamespace(name.trim(), getMailboxNamespacePrefix(folders, ['Folders']))
-                            if (folderActions) await folderActions.create(mailboxName)
-                            else await createMailbox(mailboxName)
-                        }}
-                        title={t('New folder')}
-                    >
-                        <img alt="" src="/img/icons/plus.svg" className="svg-icon-inline" />
-                    </button>
-                )}
                 {(title === t('Labels') || title === 'Labels') && (
                     <button
                         type="button"
@@ -3235,9 +3189,9 @@ export function MailSection({
         }, 'forward')
     }
 
-    const handleReplyAction = async () => {
+    const handleReplyAction = async (mode = 'reply') => {
         if (!hasAnyActionMail) return
-        await composeReplyDraft(actionableMails, 'reply')
+        await composeReplyDraft(actionableMails, mode)
     }
 
 
@@ -3398,39 +3352,43 @@ export function MailSection({
         htmlBody: content?.html_body,
         snippet: mail.snippet,
     })
-    const renderCreateItemButtons = (mail, content) => (
-        <>
-            <button
-                type="button"
-                className="db-mail-action-btn"
-                onClick={() => requestNewTask(mailToTask(mailForItem(mail, content), { t }))}
-                title={t('Create Task')}
-                aria-label={t('Create Task')}
-            >
-                <img alt="" src="/img/icons/todo.svg" className="svg-icon-inline" />
-            </button>
-            <button
-                type="button"
-                className="db-mail-action-btn"
-                onClick={() => {
-                    // Left out so the calendar picks its default.
-                    const prefill = mailToEvent(mailForItem(mail, content), { t })
-                    delete prefill.calendarId
-                    requestNewEvent(prefill)
-                }}
-                title={t('Create Event')}
-                aria-label={t('Create Event')}
-            >
-                <img alt="" src="/img/icons/calendar.svg" className="svg-icon-inline" />
-            </button>
-        </>
-    )
-    const renderMailSafetyBanners = (content) => (
-        <>
-            <MailAuthBanner authStatus={content?.auth_status} />
-            <ListUnsubscribeBanner key={content?.id} unsubscribe={content?.list_unsubscribe} />
-        </>
-    )
+    const createItemActions = (mail, content) => [
+        {
+            key: 'task',
+            icon: 'todo',
+            label: t('Create Task'),
+            onSelect: () => requestNewTask(mailToTask(mailForItem(mail, content), { t })),
+        },
+        {
+            key: 'event',
+            icon: 'calendar',
+            label: t('Create Event'),
+            onSelect: () => {
+                // Left out so the calendar picks its default.
+                const prefill = mailToEvent(mailForItem(mail, content), { t })
+                delete prefill.calendarId
+                requestNewEvent(prefill)
+            },
+        },
+    ]
+    // Lists can omit the Message-ID that the loaded message carries.
+    const reminderMail = (mail, content) => ({ ...mail, message_id: content?.message_id || mail.message_id })
+    const [reminderVersion, setReminderVersion] = useState(0)
+    const handleRemindInThreeDays = async (mail, content) => {
+        if (!accountId || !mail) return
+        try {
+            await saveFollowUp(accountId, buildThreeDayReminderPayload(reminderMail(mail, content)))
+            notify.success(t('Follow-up reminder set for 3 days.'))
+            setReminderVersion((version) => version + 1)
+        } catch (error) {
+            notify.error(error?.message || t('Could not save follow-up reminder.'))
+        }
+    }
+    const closeReader = () => {
+        setSelectedMail(null)
+        setMailContent(null)
+    }
+    const [readerToggleSlot, setReaderToggleSlot] = useState(null)
     const renderScreenerBanner = () => {
         if ((selectedFolder || 'INBOX').toUpperCase() !== 'INBOX') return null
         if (contactEmails?.accountId !== accountId) return null
@@ -3461,9 +3419,9 @@ export function MailSection({
         closeMailItemMenu()
     }
 
-    const handleMailItemMenuMoveToTrash = async () => {
+    const handleMailItemMenuSpam = async () => {
         if (!mailItemMenu?.mail) return
-        await handleMailItemMenuMove(resolveFolderDestination('Trash'))
+        await handleMailItemMenuMove(resolveFolderDestination('Spam'))
     }
 
     const handleMailItemMenuArchive = async () => {
@@ -3471,9 +3429,9 @@ export function MailSection({
         await handleMailItemMenuMove(resolveFolderDestination('Archive'))
     }
 
-    const handleMailItemMenuReply = async () => {
+    const handleMailItemMenuReply = async (mode) => {
         if (!mailItemMenu?.mail) return
-        await composeReplyDraft([mailItemMenu.mail])
+        await composeReplyDraft([mailItemMenu.mail], mode)
         closeMailItemMenu()
     }
 
@@ -3515,11 +3473,9 @@ export function MailSection({
         setTabs((current) => current.filter((tab) => !ids.has(tab.id)))
         if (ids.has(activeTabId)) setActiveTabId(null)
     }, [activeTabId, panelSyncId, setActiveTabId, setTabs, tabs])
-    // Rich-text formatting toolbar visibility: shown for compose tabs directly,
-    // and for inline compose only when the "Format" ribbon tab is selected.
+    // While a message is being written the toolbar row holds its formatting tools.
     const isComposingInline = (!activeTabId || Boolean(linkedComposeTab)) && !!inlineComposeSession
-    const showComposeFormatTools = !!activeComposeTab || (isComposingInline && activeRibbonTab === 'format')
-    const activeTabReadLabel = activeTabMail?.seen === true ? 'Unread' : 'Read'
+    const showComposeFormatTools = !!activeComposeTab || isComposingInline
     const fileActionsDisabled = !selectedMail || loadingContent || fileActionLoading !== ''
     const mailItemMenuMail = mailItemMenu?.mail
         ? (mails.find((mail) => sameMail(mail, mailItemMenu.mail, selectedFolder)) || mailItemMenu.mail)
@@ -3574,15 +3530,10 @@ export function MailSection({
         await handleActiveTabMoveAction(resolveFolderDestination('Archive'))
     }
 
-    const handleActiveTabMoveToTrashAction = async () => {
-        if (!activeTabMail) return
-        await handleActiveTabMoveAction(resolveFolderDestination('Trash'))
-    }
-
-    const handleActiveTabReplyAction = async () => {
+    const handleActiveTabReplyAction = async (mode = 'reply') => {
         if (!activeTabMail) return
         const mailbox = activeTab?.mailbox || activeTabMail?.mailbox || selectedFolder || 'INBOX'
-        await composeReplyDraft([{ ...activeTabMail, mailbox }], 'reply')
+        await composeReplyDraft([{ ...activeTabMail, mailbox }], mode)
     }
 
 
@@ -3780,7 +3731,7 @@ export function MailSection({
     shortcutActionsRef.current = {
         compose_new: () => { void handleNewMail() },
         reply: () => { void handleReplyAction() },
-        reply_all: () => { if (hasAnyActionMail) void composeReplyDraft(actionableMails, 'reply_all') },
+        reply_all: () => { void handleReplyAction('reply_all') },
         forward: () => { void handleForwardAction() },
         delete: () => { void handleDeleteAction() },
         move_to_trash: () => { void handleMoveToTrashAction() },
@@ -3890,16 +3841,6 @@ export function MailSection({
 
     const activeFolderKey = selectedFolder || 'INBOX'
     const activeFolderInfo = folderInfo(activeFolderKey)
-    const toolbarMainButtonContent = (iconNode, labelNode) => {
-        const showIcon = safeToolbarStyle !== 'text_small'
-        const showLabel = safeToolbarStyle !== 'icon_small' && safeToolbarStyle !== 'icon_large'
-        return (
-            <>
-                {showIcon && <span className="db-submenu-main-btn__icon">{iconNode}</span>}
-                {showLabel && <span className="db-submenu-main-btn__text">{typeof labelNode === 'string' ? t(labelNode) : labelNode}</span>}
-            </>
-        )
-    }
     const tabsBarNode = (
             <div className="mail-tab-bar">
                 <button
@@ -3915,410 +3856,295 @@ export function MailSection({
                         onClick={() => setActiveTabId(tab.id)}
                     >
                         <span className="mail-tab-label">{getTabTitle(tab)}</span>
-                        <span className="mail-tab-close" onClick={(e) => closeTab(e, tab.id)}><img alt="" src="/img/icons/close.svg" className="svg-icon-inline" /></span>
+                        <span className="mail-tab-close" title={t('Close tab')} onClick={(e) => closeTab(e, tab.id)}><img alt="" src="/img/icons/close.svg" className="svg-icon-inline" /></span>
                     </button>
                 ))}
             </div>
     )
 
-    const toolsBarNode = (
-        <div className="db-tools-bar">
-            {!activeTabId && (
-                <div className="db-main-menu">
-                    <ul>
-                        <li className={activeRibbonTab === 'home' ? 'active' : ''}>
-                            <button onClick={() => setActiveRibbonTab('home')}>{t('Home')}</button>
-                        </li>
-                        <li className={activeRibbonTab === 'file' ? 'active' : ''}>
-                            <button onClick={() => setActiveRibbonTab('file')}>{t('File')}</button>
-                        </li>
-                        <li className={activeRibbonTab === 'view' ? 'active' : ''}>
-                            <button onClick={() => setActiveRibbonTab('view')}>{t('View')}</button>
-                        </li>
-                        <li className={activeRibbonTab === 'help' ? 'active' : ''}>
-                            <button onClick={() => setActiveRibbonTab('help')}>{t('Help')}</button>
-                        </li>
-                        {isComposingInline && (
-                            <li className={`db-main-menu__compose-tab ${activeRibbonTab === 'format' ? 'active' : ''}`}>
-                                <button onClick={() => setActiveRibbonTab('format')}>{t('Write')}</button>
-                            </li>
-                        )}
-                    </ul>
+    const showMailboxes = () => {
+        // Docked when there is room; otherwise a drawer, so the message is not squeezed.
+        if (layoutMode === 'full') {
+            userClosedFolders.current = false
+            setOverlayPanel(null)
+            setFoldersHidden(false)
+        } else {
+            setOverlayPanel((panel) => (panel === 'folders' ? null : 'folders'))
+        }
+    }
+    const hideMailboxes = () => {
+        setOverlayPanel(null)
+        if (foldersHidden) return
+        userClosedFolders.current = true
+        setFoldersHidden(true)
+    }
+    const toggleListPane = () => {
+        userClosedMails.current = !mailsHidden
+        setMailsHidden(!mailsHidden)
+    }
+
+    // One set of toolbar actions, aimed at the open tab or the current selection.
+    const toolbarInTab = Boolean(activeTabId)
+    const toolbarMails = toolbarInTab ? [activeTabMail].filter(Boolean) : actionableMails
+    const toolbarImported = toolbarInTab && Boolean(activeTabMail?.isImported)
+    const toolbarBlocked = toolbarMails.length === 0 || toolbarImported
+    const toolbarTitle = (label) => (toolbarBlocked && !toolbarImported ? selectionRequiredTitle : label)
+    const toolbarAllSeen = toolbarMails.length > 0 && toolbarMails.every((mail) => mail.seen === true)
+    const toolbarReadLabel = t(toolbarInTab ? (toolbarAllSeen ? 'Mark as unread' : 'Mark as read') : readToggleLabel)
+    const toolbarActions = [
+        {
+            key: 'reply', icon: 'reply', label: t('Reply'), groupStart: true,
+            onClick: () => { void (toolbarInTab ? handleActiveTabReplyAction() : handleReplyAction()) },
+        },
+        {
+            key: 'reply_all', icon: 'reply-all', label: t('Reply all'),
+            onClick: () => { void (toolbarInTab ? handleActiveTabReplyAction('reply_all') : handleReplyAction('reply_all')) },
+        },
+        {
+            key: 'forward', icon: 'forward', label: t('Forward'),
+            onClick: () => { void (toolbarInTab ? handleActiveTabForwardAction() : handleForwardAction()) },
+        },
+        {
+            key: 'archive', icon: 'archive', label: t('Archive'), groupStart: true,
+            onClick: () => { void (toolbarInTab ? handleActiveTabArchiveAction() : handleArchiveAction()) },
+        },
+        {
+            key: 'delete', icon: 'recycle-bin', label: t('Delete'),
+            onClick: () => { void (toolbarInTab ? handleActiveTabDeleteAction() : handleDeleteAction()) },
+        },
+        {
+            key: 'move', icon: 'folder', label: t('Move'), wrapRef: moveMenuRef, open: isMoveMenuOpen,
+            onClick: () => {
+                setIsLabelMenuOpen(false)
+                setIsMoveMenuOpen((open) => !open)
+            },
+            popover: (
+                <div className="db-submenu-popover" style={movePopoverStyle || undefined} onWheel={(event) => event.stopPropagation()}>
+                    {moveFolderOptions.map((folder) => (
+                        <button
+                            key={folder}
+                            type="button"
+                            className="db-submenu-popover__item"
+                            onClick={() => { void (toolbarInTab ? handleActiveTabMoveAction(folder) : handleMoveAction(folder)) }}
+                        >
+                            {folderDisplayName(t, folder)}
+                        </button>
+                    ))}
+                    <hr className="db-submenu-popover__divider" />
+                    <button
+                        type="button"
+                        className="db-submenu-popover__item"
+                        onClick={() => { void (toolbarInTab ? handleCreateFolderAndMoveFromTab() : handleCreateFolderAndMove()) }}
+                    >
+                        <img alt="" src="/img/icons/plus.svg" className="svg-icon-inline" /> {t('New Folder')}
+                    </button>
                 </div>
-            )}
-            <div className={`db-submenu db-submenu--${safeToolbarStyle} ${showComposeFormatTools ? 'db-submenu--format' : ''}`}>
-                {showComposeFormatTools ? (
-                    <ComposeFormatTools />
-                ) : (
-                <SubmenuBar
-                    submenuScrollRef={submenuScrollRef}
-                    submenuMoreRef={submenuMoreRef}
-                    submenuVisibleCount={submenuVisibleCount}
-                    setSubmenuVisibleCount={setSubmenuVisibleCount}
-                >
+            ),
+        },
+        {
+            key: 'read', icon: 'read', label: toolbarReadLabel,
+            onClick: () => { void (toolbarInTab ? handleActiveTabReadToggleAction() : handleReadToggleAction()) },
+        },
+    ].map((action) => ({ ...action, disabled: toolbarBlocked, title: toolbarTitle(action.label) }))
 
+    const openToolbarSource = () => {
+        if (toolbarInTab) {
+            openHeadersPanel(activeTabMail, activeTabContent, activeTab?.mailbox || activeTabMail?.mailbox || selectedFolder || 'INBOX')
+            return
+        }
+        const mail = actionableMails[0]
+        const content = sameMail(selectedMail, mail, selectedFolder) ? mailContent : null
+        openHeadersPanel(mail, content, mail?.mailbox || selectedFolder || 'INBOX')
+    }
+    const toolbarMenuGroups = [
+        [
+            toolbarImported && {
+                key: 'edit', icon: 'new-mail', label: t('Edit'), disabled: !activeTabContent,
+                onSelect: () => openImportedMailInCompose(activeTabContent),
+            },
+            !toolbarImported && {
+                key: 'labels', icon: 'label', label: t('Labels'), disabled: toolbarBlocked,
+                onSelect: () => {
+                    setIsMoveMenuOpen(false)
+                    setIsLabelMenuOpen(true)
+                },
+            },
+            !toolbarInTab && {
+                key: 'open-tab', icon: 'open-in-new-tab', label: t('Open in Tab'), disabled: !canOpenActionMail, title: openActionTitle,
+                onSelect: () => { void handleOpenActionMailInTab() },
+            },
+            !toolbarInTab && {
+                key: 'open-window', icon: 'open-in-new-window', label: t('Open in Window'), disabled: !canOpenActionMail, title: openActionTitle,
+                onSelect: () => { void handleOpenActionMailInWindow() },
+            },
+        ],
+        !toolbarInTab && [
+            { key: 'event', icon: 'calendar', label: t('Add to Calendar'), disabled: toolbarBlocked, onSelect: handleMailToCalendar },
+            { key: 'task', icon: 'todo', label: t('New task'), disabled: toolbarBlocked, onSelect: handleMailToTask },
+            { key: 'block', icon: 'close', label: t('Block Sender'), disabled: toolbarBlocked, onSelect: () => setBlockSenderModal(actionableMails) },
+        ],
+        [
+            !toolbarInTab && { key: 'print', icon: 'print', label: t('Print'), disabled: fileActionsDisabled, onSelect: handlePrintMail },
+            ...(toolbarInTab ? [] : [['HTML', handleDownloadHtml], ['EML', handleDownloadEml], ['PDF', handleDownloadPdf]]).map(([format, download]) => ({
+                key: `download-${format}`, icon: 'save', label: `${t('Download as')} ${t(format)}`, disabled: fileActionsDisabled, onSelect: download,
+            })),
+            {
+                key: 'source', icon: 'mail', label: t('Source'),
+                disabled: toolbarInTab ? !activeTabMail : !canOpenActionMail,
+                onSelect: openToolbarSource,
+            },
+            { key: 'import', icon: 'plus', label: t('Import'), disabled: importLoading, onSelect: handleOpenImportPicker },
+        ],
+        !toolbarInTab && [
+            { key: 'view-apps', label: t('App menu'), checked: Boolean(appMenuVisible), onSelect: () => setAppMenuVisible((visible) => !visible) },
+            {
+                key: 'view-folders', label: t('Mailboxes'), checked: !foldersHidden || overlayPanel === 'folders',
+                onSelect: () => (foldersHidden && overlayPanel !== 'folders' ? showMailboxes() : hideMailboxes()),
+            },
+            !isNarrow && { key: 'view-list', label: t('Mail list'), checked: !mailsHidden, onSelect: toggleListPane },
+            { key: 'view-full', label: t('Mails fullscreen'), checked: Boolean(isMailFullscreen), onSelect: toggleMailFullscreen },
+        ],
+        [
+            { key: 'help', icon: 'settings', label: t('Help'), onSelect: () => requestNewCompose({ to: 'support@guvercin.email' }) },
+            { key: 'contact', icon: 'mail', label: t('Contact Us'), onSelect: () => requestNewCompose({ to: 'hello@guvercin.email' }) },
+            { key: 'feedback', icon: 'new-mail', label: t('Feedback'), onSelect: () => requestNewCompose({ to: 'hello@guvercin.email' }) },
+            { key: 'bug', icon: 'notification', label: t('Report Bug'), onSelect: () => requestNewCompose({ to: 'support@guvercin.email' }) },
+        ],
+    ].map((group) => group || [])
 
-                        {activeTabId ? (
-                            activeComposeTab ? (
-                                <ul>
-                                    <li><button className="db-submenu-main-btn" disabled={!activeComposeTab} onClick={handleActiveComposeTabSend}>{toolbarMainButtonContent(<img alt="" src="/img/icons/sentbox.svg" className="svg-icon-inline" />, 'Send')}</button></li>
-                                    <li><button className="db-submenu-main-btn" disabled={!activeComposeTab} onClick={handleActiveComposeTabDiscard}>{toolbarMainButtonContent(<img alt="" src="/img/icons/close.svg" className="svg-icon-inline" />, 'Discard')}</button></li>
-                                    <li><button className="db-submenu-main-btn" disabled={!activeComposeTab} onClick={handleActiveComposeTabWindow}>{toolbarMainButtonContent(<img alt="" src="/img/icons/open-in-new-window.svg" className="svg-icon-inline" />, 'Open in Window')}</button></li>
-                                </ul>
-                            ) : (
-                                activeTabMail?.isImported ? (
-                                    <ul>
-                                        <li>
-                                            <button
-                                                className="db-submenu-main-btn"
-                                                type="button"
-                                                disabled={!activeTabContent}
-                                                onClick={() => openImportedMailInCompose(activeTabContent)}
-                                            >
-                                                {toolbarMainButtonContent(<img alt="" src="/img/icons/new-mail.svg" className="svg-icon-inline" />, t('Edit'))}
-                                            </button>
-                                        </li>
-                                        <li>
-                                            <button
-                                                className="db-submenu-main-btn"
-                                                type="button"
-                                                disabled={!activeTabMail}
-                                                onClick={() => openHeadersPanel(activeTabMail, activeTabContent, activeTab?.mailbox || activeTabMail?.mailbox || selectedFolder || 'INBOX')}
-                                            >
-                                                {toolbarMainButtonContent(<img alt="" src="/img/icons/mail.svg" className="svg-icon-inline" />, 'Source')}
-                                            </button>
-                                        </li>
-                                        <li>
-                                            <button
-                                                className="db-submenu-main-btn"
-                                                type="button"
-                                                onClick={() => closeTab({ stopPropagation: () => { } }, activeTabId)}
-                                            >
-                                                {toolbarMainButtonContent(<img alt="" src="/img/icons/close.svg" className="svg-icon-inline" />, t('Close'))}
-                                            </button>
-                                        </li>
-                                    </ul>
-                                ) : (
-                                    <ul>
-                                        <li><button className="db-submenu-main-btn" disabled={!activeTabMail} onClick={handleActiveTabDeleteAction}>{toolbarMainButtonContent(<img alt="" src="/img/icons/recycle-bin.svg" className="svg-icon-inline" />, t('Delete'))}</button></li>
-                                        <li><button className="db-submenu-main-btn" disabled={!activeTabMail} onClick={handleActiveTabMoveToTrashAction}>{toolbarMainButtonContent(<img alt="" src="/img/icons/move-to-folder.svg" className="svg-icon-inline" />, t('Move to Trash'))}</button></li>
-                                        <li><button className="db-submenu-main-btn" disabled={!activeTabMail} onClick={handleActiveTabArchiveAction}>{toolbarMainButtonContent(<img alt="" src="/img/icons/archive.svg" className="svg-icon-inline" />, t('Archive'))}</button></li>
-                                        <li><button className="db-submenu-main-btn" disabled={!activeTabMail} onClick={handleActiveTabReplyAction}>{toolbarMainButtonContent(<img alt="" src="/img/icons/reply.svg" className="svg-icon-inline" />, 'Reply')}</button></li>
-                                        <li><button className="db-submenu-main-btn" disabled={!activeTabMail} onClick={handleActiveTabForwardAction}>{toolbarMainButtonContent(<img alt="" src="/img/icons/forward.svg" className="svg-icon-inline" />, 'Forward')}</button></li>
-                                        <li className="db-submenu-menu-wrap" ref={moveMenuRef}>
-                                            <button
-                                                disabled={!activeTabMail}
-                                                title={activeTabMail ? undefined : 'Open a mail first'}
-                                                className={`db-submenu-main-btn ${isMoveMenuOpen ? 'submenu-open' : ''}`.trim()}
-                                                onClick={() => {
-                                                    setIsLabelMenuOpen(false)
-                                                    setIsMoveMenuOpen((prev) => !prev)
-                                                }}
-                                            >
-                                                {toolbarMainButtonContent(<img alt="" src="/img/icons/folder.svg" className="svg-icon-inline" />, t('Move'))}
-                                            </button>
-                                            {isMoveMenuOpen && (
-                                                <div
-                                                    className="db-submenu-popover"
-                                                    style={movePopoverStyle || undefined}
-                                                    onWheel={(e) => e.stopPropagation()}
-                                                >
-                                                    {moveFolderOptions.map((folder) => (
-                                                        <button
-                                                            key={folder}
-                                                            type="button"
-                                                            className="db-submenu-popover__item"
-                                                            onClick={() => handleActiveTabMoveAction(folder)}
-                                                        >
-                                                            {folderDisplayName(t, folder)}
-                                                        </button>
-                                                    ))}
-                                                    <div className="db-submenu-popover__divider" />
-                                                    <button type="button" className="db-submenu-popover__item" onClick={handleCreateFolderAndMoveFromTab}>
-                                                        <img alt="" src="/img/icons/plus.svg" className="svg-icon-inline" /> {t('New Folder')}
-                                                    </button>
-                                                </div>
-                                            )}
-                                        </li>
-                                        <li className="db-submenu-menu-wrap" ref={labelMenuRef}>
-                                            <button
-                                                disabled={!activeTabMail}
-                                                title={activeTabMail ? undefined : 'Open a mail first'}
-                                                className={`db-submenu-main-btn ${isLabelMenuOpen ? 'submenu-open' : ''}`.trim()}
-                                                onClick={() => {
-                                                    setIsMoveMenuOpen(false)
-                                                    setIsLabelMenuOpen((prev) => !prev)
-                                                }}
-                                            >
-                                                {toolbarMainButtonContent(<img alt="" src="/img/icons/label.svg" className="svg-icon-inline" />, 'Labels')}
-                                            </button>
-                                            {isLabelMenuOpen && renderLabelChecklist(
-                                                activeTabMail ? [activeTabMail] : [],
-                                                handleActiveTabLabelToggleAction,
-                                                handleActiveTabCreateLabelAction,
-                                                { style: labelPopoverStyle || undefined },
-                                            )}
-                                        </li>
-                                        <li><button className="db-submenu-main-btn" disabled={!activeTabMail} onClick={handleActiveTabReadToggleAction}>{toolbarMainButtonContent(<img alt="" src="/img/icons/read.svg" className="svg-icon-inline" />, activeTabReadLabel)}</button></li>
-                                        <li>
-                                            <button
-                                                className="db-submenu-main-btn"
-                                                disabled={!activeTabMail}
-                                                onClick={() => openHeadersPanel(activeTabMail, activeTabContent, activeTab?.mailbox || activeTabMail?.mailbox || selectedFolder || 'INBOX')}
-                                            >
-                                                {toolbarMainButtonContent(<img alt="" src="/img/icons/mail.svg" className="svg-icon-inline" />, 'Source')}
-                                            </button>
-                                        </li>
-                                    </ul>
-                                )
-                            )
-                        ) : activeRibbonTab === 'home' && (
-                            <ul>
-                                <li><button className="db-submenu-main-btn" onClick={handleNewMail}>{toolbarMainButtonContent(<img alt="" src="/img/icons/new-mail.svg" className="svg-icon-inline" />, t('New Mail'))}</button></li>
-                                <li><button className="db-submenu-main-btn" disabled={!hasAnyActionMail} onClick={handleDeleteAction}>{toolbarMainButtonContent(<img alt="" src="/img/icons/recycle-bin.svg" className="svg-icon-inline" />, t('Delete'))}</button></li>
-                                <li><button className="db-submenu-main-btn" disabled={!hasAnyActionMail} onClick={handleMoveToTrashAction}>{toolbarMainButtonContent(<img alt="" src="/img/icons/move-to-folder.svg" className="svg-icon-inline" />, t('Move to Trash'))}</button></li>
-                                <li><button className="db-submenu-main-btn" disabled={!hasAnyActionMail} onClick={handleArchiveAction}>{toolbarMainButtonContent(<img alt="" src="/img/icons/archive.svg" className="svg-icon-inline" />, t('Archive'))}</button></li>
-                                <li><button className="db-submenu-main-btn" disabled={!hasAnyActionMail} onClick={handleReplyAction}>{toolbarMainButtonContent(<img alt="" src="/img/icons/reply.svg" className="svg-icon-inline" />, homeReplyLabel)}</button></li>
-                                <li>
-                                    <button
-                                        className="db-submenu-main-btn"
-                                        disabled={!canForwardActionMail}
-                                        title={forwardSelectionTitle}
-                                        onClick={handleForwardAction}
-                                    >
-                                        {toolbarMainButtonContent(<img alt="" src="/img/icons/forward.svg" className="svg-icon-inline" />, 'Forward')}
-                                    </button>
-                                </li>
-                                <li><button className="db-submenu-main-btn" disabled={!hasAnyActionMail} onClick={handleMailToCalendar}>{toolbarMainButtonContent(<img alt="" src="/img/icons/calendar.svg" className="svg-icon-inline" />, t('Add to Calendar'))}</button></li>
-                                <li><button className="db-submenu-main-btn" disabled={!hasAnyActionMail} onClick={handleMailToTask}>{toolbarMainButtonContent(<img alt="" src="/img/icons/todo.svg" className="svg-icon-inline" />, t('New task'))}</button></li>
-                                <li>
-                                    <button
-                                        className="db-submenu-main-btn"
-                                        disabled={!canOpenActionMail}
-                                        title={openActionTitle}
-                                        onClick={handleOpenActionMailInTab}
-                                    >
-                                        {toolbarMainButtonContent(<img alt="" src="/img/icons/open-in-new-tab.svg" className="svg-icon-inline" />, 'Open in Tab')}
-                                    </button>
-                                </li>
-                                <li>
-                                    <button
-                                        className="db-submenu-main-btn"
-                                        disabled={!canOpenActionMail}
-                                        title={openActionTitle}
-                                        onClick={handleOpenActionMailInWindow}
-                                    >
-                                        {toolbarMainButtonContent(<img alt="" src="/img/icons/open-in-new-window.svg" className="svg-icon-inline" />, 'Open in Window')}
-                                    </button>
-                                </li>
-                                <li className="db-submenu-menu-wrap" ref={moveMenuRef}>
-                                    <button
-                                        disabled={!hasAnyActionMail}
-                                        title={selectionRequiredTitle}
-                                        className={`db-submenu-main-btn ${isMoveMenuOpen ? 'submenu-open' : ''}`.trim()}
-                                        onClick={() => {
-                                            setIsLabelMenuOpen(false)
-                                            setIsMoveMenuOpen((prev) => !prev)
-                                        }}
-                                    >
-                                        {toolbarMainButtonContent(<img alt="" src="/img/icons/folder.svg" className="svg-icon-inline" />, t('Move'))}
-                                    </button>
-                                    {isMoveMenuOpen && (
-                                        <div
-                                            className="db-submenu-popover"
-                                            style={movePopoverStyle || undefined}
-                                            onWheel={(e) => e.stopPropagation()}
-                                        >
-                                            {moveFolderOptions.map((folder) => (
-                                                <button
-                                                    key={folder}
-                                                    type="button"
-                                                    className="db-submenu-popover__item"
-                                                    onClick={() => handleMoveAction(folder)}
-                                                >
-                                                    {folderDisplayName(t, folder)}
-                                                </button>
-                                            ))}
-                                            <div className="db-submenu-popover__divider" />
-                                            <button type="button" className="db-submenu-popover__item" onClick={handleCreateFolderAndMove}>
-                                                <img alt="" src="/img/icons/plus.svg" className="svg-icon-inline" /> {t('New Folder')}
-                                            </button>
-                                        </div>
-                                    )}
-                                </li>
-                                <li className="db-submenu-menu-wrap" ref={labelMenuRef}>
-                                    <button
-                                        disabled={!hasAnyActionMail}
-                                        title={selectionRequiredTitle}
-                                        className={`db-submenu-main-btn ${isLabelMenuOpen ? 'submenu-open' : ''}`.trim()}
-                                        onClick={() => {
-                                            setIsMoveMenuOpen(false)
-                                            setIsLabelMenuOpen((prev) => !prev)
-                                        }}
-                                    >
-                                        {toolbarMainButtonContent(<img alt="" src="/img/icons/label.svg" className="svg-icon-inline" />, 'Labels')}
-                                    </button>
-                                    {isLabelMenuOpen && renderLabelChecklist(
-                                        actionableMails,
-                                        handleLabelToggleAction,
-                                        handleCreateLabelAction,
-                                        { style: labelPopoverStyle || undefined },
-                                    )}
-                                </li>
-                                <li><button className="db-submenu-main-btn" disabled={!hasAnyActionMail} onClick={handleReadToggleAction}>{toolbarMainButtonContent(<img alt="" src="/img/icons/read.svg" className="svg-icon-inline" />, readToggleLabel)}</button></li>
-                                <li>
-                                    <button className="db-submenu-main-btn" disabled={!hasAnyActionMail} onClick={() => setBlockSenderModal(actionableMails)}>
-                                        {toolbarMainButtonContent(<img alt="" src="/img/icons/close.svg" className="svg-icon-inline" />, 'Block Sender')}
-                                    </button>
-                                </li>
-                                <li>
-                                    <button
-                                        className="db-submenu-main-btn"
-                                        disabled={!canOpenActionMail}
-                                        title={openActionTitle}
-                                        onClick={() => {
-                                            const mail = actionableMails[0]
-                                            const content = sameMail(selectedMail, mail, selectedFolder) ? mailContent : null
-                                            openHeadersPanel(mail, content, mail?.mailbox || selectedFolder || 'INBOX')
-                                        }}
-                                    >
-                                        {toolbarMainButtonContent(<img alt="" src="/img/icons/mail.svg" className="svg-icon-inline" />, 'Source')}
-                                    </button>
-                                </li>
-                            </ul>
-                        )}
-                        {!activeTabId && activeRibbonTab === 'file' && (
-                            <ul>
-                                <li>
-                                    <button className="db-submenu-main-btn" type="button" onClick={handleOpenImportPicker}>
-                                        {toolbarMainButtonContent(<img alt="" src="/img/icons/plus.svg" className="svg-icon-inline" />, importLoading ? 'Importing...' : t('Import'))}
-                                    </button>
-                                    <input
-                                        ref={importFileInputRef}
-                                        type="file"
-                                        accept=".eml,.msg"
-                                        style={{ display: 'none' }}
-                                        onChange={handleImportFilePicked}
-                                    />
-                                </li>
-                                <li className="db-submenu-menu-wrap" ref={downloadAsMenuRef}>
-                                    <button
-                                        type="button"
-                                        disabled={fileActionsDisabled}
-                                        className={`db-submenu-main-btn ${isDownloadAsMenuOpen ? 'submenu-open' : ''}`.trim()}
-                                        onClick={() => {
-                                            setIsMoveMenuOpen(false)
-                                            setIsLabelMenuOpen(false)
-                                            setIsDownloadAsMenuOpen((prev) => !prev)
-                                        }}
-                                    >
-                                        {toolbarMainButtonContent(<img alt="" src="/img/icons/save.svg" className="svg-icon-inline" />, t('Download as'))}
-                                    </button>
-                                    {isDownloadAsMenuOpen && (
-                                        <div
-                                            className="db-submenu-popover"
-                                            style={downloadAsPopoverStyle || undefined}
-                                            onWheel={(e) => e.stopPropagation()}
-                                        >
-                                            <button
-                                                type="button"
-                                                disabled={fileActionsDisabled}
-                                                className="db-submenu-popover__item"
-                                                onClick={handleDownloadHtml}
-                                            >
-                                                <img alt="" src="/img/icons/save.svg" className="svg-icon-inline" /> {fileActionLoading === 'html' ? t('Saving HTML...') : t('HTML')}
-                                            </button>
-                                            <button
-                                                type="button"
-                                                disabled={fileActionsDisabled}
-                                                className="db-submenu-popover__item"
-                                                onClick={handleDownloadEml}
-                                            >
-                                                <img alt="" src="/img/icons/mail.svg" className="svg-icon-inline" /> {fileActionLoading === 'eml' ? t('Saving EML...') : t('EML')}
-                                            </button>
-                                            <button
-                                                type="button"
-                                                disabled={fileActionsDisabled}
-                                                className="db-submenu-popover__item"
-                                                onClick={handleDownloadPdf}
-                                            >
-                                                <img alt="" src="/img/icons/all-mails.svg" className="svg-icon-inline" /> {fileActionLoading === 'pdf' ? t('Saving PDF...') : t('PDF')}
-                                            </button>
-                                        </div>
-                                    )}
-                                </li>
-                                <li>
-                                    <button className="db-submenu-main-btn" disabled={fileActionsDisabled} onClick={handlePrintMail}>
-                                        {toolbarMainButtonContent(<img alt="" src="/img/icons/print.svg" className="svg-icon-inline" />, fileActionLoading === 'print' ? 'Preparing print...' : 'Print')}
-                                    </button>
-                                </li>
-                            </ul>
-                        )}
-                        {!activeTabId && activeRibbonTab === 'help' && (
-                            <ul>
-                                <li><button className="db-submenu-main-btn" onClick={() => requestNewCompose({ to: 'support@guvercin.email' })}>{toolbarMainButtonContent(<img alt="" src="/img/icons/settings.svg" className="svg-icon-inline" />, t('Help'))}</button></li>
-                                <li><button className="db-submenu-main-btn" onClick={() => requestNewCompose({ to: 'hello@guvercin.email' })}>{toolbarMainButtonContent(<img alt="" src="/img/icons/mail.svg" className="svg-icon-inline" />, t('Contact Us'))}</button></li>
-                                <li><button className="db-submenu-main-btn" onClick={() => requestNewCompose({ to: 'hello@guvercin.email' })}>{toolbarMainButtonContent(<img alt="" src="/img/icons/new-mail.svg" className="svg-icon-inline" />, t('Feedback'))}</button></li>
-                                <li><button className="db-submenu-main-btn" onClick={() => requestNewCompose({ to: 'support@guvercin.email' })}>{toolbarMainButtonContent(<img alt="" src="/img/icons/notification.svg" className="svg-icon-inline" />, t('Report Bug'))}</button></li>
-                            </ul>
-                        )}
-                        {!activeTabId && activeRibbonTab === 'view' && (
-                            <ul>
-                                <li>
-                                    <button
-                                        type="button"
-                                        className={`db-submenu-main-btn db-view-toggle ${appMenuVisible ? 'active' : ''}`}
-                                        onClick={() => setAppMenuVisible((v) => !v)}
-                                    >
-                                        {toolbarMainButtonContent(<img alt="" src="/img/icons/more-choice.svg" className="svg-icon-inline" />, t('App menu'))}
-                                    </button>
-                                </li>
-                                <li>
-                                    <button
-                                        type="button"
-                                        className={`db-submenu-main-btn db-view-toggle ${!foldersHidden ? 'active' : ''}`}
-                                        onClick={() => {
-                                            if (foldersHidden) {
-                                                userClosedFolders.current = false
-                                                setFoldersHidden(false)
-                                            } else {
-                                                userClosedFolders.current = true
-                                                setFoldersHidden(true)
-                                                setOverlayPanel((p) => (p === 'folders' ? null : p))
-                                            }
-                                        }}
-                                    >
-                                        {toolbarMainButtonContent(<img alt="" src="/img/icons/folder.svg" className="svg-icon-inline" />, t('Mailboxes'))}
-                                    </button>
-                                </li>
-                                <li>
-                                    <button
-                                        type="button"
-                                        className={`db-submenu-main-btn db-view-toggle ${!mailsHidden ? 'active' : ''}`}
-                                        onClick={() => {
-                                            if (mailsHidden) {
-                                                userClosedMails.current = false
-                                                setMailsHidden(false)
-                                                setOverlayPanel((p) => (p === 'mails' ? null : p))
-                                            } else {
-                                                userClosedMails.current = true
-                                                setMailsHidden(true)
-                                                if (layoutMode === 'narrow') {
-                                                    setOverlayPanel((p) => (p === 'mails' ? null : p))
-                                                }
-                                            }
-                                        }}
-                                    >
-                                        {toolbarMainButtonContent(<img alt="" src="/img/icons/mail.svg" className="svg-icon-inline" />, t('Mail list'))}
-                                    </button>
-                                </li>
-                            </ul>
-                        )}
-                </SubmenuBar>
-                )}
+    const toolsBarNode = showComposeFormatTools ? (
+        <div className="db-tools-bar">
+            <div className="db-submenu db-submenu--format">
+                <ComposeFormatTools />
             </div>
         </div>
+    ) : (
+        <MailToolbar
+            toolbarStyle={safeToolbarStyle}
+            onNewMail={() => { void handleNewMail() }}
+            actions={toolbarActions}
+            menuGroups={toolbarMenuGroups}
+            menuRef={overflowMenuRef}
+        >
+            {isLabelMenuOpen && (
+                <div ref={labelPopoverRef}>
+                    {renderLabelChecklist(
+                        toolbarMails,
+                        toolbarInTab ? handleActiveTabLabelToggleAction : handleLabelToggleAction,
+                        toolbarInTab ? handleActiveTabCreateLabelAction : handleCreateLabelAction,
+                        { style: labelPopoverStyle || undefined },
+                    )}
+                </div>
+            )}
+            <input
+                ref={importFileInputRef}
+                type="file"
+                accept=".eml,.msg"
+                hidden
+                onChange={handleImportFilePicked}
+            />
+        </MailToolbar>
     )
+
+    // Only one pane fits in a narrow window: the open message, or the list.
+    const readerHasContent = Boolean(selectedMail || inlineComposeSession || importPreview || linkedComposeTab)
+    const showListPane = isNarrow && !isMailFullscreen ? !readerHasContent : !mailsHidden
+
+    const rowAvatarSize = messageListDensity === 'compact' ? 24 : 32
+    const renderRowAvatar = (mail, isChecked) => (
+        <div className="db-mail-avatar-wrap">
+            <Avatar email={mail.address} name={mail.name} accountId={accountId} size={rowAvatarSize} className="db-mail-avatar" />
+            <button
+                type="button"
+                className={`db-mail-avatar-toggle ${selectMode ? 'visible' : ''} ${isChecked ? 'checked' : ''}`}
+                onClick={(event) => handleMailSelectionToggle(event, mailKey(mail, selectedFolder))}
+                aria-pressed={isChecked}
+                aria-label={isChecked ? 'Unselect mail' : 'Select mail'}
+                title={selectMode ? 'Select mail' : 'Enter selection mode'}
+            >
+                <img alt="" src="/img/icons/choice-choosen.svg" className="svg-icon-inline db-mail-avatar-toggle__icon" />
+            </button>
+        </div>
+    )
+    const renderRowContent = (mail, row = {}) => {
+        const labelsForRow = row.labels || (mail ? getMailLabels(mail) : [])
+        const hiddenLabelCount = Math.max(0, labelsForRow.length - 2)
+        return (
+            <div className="db-mail-item-content">
+                <div className="db-mail-item-head">
+                    <span className="db-mail-sender">{row.sender || mail?.name || mail?.address || t('Unknown')}</span>
+                    {row.count > 1 && (
+                        <span className="db-thread-count" title={t('{{count}} messages', { count: row.count })}>{row.count}</span>
+                    )}
+                    {(row.attachments ?? mailHasAttachments(mail)) && (
+                        <svg className="db-mail-clip" viewBox="0 0 16 16" role="img" aria-label={t('Has attachments')}>
+                            <title>{t('Has attachments')}</title>
+                            <path d="M13 7.2 7.9 12.3a3 3 0 0 1-4.3-4.2l5.5-5.5a2 2 0 0 1 2.9 2.8l-5.4 5.4a1 1 0 0 1-1.5-1.4l4.7-4.6" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" />
+                        </svg>
+                    )}
+                    <span className="db-mail-time">{row.time ?? getShortTime(mail?.date)}</span>
+                </div>
+                <div className="db-mail-item-line">
+                    <span className="db-mail-subject">
+                        {mail?.flagged && <span title={t('Starred')}>★ </span>}
+                        {row.subject || mail?.subject || t('(No Subject)')}
+                    </span>
+                    {labelsForRow.length > 0 && (
+                        <span className="db-mail-labels" title={labelsForRow.join(', ')}>
+                            {labelsForRow.slice(0, 2).map((label) => (
+                                <span key={label} className="db-mail-label-chip" style={{ borderInlineStart: getLabelColor(label) ? `3px solid ${getLabelColor(label)}` : undefined }}>
+                                    {label}
+                                </span>
+                            ))}
+                            {hiddenLabelCount > 0 && <span className="db-mail-label-chip db-mail-label-chip--more">+{hiddenLabelCount}</span>}
+                        </span>
+                    )}
+                </div>
+            </div>
+        )
+    }
+    // A conversation row acts on every message in it, like its checkbox does.
+    const renderRowActions = (rowMails, menuMail) => {
+        const keys = rowMails.map((mail) => mailKey(mail, selectedFolder))
+        const markSeen = rowMails.some((mail) => mail.seen !== true)
+        const actions = [
+            { icon: 'archive', label: t('Archive'), run: () => moveMailsOptimistic(keys, resolveFolderDestination('Archive')) },
+            { icon: 'recycle-bin', label: t('Delete'), run: () => deleteMailsOptimistic(keys) },
+            {
+                icon: markSeen ? 'read' : 'unreaed',
+                label: t(markSeen ? 'Mark as read' : 'Mark as unread'),
+                run: () => setMailsSeenState(keys, markSeen, rowMails.length === 1 ? (menuMail.uid_validity ?? 0) : undefined),
+            },
+        ]
+        return (
+            <div className="db-mail-hover-actions">
+                {actions.map((action) => (
+                    <button
+                        key={action.icon}
+                        type="button"
+                        className="db-mail-hover-action-btn"
+                        title={action.label}
+                        aria-label={action.label}
+                        onClick={(event) => {
+                            event.stopPropagation()
+                            void action.run()
+                        }}
+                    >
+                        <img alt="" src={`/img/icons/${action.icon}.svg`} className="svg-icon-inline" />
+                    </button>
+                ))}
+                <button
+                    type="button"
+                    className="db-mail-hover-action-btn"
+                    title={t('More actions')}
+                    aria-label={t('More actions')}
+                    onClick={(event) => openMailItemMenuFromButton(event, menuMail)}
+                >
+                    <img alt="" src="/img/icons/three-point.svg" className="svg-icon-inline" />
+                </button>
+            </div>
+        )
+    }
 
     const centerPlaneTabNode = linkedComposeTab ? (
         <div className="mail-tab-content">
@@ -4360,25 +4186,30 @@ export function MailSection({
                         />
                     ) : activeTab ? (
                         <div className="db-mail-content" style={readingSettings.style}>
-                            <MailReadingControls settings={readingSettings} />
-                            <div className="db-mail-content-header">
-                                <div className="db-mail-content-subject">{activeTabContent?.subject || activeTabMail?.subject || t('(No Subject)')}</div>
-                                <div className="db-mail-content-actions">
-                                    {activeTabMail && renderCreateItemButtons(activeTabMail, activeTabContent)}
-                                    <button
-                                        className="db-mail-action-btn"
-                                        onClick={() => closeTab({ stopPropagation: () => { } }, activeTabId)}
-                                        title={t('Close tab')}
-                                    ><img alt="" src="/img/icons/close.svg" className="svg-icon-inline" /></button>
-                                </div>
-                            </div>
+                            <ReaderHeader
+                                key={activeTabId}
+                                accountId={accountId}
+                                accountEmail={accountEmail}
+                                subject={activeTabContent?.subject || activeTabMail?.subject || t('(No Subject)')}
+                                mail={activeTabMail}
+                                content={activeTabContent}
+                                dateLabel={formatMailDateLong(activeTabContent?.date || activeTabMail?.date)}
+                                shortDate={getShortTime(activeTabContent?.date || activeTabMail?.date)}
+                                onReply={activeTabMail?.isImported ? null : () => { void handleActiveTabReplyAction() }}
+                                onForward={activeTabMail?.isImported ? null : () => { void handleActiveTabForwardAction() }}
+                                toggleSlotRef={setReaderToggleSlot}
+                                menuGroups={[
+                                    activeTabMail && createItemActions(activeTabMail, activeTabContent),
+                                    [{ key: 'reading', node: <MailReadingControls settings={readingSettings} /> }],
+                                    [{ key: 'close', icon: 'close', label: t('Close tab'), onSelect: () => closeTab({ stopPropagation: () => { } }, activeTabId) }],
+                                ]}
+                            >
+                                <ReaderNotices key={activeTabContent?.id}>
+                                    <MailAuthBanner authStatus={activeTabContent?.auth_status} />
+                                    <ListUnsubscribeBanner key={activeTabContent?.id} unsubscribe={activeTabContent?.list_unsubscribe} />
+                                </ReaderNotices>
+                            </ReaderHeader>
                             {renderHeadersPanelFor(activeTabMail, activeTabContent, activeTab?.mailbox || activeTabMail?.mailbox || selectedFolder || 'INBOX')}
-                            <div className="db-mail-meta"><strong>{t('From:')}</strong> {activeTabContent?.from_name ? `${activeTabContent.from_name} <${activeTabContent.from_address}>` : activeTabMail?.address}</div>
-                            {!!(activeTabContent?.cc || '').trim() && <div className="db-mail-meta"><strong>{t('CC:')}</strong> {activeTabContent.cc}</div>}
-                            {!!(activeTabContent?.bcc || '').trim() && <div className="db-mail-meta"><strong>{t('BCC:')}</strong> {activeTabContent.bcc}</div>}
-                            <div className="db-mail-meta"><strong>{t('Date:')}</strong> {formatMailDateLong(activeTabContent?.date || activeTabMail?.date)}</div>
-                            {renderMailSafetyBanners(activeTabContent)}
-                            <hr className="db-mail-divider" />
                             {activeTabContent && (
                                 <PgpMessageBanner
                                     key={JSON.stringify(['tab-pgp', accountId, activeTabId])}
@@ -4410,6 +4241,7 @@ export function MailSection({
                                     uidValidity={activeTabMail?.uid_validity}
                                     attachments={activeTabContent.attachments}
                                     dark={darkReader}
+                                    toggleHost={readerToggleSlot}
                                     suppressPgpBanner
                                 />
                             ) : (
@@ -4461,47 +4293,15 @@ export function MailSection({
                 </div>
     ) : null;
 
-    const backdropNode = overlayPanel ? (
-                        <div
-                            className="db-panel-backdrop"
-                            onClick={() => setOverlayPanel(null)}
-                        />
-    ) : null;
-
-	    const foldedTabsNode = (
-	                    <div className={`db-dock-tabs ${isMailboxesRight ? 'db-dock-tabs--right' : 'db-dock-tabs--left'}`}>
-	                        {foldersHidden && (
-	                            <CollapsedTab
-	                                label={t('Mailboxes')}
-	                                title={t('Show mailboxes')}
-	                                onClick={() => {
-	                                    // Medium/narrow: use overlay so mail content isn't compressed. Full: restore docked panel.
-	                                    if (layoutMode === 'full') {
-	                                        userClosedFolders.current = false
-	                                        setOverlayPanel(null)
-	                                        setFoldersHidden(false)
-	                                    } else {
-	                                        setOverlayPanel(prev => prev === 'folders' ? null : 'folders')
-	                                    }
-	                                }}
-	                            />
-	                        )}
-	                        {mailsHidden && (
-	                            <CollapsedTab
-	                                label={t('Mails')}
-                                title={t('Show mails')}
-                                onClick={() => {
-                                    if (layoutMode === 'narrow') {
-                                        setOverlayPanel(prev => prev === 'mails' ? null : 'mails')
-                                    } else {
-                                        userClosedMails.current = false
-                                        setMailsHidden(false)
-                                    }
-                                }}
-                            />
-                        )}
-                    </div>
-    )
+    // With the list hidden too there is no list header to reopen things from.
+    const foldedTabsNode = !isNarrow && mailsHidden ? (
+        <div className={`db-dock-tabs ${isMailboxesRight ? 'db-dock-tabs--right' : 'db-dock-tabs--left'}`}>
+            {foldersHidden && (
+                <CollapsedTab label={t('Mailboxes')} title={t('Show mailboxes')} onClick={showMailboxes} />
+            )}
+            <CollapsedTab label={t('Mails')} title={t('Show mails')} onClick={toggleListPane} />
+        </div>
+    ) : null
 
     const savedSearchesNode = (
         <SavedSearchesList
@@ -4513,127 +4313,99 @@ export function MailSection({
         />
     )
 
-    const mailboxesBarNode = (
-        <React.Fragment>
-                    {!foldersHidden && (
-                        <>
-                            {isMailboxesRight && layoutMode !== 'narrow' && (
-                                <div
-                                    className="db-resizer"
-                                    onMouseDown={() => { isResizingFolder.current = true; document.body.classList.add('resizing') }}
-                                    title={t('Resize mailboxes')}
-                                />
-                            )}
-                            <div className={`db-folder-panel${isMailboxesRight ? ' db-folder-panel--right' : ''}`} style={{ width: folderWidth }}>
-                                <div className="db-panel-header">
-                                    <span className="db-panel-title">{t('Mailboxes')}</span>
-                                    <button
-                                        type="button"
-                                        className="db-panel-hide-btn"
-                                        onClick={() => {
-                                            userClosedFolders.current = true
-                                            setFoldersHidden(true)
-                                            if (layoutMode === 'medium') {
-                                                userClosedMails.current = false
-                                                setMailsHidden(false)
-                                            }
-                                        }}
-                                        title={t('Hide mailboxes')}
-                                    >
-                                        <img alt="" src="/img/icons/dock-shown.svg" className="svg-icon-inline" />
-                                    </button>
+    const renderFolderPanel = (overlay) => (
+        <div
+            className={`db-folder-panel${overlay ? ' db-folder-panel--overlay' : ''}${isMailboxesRight ? ' db-folder-panel--right' : ''}`}
+            style={{ width: folderWidth }}
+        >
+            <div className="db-panel-header">
+                <span className="db-panel-title">{t('Mailboxes')}</span>
+                <button
+                    type="button"
+                    className="db-panel-hide-btn"
+                    disabled={!!folderActions?.blocked}
+                    onClick={handleNewFolder}
+                    title={t('New folder')}
+                    aria-label={t('New folder')}
+                >
+                    <img alt="" src="/img/icons/plus.svg" className="svg-icon-inline" />
+                </button>
+                <button
+                    type="button"
+                    className="db-panel-hide-btn"
+                    onClick={hideMailboxes}
+                    title={t('Hide mailboxes')}
+                    aria-label={t('Hide mailboxes')}
+                >
+                    <img alt="" src="/img/icons/dock-shown.svg" className="svg-icon-inline" />
+                </button>
+            </div>
+            {hasFolderAccess ? (
+                <div className="db-folder-scroll-area">
+                    <ul className="db-folder-list">
+                        {listMode === 'search' && (
+                            <li className="db-folder-item selected">
+                                <div className="db-folder-item-content">
+                                    <span className="db-folder-chevron-placeholder" />
+                                    <span className="db-folder-icon"><img alt="" src="/img/icons/search.svg" className="svg-icon-inline" /></span>
+                                    <span className="db-folder-text">{t('Search results')}</span>
                                 </div>
-                                {hasFolderAccess ? (
-                                    <div className="db-folder-scroll-area">
-                                        <ul className="db-folder-list">
-                                            {listMode === 'search' && (
-                                                <li className="db-folder-item selected">
-                                                    <div className="db-folder-item-content">
-                                                        <span className="db-folder-chevron-placeholder" />
-                                                        <span className="db-folder-icon"><img alt="" src="/img/icons/search.svg" className="svg-icon-inline" /></span>
-                                                        <span className="db-folder-text">{t('Search results')}</span>
-                                                    </div>
-                                                </li>
-                                            )}
-                                            <li>{renderMailboxDisplaySettings()}</li>
-                                            {folderTree.length > 0 && renderFolderSection(t('Folders'), folderTree)}
-                                            {outboxSidebarNode}
-                                            {mailToolsSidebarNode}
-                                            {labelTree.length > 0 && renderFolderSection(t('Labels'), labelTree, folderTree.length > 0)}
-                                        </ul>
-                                        {folderMenuNode}
-                                        {savedSearchesNode}
-                                    </div>
-                                ) : !keyringBlocked && (
-                                    <div className="db-empty-muted">
-                                        {connecting
-                                            ? t('Connecting...')
-                                            : canUseRemoteMail
-                                                ? t('No mailboxes available.')
-                                                : t('No offline mailboxes cached yet.')}
-                                    </div>
-                                )}
-                            </div>
-                            {!isMailboxesRight && layoutMode !== 'narrow' && (
-                                <div
-                                    className="db-resizer"
-                                    onMouseDown={() => { isResizingFolder.current = true; document.body.classList.add('resizing') }}
-                                    title={t('Resize mailboxes')}
-                                />
-                            )}
-                        </>
-                    )}
-
-                    {/* Narrow or medium mode: folders shown as overlay (doesn't push mail content) */}
-                    {foldersHidden && overlayPanel === 'folders' && (
-                        <div className={`db-folder-panel db-folder-panel--overlay${isMailboxesRight ? ' db-folder-panel--right' : ''}`} style={{ width: folderWidth }}>
-                            <div className="db-panel-header">
-                                <span className="db-panel-title">{t('Mailboxes')}</span>
-                                <button
-                                    type="button"
-                                    className="db-panel-hide-btn"
-                                    onClick={() => setOverlayPanel(null)}
-                                    title={t('Hide mailboxes')}
-                                >
-                                    <img alt="" src="/img/icons/dock-shown.svg" className="svg-icon-inline" />
-                                </button>
-                            </div>
-                            {hasFolderAccess ? (
-                                <div className="db-folder-scroll-area">
-                                    <ul className="db-folder-list">
-                                        {listMode === 'search' && (
-                                            <li className="db-folder-item selected">
-                                                <div className="db-folder-item-content">
-                                                    <span className="db-folder-chevron-placeholder" />
-                                                    <span className="db-folder-icon"><img alt="" src="/img/icons/search.svg" className="svg-icon-inline" /></span>
-                                                    <span className="db-folder-text">{t('Search results')}</span>
-                                                </div>
-                                            </li>
-                                        )}
-                                        <li>{renderMailboxDisplaySettings()}</li>
-                                            {folderTree.length > 0 && renderFolderSection(t('Folders'), folderTree, false)}
-                                        {outboxSidebarNode}
-                                        {mailToolsSidebarNode}
-                                        {labelTree.length > 0 && renderFolderSection(t('Labels'), labelTree, folderTree.length > 0)}
-                                    </ul>
-                                    {folderMenuNode}
-                                    {savedSearchesNode}
-                                </div>
-                            ) : !keyringBlocked && (
-                                <div className="db-empty-muted">
-                                    {connecting ? t('Connecting...') : canUseRemoteMail ? t('No mailboxes available.') : t('No offline mailboxes cached yet.')}
-                                </div>
-                            )}
-                        </div>
-                    )}
-        </React.Fragment>
+                            </li>
+                        )}
+                        {folderTree.length > 0 && (
+                            <li className="db-folder-section">
+                                <ul className="db-folder-children" aria-label={t('Folders')}>
+                                    {folderTree.map((node) => renderFolderItem(node))}
+                                </ul>
+                            </li>
+                        )}
+                        {outboxSidebarNode}
+                        {mailToolsSidebarNode}
+                        {labelTree.length > 0 && renderFolderSection(t('Labels'), labelTree, folderTree.length > 0)}
+                    </ul>
+                    {folderMenuNode}
+                    {savedSearchesNode}
+                    {renderMailboxDisplaySettings()}
+                </div>
+            ) : !keyringBlocked && (
+                <div className="db-empty-muted">
+                    {connecting
+                        ? t('Connecting...')
+                        : canUseRemoteMail
+                            ? t('No mailboxes available.')
+                            : t('No offline mailboxes cached yet.')}
+                </div>
+            )}
+        </div>
+    )
+    const folderResizerNode = (
+        <div
+            className="db-resizer"
+            onMouseDown={() => { isResizingFolder.current = true; document.body.classList.add('resizing') }}
+            title={t('Resize mailboxes')}
+        />
+    )
+    const mailboxesBarNode = foldersHidden ? (
+        // Too narrow to dock, or hidden by the user: a drawer over the list.
+        overlayPanel === 'folders' && (
+            <>
+                <div className="db-panel-backdrop" onClick={() => setOverlayPanel(null)} />
+                {renderFolderPanel(true)}
+            </>
+        )
+    ) : (
+        <>
+            {isMailboxesRight && folderResizerNode}
+            {renderFolderPanel(false)}
+            {!isMailboxesRight && folderResizerNode}
+        </>
     )
 
     const maillistBarNode = (
         <React.Fragment>
-                        {(!mailsHidden || (layoutMode === 'narrow' && overlayPanel === 'mails')) && (
+                        {showListPane && (
                             <>
-                                {isMaillistRight && !isMailFullscreen && !mailsHidden && layoutMode !== 'narrow' && (
+                                {isMaillistRight && !isMailFullscreen && !isNarrow && (
                                     <div
                                         className="db-resizer"
                                         onMouseDown={() => { isResizingList.current = true; document.body.classList.add('resizing') }}
@@ -4641,10 +4413,10 @@ export function MailSection({
                                     />
                                 )}
                                 <div
-                                    className={`db-center-panel${layoutMode === 'narrow' && mailsHidden && overlayPanel === 'mails' ? ' db-center-panel--overlay' : ''}${isMaillistRight ? ' db-center-panel--right' : ''}`}
+                                    className={`db-center-panel${isMaillistRight ? ' db-center-panel--right' : ''}`}
                                     style={
-                                        isMailFullscreen
-                                            ? { flex: 1, width: 'auto' }
+                                        isMailFullscreen || isNarrow
+                                            ? { flex: 1, width: 'auto', minWidth: 0 }
                                             : { width: Math.max(listWidth, minListWidth), '--db-list-min': `${minListWidth}px` }
                                     }
                                 >
@@ -4655,30 +4427,18 @@ export function MailSection({
                                         </div>
                                     )}
                                     <div className={`db-mail-toolbar${isMaillistRight ? ' db-mail-toolbar--mirrored' : ''}`} ref={mailToolbarRef}>
-                                        <button
-                                            type="button"
-                                            className="db-mail-toolbar-btn"
-                                            onClick={() => {
-                                                if (layoutMode === 'narrow') {
-                                                    setOverlayPanel(null)
-                                                } else {
-                                                    userClosedMails.current = true
-                                                    setMailsHidden(true)
-                                                }
-                                            }}
-                                            title={t('Hide mails')}
-                                        >
-                                            <img alt="" src="/img/icons/dock-shown.svg" className="svg-icon-inline" />
-                                        </button>
-                                    <button
-                                        type="button"
-                                        className="db-mail-toolbar-btn"
-                                        onClick={handleManualRefresh}
-                                        title={isSyncing ? 'Syncing...' : (canUseRemoteMail ? 'Refresh from server' : 'Load from cache')}
-                                        disabled={isSyncing}
-                                    >
-                                        {isSyncing ? <img alt="" src="/img/icons/reload.svg" className="svg-icon-inline spinning" /> : <img alt="" src="/img/icons/reload.svg" className="svg-icon-inline" />}
-                                    </button>
+                                            {foldersHidden && (
+                                                <button
+                                                    type="button"
+                                                    className="db-mail-toolbar-btn"
+                                                    onClick={showMailboxes}
+                                                    title={t('Show mailboxes')}
+                                                    aria-label={t('Show mailboxes')}
+                                                    aria-expanded={overlayPanel === 'folders'}
+                                                >
+                                                    <img alt="" src="/img/icons/folder.svg" className="svg-icon-inline" />
+                                                </button>
+                                            )}
                                     <div className="db-mail-toolbar-split" ref={selectionMenuRef}>
                                         <button
                                             type="button"
@@ -4819,124 +4579,85 @@ export function MailSection({
                                                         <span>{getSortDirectionLabel(sortBy, direction)}</span>
                                                     </button>
                                                 ))}
+                                                    <div className="db-toolbar-popover__divider" />
+                                                    <label className="db-toolbar-popover__field">
+                                                        <span>{t('Count')}</span>
+                                                        <select value={perPageValue} onChange={(event) => {
+                                                            setPerPage(Number(event.target.value))
+                                                            setCurrentPage(1)
+                                                        }}>
+                                                            {[...new Set([10, 20, 50, 100, 150, 200, 250, perPageValue])].sort((a, b) => a - b).map((value) => (
+                                                                <option key={value} value={value}>{value}</option>
+                                                            ))}
+                                                        </select>
+                                                    </label>
                                             </div>
                                         )}
                                     </div>
-
-                                    <div className="db-toolbar-separator" />
-
-                                    <div className="db-pagination-controls" style={{ gap: '2px' }}>
                                         <button
-                                            className="db-pagination-btn"
-                                            aria-label={t('Previous page')}
-                                            title={t('Previous page')}
-                                            disabled={displayPage <= 1 || loadingMails}
-                                            onClick={() => {
-                                                const p = displayPage - 1
-                                                setCurrentPage(p)
-                                            }}
-                                            style={{ fontSize: '8px', padding: '1px 3px' }}
+                                            type="button"
+                                            className="db-mail-toolbar-btn"
+                                            onClick={handleManualRefresh}
+                                            title={t('Refresh')}
+                                            aria-label={t('Refresh')}
+                                            disabled={isSyncing}
                                         >
-                                            <img alt="" src="/img/icons/arrow-no-tail.svg" className="svg-icon-inline" style={{ transform: 'rotate(180deg)', width: '7px', height: '7px' }} />
+                                            <img alt="" src="/img/icons/reload.svg" className={`svg-icon-inline${isSyncing ? ' spinning' : ''}`} />
                                         </button>
-                                        <span className="db-page-num" style={{ fontSize: '10px', minWidth: 'auto' }}>{displayPage}/{filteredMaxPage}</span>
-                                        <button
-                                            className="db-pagination-btn"
-                                            aria-label={t('Next page')}
-                                            title={t('Next page')}
-                                            disabled={displayPage >= filteredMaxPage || loadingMails}
-                                            onClick={() => {
-                                                const p = displayPage + 1
-                                                setCurrentPage(p)
-                                            }}
-                                            style={{ fontSize: '8px', padding: '1px 3px' }}
-                                        >
-                                            <img alt="" src="/img/icons/arrow-no-tail.svg" className="svg-icon-inline" style={{ width: '7px', height: '7px' }} />
-                                        </button>
-                                    </div>
-
-                                    <div className="db-perpage-wrapper" ref={perPageRef}>
-                                        <div className="db-perpage-combobox">
-                                            <input
-                                                type="text"
-                                                className="db-perpage-input"
-                                                value={perPage}
-                                                onClick={() => setIsPerPageOpen(true)}
-                                                onChange={(e) => {
-                                                    const val = e.target.value.replace(/\D/g, '')
-                                                    setPerPage(val)
-                                                }}
-                                                onFocus={() => setIsPerPageOpen(true)}
-                                                onKeyDown={(e) => {
-                                                    if (e.key === 'Enter') {
-                                                        const val = Math.max(1, parseInt(perPage) || 50)
-                                                        setPerPage(val)
-                                                        setCurrentPage(1)
-                                                        setIsPerPageOpen(false)
-                                                        e.target.blur()
-                                                    }
-                                                }}
-                                                placeholder={t('Count')}
-                                            />
-                                            {isPerPageOpen && (
-                                                <div
-                                                    className="db-perpage-dropdown"
-                                                    onWheel={(e) => e.stopPropagation()}
+                                        <span className="db-toolbar-spacer" />
+                                        {filteredMaxPage > 1 && (
+                                            <div className="db-pagination-controls">
+                                                <button
+                                                    type="button"
+                                                    className="db-pagination-btn"
+                                                    aria-label={t('Previous page')}
+                                                    title={t('Previous page')}
+                                                    disabled={displayPage <= 1 || loadingMails}
+                                                    onClick={() => setCurrentPage(displayPage - 1)}
                                                 >
-                                                    {[10, 20, 50, 100, 150, 200, 250].map(val => (
-                                                        <div
-                                                            key={val}
-                                                            className="db-perpage-option"
-                                                            onClick={() => {
-                                                                setPerPage(val)
-                                                                setCurrentPage(1)
-                                                                setIsPerPageOpen(false)
-                                                            }}
+                                                    <img alt="" src="/img/icons/arrow-no-tail.svg" className="svg-icon-inline db-pagination-btn__prev" />
+                                                </button>
+                                                <span className="db-page-num">{displayPage}/{filteredMaxPage}</span>
+                                                <button
+                                                    type="button"
+                                                    className="db-pagination-btn"
+                                                    aria-label={t('Next page')}
+                                                    title={t('Next page')}
+                                                    disabled={displayPage >= filteredMaxPage || loadingMails}
+                                                    onClick={() => setCurrentPage(displayPage + 1)}
+                                                >
+                                                    <img alt="" src="/img/icons/arrow-no-tail.svg" className="svg-icon-inline" />
+                                                </button>
+                                            </div>
+                                        )}
+                                        {isMailFullscreen && (
+                                            <>
+                                                <div className="db-layout-controls">
+                                                    {[1, 2, 3, 4].map((cols) => (
+                                                        <button
+                                                            key={cols}
+                                                            type="button"
+                                                            className={`db-mail-toolbar-btn ${layoutCols === cols ? 'active' : ''}`}
+                                                            onClick={() => setLayoutCols(cols)}
+                                                            title={t(cols === 1 ? '1 Column' : `${cols} Columns`)}
+                                                            aria-label={t(cols === 1 ? '1 Column' : `${cols} Columns`)}
+                                                            aria-pressed={layoutCols === cols}
                                                         >
-                                                            {val}
-                                                        </div>
+                                                            <img alt="" src={`/img/icons/columns-${cols}.svg`} className="svg-icon-inline" />
+                                                        </button>
                                                     ))}
                                                 </div>
-                                            )
-                                            }
-                                        </div>
-                                    </div>
-
-                                    <button
-                                        className={`db-mail-toolbar-btn ${isMailFullscreen ? 'active' : ''}`}
-                                        onClick={toggleMailFullscreen}
-                                        title={isMailFullscreen ? 'Exit mails fullscreen' : 'Mails fullscreen'}
-                                    >
-                                        {isMailFullscreen ? <img alt="" src="/img/icons/mails-fullscreen.svg" className="svg-icon-inline" /> : <img alt="" src="/img/icons/mails-fullscreen.svg" className="svg-icon-inline" />}
-                                    </button>
-
-                                    {isMailFullscreen && (
-                                        <>
-                                            <div className="db-toolbar-separator" />
-                                            <div className="db-layout-controls">
                                                 <button
-                                                    className={`db-mail-toolbar-btn ${layoutCols === 1 ? 'active' : ''}`}
-                                                    onClick={() => setLayoutCols(1)}
-                                                    title={t('1 Column')}
-                                                ><img alt="" src="/img/icons/columns-1.svg" className="svg-icon-inline" /></button>
-                                                <button
-                                                    className={`db-mail-toolbar-btn ${layoutCols === 2 ? 'active' : ''}`}
-                                                    onClick={() => setLayoutCols(2)}
-                                                    title={t('2 Columns')}
-                                                ><img alt="" src="/img/icons/columns-2.svg" className="svg-icon-inline" /></button>
-                                                <button
-                                                    className={`db-mail-toolbar-btn ${layoutCols === 3 ? 'active' : ''}`}
-                                                    onClick={() => setLayoutCols(3)}
-                                                    title={t('3 Columns')}
-                                                ><img alt="" src="/img/icons/columns-3.svg" className="svg-icon-inline" /></button>
-                                                <button
-                                                    className={`db-mail-toolbar-btn ${layoutCols === 4 ? 'active' : ''}`}
-                                                    onClick={() => setLayoutCols(4)}
-                                                    title={t('4 Columns')}
-                                                ><img alt="" src="/img/icons/columns-4.svg" className="svg-icon-inline" /></button>
-                                            </div>
-                                        </>
-                                    )}
+                                                    type="button"
+                                                    className="db-mail-toolbar-btn active"
+                                                    onClick={toggleMailFullscreen}
+                                                    title={t('Exit mails fullscreen')}
+                                                    aria-label={t('Exit mails fullscreen')}
+                                                >
+                                                    <img alt="" src="/img/icons/mails-fullscreen.svg" className="svg-icon-inline" />
+                                                </button>
+                                            </>
+                                        )}
                                 </div>
                                 {listMode === 'search' && (
                                     <div className="db-search-results-banner">
@@ -5005,6 +4726,7 @@ export function MailSection({
                                         <ul
                                             className="db-mail-list"
                                             data-cols={displayCols}
+                                            data-density={messageListDensity}
                                             data-windowed={mailListWindowed ? 'true' : undefined}
                                             ref={setMailListNode}
                                             onScroll={mailListWindowed ? handleMailListScroll : undefined}
@@ -5029,10 +4751,6 @@ export function MailSection({
                                                     const threadSender = latestMail?.name || latestMail?.address || thread?.latest_from || 'Unknown'
                                                     const threadTime = getShortTime(latestMail?.date || thread?.latest_date || '')
                                                     const threadSubject = latestMail?.subject || thread?.subject_display || '(No Subject)'
-                                                    const mailLabels = latestMail ? getMailLabels(latestMail) : []
-                                                    const visibleMailLabels = mailLabels.slice(0, 2)
-                                                    const remainingMailLabelCount = Math.max(0, mailLabels.length - visibleMailLabels.length)
-
                                                     const toggleThreadSelection = (event) => {
                                                         event.stopPropagation()
                                                         setSelectMode(true)
@@ -5067,6 +4785,7 @@ export function MailSection({
                                                                         await attemptOpenMail(latestMail)
                                                                     }
                                                                 }}
+                                                                onContextMenu={(event) => latestMail && openMailItemMenuFromContext(event, latestMail)}
                                                                 draggable
                                                                 onDragStart={(event) => latestMail && handleMailDragStart(event, latestMail)}
                                                                 onDragEnd={handleMailDragEnd}
@@ -5084,9 +4803,9 @@ export function MailSection({
                                                                                 return next
                                                                             })
                                                                         }}
-                                                                        aria-label={isExpanded ? 'Collapse thread' : 'Expand thread'}
-                                                                        aria-pressed={isExpanded}
-                                                                        title={isExpanded ? 'Collapse thread' : 'Expand thread'}
+                                                                        aria-label={isExpanded ? t('Collapse thread') : t('Expand thread')}
+                                                                        aria-expanded={isExpanded}
+                                                                        title={isExpanded ? t('Collapse thread') : t('Expand thread')}
                                                                     >
                                                                         <img alt="" src="/img/icons/arrow-no-tail.svg" className="svg-icon-inline" />
                                                                     </button>
@@ -5096,7 +4815,7 @@ export function MailSection({
                                                                         email={latestMail?.address || ''}
                                                                         name={latestMail?.name || threadSender}
                                                                         accountId={accountId}
-                                                                        size={36}
+                                                                        size={rowAvatarSize}
                                                                         className="db-mail-avatar"
                                                                     />
                                                                     <button
@@ -5110,43 +4829,18 @@ export function MailSection({
                                                                         <img alt="" src="/img/icons/choice-choosen.svg" className="svg-icon-inline db-mail-avatar-toggle__icon" />
                                                                     </button>
                                                                 </div>
-	                                                                <div className="db-mail-item-content">
-	                                                                    <div className="db-mail-item-head">
-	                                                                        <span className="db-mail-sender">{threadSender}</span>
-	                                                                        <span className="db-mail-time">{threadTime}</span>
-	                                                                    </div>
-	                                                                    <span className="db-mail-subject">{threadSubject}</span>
-	                                                                    {mailLabels.length > 0 && (
-	                                                                        <div className="db-mail-labels" title={mailLabels.join(', ')}>
-	                                                                            {visibleMailLabels.map((label) => (
-	                                                                                <span key={`${thread.id}-${label}`} className="db-mail-label-chip" style={{ borderInlineStart: getLabelColor(label) ? `3px solid ${getLabelColor(label)}` : undefined }}>
-	                                                                                    {label}
-	                                                                                </span>
-	                                                                            ))}
-	                                                                            {remainingMailLabelCount > 0 && (
-	                                                                                <span className="db-mail-label-chip db-mail-label-chip--more">
-	                                                                                    +{remainingMailLabelCount}
-	                                                                                </span>
-	                                                                            )}
-	                                                                        </div>
-	                                                                    )}
-	                                                                </div>
-	                                                                {latestMail && (
-	                                                                    <div className="db-mail-hover-actions">
-	                                                                        <button
-	                                                                            type="button"
-	                                                                            className="db-mail-hover-action-btn"
-	                                                                            title={t('More actions')}
-	                                                                            onClick={(event) => openMailItemMenuFromButton(event, latestMail)}
-	                                                                        >
-	                                                                            <img alt="" src="/img/icons/three-point.svg" className="svg-icon-inline" />
-	                                                                        </button>
-	                                                                    </div>
-	                                                                )}
+                                                                {renderRowContent(latestMail, {
+                                                                    sender: threadSender,
+                                                                    time: threadTime,
+                                                                    subject: threadSubject,
+                                                                    count: mailsInThread.length,
+                                                                    attachments: mailsInThread.some(mailHasAttachments),
+                                                                })}
+                                                                {latestMail && renderRowActions(mailsInThread, latestMail)}
 	                                                            </li>
 	                                                            {isExpanded && childMails.map((mail) => {
-	                                                                const isChecked = selectedMailIds.has(mailKey(mail, selectedFolder))
-	                                                                return (
+                                                                const isChecked = selectedMailIds.has(mailKey(mail, selectedFolder))
+                                                                return (
                                                                     <li
                                                                         key={`${thread.id}-${mail.id}`}
                                                                         className={`db-mail-item db-mail-item--thread-child ${mail.seen !== true ? 'unread' : ''} ${sameMail(selectedMail, mail, selectedFolder) ? 'selected' : ''} ${selectMode ? 'select-mode' : ''} ${isChecked ? 'checked' : ''}`}
@@ -5160,45 +4854,12 @@ export function MailSection({
                                                                         onDragStart={(event) => handleMailDragStart(event, mail)}
                                                                         onDragEnd={handleMailDragEnd}
                                                                     >
-                                                                        <div className="db-mail-avatar-wrap">
-                                                                            <Avatar
-                                                                                email={mail.address}
-                                                                                name={mail.name}
-                                                                                accountId={accountId}
-                                                                                size={28}
-                                                                                className="db-mail-avatar"
-                                                                            />
-                                                                            <button
-                                                                                type="button"
-                                                                                className={`db-mail-avatar-toggle ${selectMode ? 'visible' : ''} ${isChecked ? 'checked' : ''}`}
-                                                                                onClick={(event) => handleMailSelectionToggle(event, mailKey(mail, selectedFolder))}
-                                                                                aria-pressed={isChecked}
-                                                                                aria-label={isChecked ? 'Unselect mail' : 'Select mail'}
-                                                                                title={selectMode ? 'Select mail' : 'Enter selection mode'}
-                                                                            >
-                                                                                <img alt="" src="/img/icons/choice-choosen.svg" className="svg-icon-inline db-mail-avatar-toggle__icon" />
-                                                                            </button>
-                                                                        </div>
-	                                                                        <div className="db-mail-item-content">
-	                                                                            <div className="db-mail-item-head">
-	                                                                                <span className="db-mail-sender">{mail.name || mail.address || t('Unknown')}</span>
-	                                                                                <span className="db-mail-time">{getShortTime(mail.date)}</span>
-	                                                                            </div>
-	                                                                            <span className="db-mail-subject">{mail.flagged && <span title={t('Starred')}>★ </span>}{mail.subject || t('(No Subject)')}</span>
-	                                                                        </div>
-	                                                                        <div className="db-mail-hover-actions">
-	                                                                            <button
-	                                                                                type="button"
-	                                                                                className="db-mail-hover-action-btn"
-	                                                                                title={t('More actions')}
-	                                                                                onClick={(event) => openMailItemMenuFromButton(event, mail)}
-	                                                                            >
-	                                                                                <img alt="" src="/img/icons/three-point.svg" className="svg-icon-inline" />
-	                                                                            </button>
-	                                                                        </div>
-	                                                                    </li>
-	                                                                )
-	                                                            })}
+                                                                        {renderRowAvatar(mail, isChecked)}
+                                                                        {renderRowContent(mail, { labels: [] })}
+                                                                        {renderRowActions([mail], mail)}
+                                                                    </li>
+                                                                )
+                                                            })}
 	                                                        </React.Fragment>
                                                     )
                                                 })
@@ -5209,10 +4870,6 @@ export function MailSection({
                                                 )}
                                                 {renderedMails.map((mail) => {
                                                     const isChecked = selectedMailIds.has(mailKey(mail, selectedFolder))
-                                                    const mailLabels = getMailLabels(mail)
-                                                    const visibleMailLabels = mailLabels.slice(0, 2)
-                                                    const remainingMailLabelCount = Math.max(0, mailLabels.length - visibleMailLabels.length)
-
                                                     return (
                                                         <li
                                                             key={mailKey(mail, selectedFolder)}
@@ -5227,59 +4884,12 @@ export function MailSection({
                                                             onDragStart={(event) => handleMailDragStart(event, mail)}
                                                             onDragEnd={handleMailDragEnd}
                                                         >
-                                                            <div className="db-mail-avatar-wrap">
-                                                                <Avatar
-                                                                    email={mail.address}
-                                                                    name={mail.name}
-                                                                    accountId={accountId}
-                                                                    size={36}
-                                                                    className="db-mail-avatar"
-                                                                />
-                                                                <button
-                                                                    type="button"
-                                                                    className={`db-mail-avatar-toggle ${selectMode ? 'visible' : ''} ${isChecked ? 'checked' : ''}`}
-                                                                    onClick={(event) => handleMailSelectionToggle(event, mailKey(mail, selectedFolder))}
-                                                                    aria-pressed={isChecked}
-                                                                    aria-label={isChecked ? 'Unselect mail' : 'Select mail'}
-                                                                    title={selectMode ? 'Select mail' : 'Enter selection mode'}
-                                                                >
-                                                                    <img alt="" src="/img/icons/choice-choosen.svg" className="svg-icon-inline db-mail-avatar-toggle__icon" />
-                                                                </button>
-                                                            </div>
-	                                                            <div className="db-mail-item-content">
-	                                                                <div className="db-mail-item-head">
-	                                                                    <span className="db-mail-sender">{mail.name || mail.address || t('Unknown')}</span>
-	                                                                    <span className="db-mail-time">{getShortTime(mail.date)}</span>
-	                                                                </div>
-	                                                                <span className="db-mail-subject">{mail.flagged && <span title={t('Starred')}>★ </span>}{mail.subject || t('(No Subject)')}</span>
-	                                                                {mailLabels.length > 0 && (
-	                                                                    <div className="db-mail-labels" title={mailLabels.join(', ')}>
-	                                                                        {visibleMailLabels.map((label) => (
-	                                                                            <span key={`${mail.id}-${label}`} className="db-mail-label-chip" style={{ borderInlineStart: getLabelColor(label) ? `3px solid ${getLabelColor(label)}` : undefined }}>
-	                                                                                {label}
-	                                                                            </span>
-	                                                                        ))}
-	                                                                        {remainingMailLabelCount > 0 && (
-	                                                                            <span className="db-mail-label-chip db-mail-label-chip--more">
-	                                                                                +{remainingMailLabelCount}
-	                                                                            </span>
-	                                                                        )}
-	                                                                    </div>
-	                                                                )}
-	                                                            </div>
-	                                                            <div className="db-mail-hover-actions">
-	                                                                <button
-	                                                                    type="button"
-	                                                                    className="db-mail-hover-action-btn"
-	                                                                    title={t('More actions')}
-	                                                                    onClick={(event) => openMailItemMenuFromButton(event, mail)}
-	                                                                >
-	                                                                    <img alt="" src="/img/icons/three-point.svg" className="svg-icon-inline" />
-	                                                                </button>
-	                                                            </div>
-	                                                        </li>
-	                                                    )
-	                                                })}
+                                                            {renderRowAvatar(mail, isChecked)}
+                                                            {renderRowContent(mail)}
+                                                            {renderRowActions([mail], mail)}
+                                                        </li>
+                                                    )
+                                                })}
                                                 {mailListWindow?.spacerBottom > 0 && (
                                                     <li aria-hidden="true" className="db-mail-list-spacer" style={{ height: mailListWindow.spacerBottom, flexShrink: 0, gridColumn: '1 / -1' }} />
                                                 )}
@@ -5293,14 +4903,68 @@ export function MailSection({
                                                     style={mailItemMenu.style}
                                                     onWheel={(e) => e.stopPropagation()}
                                                 >
+                                                    <button type="button" className="db-submenu-popover__item" onClick={() => handleMailItemMenuReply('reply')}>
+                                                        <img alt="" src="/img/icons/reply.svg" className="svg-icon-inline" /> {t('Reply')}
+                                                    </button>
+                                                    <button type="button" className="db-submenu-popover__item" onClick={() => handleMailItemMenuReply('reply_all')}>
+                                                        <Icon name="reply-all" /> {t('Reply all')}
+                                                    </button>
+                                                    <button type="button" className="db-submenu-popover__item" onClick={handleMailItemMenuForward}>
+                                                        <img alt="" src="/img/icons/forward.svg" className="svg-icon-inline" /> {t('Forward')}
+                                                    </button>
+                                                    <hr className="db-submenu-popover__divider" />
+                                                    <button type="button" className="db-submenu-popover__item" onClick={handleMailItemMenuArchive}>
+                                                        <img alt="" src="/img/icons/archive.svg" className="svg-icon-inline" /> {t('Archive')}
+                                                    </button>
                                                     <button type="button" className="db-submenu-popover__item" onClick={handleMailItemMenuDelete}>
                                                         <img alt="" src="/img/icons/recycle-bin.svg" className="svg-icon-inline" /> {t('Delete')}
                                                     </button>
-                                                    <button type="button" className="db-submenu-popover__item" onClick={handleMailItemMenuMoveToTrash}>
-                                                        <img alt="" src="/img/icons/move-to-folder.svg" className="svg-icon-inline" /> {t('Move to Trash')}
+                                                    {folderKind(mailItemMenuMail.mailbox || selectedFolder || '', mailboxRoles) !== 'junk' && (
+                                                        <button type="button" className="db-submenu-popover__item" onClick={handleMailItemMenuSpam}>
+                                                            <img alt="" src="/img/icons/spambox.svg" className="svg-icon-inline" /> {t('Move to Spam')}
+                                                        </button>
+                                                    )}
+                                                    <hr className="db-submenu-popover__divider" />
+                                                    <button type="button" className="db-submenu-popover__item" onClick={handleMailItemMenuReadToggle}>
+                                                        <img alt="" src="/img/icons/read.svg" className="svg-icon-inline" /> {t(mailItemReadLabel)}
                                                     </button>
-                                                    <button type="button" className="db-submenu-popover__item" onClick={handleMailItemMenuArchive}>
-                                                        <img alt="" src="/img/icons/archive.svg" className="svg-icon-inline" /> {t('Archive')}
+                                                    <button type="button" className="db-submenu-popover__item" onClick={() => {
+                                                        void setMailStar(mailItemMenuMail, !mailItemMenuMail.flagged)
+                                                        closeMailItemMenu()
+                                                    }}>
+                                                        <img alt="" src="/img/icons/star.svg" className="svg-icon-inline" /> {t(mailItemMenuMail.flagged ? 'Remove star' : 'Star message')}
+                                                    </button>
+                                                    <button type="button" className="db-submenu-popover__item" onClick={() => {
+                                                        setSnoozeDraft({
+                                                            accountId,
+                                                            key: mailKey(mailItemMenuMail, selectedFolder),
+                                                            subject: mailItemMenuMail.subject || '',
+                                                            date: '',
+                                                        })
+                                                        closeMailItemMenu()
+                                                    }}>
+                                                        <img alt="" src="/img/icons/clock.svg" className="svg-icon-inline" /> {t('Snooze message')}
+                                                    </button>
+                                                    <button type="button" className="db-submenu-popover__item db-mail-item-menu__submenu-trigger" onClick={toggleMailItemMoveMenu}>
+                                                        <span><img alt="" src="/img/icons/folder.svg" className="svg-icon-inline" /> {t('Move')}</span>
+                                                        <span className="db-mail-item-menu__chevron">›</span>
+                                                    </button>
+                                                    <button type="button" className="db-submenu-popover__item db-mail-item-menu__submenu-trigger" onClick={toggleMailItemLabelMenu}>
+                                                        <span><img alt="" src="/img/icons/label.svg" className="svg-icon-inline" /> {t('Labels')}</span>
+                                                        <span className="db-mail-item-menu__chevron">›</span>
+                                                    </button>
+                                                    <hr className="db-submenu-popover__divider" />
+                                                    <button type="button" className="db-submenu-popover__item" onClick={() => {
+                                                        closeMailItemMenu()
+                                                        void openMailInTab(mailItemMenuMail)
+                                                    }}>
+                                                        <img alt="" src="/img/icons/open-in-new-tab.svg" className="svg-icon-inline" /> {t('Open in new tab')}
+                                                    </button>
+                                                    <button type="button" className="db-submenu-popover__item" onClick={() => {
+                                                        closeMailItemMenu()
+                                                        void detachMailToWindowFromList({ stopPropagation: () => {} }, mailItemMenuMail)
+                                                    }}>
+                                                        <img alt="" src="/img/icons/open-in-new-window.svg" className="svg-icon-inline" /> {t('Open in new window')}
                                                     </button>
                                                     {mailItemMenuMail.address?.trim() && (
                                                         <button
@@ -5314,92 +4978,26 @@ export function MailSection({
                                                                 onSearchBySender(mailItemMenuMail.address)
                                                             }}
                                                         >
-                                                            <img src="/img/icons/search.svg" alt="" className="svg-icon-inline" />
-                                                            {t('Find emails from this sender')}
+                                                            <img src="/img/icons/search.svg" alt="" className="svg-icon-inline" /> {t('Find emails from this sender')}
                                                         </button>
                                                     )}
-                                                    <button type="button" className="db-submenu-popover__item" onClick={handleMailItemMenuReply}>
-                                                        <img alt="" src="/img/icons/reply.svg" className="svg-icon-inline" /> {t('Reply')}
-                                                    </button>
-	                                                    <button type="button" className="db-submenu-popover__item" onClick={handleMailItemMenuForward}>
-	                                                        <img alt="" src="/img/icons/forward.svg" className="svg-icon-inline" /> {t('Forward')}
-	                                                    </button>
-	                                                    <button
-	                                                        type="button"
-	                                                        className="db-submenu-popover__item"
-	                                                        onClick={async () => {
-	                                                            if (!mailItemMenuMail) return
-	                                                            closeMailItemMenu()
-	                                                            await openMailInTab(mailItemMenuMail)
-	                                                        }}
-	                                                    >
-	                                                        <img alt="" src="/img/icons/open-in-new-tab.svg" className="svg-icon-inline" /> {t('Open in new tab')}
-	                                                    </button>
-	                                                    <button
-	                                                        type="button"
-	                                                        className="db-submenu-popover__item"
-	                                                        onClick={async () => {
-	                                                            if (!mailItemMenuMail) return
-	                                                            closeMailItemMenu()
-	                                                            await detachMailToWindowFromList({ stopPropagation: () => {} }, mailItemMenuMail)
-	                                                        }}
-	                                                    >
-	                                                        <img alt="" src="/img/icons/open-in-new-window.svg" className="svg-icon-inline" /> {t('Open in new window')}
-	                                                    </button>
-	                                                    <button
-	                                                        type="button"
-	                                                        className="db-submenu-popover__item db-mail-item-menu__submenu-trigger"
-	                                                        onClick={toggleMailItemMoveMenu}
-                                                    >
-                                                        <span><img alt="" src="/img/icons/folder.svg" className="svg-icon-inline" /> {t('Move')}</span>
-                                                        <span className="db-mail-item-menu__chevron">›</span>
-                                                    </button>
-                                                    <button
-                                                        type="button"
-                                                        className="db-submenu-popover__item db-mail-item-menu__submenu-trigger"
-                                                        onClick={toggleMailItemLabelMenu}
-                                                    >
-                                                        <span><img alt="" src="/img/icons/label.svg" className="svg-icon-inline" /> {t('Labels')}</span>
-                                                        <span className="db-mail-item-menu__chevron">›</span>
+                                                    <button type="button" className="db-submenu-popover__item" onClick={() => {
+                                                        setBlockSenderModal([mailItemMenuMail])
+                                                        closeMailItemMenu()
+                                                    }}>
+                                                        <img alt="" src="/img/icons/close.svg" className="svg-icon-inline" /> {t('Block Sender')}
                                                     </button>
                                                     <button type="button" className="db-submenu-popover__item" onClick={() => {
                                                         trainSpamFilter(mailItemMenuMail, 'spam')
                                                         closeMailItemMenu()
-                                                    }}>{t('Train filter: spam')}</button>
+                                                    }}>
+                                                        <span className="db-action-menu__icon-gap" /> {t('Train filter: spam')}
+                                                    </button>
                                                     <button type="button" className="db-submenu-popover__item" onClick={() => {
                                                         trainSpamFilter(mailItemMenuMail, 'clean')
                                                         closeMailItemMenu()
-                                                    }}>{t('Train filter: not spam')}</button>
-                                                    <button type="button" className="db-submenu-popover__item" onClick={handleMailItemMenuReadToggle}>
-                                                        <img alt="" src="/img/icons/read.svg" className="svg-icon-inline" /> {mailItemReadLabel}
-                                                    </button>
-                                                    <button type="button" className="db-submenu-popover__item" onClick={() => {
-                                                        setSnoozeDraft({
-                                                            accountId,
-                                                            key: mailKey(mailItemMenuMail, selectedFolder),
-                                                            subject: mailItemMenuMail.subject || '',
-                                                            date: '',
-                                                        })
-                                                        closeMailItemMenu()
                                                     }}>
-                                                        {t('Snooze message')}
-                                                    </button>
-                                                    <button type="button" className="db-submenu-popover__item" onClick={() => {
-                                                        void setMailStar(mailItemMenuMail, !mailItemMenuMail.flagged)
-                                                        closeMailItemMenu()
-                                                    }}>
-                                                        <span aria-hidden="true">{mailItemMenuMail.flagged ? '☆' : '★'}</span>
-                                                        {t(mailItemMenuMail.flagged ? 'Remove star' : 'Star message')}
-                                                    </button>
-                                                    <button 
-                                                        type="button" 
-                                                        className="db-submenu-popover__item" 
-                                                        onClick={() => {
-                                                            setBlockSenderModal([mailItemMenuMail])
-                                                            closeMailItemMenu()
-                                                        }}
-                                                    >
-                                                        <img alt="" src="/img/icons/close.svg" className="svg-icon-inline" /> {t('Block Sender')}
+                                                        <span className="db-action-menu__icon-gap" /> {t('Train filter: not spam')}
                                                     </button>
                                                 </div>
                                                 {mailItemMenu.moveMenuOpen && (
@@ -5451,7 +5049,7 @@ export function MailSection({
                                 )}
                                 </div>
 
-                                {!isMaillistRight && !isMailFullscreen && !mailsHidden && (
+                                {!isMaillistRight && !isMailFullscreen && !isNarrow && (
                                     <div
                                         className="db-resizer"
                                         onMouseDown={() => { isResizingList.current = true; document.body.classList.add('resizing') }}
@@ -5517,63 +5115,66 @@ export function MailSection({
                                     <div className="db-loading" style={{ paddingTop: 60 }}><div className="db-spinner" />{t('Loading content...')}</div>
                                 ) : (
                                     <div className="db-mail-content" style={readingSettings.style}>
-                                        <MailReadingControls settings={readingSettings} />
-	                                        <div className="db-mail-content-header">
-	                                            <div className="db-mail-content-subject">
-	                                                {(showThreadReader && selectedThread)
-	                                                    ? (selectedThread.subject_display || t('(No Subject)'))
-	                                                    : (mailContent?.subject || selectedMail.subject || t('(No Subject)'))}
-	                                            </div>
-                                                <div className="db-mail-content-actions">
-                                                    {renderCreateItemButtons(selectedMail, mailContent)}
-                                                    <button
-                                                        type="button"
-                                                        className={`db-mail-action-btn db-mail-action-btn--text ${conversationOpen ? 'is-active' : ''}`}
-                                                        onClick={() => setConversationOpen((open) => !open)}
-                                                        aria-pressed={conversationOpen}
-                                                        title={t('Show the whole conversation across folders')}
-                                                    >
-                                                        <img alt="" src="/img/icons/all-mails.svg" className="svg-icon-inline" />
-                                                        {t('Conversation')}
-                                                    </button>
-                                                    {folderKind(selectedMail?.mailbox || selectedFolder || '', mailboxRoles) === 'sent' && (
-                                                        <button
-                                                            type="button"
-                                                            className="db-mail-action-btn db-mail-action-btn--text"
-                                                            onClick={() => { void handleTrackReply(selectedMail, mailContent) }}
-                                                            disabled={trackingReplyKey === mailKey(selectedMail, selectedFolder)}
-                                                            title={t('Remind me if nobody replies')}
-                                                        >
-                                                            <img alt="" src="/img/icons/clock.svg" className="svg-icon-inline" />
-                                                            {t('Track reply')}
-                                                        </button>
-                                                    )}
-                                                    <button
-                                                        className="db-mail-action-btn"
-                                                        onClick={() => openMailInTab(selectedMail, mailContent)}
-                                                        title={t('Move to tab')}
-                                                    >
-                                                        <img alt="" src="/img/icons/open-in-new-tab.svg" className="svg-icon-inline" />
-                                                    </button>
-                                                    <button
-                                                        className="db-mail-action-btn"
-                                                        onClick={detachMailToWindow}
-                                                        title={t('Move to window')}
-                                                    >
-                                                        <img alt="" src="/img/icons/open-in-new-window.svg" className="svg-icon-inline" />
-                                                    </button>
-                                                    <button
-                                                        className="db-mail-action-btn"
-                                                        onClick={() => {
-                                                            setSelectedMail(null)
-                                                            setMailContent(null)
-                                                        }}
-                                                        title={t('Close')}
-                                                    >
-                                                        <img alt="" src="/img/icons/close.svg" className="svg-icon-inline" />
-                                                    </button>
-                                                </div>
-	                                        </div>
+                                        <ReaderHeader
+                                            key={mailKey(selectedMail, selectedFolder)}
+                                            accountId={accountId}
+                                            accountEmail={accountEmail}
+                                            subject={(showThreadReader && selectedThread)
+                                                ? (selectedThread.subject_display || t('(No Subject)'))
+                                                : (mailContent?.subject || selectedMail.subject || t('(No Subject)'))}
+                                            mail={selectedMail}
+                                            content={mailContent}
+                                            dateLabel={formatMailDateLong(mailContent?.date || selectedMail.date)}
+                                            shortDate={getShortTime(mailContent?.date || selectedMail.date)}
+                                            onBack={isNarrow ? closeReader : null}
+                                            onReply={() => { void composeReplyDraft([selectedMail], 'reply') }}
+                                            onForward={() => { void composeForwardDraft([selectedMail]) }}
+                                            toggleSlotRef={setReaderToggleSlot}
+                                            actions={(
+                                                <button
+                                                    type="button"
+                                                    className={`db-mail-action-btn ${conversationOpen ? 'is-active' : ''}`}
+                                                    onClick={() => setConversationOpen((open) => !open)}
+                                                    aria-pressed={conversationOpen}
+                                                    aria-label={t('Conversation')}
+                                                    title={t('Show the whole conversation across folders')}
+                                                >
+                                                    <img alt="" src="/img/icons/all-mails.svg" className="svg-icon-inline" />
+                                                </button>
+                                            )}
+                                            menuGroups={[
+                                                [
+                                                    { key: 'tab', icon: 'open-in-new-tab', label: t('Move to tab'), onSelect: () => openMailInTab(selectedMail, mailContent) },
+                                                    { key: 'window', icon: 'open-in-new-window', label: t('Move to window'), onSelect: detachMailToWindow },
+                                                ],
+                                                createItemActions(selectedMail, mailContent),
+                                                [
+                                                    { key: 'remind', icon: 'clock', label: t('Remind me in 3 days'), onSelect: () => { void handleRemindInThreeDays(selectedMail, mailContent) } },
+                                                    folderKind(selectedMail?.mailbox || selectedFolder || '', mailboxRoles) === 'sent' && {
+                                                        key: 'track',
+                                                        icon: 'clock',
+                                                        label: t('Track reply'),
+                                                        title: t('Remind me if nobody replies'),
+                                                        disabled: trackingReplyKey === mailKey(selectedMail, selectedFolder),
+                                                        onSelect: () => { void handleTrackReply(selectedMail, mailContent) },
+                                                    },
+                                                ],
+                                                [{ key: 'reading', node: <MailReadingControls settings={readingSettings} /> }],
+                                                !isNarrow && [{ key: 'close', icon: 'close', label: t('Close'), onSelect: closeReader }],
+                                            ]}
+                                        >
+                                            <ReaderNotices key={mailContent?.id}>
+                                                <MailAuthBanner authStatus={mailContent?.auth_status} />
+                                                {renderScreenerBanner()}
+                                                <FollowUpBanner
+                                                    key={`${mailKey(selectedMail, selectedFolder)}:${reminderVersion}`}
+                                                    accountId={accountId}
+                                                    activeMail={reminderMail(selectedMail, mailContent)}
+                                                    showQuickActions={false}
+                                                />
+                                                <ListUnsubscribeBanner key={mailContent?.id} unsubscribe={mailContent?.list_unsubscribe} />
+                                            </ReaderNotices>
+                                        </ReaderHeader>
                                             {localAi.enabled && mailContent && (
                                                 <LocalAiPanel
                                                     key={JSON.stringify([accountId, selectedMessageKey, localAi.endpoint_url, localAi.provider, localAi.model])}
@@ -5584,15 +5185,6 @@ export function MailSection({
                                                 />
                                             )}
                                             {renderHeadersPanelFor(selectedMail, mailContent, selectedMail?.mailbox || selectedFolder || 'INBOX')}
-                                            {renderScreenerBanner()}
-                                            <FollowUpBanner
-                                                key={mailKey(selectedMail, selectedFolder)}
-                                                accountId={accountId}
-                                                activeMail={selectedMail}
-                                                // Muting is not acted on yet, so its button stays hidden.
-                                                threadKey=""
-                                            />
-                                            {renderMailSafetyBanners(mailContent)}
                                             {conversationOpen && (
                                                 <section className="db-conversation-strip" aria-label={t('Conversation')}>
                                                     <div className="db-conversation-strip__header">
@@ -5717,11 +5309,6 @@ export function MailSection({
                                             </div>
                                         ) : (
                                             <>
-                                                <div className="db-mail-meta"><strong>{t('From:')}</strong> {mailContent?.from_name ? `${mailContent.from_name} <${mailContent.from_address}>` : selectedMail.address}</div>
-                                                {!!(mailContent?.cc || '').trim() && <div className="db-mail-meta"><strong>{t('CC:')}</strong> {mailContent.cc}</div>}
-                                                {!!(mailContent?.bcc || '').trim() && <div className="db-mail-meta"><strong>{t('BCC:')}</strong> {mailContent.bcc}</div>}
-                                                <div className="db-mail-meta"><strong>{t('Date:')}</strong> {formatMailDateLong(mailContent?.date || selectedMail.date)}</div>
-                                                <hr className="db-mail-divider" />
                                                 {mailContent && (
                                                     <PgpMessageBanner
                                                         key={JSON.stringify(['mail-pgp', accountId, selectedMessageKey])}
@@ -5753,6 +5340,7 @@ export function MailSection({
                                                         attachments={mailContent.attachments}
                                                         dark={darkReader}
                                                         foldQuotes
+                                                        toggleHost={readerToggleSlot}
                                                         suppressPgpBanner
                                                     />
                                                 ) : (
@@ -5826,7 +5414,6 @@ export function MailSection({
 
     const finalCenterPlane = (
         <React.Fragment>
-            {backdropNode}
             {linkedComposeTab ? (
                 <div className="db-linked-compose">{centerPlanePanelNode}{centerPlaneTabNode}</div>
             ) : activeTabId ? centerPlaneTabNode : centerPlanePanelNode}
@@ -5839,14 +5426,14 @@ export function MailSection({
             <LayoutFrame region={mainBarRegion} bar={injectedMainBar}>
                 <LayoutFrame region={appsBarRegion} bar={injectedAppsBar}>
                     <MailDynamicLayout
-                        layoutMode={layoutMode}
                         layoutData={innerLayoutData}
+                        containerRef={containerRef}
                         mailboxesBar={activeTabId ? null : (isMailboxesRight ? <>{mailboxesBarNode}{foldedTabsNode}</> : <>{foldedTabsNode}{mailboxesBarNode}</>)}
                         maillistBar={activeTabId ? null : maillistBarNode}
-                        tabsBar={tabsBarNode}
+                        tabsBar={tabs.length > 0 ? tabsBarNode : null}
                         toolsBar={toolsBarNode}
                         centerPlane={finalCenterPlane}
-                        hideCenterPlane={isMailFullscreen && !activeTabId}
+                        hideCenterPlane={!activeTabId && (isMailFullscreen || (isNarrow && !readerHasContent))}
                     />
                 </LayoutFrame>
             </LayoutFrame>

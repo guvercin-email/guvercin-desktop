@@ -1,5 +1,5 @@
 // Helpers and small components shared by DashboardPage and MailSection.
-import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { installIframeLinkInterceptor, sanitizeMailHtml } from '../../utils/externalLinks.js'
 import { getMailSanitizeOptions } from '../../utils/mailRenderOptions.js'
@@ -119,122 +119,6 @@ export function ResizableHtmlIframe({ html, title, onLinkClick, accountId }) {
     }, [html, onLinkClick, accountId, t])
 
     return <iframe ref={ref} title={title} sandbox="allow-same-origin" />
-}
-
-export const SubmenuBar = ({ children, submenuScrollRef, submenuMoreRef, submenuVisibleCount, setSubmenuVisibleCount }) => {
-    const { t } = useTranslation()
-    const [isMoreOpen, setIsMoreOpen] = useState(false)
-    const measureRef = useRef(null)
-
-    useLayoutEffect(() => {
-        const check = () => {
-            if (!measureRef.current || !submenuScrollRef.current) return
-            const items = Array.from(measureRef.current.querySelectorAll('li'))
-            // Current available width of the component
-            const containerWidth = measureRef.current.parentElement.offsetWidth
-            
-            let totalWidth = 0
-            const widths = items.map(li => {
-                const w = li.offsetWidth + 2 // width + gap
-                totalWidth += w
-                return w
-            })
-
-            // If everything fits without the "More" button, display all
-            if (totalWidth <= containerWidth) {
-                setSubmenuVisibleCount((prev) => (prev === items.length ? prev : items.length))
-                return
-            }
-
-            // Otherwise, we need space for the "More" button (~42px)
-            const moreBtnWidth = 42
-            let used = moreBtnWidth
-            let count = 0
-            for (let i = 0; i < widths.length; i++) {
-                if (used + widths[i] <= containerWidth) {
-                    used += widths[i]
-                    count++
-                } else {
-                    break
-                }
-            }
-            setSubmenuVisibleCount((prev) => (prev === count ? prev : count))
-        }
-        const ro = new ResizeObserver(check)
-        if (submenuScrollRef.current && submenuScrollRef.current.parentElement) {
-            ro.observe(submenuScrollRef.current.parentElement)
-        }
-        check()
-        return () => ro.disconnect()
-    }, [children, submenuScrollRef, setSubmenuVisibleCount])
-
-    const moreBtnWrapRef = useRef(null)
-
-    // Close more menu when clicking outside the entire button+menu area
-    useEffect(() => {
-        if (!isMoreOpen) return
-        const handleClick = (e) => {
-            if (moreBtnWrapRef.current && !moreBtnWrapRef.current.contains(e.target)) {
-                setIsMoreOpen(false)
-            }
-        }
-        // Use mousedown so it fires before any click handlers inside
-        document.addEventListener('mousedown', handleClick)
-        return () => document.removeEventListener('mousedown', handleClick)
-    }, [isMoreOpen])
-
-    const childList = []
-    React.Children.forEach(children, child => {
-        if (child && child.type === React.Fragment) {
-            React.Children.forEach(child.props.children, c => childList.push(c))
-        } else if (child) {
-            childList.push(child)
-        }
-    })
-
-    // Flattern nested lists if they are wrapped in ribbons
-    const ribbonChildren = []
-    childList.forEach(child => {
-        if (child && child.type === 'ul') {
-            React.Children.forEach(child.props.children, c => ribbonChildren.push(c))
-        } else {
-            ribbonChildren.push(child)
-        }
-    })
-
-    const visible = ribbonChildren.slice(0, submenuVisibleCount)
-    const hidden = ribbonChildren.slice(submenuVisibleCount)
-
-    return (
-        <div style={{ width: '100%', height: '100%', display: 'flex', alignItems: 'center', position: 'relative' }}>
-            <div ref={measureRef} style={{ position: 'absolute', visibility: 'hidden', pointerEvents: 'none', display: 'flex', gap: 2, whiteSpace: 'nowrap', left: -9999 }}>
-                <ul style={{ display: 'flex', gap: 2 }}>{ribbonChildren}</ul>
-            </div>
-            <div className="db-submenu-scroll" ref={submenuScrollRef}>
-                <ul style={{ display: 'flex', gap: 2, margin: 0, padding: '0 10px', listStyle: 'none' }}>
-                    {visible}
-                </ul>
-            </div>
-            {hidden.length > 0 && (
-                <div ref={moreBtnWrapRef} style={{ position: 'relative', flexShrink: 0 }}>
-                    <button className="db-submenu-more-btn" aria-label={t('More actions')} title={t('More actions')} aria-expanded={isMoreOpen} onClick={() => setIsMoreOpen(prev => !prev)}>
-                        <img alt="" src="/img/icons/three-point.svg" className="svg-icon-inline" />
-                    </button>
-                    {isMoreOpen && (
-                        <div className="db-overflow-menu" ref={submenuMoreRef} onClick={() => setIsMoreOpen(false)}>
-                            <ul style={{ listStyle: 'none', padding: 0, margin: 0, display: 'flex', flexDirection: 'column' }}>
-                                {hidden.map((child, i) => (
-                                    <div key={i} className="db-overflow-menu-item">
-                                        {child}
-                                    </div>
-                                ))}
-                            </ul>
-                        </div>
-                    )}
-                </div>
-            )}
-        </div>
-    )
 }
 
 export function LayoutFrame({ region, bar, children }) {
@@ -376,22 +260,6 @@ export function systemHour12Preference() {
     }
 }
 
-export function useClock() {
-    const [now, setNow] = useState(new Date())
-    useEffect(() => {
-        const timer = setInterval(() => setNow(new Date()), 1000)
-        return () => clearInterval(timer)
-    }, [])
-
-    const hour12 = systemHour12Preference()
-    const timeOptions = { hour: '2-digit', minute: '2-digit' }
-    if (typeof hour12 === 'boolean') timeOptions.hour12 = hour12
-
-    const timeStr = new Intl.DateTimeFormat(uiLocale(), timeOptions).format(now)
-    const dateStr = new Intl.DateTimeFormat(uiLocale(), { day: '2-digit', month: '2-digit', year: 'numeric' }).format(now)
-    return { time: timeStr, date: dateStr }
-}
-
 export function CollapsedTab({ label, title, onClick }) {
     return (
         <button type="button" className="db-collapsed-tab" title={title} onClick={onClick}>
@@ -435,6 +303,14 @@ export function createComposeSessionId() {
 
 export function getMailType(mail) {
     return normalizeMailText(mail?.content_type) || 'unknown'
+}
+
+// The list API carries no attachment count, but a multipart/mixed message is
+// what mail clients send when files are attached.
+export function mailHasAttachments(mail) {
+    return Boolean(mail?.has_attachments
+        || mail?.attachments?.length
+        || getMailType(mail).startsWith('multipart/mixed'))
 }
 
 export function getMailCategory(mail) {
@@ -669,7 +545,7 @@ export function useSnoozedMail(accountId, t) {
     return { activeSnoozes, saveSnoozes }
 }
 
-export function MailDynamicLayout({ layoutData, mailboxesBar, maillistBar, tabsBar, toolsBar, centerPlane, hideCenterPlane = false }) {
+export function MailDynamicLayout({ layoutData, mailboxesBar, maillistBar, tabsBar, toolsBar, centerPlane, containerRef, hideCenterPlane = false }) {
     const bars = {
         mailboxes: mailboxesBar,
         maillist: maillistBar,
@@ -706,7 +582,7 @@ export function MailDynamicLayout({ layoutData, mailboxesBar, maillistBar, tabsB
 	    return (
 	        <div style={{ display: 'flex', flexDirection: 'column', height: '100%', width: '100%', overflow: 'hidden', background: 'var(--c-bg)' }}>
 	            {renderStack(topStack, false, 'top')}
-	            <div style={{ display: 'flex', flex: 1, minHeight: 0, overflow: 'hidden', position: 'relative' }}>
+	            <div ref={containerRef} style={{ display: 'flex', flex: 1, minHeight: 0, overflow: 'hidden', position: 'relative' }}>
 	                {renderStack(leftStack, false, 'left')}
 	                <div
 	                    style={

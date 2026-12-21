@@ -25,7 +25,7 @@ import Avatar from '../components/Avatar.jsx'
 import UnifiedInbox from '../components/UnifiedInbox.jsx'
 import ExternalLinkPrompt from '../components/ExternalLinkPrompt.jsx'
 import UpdateBanner from '../components/UpdateBanner.jsx'
-import { LayoutFrame, buildAdvancedSearchPayload, createDefaultAdvancedSearchDraft, fetchMessageContent, folderDisplayName, folderInfo, isMailboxSectionRoot, normalizeToolbarStyle, systemHour12Preference, useClock, useSnoozedMail } from './dashboard/dashboardShared.jsx'
+import { LayoutFrame, buildAdvancedSearchPayload, createDefaultAdvancedSearchDraft, fetchMessageContent, folderDisplayName, folderInfo, isMailboxSectionRoot, normalizeToolbarStyle, systemHour12Preference, useSnoozedMail } from './dashboard/dashboardShared.jsx'
 import { MailSection } from './dashboard/MailSection.jsx'
 import './DashboardPage.css'
 import { uiLocale } from '../utils/uiLocale.js'
@@ -45,6 +45,21 @@ import { createReminderScheduler } from '../utils/reminderScheduler.js'
 import { OPEN_MAIL_DEEPLINK } from '../utils/multiAccountNotifications.js'
 import { clearAccountSession, hydrateAccountSession } from '../utils/accountStorage.js'
 
+// Hand focus back to the control that opened a dialog. That control may be gone
+// (the sidebar hides an empty Outbox) or hidden (the sync popover only shows
+// while it has focus), so fall back to its owner or to the folder list.
+function restoreDialogFocus(previousFocus) {
+    const candidates = [
+        previousFocus?.isConnected ? previousFocus : null,
+        previousFocus?.closest?.('.db-sync-indicator')?.querySelector('.db-sync-indicator__btn'),
+        document.querySelector('.db-folder-item-content'),
+    ]
+    for (const element of candidates) {
+        element?.focus?.({ preventScroll: true })
+        if (element && document.activeElement === element) return
+    }
+}
+
 // The non-mail sections and the settings overlay are each mounted only when the
 // user opens them, so they are split out of the dashboard bundle.
 const ContactsSection = lazy(() => import('../components/ContactsSection.jsx'))
@@ -56,7 +71,6 @@ const DashboardPage = () => {
     const { t } = useTranslation()
     const navigate = useNavigate()
     const location = useLocation()
-    const { time, date } = useClock()
     const {
         networkOnline,
         backendReachable,
@@ -181,7 +195,7 @@ const DashboardPage = () => {
     const [notifications, setNotifications] = useState([])
     const [notifOpen, setNotifOpen] = useState(false)
     const [settingsPageOpen, setSettingsPageOpen] = useState(false)
-    const { threadViewEnabled, markAsReadDelaySeconds } = getUIPreferences(accountId)
+    const { threadViewEnabled, messageListDensity, markAsReadDelaySeconds } = getUIPreferences(accountId)
     const [toolbarStyle, setToolbarStyle] = useState(() => normalizeToolbarStyle(localStorage.getItem('toolbar_style')))
     const [isMailFullscreen, setIsMailFullscreen] = useState(false)
     const [appMenuVisible, setAppMenuVisible] = useState(true)
@@ -785,9 +799,7 @@ const DashboardPage = () => {
         if (!dialog.open) dialog.showModal()
         return () => {
             if (dialog.open) dialog.close()
-            if (previousFocus instanceof HTMLElement && previousFocus.isConnected) {
-                previousFocus.focus()
-            }
+            restoreDialogFocus(previousFocus)
         }
     }, [outboxOpen])
 
@@ -848,7 +860,7 @@ const DashboardPage = () => {
         return () => {
             releaseFocus()
             if (dialog.open) dialog.close()
-            if (previousFocus?.isConnected) previousFocus.focus({ preventScroll: true })
+            restoreDialogFocus(previousFocus)
         }
     }, [attachmentsOpen])
 
@@ -861,7 +873,7 @@ const DashboardPage = () => {
         return () => {
             releaseFocus()
             if (dialog.open) dialog.close()
-            if (previousFocus?.isConnected) previousFocus.focus({ preventScroll: true })
+            restoreDialogFocus(previousFocus)
         }
     }, [waitingOpen, closeWaiting])
 
@@ -2166,15 +2178,17 @@ const DashboardPage = () => {
         const sameDay = dt.getFullYear() === now.getFullYear()
             && dt.getMonth() === now.getMonth()
             && dt.getDate() === now.getDate()
-        const hour12 = systemHour12Preference()
-        const timeOptions = { hour: '2-digit', minute: '2-digit' }
-        if (typeof hour12 === 'boolean') timeOptions.hour12 = hour12
-        const timeStr = new Intl.DateTimeFormat(uiLocale(), timeOptions).format(dt)
         if (sameDay) {
-            return timeStr
+            const hour12 = systemHour12Preference()
+            const timeOptions = { hour: '2-digit', minute: '2-digit' }
+            if (typeof hour12 === 'boolean') timeOptions.hour12 = hour12
+            return new Intl.DateTimeFormat(uiLocale(), timeOptions).format(dt)
         }
-        const dateStr = new Intl.DateTimeFormat(uiLocale(), { month: '2-digit', day: '2-digit' }).format(dt)
-        return `${dateStr} ${timeStr}`
+        const yesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1)
+        if (dt >= yesterday && dt < now) return t('Yesterday')
+        const dateOptions = { day: 'numeric', month: 'short' }
+        if (dt.getFullYear() !== now.getFullYear()) dateOptions.year = 'numeric'
+        return new Intl.DateTimeFormat(uiLocale(), dateOptions).format(dt)
     }
 
     const formatTransfer = (p) => {
@@ -2191,26 +2205,6 @@ const DashboardPage = () => {
         return `${p.direction}: ${p.resource}${mailbox}${detail}`
     }
 
-    const nowForClock = new Date()
-    const hour12Pref = systemHour12Preference()
-    const timeFormatter = new Intl.DateTimeFormat(uiLocale(), {
-        hour: '2-digit',
-        minute: '2-digit',
-        hour12: typeof hour12Pref === 'boolean' ? hour12Pref : undefined
-    })
-    const timeStr = timeFormatter.format(nowForClock)
-    const dateDayMonth = new Intl.DateTimeFormat(uiLocale(), { day: '2-digit', month: '2-digit' })
-        .format(nowForClock)
-        .replace(/[/-]/g, '.')
-    const dateYear = new Intl.DateTimeFormat(uiLocale(), { year: 'numeric' }).format(nowForClock)
-    const [timeMain, timeSuffix] = timeStr.includes(' ')
-        ? timeStr.split(' ')
-        : [timeStr, '']
-    const [timeTop, timeBottomRaw] = timeMain.includes(':')
-        ? timeMain.split(':')
-        : [timeMain, '']
-    const timeBottom = timeSuffix ? `${timeBottomRaw} ${timeSuffix}`.trim() : timeBottomRaw
-
     // The navbar search follows the active workspace: mail search on the Mail
     // page, otherwise a live filter over the current page's own content.
     // The placeholder stays "Search..." everywhere so the bar looks the same.
@@ -2219,21 +2213,8 @@ const DashboardPage = () => {
     const mainBarNode = (
             <div className={`db-navbar db-navbar--${mainBarRegion}`}>
                 <DemoBadge />
-                <button
-                    className="db-logo-btn"
-                    aria-label="guvercin"
-                    style={{
-                        padding: 0,
-                        height: '40px',
-                        background: 'transparent',
-                        minWidth: 0,
-                        border: 'none'
-                    }}
-                >
-                    {/* Two variants of the same mark: the yellow-on-transparent
-                        one reads well on the dark navbar, while the light theme's
-                        navbar is itself yellow, so it needs the gray-bodied
-                        variant. CSS picks one per theme. */}
+                <span className="db-logo">
+                    {/* Two variants of the same mark; CSS picks one per theme. */}
                     <img
                         src="/img/logo/guvercin-notext-nobackground-light.svg"
                         alt=""
@@ -2245,7 +2226,7 @@ const DashboardPage = () => {
                         aria-hidden="true"
                         className="db-logo-img db-logo-img--dark"
                     />
-                </button>
+                </span>
                 {!isMailSection ? (
                     // Non-mail workspaces: a live filter over the current page's content.
                     isMainBarVertical ? (
@@ -2342,19 +2323,6 @@ const DashboardPage = () => {
                 )}
                 <div className="db-navbar-right">
                     <div className="db-navbar-right__top">
-                        <div className={`db-clock${isMainBarVertical ? ' db-clock--stack' : ''}`}>
-                            {isMainBarVertical ? (
-                                <>
-                                    <span className="db-clock-item db-clock-item--stack">{timeTop} {timeBottom}</span>
-                                    <span className="db-clock-item db-clock-item--stack">{dateDayMonth} {dateYear}</span>
-                                </>
-                            ) : (
-                                <>
-                                    <span className="db-clock-item">{time}</span>
-                                    <span className="db-clock-item">{date}</span>
-                                </>
-                            )}
-                        </div>
                         <div className={`db-sync-indicator ${syncState === 'syncing' ? 'is-syncing' : ''}`}>
                             <button type="button" className="db-icon-btn db-sync-indicator__btn" aria-label={t('Sync and network status: {{status}}', { status: syncSummary })}>
                                 {networkOnline && canUseRemoteMail ? <img alt="" src="/img/icons/online.svg" className="svg-icon-inline" /> : (networkOnline ? <img alt="" src="/img/icons/online-but-problem.svg" className="svg-icon-inline" /> : <img alt="" src="/img/icons/offline.svg" className="svg-icon-inline" />)}
@@ -2435,15 +2403,15 @@ const DashboardPage = () => {
                                     style={{
                                         position: 'absolute', top: 'calc(100% + 6px)', right: 0,
                                         width: 320, maxHeight: 420, overflowY: 'auto', zIndex: 1000,
-                                        background: 'var(--surface, #fff)', color: 'var(--text, #111)',
-                                        border: '1px solid var(--border, rgba(0,0,0,0.12))',
+                                        background: 'var(--c-surface-2, #fff)', color: 'var(--c-text-1, #111)',
+                                        border: '1px solid var(--c-border-1, rgba(0,0,0,0.12))',
                                         borderRadius: 10, boxShadow: '0 8px 28px rgba(0,0,0,0.18)',
                                         padding: 8,
                                     }}
                                 >
                                     <div style={{
                                         display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-                                        padding: '4px 8px 8px', borderBottom: '1px solid var(--border, rgba(0,0,0,0.08))',
+                                        padding: '4px 8px 8px', borderBottom: '1px solid var(--c-border-1, rgba(0,0,0,0.08))',
                                     }}>
                                         <strong style={{ fontSize: 13 }}>{t('Notifications')}</strong>
                                         {notifications.length > 0 && (
@@ -2452,7 +2420,7 @@ const DashboardPage = () => {
                                                 onClick={() => setNotifications([])}
                                                 style={{
                                                     background: 'none', border: 'none', cursor: 'pointer',
-                                                    color: 'var(--text-muted, #666)', fontSize: 12,
+                                                    color: 'var(--c-text-2, #666)', fontSize: 12,
                                                 }}
                                             >
                                                 {t('Clear all')}
@@ -2460,7 +2428,7 @@ const DashboardPage = () => {
                                         )}
                                     </div>
                                     {notifications.length === 0 ? (
-                                        <div style={{ padding: '18px 8px', textAlign: 'center', color: 'var(--text-muted, #888)', fontSize: 13 }}>
+                                        <div style={{ padding: '18px 8px', textAlign: 'center', color: 'var(--c-text-2, #888)', fontSize: 13 }}>
                                             {t('No new notifications')}
                                         </div>
                                     ) : (
@@ -2471,7 +2439,7 @@ const DashboardPage = () => {
                                                     display: 'flex', alignItems: 'center', gap: 4,
                                                     borderRadius: 6,
                                                 }}
-                                                onMouseEnter={(e) => { e.currentTarget.style.background = 'var(--hover, rgba(0,0,0,0.05))' }}
+                                                onMouseEnter={(e) => { e.currentTarget.style.background = 'var(--overlay-hover-1, rgba(0,0,0,0.05))' }}
                                                 onMouseLeave={(e) => { e.currentTarget.style.background = 'none' }}
                                             >
                                                 <button
@@ -2493,7 +2461,7 @@ const DashboardPage = () => {
                                                     <div style={{ fontWeight: 600, fontSize: 13, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                                                         {(n.name || n.address || t('New message'))}
                                                     </div>
-                                                    <div style={{ fontSize: 12, color: 'var(--text-muted, #666)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                                                    <div style={{ fontSize: 12, color: 'var(--c-text-2, #666)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                                                         {n.subject || t('(no subject)')}
                                                     </div>
                                                 </button>
@@ -2509,7 +2477,7 @@ const DashboardPage = () => {
                                                         flex: '0 0 auto', width: 24, height: 24, marginRight: 4,
                                                         display: 'flex', alignItems: 'center', justifyContent: 'center',
                                                         background: 'none', border: 'none', cursor: 'pointer',
-                                                        color: 'var(--text-muted, #888)', fontSize: 16, lineHeight: 1,
+                                                        color: 'var(--c-text-2, #888)', fontSize: 16, lineHeight: 1,
                                                         borderRadius: 4,
                                                     }}
                                                 >
@@ -2679,6 +2647,7 @@ const DashboardPage = () => {
                                 networkOnline={networkOnline}
                                 listMode={listMode}
                                 threadViewEnabled={threadViewEnabled}
+                                messageListDensity={messageListDensity}
                                 activeSearch={activeSearch}
                                 onClearSearch={clearAdvancedSearch}
                                 onSearchBySender={searchBySender}
@@ -2748,7 +2717,7 @@ const DashboardPage = () => {
     ) : (
         <LayoutFrame region={mainBarRegion} bar={mainBarNode}>
             <LayoutFrame region={appsBarRegion} bar={appsBarNode}>
-                <div className={`db-main-container${(activeSection === 'contacts' || activeSection === 'calendar' || activeSection === 'todo') ? ' db-main-container--flush' : ''}`}>
+                <div className="db-main-container">
                     <div className="db-content-area">
                         <div className="db-section-area">
                             <Suspense fallback={null}>

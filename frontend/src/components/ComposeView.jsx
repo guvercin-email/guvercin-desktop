@@ -25,6 +25,7 @@ import {
     isComposeSendShortcut,
 } from '../utils/composeAttachments.js'
 import './ComposeView.css'
+import '../pages/dashboard/ComposeWorkspace.css'
 
 // The rich editor pulls in ProseMirror; loading it on first compose keeps it
 // off the startup path.
@@ -935,52 +936,6 @@ export default function ComposeView({ draft, onDraftChange, onSend, onDiscard, a
                 onChange={(event) => handleAttachmentInput(event, 'inline')}
             />
 
-            <div className="cv-toolbar">
-                <div className="cv-toolbar__left">
-                    <SegmentSwitch
-                        value={bodyView}
-                        onChange={handleBodyViewChange}
-                        options={[
-                            { value: 'rich', label: t('Text') },
-                            { value: 'html', label: t('HTML') },
-                        ]}
-                    />
-                    {bodyView === 'html' && (
-                        <SegmentSwitch
-                            value={draft?.htmlMode || 'edit'}
-                            onChange={(value) => {
-                                setSourceRequested(value === 'edit')
-                                patchDraft({ htmlMode: value })
-                            }}
-                            options={[
-                                { value: 'edit', label: t('Edit') },
-                                { value: 'preview', label: t('Preview') },
-                            ]}
-                        />
-                    )}
-                </div>
-                <div className="cv-toolbar__right">
-                    <button
-                        type="button"
-                        className="cv-toolbar-btn"
-                        onClick={() => fileInputRef.current?.click()}
-                    >
-                        <ComposeIcon name="attachment" />
-                        {t('Add attachment')}
-                    </button>
-                    {bodyView === 'html' && isSourceView && (
-                        <button
-                            type="button"
-                            className="cv-toolbar-btn"
-                            onClick={() => inlineImageInputRef.current?.click()}
-                        >
-                            <ComposeIcon name="image" />
-                            {t('Insert image')}
-                        </button>
-                    )}
-                </div>
-            </div>
-
             {isForwardMode && (
                 <div className="cv-banner">
                 <div className="cv-banner__title">{forwardCount === 1 ? t('Forwarding message') : t('Forwarding {{count}} messages', { count: forwardCount })}</div>
@@ -1129,31 +1084,6 @@ export default function ComposeView({ draft, onDraftChange, onSend, onDiscard, a
                 )}
             </div>
 
-            {!!snippets.length && (
-                <div className="cv-snippets">
-                    <select value="" aria-label={t('Insert snippet')} onChange={(event) => {
-                        const snippet = snippets.find((item) => String(item.id) === event.target.value)
-                        if (snippet) insertSnippet(snippet)
-                    }}>
-                        <option value="" disabled>{t('Insert snippet')}</option>
-                        {snippets.map((snippet) => <option key={snippet.id} value={snippet.id}>{snippet.name}</option>)}
-                    </select>
-                </div>
-            )}
-            {accountId && <ComposeSnippets key={accountId} accountId={accountId} draft={draft} onError={setError} onApply={async (entry, kind) => {
-                const html = entry.htmlBody || seedHtmlFromPlainText(entry.plainBody || '')
-                if (kind === 'templates') {
-                    if ((draft?.subject || draft?.plainBody || draft?.htmlBody) &&
-                        !await confirmDialog(t('Replace the subject and message body?'))) return
-                    patchDraft({ subject: entry.subject, plainBody: entry.plainBody, htmlBody: html })
-                } else {
-                    patchDraft({
-                        plainBody: [draft?.plainBody, entry.plainBody].filter(Boolean).join('\n\n'),
-                        htmlBody: (draft?.htmlBody || '') + html,
-                    })
-                }
-            }} />}
-
             <div className="cv-editor-wrap">
                 {bodyView === 'rich' ? (
                     <Suspense fallback={<div className="cv-editor-loading" role="status" aria-label={t('Loading...')} />}>
@@ -1206,31 +1136,112 @@ export default function ComposeView({ draft, onDraftChange, onSend, onDiscard, a
             <ComposeAttachmentList attachments={manualAttachments} totalBytes={totalAttachmentBytes} onRemove={handleRemoveAttachment} />
 
             <div className="cv-actions">
-                {!linkedEditor && canSetSendOptions && (
-                    <label>
-                        <input type="checkbox" checked={draft?.requestReadReceipt === true}
-                            onChange={(event) => patchDraft({ requestReadReceipt: event.target.checked })} />
-                        {t('Request read receipt')}
-                    </label>
+                <button
+                    type="button"
+                    className="cv-toolbar-btn"
+                    onClick={() => fileInputRef.current?.click()}
+                >
+                    <ComposeIcon name="attachment" />
+                    {t('Add attachment')}
+                </button>
+                {bodyView === 'html' && isSourceView && (
+                    <button
+                        type="button"
+                        className="cv-toolbar-btn"
+                        onClick={() => inlineImageInputRef.current?.click()}
+                    >
+                        <ComposeIcon name="image" />
+                        {t('Insert image')}
+                    </button>
                 )}
-                {!linkedEditor && canSetSendOptions && (
-                    <label>
-                        <input type="checkbox" checked={draft?.requestDeliveryReceipt === true}
-                            onChange={(event) => patchDraft({ requestDeliveryReceipt: event.target.checked })} />
-                        {t('Request delivery receipt')}
-                    </label>
-                )}
-                {!linkedEditor && canSetSendOptions && (
-                    <label>
-                        {t('Schedule send')}
-                        {' '}
-                        <input type="datetime-local" value={scheduleDate}
-                            onChange={(event) => {
-                                const date = new Date(event.target.value)
-                                patchDraft({ scheduledSendAt: Number.isFinite(date.getTime()) ? date.toISOString() : '' })
-                            }} />
-                    </label>
-                )}
+                {/* Everything that is not needed for an ordinary message. */}
+                <details className="cv-options" onBlur={(event) => {
+                    if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false
+                }}>
+                    <summary className="cv-toolbar-btn">{t('Advanced')}</summary>
+                    <div className="cv-options__panel" tabIndex={-1}>
+                        <div className="cv-options__modes">
+                            <SegmentSwitch
+                                value={bodyView}
+                                onChange={handleBodyViewChange}
+                                options={[
+                                    { value: 'rich', label: t('Text') },
+                                    { value: 'html', label: t('HTML') },
+                                ]}
+                            />
+                            {bodyView === 'html' && (
+                                <SegmentSwitch
+                                    value={draft?.htmlMode || 'edit'}
+                                    onChange={(value) => {
+                                        setSourceRequested(value === 'edit')
+                                        patchDraft({ htmlMode: value })
+                                    }}
+                                    options={[
+                                        { value: 'edit', label: t('Edit') },
+                                        { value: 'preview', label: t('Preview') },
+                                    ]}
+                                />
+                            )}
+                        </div>
+                        {!linkedEditor && canSetSendOptions && (
+                            <label>
+                                <input type="checkbox" checked={draft?.requestReadReceipt === true}
+                                    onChange={(event) => patchDraft({ requestReadReceipt: event.target.checked })} />
+                                {t('Request read receipt')}
+                            </label>
+                        )}
+                        {!linkedEditor && canSetSendOptions && (
+                            <label>
+                                <input type="checkbox" checked={draft?.requestDeliveryReceipt === true}
+                                    onChange={(event) => patchDraft({ requestDeliveryReceipt: event.target.checked })} />
+                                {t('Request delivery receipt')}
+                            </label>
+                        )}
+                        {!linkedEditor && canSetSendOptions && (
+                            <label>
+                                {t('Schedule send')}
+                                {' '}
+                                <input type="datetime-local" value={scheduleDate}
+                                    onChange={(event) => {
+                                        const date = new Date(event.target.value)
+                                        patchDraft({ scheduledSendAt: Number.isFinite(date.getTime()) ? date.toISOString() : '' })
+                                    }} />
+                            </label>
+                        )}
+                        {!!snippets.length && (
+                            <div className="cv-snippets">
+                                <select value="" aria-label={t('Insert snippet')} onChange={(event) => {
+                                    const snippet = snippets.find((item) => String(item.id) === event.target.value)
+                                    if (snippet) insertSnippet(snippet)
+                                }}>
+                                    <option value="" disabled>{t('Insert snippet')}</option>
+                                    {snippets.map((snippet) => <option key={snippet.id} value={snippet.id}>{snippet.name}</option>)}
+                                </select>
+                            </div>
+                        )}
+                        {accountId && <ComposeSnippets key={accountId} accountId={accountId} draft={draft} onError={setError} onApply={async (entry, kind) => {
+                            const html = entry.htmlBody || seedHtmlFromPlainText(entry.plainBody || '')
+                            if (kind === 'templates') {
+                                if ((draft?.subject || draft?.plainBody || draft?.htmlBody) &&
+                                    !await confirmDialog(t('Replace the subject and message body?'))) return
+                                patchDraft({ subject: entry.subject, plainBody: entry.plainBody, htmlBody: html })
+                            } else {
+                                patchDraft({
+                                    plainBody: [draft?.plainBody, entry.plainBody].filter(Boolean).join('\n\n'),
+                                    htmlBody: (draft?.htmlBody || '') + html,
+                                })
+                            }
+                        }} />}
+                    </div>
+                </details>
+                <span className="cv-actions__spacer" />
+                <button
+                    type="button"
+                    className="cv-discard-btn"
+                    onClick={onDiscard}
+                >
+                    <ComposeIcon name="discard" /> {t(linkedTab ? 'Close linked tab' : linkedEditor ? 'Close linked window' : 'Discard')}
+                </button>
                 <button
                     type="button"
                     className="cv-send-btn"
@@ -1244,13 +1255,6 @@ export default function ComposeView({ draft, onDraftChange, onSend, onDiscard, a
                             : isForwardMode
                                 ? <><ComposeIcon name="forward" /> {t('Forward')}</>
                                 : <><ComposeIcon name="send" /> {t(scheduleDate ? 'Schedule send' : 'Send')}</>}
-                </button>
-                <button
-                    type="button"
-                    className="cv-discard-btn"
-                    onClick={onDiscard}
-                >
-                    <ComposeIcon name="discard" /> {t(linkedTab ? 'Close linked tab' : linkedEditor ? 'Close linked window' : 'Discard')}
                 </button>
             </div>
         </div>

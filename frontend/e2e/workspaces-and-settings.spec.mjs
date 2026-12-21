@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { openCompose, openInbox, openSection, openSettings, trackBrowserErrors } from './demo.mjs'
+import { openCompose, openInbox, openSection, openSettings, trackBrowserErrors, scheduleMessage } from './demo.mjs'
 
 const browserErrors = new WeakMap()
 
@@ -71,22 +71,7 @@ test('Tasks (Todo) toggles completion and creates a new task', async ({ page }) 
 })
 
 test('Outbox displays scheduled messages and cancels one', async ({ page }) => {
-  const compose = await openCompose(page)
-  const recipient = compose.getByPlaceholder('recipient@example.com')
-  await recipient.fill('priya@example.com')
-  await recipient.press('Enter')
-  await compose.getByPlaceholder('Subject', { exact: true }).fill('Scheduled check-in')
-  await compose.locator('.ProseMirror').fill('Checking in tomorrow morning.')
-
-  const scheduleInput = compose.locator('input[type="datetime-local"]')
-  await expect(scheduleInput).toBeVisible()
-  const tomorrow = new Date(Date.now() + 24 * 60 * 60 * 1000)
-  const isoLocal = new Date(tomorrow.getTime() - tomorrow.getTimezoneOffset() * 60_000)
-    .toISOString()
-    .slice(0, 16)
-  await scheduleInput.fill(isoLocal)
-  await compose.getByRole('button', { name: 'Schedule send', exact: true }).click()
-  await expect(compose).toBeHidden()
+  await scheduleMessage(page)
 
   const outboxBtn = page.getByRole('button', { name: 'Outbox 1', exact: true })
   await expect(outboxBtn).toBeVisible()

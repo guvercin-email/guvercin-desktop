@@ -14,8 +14,8 @@
       {
         "title": "guvercin",
         "dragDropEnabled": false,
-        "width": 1000,
-        "height": 700,
+        "width": 1200,
+        "height": 780,
         "minWidth": 850,
         "minHeight": 600,
         "resizable": true,

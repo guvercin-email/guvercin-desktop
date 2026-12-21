@@ -1,12 +1,23 @@
+import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
+
+// An entry that empties while it has keyboard focus stays until focus moves on,
+// so focus is never dropped to the page body.
+function useHoldWhileFocused() {
+    const [focused, setFocused] = useState(false)
+    return [focused, { onFocus: () => setFocused(true), onBlur: () => setFocused(false) }]
+}
 
 // Outbox entry in the folder sidebar: badge = queued + scheduled + failed.
 export function OutboxSidebarItem({ outboxCounts, onOpenOutbox }) {
     const { t } = useTranslation()
+    const [focused, focusProps] = useHoldWhileFocused()
     const outboxBadgeTotal = Number(outboxCounts?.total) || 0
+    // An empty outbox is still reachable from the sync status menu.
+    if (outboxBadgeTotal === 0 && !focused) return null
     const outboxHasFailures = (Number(outboxCounts?.failed) || 0) + (Number(outboxCounts?.uncertain) || 0) > 0
     return (
-        <li className="db-folder-item db-folder-item--outbox">
+        <li className="db-folder-item db-folder-item--outbox" {...focusProps}>
             <div
                 className="db-folder-item-content"
                 role="button"
@@ -28,10 +39,8 @@ export function OutboxSidebarItem({ outboxCounts, onOpenOutbox }) {
                     <span className="db-folder-text">{t('Outbox')}</span>
                 </div>
                 {outboxBadgeTotal > 0 && (
-                    <span className="db-folder-counts">
-                        <span className={`db-folder-count-pill ${outboxHasFailures ? 'db-folder-count-pill--failed' : 'db-folder-count-pill--unread'}`}>
-                            {outboxBadgeTotal}
-                        </span>
+                    <span className={`db-folder-count${outboxHasFailures ? ' db-folder-count--alert' : ''}`}>
+                        {outboxBadgeTotal}
                     </span>
                 )}
             </div>
@@ -40,8 +49,8 @@ export function OutboxSidebarItem({ outboxCounts, onOpenOutbox }) {
 }
 
 // Attachments hub and Waiting For entries, shown under the Outbox.
-const renderSidebarToolItem = ({ key, className = '', icon, label, title, onActivate, badge = null }) => (
-    <li key={key} className={`db-folder-item ${className}`.trim()}>
+const renderSidebarToolItem = ({ key, className = '', icon, label, title, onActivate, badge = null, focusProps }) => (
+    <li key={key} className={`db-folder-item ${className}`.trim()} {...focusProps}>
         <div
             className="db-folder-item-content"
             role="button"
@@ -67,6 +76,7 @@ const renderSidebarToolItem = ({ key, className = '', icon, label, title, onActi
 
 export function MailToolsSidebarItems({ onImportMail, onOpenAttachments, onOpenWaiting, waitingCounts }) {
     const { t } = useTranslation()
+    const [waitingFocused, focusProps] = useHoldWhileFocused()
     const waitingOverdue = Number(waitingCounts?.overdue) || 0
     const waitingTotal = waitingOverdue + (Number(waitingCounts?.waiting) || 0)
     return (
@@ -84,7 +94,7 @@ export function MailToolsSidebarItems({ onImportMail, onOpenAttachments, onOpenW
                 label: t('Attachments'),
                 onActivate: onOpenAttachments,
             })}
-            {onOpenWaiting && renderSidebarToolItem({
+            {onOpenWaiting && (waitingTotal > 0 || waitingFocused) && renderSidebarToolItem({
                 key: 'waiting',
                 className: 'db-folder-item--waiting',
                 icon: '/img/icons/clock.svg',
@@ -93,13 +103,12 @@ export function MailToolsSidebarItems({ onImportMail, onOpenAttachments, onOpenW
                     ? `${t('Overdue')}: ${waitingOverdue} · ${t('Waiting')}: ${waitingTotal - waitingOverdue}`
                     : t('Waiting for reply'),
                 onActivate: onOpenWaiting,
-                badge: waitingTotal > 0 ? (
-                    <span className="db-folder-counts">
-                        <span className={`db-folder-count-pill ${waitingOverdue > 0 ? 'db-folder-count-pill--overdue' : 'db-folder-count-pill--unread'}`}>
-                            {waitingOverdue > 0 ? waitingOverdue : waitingTotal}
-                        </span>
+                focusProps,
+                badge: waitingTotal > 0 && (
+                    <span className={`db-folder-count${waitingOverdue > 0 ? ' db-folder-count--alert' : ''}`}>
+                        {waitingOverdue > 0 ? waitingOverdue : waitingTotal}
                     </span>
-                ) : null,
+                ),
             })}
         </>
     )

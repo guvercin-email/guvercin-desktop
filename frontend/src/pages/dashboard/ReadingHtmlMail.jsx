@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { useTranslation } from 'react-i18next'
 import { PgpMessageBanner } from '../../components/PgpKeyManager.jsx'
 import { installIframeLinkInterceptor, sanitizeMailHtml } from '../../utils/externalLinks.js'
@@ -14,6 +15,7 @@ export { PgpMessageBanner }
 export function ReadingHtmlMail({
     html, title, accountId, mailbox, uid, uidValidity, attachments,
     onLinkClick, dark, foldQuotes = false, suppressPgpBanner = false,
+    toggleHost = null,
 }) {
     const { t } = useTranslation()
     const [showOriginal, setShowOriginal] = useState(false)
@@ -82,20 +84,28 @@ export function ReadingHtmlMail({
         }
     }
 
+    const toggleLabel = showOriginal ? t('Adapt to dark mode') : t('View in light mode')
+    const schemeToggle = (
+        <button
+            type="button"
+            className="db-mail-action-btn db-scheme-toggle"
+            title={toggleLabel}
+            aria-label={toggleLabel}
+            onClick={() => setShowOriginal((original) => !original)}
+        >
+            <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+                <circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" strokeWidth="1.4" />
+                <path d={showOriginal ? 'M8 2a6 6 0 0 0 0 12z' : 'M8 2a6 6 0 0 1 0 12z'} fill="currentColor" />
+            </svg>
+        </button>
+    )
+
     return (
         <div className="db-mail-body-html">
             {!suppressPgpBanner && (
                 <PgpMessageBanner accountId={accountId} htmlBody={html} />
             )}
-            {dark && (
-                <button
-                    type="button"
-                    className="db-advanced-search-btn db-advanced-search-btn--secondary"
-                    onClick={() => setShowOriginal((original) => !original)}
-                >
-                    {showOriginal ? t('Adapt to dark mode') : t('View in light mode')}
-                </button>
-            )}
+            {dark && (toggleHost ? createPortal(schemeToggle, toggleHost) : schemeToggle)}
             <iframe
                 title={title}
                 sandbox="allow-same-origin"
