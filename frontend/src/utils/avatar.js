@@ -20,35 +20,15 @@ export function getAvatarInitials(name, email) {
     return '??'
 }
 
-const AVATAR_PALETTE = [
-    '#E53935', 
-    '#8E24AA', 
-    '#1E88E5', 
-    '#00897B', 
-    '#43A047', 
-    '#F4511E', 
-    '#6D4C41', 
-    '#00ACC1', 
-    '#7CB342', 
-    '#FFB300', 
-    '#5E35B1', 
-    '#039BE5', 
-    '#3949AB', 
-    '#C0CA33', 
-    '#EF6C00', 
-]
+const AVATAR_TONES = ['sky', 'slate', 'teal', 'plum']
 
-export function getAvatarColor(nameOrDomain) {
-    let seed = nameOrDomain || 'unknown'
-    
-    if (seed.includes('@')) {
-        seed = seed.split('@')[1] || seed
-    }
+function getAvatarTone(nameOrDomain) {
+    const seed = (nameOrDomain || 'unknown').toLowerCase()
     let hash = 0
     for (let i = 0; i < seed.length; i++) {
         hash = seed.charCodeAt(i) + ((hash << 5) - hash)
     }
-    return AVATAR_PALETTE[Math.abs(hash) % AVATAR_PALETTE.length]
+    return AVATAR_TONES[Math.abs(hash) % AVATAR_TONES.length]
 }
 
 async function fetchAvatar(email, accountId, signal) {
@@ -90,7 +70,7 @@ function requestAvatar(cacheKey, email, accountId) {
 export function useAvatar(email, name, accountId) {
     const initials = getAvatarInitials(name, email)
     const domain = email?.includes('@') ? email.split('@')[1] : email
-    const color = getAvatarColor(domain || name)
+    const tone = getAvatarTone(domain || name)
     const cacheKey = `${accountId}:${(email || '').toLowerCase()}`
 
     const [loaded, setLoaded] = useState(null)
@@ -131,5 +111,5 @@ export function useAvatar(email, name, accountId) {
         }
     }, [email, accountId, cacheKey])
 
-    return { src, initials, color, cacheKey }
+    return { src, initials, tone, cacheKey }
 }

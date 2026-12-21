@@ -10,32 +10,33 @@
 :root {
   /* Semantic token aliases & safe defaults (overridden by themeManager.js at runtime) */
   --c-bg-2: var(--c-surface-2, #ffffff);
-  --c-bg-3: var(--c-surface-3, #ecedf0);
-  --c-bg-hover: var(--overlay-hover-1, rgba(15, 23, 42, 0.05));
-  --c-primary-muted: var(--c-primary-soft, rgba(29, 108, 224, 0.11));
-  --c-primary-dark: var(--c-primary-hover, #185cc2);
-  --c-accent: var(--c-accent-2, #1d6ce0);
-  --c-accent-text: #175cd3;
+  --c-bg-3: var(--c-surface-3, #ecece8);
+  --c-bg-hover: var(--overlay-hover-1, rgba(22, 23, 24, 0.05));
+  --c-primary-muted: var(--c-primary-soft, rgba(26, 115, 150, 0.10));
+  --c-primary-dark: var(--c-primary-hover, #145e7b);
+  --c-accent: var(--c-accent-2, #145e7b);
+  --c-accent-text: #145e7b;
   --c-status-danger: var(--c-danger, #dc2626);
-  --c-warning: var(--c-status-warning, #d97706);
-  --c-focus-ring: var(--c-primary, #1d6ce0);
+  --c-warning: var(--c-status-warning, #85642c);
+  --c-focus-ring: var(--c-primary, #1a7396);
 
   /* Legacy/inline style aliases */
-  --border-color: var(--c-border-1, rgba(15, 23, 42, 0.09));
-  --border: var(--c-border-1, rgba(15, 23, 42, 0.09));
-  --bg-primary: var(--c-bg, #f3f4f6);
+  --border-color: var(--c-border-1, rgba(22, 23, 24, 0.075));
+  --border: var(--c-border-1, rgba(22, 23, 24, 0.075));
+  --bg-primary: var(--c-bg, #f4f4f2);
   --bg-secondary: var(--c-surface-2, #ffffff);
   --sp-bg-secondary: var(--c-surface-2, #ffffff);
-  --surface: var(--c-surface-1, #f8f9fa);
-  --hover: var(--overlay-hover-1, rgba(15, 23, 42, 0.05));
-  --brand-accent: var(--c-primary, #1d6ce0);
-  --text-color: var(--c-text-1, #18181b);
-  --text: var(--c-text-1, #18181b);
-  --text-muted: var(--c-text-2, #52525b);
-  --text-tertiary: var(--c-text-3, #666d77);
+  --surface: var(--c-surface-1, #f8f8f6);
+  --hover: var(--overlay-hover-1, rgba(22, 23, 24, 0.05));
+  --brand-accent: var(--c-primary, #1a7396);
+  --text-color: var(--c-text-1, #161718);
+  --text: var(--c-text-1, #161718);
+  --text-muted: var(--c-text-2, #4b4e52);
+  --text-tertiary: var(--c-text-3, #6c7075);
 
   /* Geometry & typography defaults */
-  --font-sans: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", system-ui, sans-serif;
+  --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  --font-display: "Hanken Grotesk", "Inter", -apple-system, BlinkMacSystemFont, sans-serif;
   --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
   --radius-sm: 6px;
   --radius-md: 8px;
@@ -51,29 +52,29 @@
 }
 
 :root[data-theme='dark'] {
-  --c-bg-2: var(--c-surface-2, #1c1f24);
-  --c-bg-3: var(--c-surface-3, #252932);
+  --c-bg-2: var(--c-surface-2, #202225);
+  --c-bg-3: var(--c-surface-3, #2a2d31);
   --c-bg-hover: var(--overlay-hover-1, rgba(255, 255, 255, 0.06));
-  --c-primary-muted: var(--c-primary-soft, rgba(59, 130, 246, 0.16));
-  --c-primary-dark: var(--c-primary-hover, #3b7ef0);
-  --c-accent: var(--c-accent-2, #6aa0ff);
-  --c-accent-text: #6aa0ff;
+  --c-primary-muted: var(--c-primary-soft, rgba(75, 168, 212, 0.14));
+  --c-primary-dark: var(--c-primary-hover, #5fb6df);
+  --c-accent: var(--c-accent-2, #4ba8d4);
+  --c-accent-text: #6cc1e8;
   --c-status-danger: var(--c-danger, #f87171);
-  --c-warning: var(--c-status-warning, #fbbf24);
-  --c-focus-ring: var(--c-primary, #4c8dff);
+  --c-warning: var(--c-status-warning, #c9a96e);
+  --c-focus-ring: var(--c-primary, #4ba8d4);
 
-  --border-color: var(--c-border-1, rgba(255, 255, 255, 0.08));
-  --border: var(--c-border-1, rgba(255, 255, 255, 0.08));
-  --bg-primary: var(--c-bg, #111215);
-  --bg-secondary: var(--c-surface-2, #1c1f24);
-  --sp-bg-secondary: var(--c-surface-2, #1c1f24);
-  --surface: var(--c-surface-1, #16181c);
+  --border-color: var(--c-border-1, rgba(255, 255, 255, 0.075));
+  --border: var(--c-border-1, rgba(255, 255, 255, 0.075));
+  --bg-primary: var(--c-bg, #141517);
+  --bg-secondary: var(--c-surface-2, #202225);
+  --sp-bg-secondary: var(--c-surface-2, #202225);
+  --surface: var(--c-surface-1, #191a1d);
   --hover: var(--overlay-hover-1, rgba(255, 255, 255, 0.06));
-  --brand-accent: var(--c-primary, #4c8dff);
-  --text-color: var(--c-text-1, #f1f2f4);
-  --text: var(--c-text-1, #f1f2f4);
-  --text-muted: var(--c-text-2, #a1a6b0);
-  --text-tertiary: var(--c-text-3, #858b96);
+  --brand-accent: var(--c-primary, #4ba8d4);
+  --text-color: var(--c-text-1, #f2f3f5);
+  --text: var(--c-text-1, #f2f3f5);
+  --text-muted: var(--c-text-2, #b4b8c0);
+  --text-tertiary: var(--c-text-3, #878d96);
 }
 
 *,
@@ -116,9 +117,52 @@ body {
   align-items: center;
   min-height: 100vh;
   margin: 0;
+  -webkit-font-smoothing: auto;
+  color: var(--c-text-1);
+}
+
+[data-theme='dark'] body {
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+}
+
+:where(h1, h2, h3, h4, h5, h6),
+.db-folder-title,
+.db-panel-title,
+.db-mail-subject,
+.db-mail-content-subject {
+  font-family: var(--font-display);
+}
+
+.dashboard-page .db-navbar {
+  background: var(--db-navbar-bg, var(--c-bg));
+}
+
+.dashboard-page .account-popover__avatar {
+  background: transparent;
+  box-shadow: none;
+}
+
+.db-label-popover__actions .db-label-popover__apply-btn,
+.db-compose-exit-panel__actions .db-compose-exit-panel__btn--save {
+  color: var(--c-primary-contrast);
+}
+
+[data-theme='dark'] .db-sync-popover__action {
   color: var(--c-text-1);
+}
+
+.db-mail-list .db-mail-item {
+  margin-inline: 6px;
+  border-radius: var(--radius-md);
+}
+
+.db-mail-list .db-mail-item:not(.db-mail-item--thread-child) {
+  padding-inline: 14px;
+}
+
+.db-mail-list:not([data-density='compact']) .db-mail-item-content {
+  gap: 3px;
 }
 
 .hidden {
@@ -158,7 +202,7 @@ body {
   background: var(--c-surface-2);
   border: 1px solid var(--c-border-1);
   border-radius: var(--radius-lg, 10px);
-  box-shadow: var(--shadow-2);
+  box-shadow: none;
 }
 
 .login-page .form-container,
@@ -166,6 +210,25 @@ body {
 .theme-page .theme-container,
 .account-settings-page .asp-container {
   max-width: 720px;
+}
+
+.theme-page .theme-card {
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+.theme-page .theme-card:hover {
+  background-color: var(--c-surface-3);
+  box-shadow: none;
+  transform: none;
+}
+
+.theme-page :is(.theme-card, .theme-system).active {
+  background-color: var(--c-primary-soft);
+}
+
+.theme-page .continue-button:hover:not(:disabled) {
+  box-shadow: none;
+  transform: none;
 }
 
 @keyframes fadeIn {
@@ -239,12 +302,11 @@ body {
   cursor: pointer;
   background: var(--c-surface-2);
   color: var(--c-text-1);
-  transition: transform 0.2s ease, box-shadow 0.2s ease;
+  transition: background-color 0.15s ease;
 }
 
 .startup-router button:hover {
-  transform: translateY(-2px);
-  box-shadow: var(--shadow-2);
+  background-color: var(--c-surface-3);
 }
 
 /* Global accessible keyboard focus rings */
