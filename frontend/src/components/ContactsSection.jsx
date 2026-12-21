@@ -16,6 +16,7 @@ import {
 } from '../utils/contactsApi.js'
 import { googleReconnect } from '../utils/calendarApi.js'
 import { DavAccountModal, SyncChoiceModal, syncLabel } from './SyncSetup.jsx'
+import { useAvatar } from '../utils/avatar.js'
 import EmptyState from './common/EmptyState.jsx'
 import { notify } from '../utils/notify.js'
 import './ContactsSection.css'
@@ -25,37 +26,21 @@ const PHONE_LABELS = ['mobile', 'work', 'home', 'main', 'workFax', 'homeFax', 'p
 const ADDRESS_LABELS = ['work', 'home', 'other']
 const WEBSITE_LABELS = ['work', 'home', 'other']
 
-const AVATAR_COLORS = [
-  '#2256a1', '#24652a', '#785600', '#9d164d', '#61218b',
-  '#00616b', '#a23313', '#455a64', '#5d4037', '#3d641b',
-]
-
-function initialsOf(name) {
-  const parts = (name || '').trim().split(/\s+/).filter(Boolean)
-  if (parts.length === 0) return '?'
-  if (parts.length === 1) return Array.from(parts[0]).slice(0, 2).join('').toUpperCase()
-  return (Array.from(parts[0])[0] + Array.from(parts.at(-1))[0]).toUpperCase()
-}
-
-function colorOf(key) {
-  const s = key || ''
-  let hash = 0
-  for (let i = 0; i < s.length; i++) hash = (hash * 31 + s.charCodeAt(i)) >>> 0
-  return AVATAR_COLORS[hash % AVATAR_COLORS.length]
-}
-
 function ContactAvatar({ card, size = 40 }) {
-  const name = displayNameOf(card)
-  const style = {
-    width: size, height: size, minWidth: size, borderRadius: '50%',
-    fontSize: Math.round(size * 0.4),
-  }
+  const { tone, initials } = useAvatar(primaryEmailOf(card), displayNameOf(card))
+  const style = { width: size, height: size }
   if (card?.photo) {
     return <div className="cs-avatar" style={style}><img src={card.photo} alt="" /></div>
   }
+
   return (
-    <div className="cs-avatar cs-avatar--initials" aria-hidden="true" style={{ ...style, backgroundColor: colorOf(primaryEmailOf(card) || name) }}>
-      {initialsOf(name)}
+    <div className="cs-avatar" aria-hidden="true" style={{
+      ...style,
+      fontSize: Math.max(10, Math.round(size * 0.36)),
+      backgroundColor: `var(--avatar-${tone}-bg, #e6f0f5)`,
+      color: `var(--avatar-${tone}-text, #185a75)`,
+    }}>
+      {initials}
     </div>
   )
 }
@@ -129,6 +114,8 @@ export default function ContactsSection({ accountId, toolbarStyle = 'icon_text_s
   const [cloudOpen, setCloudOpen] = useState(false) // choice modal (onboarding + settings)
   const [reconnecting, setReconnecting] = useState(false)
   const fileInputRef = useRef(null)
+  const newContactRef = useRef(null)
+  const deleteContactRef = useRef(null)
   const syncBusy = useRef(false)
   const syncTimerRef = useRef(null)
   const syncSoonRef = useRef(() => {})
@@ -339,7 +326,12 @@ export default function ContactsSection({ accountId, toolbarStyle = 'icon_text_s
     if (!await confirmDialog(t('Delete this contact?'))) return
     try {
       await deleteContact(accountId, target.id)
-      if (selectedId === target.id) { setSelectedId(null); setMode('view'); setDraft(null) }
+      if (selectedId === target.id) {
+        if (document.activeElement === deleteContactRef.current) newContactRef.current?.focus()
+        setSelectedId(null)
+        setMode('view')
+        setDraft(null)
+      }
       await refreshAll()
       syncSoonRef.current()
       pushToast(t('Contact deleted'))
@@ -581,12 +573,16 @@ export default function ContactsSection({ accountId, toolbarStyle = 'icon_text_s
       {/* ── Toolbar (matches the mail ribbon) ── */}
       <div className={`db-submenu db-submenu--${tb} cs-toolbar-bar`}>
         <ul>
-          <li><button className="db-submenu-main-btn" onClick={() => startCreate()}>{btn(icon('plus'), t('New contact'))}</button></li>
+          <li><button ref={newContactRef} className="db-submenu-main-btn cs-toolbar-primary" aria-label={t('New contact')} onClick={() => startCreate()}>{btn(icon('plus'), t('New contact'))}</button></li>
           <li><button className="db-submenu-main-btn" onClick={() => { setActiveList(null); setShowFavorites(false); setCreatingList(true) }}>{btn(icon('label'), t('New list'))}</button></li>
-          <li className="cs-toolbar-sep" aria-hidden="true" />
-          <li><button className="db-submenu-main-btn" disabled={!selected} onClick={startEdit}>{btn(icon('new-mail'), t('Edit'))}</button></li>
-          <li><button className="db-submenu-main-btn" disabled={!hasEmail} onClick={() => selected && emailContact(selected)}>{btn(icon('mail'), t('Send email'))}</button></li>
-          <li><button className="db-submenu-main-btn" disabled={!selected} onClick={() => selected && handleDelete(selected)}>{btn(icon('trash-bin'), t('Delete'))}</button></li>
+          {selected && (
+            <>
+              <li className="cs-toolbar-sep" aria-hidden="true" />
+              <li><button className="db-submenu-main-btn" aria-label={t('Edit')} onClick={startEdit}>{btn(icon('new-mail'), t('Edit'))}</button></li>
+              <li><button className="db-submenu-main-btn" aria-label={t('Send email')} disabled={!hasEmail} onClick={() => emailContact(selected)}>{btn(icon('mail'), t('Send email'))}</button></li>
+              <li><button ref={deleteContactRef} className="db-submenu-main-btn" aria-label={t('Delete')} onClick={() => handleDelete(selected)}>{btn(icon('trash-bin'), t('Delete'))}</button></li>
+            </>
+          )}
           <li className="cs-toolbar-sep" aria-hidden="true" />
           <li><button className="db-submenu-main-btn" onClick={() => fileInputRef.current?.click()}>{btn(icon('folder'), t('Import'))}</button></li>
           <li><button className="db-submenu-main-btn" onClick={handleExportAll}>{btn(icon('save'), t('Export'))}</button></li>
@@ -671,18 +667,19 @@ export default function ContactsSection({ accountId, toolbarStyle = 'icon_text_s
 
         {/* ── Contact list ── */}
         <aside className="cs-list-pane">
-          <div className="cs-count">{loading ? t('Loading…') : t('{{n}} contacts', { n: contacts.length })}</div>
-
-          <label className="cs-count cs-sort">
-            {t('Sort contacts')}
-            <select className="cs-select cs-sort-select" value={sortOrder} onChange={(e) => {
-              writeStorage('contacts_sort_order', e.target.value)
-              setSortOrder(e.target.value)
-            }}>
-              <option value="asc">{t('Name (A–Z)')}</option>
-              <option value="desc">{t('Name (Z–A)')}</option>
-            </select>
-          </label>
+          <div className="cs-list-head">
+            <div className="cs-count">{loading ? t('Loading…') : t('{{n}} contacts', { n: contacts.length })}</div>
+            <label className="cs-sort">
+              <span>{t('Sort')}</span>
+              <select className="cs-select cs-sort-select" aria-label={t('Sort contacts')} value={sortOrder} onChange={(e) => {
+                writeStorage('contacts_sort_order', e.target.value)
+                setSortOrder(e.target.value)
+              }}>
+                <option value="asc">{t('Name (A–Z)')}</option>
+                <option value="desc">{t('Name (Z–A)')}</option>
+              </select>
+            </label>
+          </div>
 
           <div className="cs-list">
             {!loading && contacts.length === 0 && (

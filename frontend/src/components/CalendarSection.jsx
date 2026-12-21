@@ -781,7 +781,7 @@ export default function CalendarSection({ accountId, toolbarStyle = 'icon_text_s
       {/* ── Toolbar (matches the mail ribbon) ── */}
       <div className={`db-submenu db-submenu--${tb} cal-toolbar-bar`}>
         <ul>
-          <li><button className="db-submenu-main-btn" onClick={() => startCreate()}>{btn(icon('plus'), t('New event'))}</button></li>
+          <li><button className="db-submenu-main-btn cal-toolbar-primary" aria-label={t('New event')} onClick={() => startCreate()}>{btn(icon('plus'), t('New event'))}</button></li>
           <li className="cal-toolbar-sep" aria-hidden="true" />
           <li><button className="db-submenu-main-btn" onClick={() => setCreatingCal(true)}>{btn(icon('label'), t('New calendar'))}</button></li>
           <li className="cal-toolbar-sep" aria-hidden="true" />
@@ -817,17 +817,6 @@ export default function CalendarSection({ accountId, toolbarStyle = 'icon_text_s
       <div className="cal-body">
         {/* ── Sidebar: mini-month + calendars ── */}
         <aside className="cal-sidebar">
-          <label className="cal-labeled">
-            <span>{t('Week starts on')}</span>
-            <select className="cal-select" value={weekStart} onChange={(e) => {
-              const value = Number(e.target.value)
-              writeStorage('calendar_week_start', String(value))
-              setWeekStart(value)
-            }}>
-              <option value={1}>{t('Monday')}</option>
-              <option value={0}>{t('Sunday')}</option>
-            </select>
-          </label>
           <MiniMonth weekStart={weekStart} cursor={cursor} locale={locale} t={t} onPick={(d) => setCursor(startOfDay(d))} />
 
           <div className="cal-cals-head">
@@ -861,6 +850,18 @@ export default function CalendarSection({ accountId, toolbarStyle = 'icon_text_s
               )
             ))}
           </div>
+
+          <label className="cal-week-start">
+            <span>{t('Week starts on')}</span>
+            <select className="cal-select" value={weekStart} onChange={(e) => {
+              const value = Number(e.target.value)
+              writeStorage('calendar_week_start', String(value))
+              setWeekStart(value)
+            }}>
+              <option value={1}>{t('Monday')}</option>
+              <option value={0}>{t('Sunday')}</option>
+            </select>
+          </label>
         </aside>
 
         {/* ── Main view ── */}
@@ -1229,7 +1230,7 @@ function MonthView({ weekStart, cursor, events, locale, t, onDayClick, onEventCl
               </div>
               <div className="cal-month-events">
                 {shown.map((ev) => (
-                  <button key={ev.instanceKey} className={`cal-chip ${ev.card.allDay ? 'allday' : ''}`}
+                  <button key={ev.instanceKey} className={ev.card.allDay ? 'cal-chip cal-chip--all-day' : 'cal-chip'}
                     draggable
                     onDragStart={(e) => {
                       draggedEvent.current = ev
@@ -1237,9 +1238,8 @@ function MonthView({ weekStart, cursor, events, locale, t, onDayClick, onEventCl
                       e.dataTransfer.setData('application/x-guvercin-calendar-event', String(ev.id))
                     }}
                     onDragEnd={() => { draggedEvent.current = null }}
-                    style={ev.card.allDay ? { background: eventColor(ev), color: '#fff' } : undefined}
+                    style={{ '--cal-event-color': eventColor(ev) }}
                     onClick={(e) => { e.stopPropagation(); onEventClick(ev) }} title={ev.card.title}>
-                    {!ev.card.allDay && <span className="cal-chip-dot" style={{ background: eventColor(ev) }} />}
                     {!ev.card.allDay && <span className="cal-chip-time">{eventStart(ev).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' })}</span>}
                     <span className="cal-chip-title">{ev.card.title || t('(untitled event)')}</span>
                     {ev.isRecurring && <RecurringBadge label={t('Repeating event')} />}
@@ -1328,10 +1328,10 @@ function TimeGridView({ weekStart, days, cursor, events, locale, t, onSlotClick,
           {cols.map((d, i) => (
             <div key={i} className="cal-tg-allday-col" {...dropProps(true, () => d)} onClick={() => onAllDayClick(d)}>
               {allDayByCol[i].map((ev) => (
-                <button key={ev.instanceKey} className="cal-chip allday" {...dragProps(ev)} style={{ background: eventColor(ev), color: '#fff' }}
+                <button key={ev.instanceKey} className="cal-chip cal-chip--all-day" {...dragProps(ev)} style={{ '--cal-event-color': eventColor(ev) }}
                   onClick={(e) => { e.stopPropagation(); onEventClick(ev) }} title={ev.card.title}>
                   <span className="cal-chip-title">{ev.card.title || t('(untitled event)')}</span>
-                {ev.isRecurring && <RecurringBadge label={t('Repeating event')} />}
+                  {ev.isRecurring && <RecurringBadge label={t('Repeating event')} />}
                 </button>
               ))}
             </div>
@@ -1367,8 +1367,8 @@ function TimeGridView({ weekStart, days, cursor, events, locale, t, onSlotClick,
                 const endH = e.getHours() + e.getMinutes() / 60
                 const height = Math.max(0.5, (sameDay(s, e) ? endH : 24) - (s.getHours() + s.getMinutes() / 60)) * HOUR_PX
                 return (
-                  <button key={ev.instanceKey} className="cal-event" {...dragProps(ev)}
-                    style={{ top, height: Math.max(height, 18), insetInlineStart: `${left}%`, width: `calc(${width}% - 3px)`, background: eventColor(ev) }}
+                  <button key={ev.instanceKey} className={height < 36 ? 'cal-event compact' : 'cal-event'} {...dragProps(ev)}
+                    style={{ top, height: Math.max(height, 18), insetInlineStart: `${left}%`, width: `calc(${width}% - 3px)`, '--cal-event-color': eventColor(ev) }}
                     onClick={(e2) => { e2.stopPropagation(); onEventClick(ev) }} title={ev.card.title}>
                     <span className="cal-event-time">
                       {s.toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' })}

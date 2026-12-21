@@ -560,7 +560,7 @@ export default function TodoSection({ accountId, toolbarStyle = 'icon_text_small
       {/* Toolbar */}
       <div className={`db-submenu db-submenu--${tb} td-toolbar-bar`}>
         <ul>
-          <li><button className="db-submenu-main-btn" onClick={openNew}>{btn(icon('plus'), t('New task'))}</button></li>
+          <li><button className="db-submenu-main-btn td-toolbar-primary" aria-label={t('New task')} onClick={openNew}>{btn(icon('plus'), t('New task'))}</button></li>
           <li><button className="db-submenu-main-btn" onClick={() => setCreatingList(true)}>{btn(icon('label'), t('New list'))}</button></li>
           <li>
             <button className="db-submenu-main-btn" onClick={() => setCloudOpen(true)} title={t('Tasks sync')}>
@@ -619,7 +619,7 @@ export default function TodoSection({ accountId, toolbarStyle = 'icon_text_small
         {/* Main */}
         <section className="td-main">
           <div className="td-main-head">
-            <h2 className="td-main-title">{headerTitle}{loading && <span className="td-loading">•••</span>}</h2>
+            <h2 className="td-main-title"><span className="td-main-title-text">{headerTitle}</span>{loading && <span className="td-loading">•••</span>}</h2>
             {search && (
               <button type="button" className="td-btn" aria-label={t('Clear search')} title={t('Clear search')}
                 onClick={() => setSearchState({ query: searchQuery, cleared: true })}>×</button>
