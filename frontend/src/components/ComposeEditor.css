@@ -5,34 +5,34 @@
     flex-direction: column;
     flex: 1;
     min-height: 0;
-    border: 1px solid var(--c-border-1, #d0d0d0);
+    border: 1px solid var(--c-border-1);
     border-radius: 8px;
     overflow: hidden;
-    background: var(--c-surface-2, #fff);
+    background: var(--c-surface-2);
 }
 
-/* ── Toolbar ── */
+/* ── Quiet, refined formatting toolbar ── */
 .ce-toolbar {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 2px;
-    padding: 4px 6px;
-    border-bottom: 1px solid var(--c-border-1, #e0e0e0);
-    background: var(--c-surface-1, #f8f8f8);
+    gap: 3px;
+    padding: 8px 16px;
+    border-bottom: 1px solid var(--c-border-1);
+    background: var(--c-surface-1);
     user-select: none;
 }
 
 .ce-toolbar-group {
     display: flex;
     align-items: center;
-    gap: 1px;
+    gap: 2px;
 }
 
 .ce-toolbar-group + .ce-toolbar-group {
-    margin-inline-start: 4px;
-    padding-inline-start: 6px;
-    border-inline-start: 1px solid var(--c-border-1, #d8d8d8);
+    margin-inline-start: 6px;
+    padding-inline-start: 8px;
+    border-inline-start: 1px solid var(--c-border-1);
 }
 
 :is(.ce-toolbar, .cf-overflow-row) button,
@@ -42,27 +42,27 @@
     justify-content: center;
     min-width: 28px;
     height: 28px;
-    padding: 2px 5px;
+    padding: 2px 6px;
     border: 1px solid transparent;
     border-radius: 6px;
     background: transparent;
-    color: var(--c-text-1, #333);
+    color: var(--c-text-2);
     font-size: 13px;
     font-weight: 500;
     cursor: pointer;
-    transition: background 0.12s, border-color 0.12s;
+    transition: background-color 0.12s ease, border-color 0.12s ease, color 0.12s ease;
 }
 
 :is(.ce-toolbar, .cf-overflow-row) button:hover,
 .ce-color-wrap:hover {
-    background: var(--c-surface-3, #e8e8e8);
-    border-color: var(--c-border-1, #d0d0d0);
+    background: var(--overlay-hover-1);
+    color: var(--c-text-1);
 }
 
 :is(.ce-toolbar, .cf-overflow-row) button.active {
     background: var(--c-primary-soft);
-    border-color: var(--c-primary, #3b82f6);
-    color: var(--c-accent-text, var(--c-primary));
+    border-color: transparent;
+    color: var(--c-accent-text);
 }
 
 :is(.ce-toolbar, .cf-overflow-row) button:disabled,
@@ -73,18 +73,19 @@
 
 :is(.ce-toolbar, .cf-overflow-row) select {
     height: 28px;
-    padding: 2px 4px;
-    border: 1px solid var(--c-border-1, #d0d0d0);
+    padding: 2px 8px;
+    border: 1px solid var(--c-border-1);
     border-radius: 6px;
-    background: var(--c-surface-2, #fff);
-    color: var(--c-text-1, #333);
+    background: var(--c-surface-2);
+    color: var(--c-text-1);
     font-size: 12px;
     cursor: pointer;
     outline: none;
+    transition: border-color 0.12s ease;
 }
 
 :is(.ce-toolbar, .cf-overflow-row) select:focus {
-    border-color: var(--c-primary, #3b82f6);
+    border-color: var(--c-primary);
 }
 
 .ce-toolbar-group > button > svg,
@@ -99,7 +100,7 @@
 }
 
 .ce-color-wrap:focus-within {
-    outline: 2px solid var(--c-primary, #3b82f6);
+    outline: 2px solid var(--c-focus-ring);
     outline-offset: 1px;
 }
 
@@ -119,13 +120,13 @@
 .ce-emoji-popup {
     position: absolute;
     z-index: 1000;
-    background: var(--c-surface-2, #fff);
-    border: 1px solid var(--c-border-1, #d0d0d0);
+    background: var(--c-surface-2);
+    border: 1px solid var(--c-border-1);
     border-radius: 10px;
-    box-shadow: var(--shadow-1);
-    padding: 6px;
-    max-width: 280px;
-    max-height: 200px;
+    box-shadow: var(--shadow-2);
+    padding: 8px;
+    max-width: 288px;
+    max-height: 210px;
     overflow-y: auto;
     display: grid;
     grid-template-columns: repeat(8, 1fr);
@@ -133,8 +134,8 @@
 }
 
 .ce-emoji-popup button {
-    width: 28px;
-    height: 28px;
+    width: 30px;
+    height: 30px;
     font-size: 18px;
     padding: 0;
     border: none;
@@ -147,103 +148,120 @@
 }
 
 .ce-emoji-popup button:hover {
-    background: var(--c-surface-3, #e8e8e8);
+    background: var(--overlay-hover-1);
 }
 
 /* ── Link dialog ── */
 .ce-link-dialog {
     position: absolute;
     z-index: 1000;
-    background: var(--c-surface-2, #fff);
-    border: 1px solid var(--c-border-1, #d0d0d0);
+    background: var(--c-surface-2);
+    border: 1px solid var(--c-border-1);
     border-radius: 10px;
-    box-shadow: var(--shadow-1);
-    padding: 12px;
+    box-shadow: var(--shadow-2);
+    padding: 14px 16px;
     display: flex;
     flex-direction: column;
-    gap: 8px;
-    min-width: 280px;
+    gap: 10px;
+    min-width: 296px;
 }
 
 .ce-link-dialog input {
-    height: 32px;
-    padding: 4px 8px;
-    border: 1px solid var(--c-border-1, #d0d0d0);
-    border-radius: 6px;
+    height: 34px;
+    padding: 6px 10px;
+    border: 1px solid var(--c-border-2);
+    border-radius: 8px;
     font-size: 13px;
-    background: var(--c-surface-2, #fff);
-    color: var(--c-text-1, #333);
+    line-height: 1.45;
+    background: var(--c-surface-2);
+    color: var(--c-text-1);
 }
 
 .ce-link-dialog input:focus {
-    border-color: var(--c-primary, #3b82f6);
+    border-color: var(--c-primary);
     outline: none;
 }
 
 .ce-link-dialog-actions {
     display: flex;
-    gap: 6px;
+    gap: 8px;
     justify-content: flex-end;
+    padding-top: 2px;
 }
 
 .ce-link-dialog-actions button {
     height: 32px;
-    padding: 4px 12px;
-    border: 1px solid var(--c-border-1, #d0d0d0);
-    border-radius: 6px;
-    font-size: 12px;
+    padding: 0 12px;
+    border: 1px solid var(--c-border-1);
+    border-radius: 8px;
+    font-size: 12.5px;
+    font-weight: 500;
     cursor: pointer;
-    background: var(--c-surface-1, #f0f0f0);
-    color: var(--c-text-1, #333);
+    background: var(--c-surface-1);
+    color: var(--c-text-1);
+    transition: background-color 0.12s ease;
+}
+
+.ce-link-dialog-actions button:hover {
+    background: var(--overlay-hover-1);
 }
 
 .ce-link-dialog-actions button.primary {
-    background: var(--c-primary, #3b82f6);
-    color: var(--c-primary-contrast, #1d2024);
-    border-color: var(--c-primary, #3b82f6);
+    background: var(--c-primary);
+    color: var(--c-primary-contrast);
+    border-color: var(--c-primary);
+    font-weight: 600;
+}
+
+.ce-link-dialog-actions button.primary:hover {
+    background: var(--c-primary-hover);
+    border-color: var(--c-primary-hover);
 }
 
 /* ── Line spacing popup ── */
 .ce-linespacing-popup {
     position: absolute;
     z-index: 1000;
-    background: var(--c-surface-2, #fff);
-    border: 1px solid var(--c-border-1, #d0d0d0);
+    background: var(--c-surface-2);
+    border: 1px solid var(--c-border-1);
     border-radius: 10px;
-    box-shadow: var(--shadow-1);
-    padding: 4px;
+    box-shadow: var(--shadow-2);
+    padding: 6px;
     display: flex;
     flex-direction: column;
-    min-width: 90px;
+    gap: 2px;
+    min-width: 96px;
 }
 
 .ce-linespacing-popup button {
-    height: 28px;
-    padding: 4px 10px;
+    height: 30px;
+    padding: 0 10px;
     border: none;
     background: transparent;
     text-align: start;
     font-size: 13px;
     cursor: pointer;
     border-radius: 6px;
-    color: var(--c-text-1, #333);
+    color: var(--c-text-1);
+    transition: background-color 0.12s ease;
 }
 
 .ce-linespacing-popup button:hover {
-    background: var(--c-surface-3, #e8e8e8);
+    background: var(--overlay-hover-1);
 }
 
 .ce-linespacing-popup button.active {
     background: var(--c-primary-soft);
-    color: var(--c-accent-text, var(--c-primary));
+    color: var(--c-accent-text);
+    font-weight: 600;
 }
 
-/* ── Editor area ── */
+/* ── Generous editor writing canvas ── */
 .ce-editor-area {
     flex: 1;
-    min-height: 200px;
+    min-height: 220px;
     overflow-y: auto;
-    padding: 12px 16px;
+    padding: 20px 24px;
     cursor: text;
 }
 
@@ -251,36 +269,36 @@
     outline: none;
     min-height: 180px;
     font-family: inherit;
-    font-size: 14px;
+    font-size: 14.5px;
     line-height: 1.6;
-    color: var(--c-text-1, #333);
+    color: var(--c-text-1);
 }
 
 .ce-editor-area .ProseMirror p {
-    margin: 0 0 8px;
+    margin: 0 0 10px;
 }
 
 .ce-editor-area .ProseMirror blockquote {
-    border-inline-start: 3px solid var(--c-primary, #3b82f6);
-    margin: 8px 0;
-    padding: 4px 12px;
-    color: var(--c-text-2, #666);
+    border-inline-start: 2px solid var(--c-border-2);
+    margin: 10px 0;
+    padding: 4px 14px;
+    color: var(--c-text-2);
 }
 
 .ce-editor-area .ProseMirror ul,
 .ce-editor-area .ProseMirror ol {
     padding-inline-start: 24px;
-    margin: 4px 0;
+    margin: 6px 0 10px;
 }
 
 .ce-editor-area .ProseMirror img {
     max-width: 100%;
     height: auto;
-    border-radius: 6px;
+    border-radius: 8px;
 }
 
 .ce-editor-area .ProseMirror a {
-    color: var(--c-accent-text, var(--c-primary));
+    color: var(--c-accent-text);
     text-decoration: underline;
 }
 
@@ -296,8 +314,8 @@
 
 .ce-editor-area .ProseMirror hr {
     border: none;
-    border-top: 1px solid var(--c-border-1, #d0d0d0);
-    margin: 12px 0;
+    border-top: 1px solid var(--c-border-1);
+    margin: 16px 0;
 }
 
 .ce-editor-area .ProseMirror .ProseMirror-gapcursor {
@@ -305,14 +323,14 @@
 }
 
 .ce-editor-area .ProseMirror .ProseMirror-gapcursor::after {
-    border-top: 1px solid var(--c-text-1, #333);
+    border-top: 1px solid var(--c-text-1);
 }
 
 /* Placeholder */
 .ce-editor-area .ProseMirror p.is-editor-empty:first-child::before {
     content: attr(data-placeholder);
     float: inline-start;
-    color: var(--c-text-3, #aaa);
+    color: var(--c-text-3);
     pointer-events: none;
     height: 0;
 }
