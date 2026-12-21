@@ -6,7 +6,7 @@ import { act, createElement } from 'react'
 import { createRoot } from 'react-dom/client'
 
 register('../../scripts/jsx-loader.mjs', import.meta.url)
-const { default: FollowUpBanner, buildThreeDayReminderPayload } = await import('./FollowUpBanner.jsx')
+const { default: FollowUpBanner, buildThreeDayReminderPayload, followUpMatchesMail } = await import('./FollowUpBanner.jsx')
 
 async function mount(t, props) {
     const { window } = new JSDOM('<div id="root"></div>')
@@ -103,4 +103,35 @@ test('FollowUpBanner quick actions create a 3-day reminder and mute the thread',
 
     const payload = buildThreeDayReminderPayload(activeMail, 1_000_000)
     assert.equal(payload.dueAtMs, 1_000_000 + 3 * 24 * 60 * 60 * 1000)
+})
+
+test('FollowUpBanner only shows the reminders of the open message', async (t) => {
+    const due = Date.now() - 1000
+    const api = {
+        listFollowUps: async () => [
+            { id: 'f1', message_id: '<contract@example.com>', subject: 'Contract review', status: 'pending', due_at_ms: due },
+            { id: 'f2', message_id: '<invoice@example.com>', subject: 'Invoice', status: 'pending', due_at_ms: due },
+        ],
+    }
+    const activeMail = { id: '7', message_id: '<contract@example.com>', subject: 'Contract review' }
+    const root = await mount(t, { accountId: 'acc-1', activeMail, showQuickActions: false, api })
+    assert.match(root.textContent, /Contract review/)
+    assert.doesNotMatch(root.textContent, /Invoice/)
+})
+
+test('FollowUpBanner renders nothing when no reminder belongs to the open message', async (t) => {
+    const api = {
+        listFollowUps: async () => [{ id: 'f1', message_id: '<other@example.com>', subject: 'Other', status: 'pending', due_at_ms: 1 }],
+    }
+    const root = await mount(t, { accountId: 'acc-1', activeMail: { id: '7', subject: 'Contract' }, showQuickActions: false, api })
+    assert.equal(root.childElementCount, 0)
+})
+
+test('followUpMatchesMail needs the subject too when a reminder only has a mailbox uid', () => {
+    const mail = { id: '7', message_id: '<a@example.com>', subject: 'Contract' }
+    assert.equal(followUpMatchesMail({ message_id: '<a@example.com>' }, mail), true)
+    assert.equal(followUpMatchesMail({ message_id: '7', subject: 'Contract' }, mail), true)
+    assert.equal(followUpMatchesMail({ message_id: '7', subject: 'Same uid, other folder' }, mail), false)
+    assert.equal(followUpMatchesMail({ message_id: '' }, mail), false)
+    assert.equal(followUpMatchesMail({ message_id: '7' }, null), false)
 })

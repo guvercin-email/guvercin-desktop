@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import ComposeIcon from './ComposeIcon.jsx'
 import ComposeView from './ComposeView.jsx'
+import { ActionMenu } from '../pages/dashboard/MailToolbar.jsx'
 import { getComposeTitle } from '../utils/compose.js'
 
 export default function ComposeMailContent({
@@ -56,11 +57,15 @@ export default function ComposeMailContent({
         if (next?.syncId) channelRef.current?.postMessage({ type: 'draft', draft: next, fromLinkedEditor: linkedEditor && !workspaceDraft })
     }
 
+    const linkedActions = [
+        onOpenLinkedTab && { key: 'linked-tab', icon: 'open-in-new-tab', label: t('Open linked draft tab'), onSelect: onOpenLinkedTab },
+        onOpenLinkedWindow && typeof BroadcastChannel === 'function' && {
+            key: 'linked-window', icon: 'open-in-new-window', label: t('Open linked draft window'), onSelect: onOpenLinkedWindow,
+        },
+    ].filter(Boolean)
+
     return (
-        <div
-            className="db-mail-content"
-            style={{ overflow: 'hidden' }}
-        >
+        <div className="db-mail-content db-mail-content--compose">
             <div className="db-mail-content-header">
                 <div className="db-mail-content-subject">{getComposeTitle(draft)}</div>
                 <div className="db-mail-content-actions">
@@ -86,19 +91,12 @@ export default function ComposeMailContent({
                             <ComposeIcon name="openWindow" />
                         </button>
                     )}
-                    {onOpenLinkedTab && (
-                        <button type="button" className="db-mail-action-btn cv-header-action"
-                            onClick={onOpenLinkedTab} title={t('Open linked draft tab')}
-                            aria-label={t('Open linked draft tab')}>
-                            <ComposeIcon name="openTab" /> ⇄
-                        </button>
-                    )}
-                    {onOpenLinkedWindow && typeof BroadcastChannel === 'function' && (
-                        <button type="button" className="db-mail-action-btn cv-header-action"
-                            onClick={onOpenLinkedWindow} title={t('Open linked draft window')}
-                            aria-label={t('Open linked draft window')}>
-                            <ComposeIcon name="openWindow" /> ⇄
-                        </button>
+                    {linkedActions.length > 0 && (
+                        <ActionMenu
+                            groups={[linkedActions]}
+                            label={t('More actions')}
+                            buttonClassName="db-mail-action-btn cv-header-action"
+                        />
                     )}
                     {onDiscard && showTopDiscard && (
                         <button
@@ -113,7 +111,7 @@ export default function ComposeMailContent({
                     )}
                 </div>
             </div>
-            <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
+            <div className="db-mail-content--compose__body">
                 <ComposeView
                     draft={draft}
                     onDraftChange={changeDraft}

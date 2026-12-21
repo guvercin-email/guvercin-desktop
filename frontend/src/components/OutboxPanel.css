@@ -6,7 +6,7 @@
     padding-inline: 16px;
     border-radius: 12px;
     border: 1px solid var(--c-border-1, rgba(148, 163, 184, 0.3));
-    background: var(--c-surface-1, #ffffff);
+    background: var(--c-surface-2, #ffffff);
     color: var(--c-text-1, #111827);
     font-size: 13px;
     text-align: start;

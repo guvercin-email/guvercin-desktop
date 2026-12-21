@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react'
 import { useTranslation } from 'react-i18next'
+import './NotifyHost.css'
 import {
   dismissNotification,
   getNotifications,
@@ -15,8 +16,6 @@ const LEVEL_ACCENTS = {
 
 const CONTAINER_STYLE = {
   position: 'fixed',
-  bottom: '16px',
-  insetInlineEnd: '16px',
   zIndex: 10000,
   display: 'flex',
   flexDirection: 'column',
@@ -75,7 +74,7 @@ export default function NotifyHost() {
   if (notifications.length === 0) return null
 
   return (
-    <div style={CONTAINER_STYLE} aria-label={t('Notifications')}>
+    <div className="notify-host" style={CONTAINER_STYLE} aria-label={t('Notifications')}>
       {notifications.map((item) => {
         const isError = item.level === 'error'
         const accent = LEVEL_ACCENTS[item.level] || LEVEL_ACCENTS.info

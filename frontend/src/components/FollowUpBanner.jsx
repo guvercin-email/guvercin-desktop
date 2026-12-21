@@ -28,10 +28,24 @@ export function buildThreeDayReminderPayload(mail, nowMs = Date.now()) {
     }
 }
 
+/**
+ * Whether a saved reminder belongs to this message. Reminders created without a
+ * Message-ID carry the uid instead, which repeats across folders, so those must
+ * also agree on the subject.
+ */
+export function followUpMatchesMail(item, mail) {
+    const key = String(item?.message_id || '')
+    if (!key || !mail) return false
+    const messageId = String(mail.message_id || mail.messageId || '')
+    if (messageId && key === messageId) return true
+    return key === String(mail.id ?? '') && String(item.subject || '') === String(mail.subject || '')
+}
+
 export default function FollowUpBanner({
     accountId,
     activeMail = null,
     threadKey = '',
+    showQuickActions = true,
     api = DEFAULT_API,
     onChanged,
 }) {
@@ -133,8 +147,10 @@ export default function FollowUpBanner({
         }
     }
 
-    const hasQuickActions = Boolean(accountId && (activeMail || threadKey))
-    if (!items.length && !hasQuickActions && !error && !statusMessage) {
+    // Next to an open message only that message's reminders are relevant.
+    const visibleItems = activeMail ? items.filter((item) => followUpMatchesMail(item, activeMail)) : items
+    const hasQuickActions = Boolean(showQuickActions && accountId && (activeMail || threadKey))
+    if (!visibleItems.length && !hasQuickActions && !error && !statusMessage) {
         return null
     }
 
@@ -151,9 +167,9 @@ export default function FollowUpBanner({
                 </p>
             )}
 
-            {items.length > 0 && (
+            {visibleItems.length > 0 && (
                 <ul className="followup-banner__list">
-                    {items.map((item) => {
+                    {visibleItems.map((item) => {
                         const isDue = Number(item.due_at_ms) > 0 && Number(item.due_at_ms) <= nowMs
                         const isBusy = busyId === item.id
                         return (

@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { openCompose, openInbox, openRoadmapMessage, openSettings, roadmapSubject } from './demo.mjs'
+import { openCompose, openInbox, openRoadmapMessage, openSettings, roadmapSubject, scheduleMessage } from './demo.mjs'
 
 const browserErrors = new WeakMap()
 
@@ -37,8 +37,22 @@ test('reads HTML mail and toggles the conversation and color scheme', async ({ p
   await expect(frame).toHaveCSS('color-scheme', 'dark')
 })
 
+// The sidebar hides these two while they are empty.
+const prepareSidebarEntry = {
+  Outbox: async (page) => {
+    await scheduleMessage(page)
+  },
+  'Waiting for reply': async (page) => {
+    await page.locator('.db-folder-text', { hasText: /^Sent Items$/ }).click()
+    await page.locator('.db-mail-subject').first().click()
+    await page.locator('.db-reader-header').getByRole('button', { name: 'More actions' }).click()
+    await page.getByRole('button', { name: 'Track reply' }).click()
+  },
+}
+
 for (const name of ['Outbox', 'Attachments', 'Waiting for reply', 'Import mail']) {
   test(`${name} dialog takes focus and closes on Escape`, async ({ page }) => {
+    await prepareSidebarEntry[name]?.(page)
     const trigger = page.getByRole('button', { name: new RegExp(`^${name}( \\d+)?$`) })
     await trigger.press('Enter')
     const dialog = page.getByRole('dialog', { name, exact: true })
@@ -49,6 +63,19 @@ for (const name of ['Outbox', 'Attachments', 'Waiting for reply', 'Import mail']
     await expect(trigger).toBeFocused()
   })
 }
+
+test('an empty Outbox opens from the sync status and hands focus back', async ({ page }) => {
+  await expect(page.locator('.db-folder-item--outbox')).toHaveCount(0)
+  const sync = page.getByRole('button', { name: /^Sync and network status/ })
+  await sync.focus()
+  const outboxButton = page.locator('.db-sync-popover').getByRole('button', { name: 'Outbox', exact: true })
+  await outboxButton.press('Enter')
+  const dialog = page.getByRole('dialog', { name: 'Outbox', exact: true })
+  await expect(dialog).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(dialog).toBeHidden()
+  await expect(page.locator('.db-sync-indicator :focus')).toHaveCount(1)
+})
 
 test('opens keyboard help with ? and closes it with Escape', async ({ page }) => {
   await page.keyboard.press('?')

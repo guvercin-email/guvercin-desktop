@@ -1,4 +1,6 @@
 .db-outbox-dialog {
+    /* index.css resets margins, which would pin a modal dialog to the corner. */
+    margin: auto;
     padding: 0;
     border: none;
     background: transparent;
@@ -10,21 +12,25 @@
     background: rgba(15, 23, 42, 0.45);
 }
 
-.db-folder-item--outbox .db-folder-count-pill--failed {
-    background: var(--c-danger, #dc2626);
-    color: var(--c-text-inverse, #ffffff);
+/* The folder menu button takes the count's place while the row is in use. */
+.db-folder-item-content {
+    position: relative;
 }
 
 .db-folder-item-content .db-folder-menu-btn {
+    position: absolute;
+    inset-inline-end: 4px;
     opacity: 0;
-    flex-shrink: 0;
-    margin-inline-start: 4px;
 }
 
 .db-folder-item-content:hover .db-folder-menu-btn,
-.db-folder-item-content:focus-within .db-folder-menu-btn,
-.db-folder-menu-btn:focus-visible {
+.db-folder-item-content .db-folder-menu-btn:focus-visible {
     opacity: 1;
+}
+
+.db-folder-item-content:has(.db-folder-menu-btn):hover .db-folder-count,
+.db-folder-item-content:has(.db-folder-menu-btn:focus-visible) .db-folder-count {
+    visibility: hidden;
 }
 
 .db-folder-menu {
@@ -42,7 +48,7 @@
     max-block-size: calc(100vh - 48px);
     border-radius: 12px;
     border: 1px solid var(--c-border-1, rgba(148, 163, 184, 0.3));
-    background: var(--c-surface-1, #ffffff);
+    background: var(--c-surface-2, #ffffff);
     color: var(--c-text-1, #111827);
     box-shadow: 0 20px 48px rgba(15, 23, 42, 0.25);
     overflow: hidden;
@@ -79,7 +85,7 @@
 
 .db-sidebar-dialog__close:hover,
 .db-sidebar-dialog__close:focus-visible {
-    background: var(--c-surface-2, rgba(148, 163, 184, 0.14));
+    background: var(--overlay-hover-1, rgba(148, 163, 184, 0.14));
 }
 
 .db-sidebar-dialog__body {
@@ -88,15 +94,26 @@
     padding: 12px 16px 16px;
 }
 
-.db-folder-item--waiting .db-folder-count-pill--overdue {
-    background: var(--c-danger, #dc2626);
-    color: var(--c-text-inverse, #ffffff);
+/* The dialog header names the panel; the embedded view must not repeat it. */
+.db-sidebar-dialog__body > .waiting-panel {
+    padding: 0;
+    border: none;
+    border-radius: 0;
+}
+
+.db-sidebar-dialog__body .waiting-panel__title,
+.db-sidebar-dialog__body .attachments-hub > h2 {
+    display: none;
+}
+
+.db-sidebar-dialog__body .waiting-panel__header {
+    justify-content: flex-end;
 }
 
 /* Reading pane: cross-folder conversation strip and Track reply. */
 .db-mail-action-btn.is-active {
-    background: var(--c-accent-2-soft, rgba(37, 99, 235, 0.12));
-    color: var(--c-accent-2, var(--c-primary, #2563eb));
+  background: var(--c-primary-soft);
+  color: var(--c-text-1);
 }
 
 .db-mail-action-btn--text {
@@ -111,7 +128,7 @@
 .db-conversation-strip {
     margin-block: 8px 12px;
     border: 1px solid var(--c-border-1, rgba(148, 163, 184, 0.3));
-    border-radius: 10px;
+    border-radius: 8px;
     background: var(--c-surface-2, rgba(148, 163, 184, 0.08));
     max-block-size: min(60vh, 560px);
     overflow: auto;

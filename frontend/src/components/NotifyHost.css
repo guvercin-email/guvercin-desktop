@@ -1,0 +1,19 @@
+/* Bottom start: the compose Send button and the reader actions sit at the end. */
+.notify-host {
+  bottom: 16px;
+  inset-inline-start: 16px;
+}
+
+/* The undo notices use the same corner; stack above one of them. */
+body:has(.db-action-notices) .notify-host {
+  bottom: 84px;
+}
+
+/* Keep the compose footer (attachments, advanced options) clear. */
+body:has(.cv-actions) .notify-host {
+  bottom: 72px;
+}
+
+body:has(.cv-actions):has(.db-action-notices) .notify-host {
+  bottom: 140px;
+}

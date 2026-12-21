@@ -34,6 +34,27 @@ export async function openCompose(page) {
   return compose
 }
 
+// Queue one message for tomorrow, which also makes the sidebar show the Outbox.
+export async function scheduleMessage(page, subject = 'Scheduled check-in') {
+  const compose = await openCompose(page)
+  const recipient = compose.getByPlaceholder('recipient@example.com')
+  await recipient.fill('priya@example.com')
+  await recipient.press('Enter')
+  await compose.getByPlaceholder('Subject', { exact: true }).fill(subject)
+  await compose.locator('.ProseMirror').fill('Checking in tomorrow morning.')
+
+  await compose.locator('.cv-options > summary').click()
+  const scheduleInput = compose.locator('input[type="datetime-local"]')
+  await expect(scheduleInput).toBeVisible()
+  const tomorrow = new Date(Date.now() + 24 * 60 * 60 * 1000)
+  const isoLocal = new Date(tomorrow.getTime() - tomorrow.getTimezoneOffset() * 60_000)
+    .toISOString()
+    .slice(0, 16)
+  await scheduleInput.fill(isoLocal)
+  await compose.getByRole('button', { name: 'Schedule send', exact: true }).click()
+  await expect(compose).toBeHidden()
+}
+
 export async function openSection(page, name) {
   await page.getByRole('button', { name, exact: true }).click()
 }
