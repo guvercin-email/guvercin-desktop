@@ -43,10 +43,10 @@
 
 .thread-view__tool,
 .thread-view__action {
-    padding-block: 5px;
+    min-height: 32px;
     padding-inline: 10px;
     border: 1px solid var(--c-border-2);
-    border-radius: 8px;
+    border-radius: 6px;
     background: var(--c-surface-2);
     color: var(--c-text-1);
     font: inherit;
@@ -62,8 +62,8 @@
 .thread-view__tool:focus-visible,
 .thread-view__action:focus-visible,
 .thread-view__toggle:focus-visible {
-    outline: none;
-    box-shadow: var(--focus-ring-primary);
+    outline: 2px solid var(--c-focus-ring);
+    outline-offset: 1px;
 }
 
 .thread-view__status {
@@ -91,7 +91,7 @@
 
 .thread-view__message {
     border: 1px solid var(--c-border-1);
-    border-radius: 10px;
+    border-radius: 8px;
     background: var(--c-surface-2);
     overflow: hidden;
 }
@@ -180,7 +180,7 @@
 .thread-view__badge {
     padding-block: 1px;
     padding-inline: 7px;
-    border-radius: 999px;
+    border-radius: 6px;
     border: 1px solid var(--c-border-1);
     background: var(--c-bg-alt);
     color: var(--c-text-2);
@@ -193,7 +193,7 @@
 .thread-view__badge--inbox {
     background: var(--c-primary-soft);
     border-color: var(--c-primary-soft-hover);
-    color: var(--c-primary);
+    color: var(--c-accent-text, var(--c-primary));
 }
 
 .thread-view__badge--sent {

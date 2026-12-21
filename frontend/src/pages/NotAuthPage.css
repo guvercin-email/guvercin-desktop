@@ -1,5 +1,6 @@
 
-.not-auth-page {
+:root .not-auth-page {
+    background: var(--c-bg);
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -10,16 +11,21 @@
     animation: fadeIn 0.4s ease-out;
 }
 
-.not-auth-container {
+:root .not-auth-page::before {
+    content: none;
+}
+
+:root .not-auth-page > .not-auth-container {
+    background: var(--c-surface-2);
+    border: 1px solid var(--c-border-1);
+    border-radius: 10px;
+    box-shadow: none;
+    backdrop-filter: none;
     position: relative;
-    background-color: var(--c-surface-1);
-    border-radius: 12px;
     padding: 30px;
     max-width: 500px;
     width: 100%;
     text-align: center;
-    box-shadow: var(--shadow-1);
-    backdrop-filter: blur(10px);
     animation: slideUp 0.4s ease-out;
 }
 
@@ -53,8 +59,9 @@
     justify-content: center;
     align-items: center;
     width: 100%;
-    padding: 12px;
-    border-radius: 8px;
+    min-height: 36px;
+    padding: 0 12px;
+    border-radius: 6px;
     font-weight: 600;
     font-size: 1rem;
     text-decoration: none;
@@ -71,19 +78,16 @@
 
 .not-auth-container .btn.create:hover {
     background-color: var(--c-primary-hover);
-    transform: translateY(-1px);
-    box-shadow: var(--shadow-1);
 }
 
 .not-auth-container .btn.back {
     background-color: var(--c-bg);
     color: var(--c-text-1);
-    border: 1.5px solid var(--c-primary-2);
+    border: 1px solid var(--c-border-2);
     margin-top: 10px;
 }
 
 .not-auth-container .btn.back:hover {
-    background-color: var(--c-primary-hover);
+    background-color: var(--c-surface-3);
     border-color: var(--c-primary);
-    transform: translateY(-1px);
 }

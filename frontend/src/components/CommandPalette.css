@@ -7,8 +7,7 @@
     justify-content: center;
     padding-top: min(14vh, 110px);
     padding-inline: 16px;
-    background: rgba(15, 23, 42, 0.45);
-    backdrop-filter: blur(4px);
+    background: var(--overlay-1);
 }
 
 .cmd-palette-dialog {
@@ -17,7 +16,7 @@
     background: var(--c-surface-2, #ffffff);
     color: var(--c-text-1, #111827);
     border: 1px solid var(--c-border-1, rgba(148, 163, 184, 0.35));
-    border-radius: 14px;
+    border-radius: 10px;
     box-shadow: var(--shadow-2, 0 20px 48px rgba(0, 0, 0, 0.28));
     overflow: hidden;
     display: flex;
@@ -28,7 +27,7 @@
     display: flex;
     align-items: center;
     gap: 10px;
-    padding: 12px 14px;
+    padding: 12px 16px;
     border-bottom: 1px solid var(--c-border-1, rgba(148, 163, 184, 0.25));
 }
 
@@ -79,9 +78,10 @@
     align-items: center;
     justify-content: space-between;
     gap: 12px;
-    padding: 9px 12px;
+    min-height: 32px;
+    padding: 4px 12px;
     border: 0;
-    border-radius: 8px;
+    border-radius: 6px;
     background: transparent;
     color: inherit;
     text-align: start;
@@ -91,11 +91,11 @@
 }
 
 .cmd-palette-item.is-active {
-    background: var(--c-surface-3, rgba(59, 130, 246, 0.14));
+    background: var(--c-primary-soft);
 }
 
 .cmd-palette-item:focus-visible {
-    background: var(--c-surface-3, rgba(59, 130, 246, 0.14));
+    background: var(--c-primary-soft);
     outline: 2px solid var(--c-focus-ring);
     outline-offset: -2px;
 }
@@ -138,7 +138,7 @@
     font-size: 11px;
     line-height: 1;
     padding: 4px 6px;
-    border-radius: 5px;
+    border-radius: 6px;
     border: 1px solid var(--c-border-1, rgba(148, 163, 184, 0.35));
     background: var(--c-bg-alt, rgba(148, 163, 184, 0.12));
     color: var(--c-text-2, #64748b);

@@ -29,7 +29,7 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    border: 2px dashed var(--c-primary, #fecd01);
+    border: 1px dashed var(--c-primary);
     border-radius: 14px;
     background: color-mix(in srgb, var(--c-surface-1, #fafafa) 82%, transparent);
     pointer-events: none;
@@ -80,11 +80,7 @@
     gap: 12px;
     padding: 10px 12px;
     border-bottom: 1px solid var(--c-border-1, #e5e7eb);
-    background: linear-gradient(
-        180deg,
-        color-mix(in srgb, var(--overlay-surface-3, rgba(255, 255, 255, 0.78)) 92%, transparent),
-        color-mix(in srgb, var(--c-surface-3, #e8edf5) 90%, transparent)
-    );
+    background: var(--c-surface-1);
 }
 
 .cv-toolbar__left,
@@ -98,7 +94,7 @@
 .cv-segment {
     display: inline-flex;
     padding: 3px;
-    border-radius: 999px;
+    border-radius: 6px;
     background: var(--c-surface-3, #e8edf5);
 }
 
@@ -106,18 +102,19 @@
     border: none;
     background: transparent;
     color: var(--c-text-2, #4b5563);
-    border-radius: 999px;
-    padding: 7px 14px;
+    border-radius: 6px;
+    height: 28px;
+    padding: 0 14px;
     font-size: 12px;
     font-weight: 700;
     letter-spacing: 0.01em;
     cursor: pointer;
-    transition: background 0.18s ease, color 0.18s ease, transform 0.18s ease;
+    transition: background 0.18s ease, color 0.18s ease;
 }
 
 .cv-segment__item.is-active {
-    background: var(--c-accent-2, #2596be);
-    color: var(--c-text-inverse-soft, #f8fafc);
+    background: var(--c-primary-soft);
+    color: var(--c-text-1);
 }
 
 .cv-toolbar-btn,
@@ -132,8 +129,9 @@
     border: 1px solid var(--c-border-1, #d7dde8);
     background: var(--c-surface-2, #fff);
     color: var(--c-text-1, #1f2937);
-    border-radius: 999px;
-    padding: 7px 12px;
+    border-radius: 6px;
+    height: 28px;
+    padding: 0 12px;
     font-size: 12px;
     font-weight: 600;
     cursor: pointer;
@@ -144,9 +142,9 @@
 }
 
 .cv-toolbar-btn.is-active {
-    border-color: var(--c-accent-2, #2596be);
-    background: color-mix(in srgb, var(--c-accent-2, #2596be) 14%, var(--c-surface-2, #fff));
-    color: var(--c-accent-1, #1a5b73);
+    border-color: var(--c-primary);
+    background: var(--c-primary-soft);
+    color: var(--c-accent-text, var(--c-primary));
 }
 
 .cv-banner {
@@ -361,10 +359,10 @@
 }
 .cv-recipient-suggestion small { color: var(--c-text-2, #6b7280); }
 .cv-recipient-suggestion:hover, .cv-recipient-suggestion.is-active { background: var(--c-surface-2, #f1f5f9); }
-.cv-recipient-suggestion:focus-visible { outline: 2px solid var(--c-accent, #4f46e5); outline-offset: -2px; }
+.cv-recipient-suggestion:focus-visible { outline: 2px solid var(--c-focus-ring); outline-offset: -2px; }
 .compose-view :is(button, input, select, textarea, iframe, [tabindex]):focus-visible {
-    outline: 2px solid var(--c-accent, #4f46e5);
-    outline-offset: 2px;
+    outline: 2px solid var(--c-focus-ring);
+    outline-offset: 1px;
 }
 
 .cv-recipient-list {
@@ -611,7 +609,8 @@
 }
 
 .cv-send-btn {
-    padding: 7px 20px;
+    height: 32px;
+    padding: 0 20px;
     border: none;
     border-radius: 6px;
     background: var(--c-primary, #3b82f6);

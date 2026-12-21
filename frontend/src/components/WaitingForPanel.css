@@ -5,7 +5,7 @@
     padding-block: 12px;
     padding-inline: 14px;
     border: 1px solid var(--c-border-1);
-    border-radius: 12px;
+    border-radius: 8px;
     background: var(--c-surface-2);
     color: var(--c-text-1);
     font-size: 13px;
@@ -45,7 +45,7 @@
 
 .waiting-panel__count {
     padding-inline: 6px;
-    border-radius: 999px;
+    border-radius: 6px;
     background: var(--c-bg-alt);
     color: var(--c-text-2);
     font-size: 11px;
@@ -101,7 +101,7 @@
 }
 
 .waiting-panel__subject--link:hover {
-    color: var(--c-primary);
+    color: var(--c-accent-text, var(--c-primary));
     text-decoration: underline;
 }
 
@@ -117,9 +117,9 @@
     justify-self: end;
     padding-block: 2px;
     padding-inline: 8px;
-    border-radius: 999px;
+    border-radius: 6px;
     background: var(--c-primary-soft);
-    color: var(--c-primary);
+    color: var(--c-accent-text, var(--c-primary));
     font-size: 11px;
     font-weight: 600;
     white-space: nowrap;
@@ -139,9 +139,9 @@
 }
 
 .waiting-panel__btn {
-    padding-block: 4px;
+    min-height: 32px;
     padding-inline: 10px;
-    border: 1px solid var(--c-border-1);
+    border: 1px solid var(--c-border-2);
     border-radius: 6px;
     background: var(--c-surface-1);
     color: inherit;
@@ -155,8 +155,8 @@
 
 .waiting-panel__btn:focus-visible,
 .waiting-panel__subject--link:focus-visible {
-    outline: none;
-    box-shadow: var(--focus-ring-primary);
+    outline: 2px solid var(--c-focus-ring);
+    outline-offset: 1px;
 }
 
 .waiting-panel__btn:disabled {

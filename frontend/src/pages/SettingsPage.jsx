@@ -265,8 +265,8 @@ function panelMatchesSearch(panelId, query, label = '') {
 
 /* ─── Theme settings panel ──────────────────────────────────────── */
 const BUILTIN_THEMES = [
-    { name: 'light', label: 'Light', swatches: ['#FFF5CA', '#FFCB08', '#343a40'] },
-    { name: 'dark', label: 'Dark', swatches: ['#0f1115', '#3b3f46', '#e9eaec'] },
+    { name: 'light', label: 'Light', swatches: ['#f3f4f6', '#1d6ce0', '#18181b'] },
+    { name: 'dark', label: 'Dark', swatches: ['#111215', '#2563eb', '#f1f2f4'] },
 ]
 
 const FONT_FALLBACK_OPTIONS = [
@@ -1996,7 +1996,7 @@ function BlockedSendersSettings({ accountId, searchQuery = '' }) {
                                         onClick={() => unblock(r.id)}
                                         disabled={busy}
                                         className="sp-save-btn"
-                                        style={{ padding: '0 16px', margin: 0, height: '36px', backgroundColor: '#ffdd6e', borderColor: '#ffc107' }}
+                                        style={{ padding: '0 16px', margin: 0, height: '36px' }}
                                     >
                                         {t('Unblock')}
                                     </button>
@@ -4207,7 +4207,7 @@ function SettingsPage(props) {
     const [expanded, setExpanded] = useState({ accounts: false, general: false, appearance: false, email: false, security: false })
     const [selected, setSelected] = useState('appearance')
     const searchRef = useRef(null)
-    const settingsWrapRef = useRef(null)
+    const settingsDialogRef = useRef(null)
     const quitDialogRef = useRef(null)
     const draftsRef = useRef(new Map())
     const [draftTick, setDraftTick] = useState(0)
@@ -4443,8 +4443,8 @@ function SettingsPage(props) {
     })
 
     useEffect(() => {
-        if (!settingsWrapRef.current) return undefined
-        return createFocusTrap(settingsWrapRef.current, {
+        if (!settingsDialogRef.current) return undefined
+        return createFocusTrap(settingsDialogRef.current, {
             onEscape: () => requestCloseRef.current(),
         })
     }, [])
@@ -4498,199 +4498,204 @@ function SettingsPage(props) {
 
     return (
         <div className="sp-backdrop" onClick={requestClose}>
-            <div ref={settingsWrapRef} className="sp-settings-wrap" role="dialog" aria-modal="true" aria-label={t('Settings')}>
-            <SettingsDraftContext.Provider value={draftContextValue}>
-                <div className="sp-modal" onClick={(e) => e.stopPropagation()}>
+            <div
+                ref={settingsDialogRef}
+                className="sp-modal"
+                role="dialog"
+                aria-modal="true"
+                aria-label={t('Settings')}
+                onClick={(e) => e.stopPropagation()}
+            >
+                <SettingsDraftContext.Provider value={draftContextValue}>
                     <div className="sp-modal__body">
-                {/* ── Sidebar ── */}
-                <aside className="sp-sidebar">
-                    <div className="sp-sidebar__header">
-                        <span className="sp-sidebar__title">{t('Settings')}</span>
-                        <button
-                            type="button"
-                            className="sp-close-btn"
-                            onClick={requestClose}
-                            aria-label={t('Close settings')}
-                        >
-                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round">
-                                <line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" />
-                            </svg>
-                        </button>
-                    </div>
-
-                    {/* Search */}
-                    <div className="sp-search-wrap">
-                        <span className="sp-search-icon" aria-hidden="true">
-                            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round">
-                                <circle cx="11" cy="11" r="8" /><line x1="21" y1="21" x2="16.65" y2="16.65" />
-                            </svg>
-                        </span>
-                        <input
-                            ref={searchRef}
-                            type="text"
-                            className="sp-search-input"
-                            aria-label={t('Search settings…')}
-                            placeholder={t('Search settings…')}
-                            value={search}
-                            onChange={(e) => setSearch(e.target.value)}
-                        />
-                        {search && (
-                            <button type="button" className="sp-search-clear" onClick={() => setSearch('')} aria-label={t('Clear')}>
-                                <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round">
-                                    <line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" />
-                                </svg>
-                            </button>
-                        )}
-                    </div>
-
-                    {/* Tree */}
-                    <nav className="sp-tree">
-                        {searchQuery.trim() && (
-                            <div className="sp-tree__group">
-                                <div
-                                    className={`sp-tree__parent ${selected === 'search_results' ? 'active' : ''}`}
-                                    onClick={handleSelectSearchResults}
-                                    role="button"
-                                    tabIndex={0}
-                                    onKeyDown={(e) => e.key === 'Enter' && handleSelectSearchResults()}
+                        {/* ── Sidebar ── */}
+                        <aside className="sp-sidebar">
+                            <div className="sp-sidebar__header">
+                                <span className="sp-sidebar__title">{t('Settings')}</span>
+                                <button
+                                    type="button"
+                                    className="sp-close-btn"
+                                    onClick={requestClose}
+                                    aria-label={t('Close settings')}
                                 >
-                                    <span className="sp-tree__parent-label">{t('Search Results')}</span>
-                                </div>
+                                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round">
+                                        <line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" />
+                                    </svg>
+                                </button>
                             </div>
-                        )}
-                        {filteredCategories.length === 0 && searchQuery.trim() && (
-                            <div className="sp-tree__empty" role="status">{t('No results')}</div>
-                        )}
-                        {filteredCategories.map((cat) => (
-                            <div key={cat.id} className="sp-tree__group">
-                                <div className={`sp-tree__parent sp-tree__parent--expandable ${selected === cat.id ? 'active' : ''}`}>
-                                    <button type="button" className="sp-tree__parent-label" onClick={() => handleSelectParent(cat.id)}>
-                                        <HighlightMatch text={t(cat.label)} query={searchQuery} />
-                                    </button>
-                                    <button
-                                        type="button"
-                                        className={`sp-tree__chevron ${expanded[cat.id] ? 'expanded' : ''}`}
-                                        onClick={(e) => toggleExpand(cat.id, e)}
-                                        aria-label={expanded[cat.id] ? t('Collapse') : t('Expand')}
-                                    >
-                                        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-                                            <polyline points="9 18 15 12 9 6" />
+
+                            {/* Search */}
+                            <div className="sp-search-wrap">
+                                <span className="sp-search-icon" aria-hidden="true">
+                                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round">
+                                        <circle cx="11" cy="11" r="8" /><line x1="21" y1="21" x2="16.65" y2="16.65" />
+                                    </svg>
+                                </span>
+                                <input
+                                    ref={searchRef}
+                                    type="text"
+                                    className="sp-search-input"
+                                    aria-label={t('Search settings…')}
+                                    placeholder={t('Search settings…')}
+                                    value={search}
+                                    onChange={(e) => setSearch(e.target.value)}
+                                />
+                                {search && (
+                                    <button type="button" className="sp-search-clear" onClick={() => setSearch('')} aria-label={t('Clear')}>
+                                        <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round">
+                                            <line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" />
                                         </svg>
                                     </button>
-                                </div>
-
-                                {expanded[cat.id] && (
-                                    <div className="sp-tree__children">
-                                        {cat.children.map((child) => (
-                                            <div
-                                                key={child.id}
-                                                className={`sp-tree__child ${selected === child.id ? 'active' : ''}`}
-                                                onClick={() => setSelected(child.id)}
-                                                role="button"
-                                                tabIndex={0}
-                                                onKeyDown={(e) => e.key === 'Enter' && setSelected(child.id)}
-                                            >
-                                                <span className="sp-tree__child-dot" aria-hidden="true" />
-                                                <HighlightMatch text={t(child.label)} query={searchQuery} />
-                                            </div>
-                                        ))}
-                                    </div>
                                 )}
                             </div>
-                        ))}
-                    </nav>
-                </aside>
 
-                {/* ── Content ── */}
-                <main className="sp-content">
-                    <div className="sp-content__inner">
-                        {selected === 'search_results' ? (
-                            <SearchResultsPage
-                                filteredCategories={filteredCategories}
-                                searchQuery={searchQuery}
-                                onSelectPanel={handleSelectPanelFromSearch}
-                                onSelectCategory={handleSelectParent}
-                                onClearSearch={() => {
-                                    setSearch('')
-                                    searchRef.current?.focus()
-                                }}
-                                accountId={accountId}
-                                onClose={requestClose}
-                                onRefreshAccount={onRefreshAccount}
-                                appearance={appearance}
-                            />
-                        ) : (
-                            renderContent(selected, accountId, requestClose, onRefreshAccount, searchQuery, appearance)
-                        )}
-                    </div>
-                </main>
-                    </div>
-                </div>
-            </SettingsDraftContext.Provider>
-
-            {dirtyCount > 0 && (
-                <div className="sp-dock" role="region" aria-label={t('Unsaved settings')} onClick={(e) => e.stopPropagation()}>
-                    <div className="sp-dock__main">
-                        <button
-                            type="button"
-                            className="sp-dock__toggle"
-                            onClick={() => setDockExpanded((v) => !v)}
-                            aria-expanded={dockExpanded}
-                            aria-label={dockExpanded ? t('Collapse') : t('Expand')}
-                        >
-                            {dockExpanded ? '▼' : '▶'}
-                        </button>
-                        <span className="sp-dock__summary">
-                            {t('Settings changed ({{total}})', { total: dirtyCount })}
-                        </span>
-                        <div className="sp-dock__actions">
-                            <button
-                                type="button"
-                                className="sp-dock__btn sp-dock__btn--primary"
-                                onClick={handleDockSaveAll}
-                                disabled={dockSaving || rowSavingId != null}
-                            >
-                                {dockSaving ? t('Saving…') : t('Save all')}
-                            </button>
-                            <button
-                                type="button"
-                                className="sp-dock__btn"
-                                onClick={handleDockRevertAll}
-                                disabled={dockSaving || rowSavingId != null}
-                            >
-                                {t('Discard all')}
-                            </button>
-                        </div>
-                    </div>
-                    {dockExpanded && (
-                        <ul className="sp-dock__list">
-                            {dirtyDraftEntries.map((row) => (
-                                <li key={row.id} className="sp-dock__row">
-                                    <span className="sp-dock__row-label">{row.label}</span>
-                                    <div className="sp-dock__row-actions">
-                                        <button
-                                            type="button"
-                                            className="sp-dock__btn sp-dock__btn--small"
-                                            onClick={() => handleRowSave(row.id)}
-                                            disabled={dockSaving || rowSavingId != null}
+                            {/* Tree */}
+                            <nav className="sp-tree">
+                                {searchQuery.trim() && (
+                                    <div className="sp-tree__group">
+                                        <div
+                                            className={`sp-tree__parent ${selected === 'search_results' ? 'active' : ''}`}
+                                            onClick={handleSelectSearchResults}
+                                            role="button"
+                                            tabIndex={0}
+                                            onKeyDown={(e) => e.key === 'Enter' && handleSelectSearchResults()}
                                         >
-                                            {rowSavingId === row.id ? '…' : t('Save')}
-                                        </button>
-                                        <button
-                                            type="button"
-                                            className="sp-dock__btn sp-dock__btn--small sp-dock__btn--ghost"
-                                            onClick={() => handleRowRevert(row.id)}
-                                            disabled={dockSaving || rowSavingId != null}
-                                        >
-                                            {t('Cancel')}
-                                        </button>
+                                            <span className="sp-tree__parent-label">{t('Search Results')}</span>
+                                        </div>
                                     </div>
-                                </li>
-                            ))}
-                        </ul>
-                    )}
-                </div>
-            )}
+                                )}
+                                {filteredCategories.length === 0 && searchQuery.trim() && (
+                                    <div className="sp-tree__empty" role="status">{t('No results')}</div>
+                                )}
+                                {filteredCategories.map((cat) => (
+                                    <div key={cat.id} className="sp-tree__group">
+                                        <div className={`sp-tree__parent sp-tree__parent--expandable ${selected === cat.id ? 'active' : ''}`}>
+                                            <button type="button" className="sp-tree__parent-label" onClick={() => handleSelectParent(cat.id)}>
+                                                <HighlightMatch text={t(cat.label)} query={searchQuery} />
+                                            </button>
+                                            <button
+                                                type="button"
+                                                className={`sp-tree__chevron ${expanded[cat.id] ? 'expanded' : ''}`}
+                                                onClick={(e) => toggleExpand(cat.id, e)}
+                                                aria-label={expanded[cat.id] ? t('Collapse') : t('Expand')}
+                                            >
+                                                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+                                                    <polyline points="9 18 15 12 9 6" />
+                                                </svg>
+                                            </button>
+                                        </div>
+
+                                        {expanded[cat.id] && (
+                                            <div className="sp-tree__children">
+                                                {cat.children.map((child) => (
+                                                    <div
+                                                        key={child.id}
+                                                        className={`sp-tree__child ${selected === child.id ? 'active' : ''}`}
+                                                        onClick={() => setSelected(child.id)}
+                                                        role="button"
+                                                        tabIndex={0}
+                                                        onKeyDown={(e) => e.key === 'Enter' && setSelected(child.id)}
+                                                    >
+                                                        <span className="sp-tree__child-dot" aria-hidden="true" />
+                                                        <HighlightMatch text={t(child.label)} query={searchQuery} />
+                                                    </div>
+                                                ))}
+                                            </div>
+                                        )}
+                                    </div>
+                                ))}
+                            </nav>
+                        </aside>
+
+                        {/* ── Content ── */}
+                        <main className="sp-content">
+                            <div className="sp-content__inner">
+                                {selected === 'search_results' ? (
+                                    <SearchResultsPage
+                                        filteredCategories={filteredCategories}
+                                        searchQuery={searchQuery}
+                                        onSelectPanel={handleSelectPanelFromSearch}
+                                        onSelectCategory={handleSelectParent}
+                                        onClearSearch={() => {
+                                            setSearch('')
+                                            searchRef.current?.focus()
+                                        }}
+                                        accountId={accountId}
+                                        onClose={requestClose}
+                                        onRefreshAccount={onRefreshAccount}
+                                        appearance={appearance}
+                                    />
+                                ) : (
+                                    renderContent(selected, accountId, requestClose, onRefreshAccount, searchQuery, appearance)
+                                )}
+                            </div>
+                        </main>
+                    </div>
+                </SettingsDraftContext.Provider>
+
+                {dirtyCount > 0 && (
+                    <footer className="sp-dock" role="region" aria-label={t('Unsaved settings')}>
+                        <div className="sp-dock__main">
+                            <button
+                                type="button"
+                                className="sp-dock__toggle"
+                                onClick={() => setDockExpanded((v) => !v)}
+                                aria-expanded={dockExpanded}
+                                aria-label={dockExpanded ? t('Collapse') : t('Expand')}
+                            >
+                                {dockExpanded ? '▼' : '▶'}
+                            </button>
+                            <span className="sp-dock__summary">
+                                {t('Settings changed ({{total}})', { total: dirtyCount })}
+                            </span>
+                            <div className="sp-dock__actions">
+                                <button
+                                    type="button"
+                                    className="sp-dock__btn sp-dock__btn--primary"
+                                    onClick={handleDockSaveAll}
+                                    disabled={dockSaving || rowSavingId != null}
+                                >
+                                    {dockSaving ? t('Saving…') : t('Save all')}
+                                </button>
+                                <button
+                                    type="button"
+                                    className="sp-dock__btn"
+                                    onClick={handleDockRevertAll}
+                                    disabled={dockSaving || rowSavingId != null}
+                                >
+                                    {t('Discard all')}
+                                </button>
+                            </div>
+                        </div>
+                        {dockExpanded && (
+                            <ul className="sp-dock__list">
+                                {dirtyDraftEntries.map((row) => (
+                                    <li key={row.id} className="sp-dock__row">
+                                        <span className="sp-dock__row-label">{row.label}</span>
+                                        <div className="sp-dock__row-actions">
+                                            <button
+                                                type="button"
+                                                className="sp-dock__btn sp-dock__btn--small"
+                                                onClick={() => handleRowSave(row.id)}
+                                                disabled={dockSaving || rowSavingId != null}
+                                            >
+                                                {rowSavingId === row.id ? '…' : t('Save')}
+                                            </button>
+                                            <button
+                                                type="button"
+                                                className="sp-dock__btn sp-dock__btn--small sp-dock__btn--ghost"
+                                                onClick={() => handleRowRevert(row.id)}
+                                                disabled={dockSaving || rowSavingId != null}
+                                            >
+                                                {t('Cancel')}
+                                            </button>
+                                        </div>
+                                    </li>
+                                ))}
+                            </ul>
+                        )}
+                    </footer>
+                )}
             </div>
 
             {quitOpen && (
