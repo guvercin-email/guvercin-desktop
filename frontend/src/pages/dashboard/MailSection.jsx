@@ -5,6 +5,7 @@ import LocalAiPanel from '../../components/LocalAiPanel.jsx'
 import { useLocalAiPreferences } from '../../utils/localAiApi.js'
 import MailReadingControls, { useMailReadingSettings } from '../../components/MailReadingControls.jsx'
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { mailKey, mailQuery, queueMailActions, sameMail } from '../../utils/mailIdentity.js'
 import { MAX_SPAM_EXAMPLES, buildSpamModel, isLikelySpam, spamFeatures } from '../../utils/spamModel.js'
 import { apiFetch } from '../../utils/api'
@@ -98,6 +99,8 @@ export function MailSection({
     appMenuVisible,
     setAppMenuVisible,
     toolbarStyle,
+    toolbarInNavbar = false,
+    toolbarSlot = null,
     shortcutsBlocked,
     markAsReadDelaySeconds,
     refreshRef,
@@ -136,7 +139,7 @@ export function MailSection({
     const [isManualRefreshing, setIsManualRefreshing] = useState(false)
     const [expandedFolders, setExpandedFolders] = useState(['INBOX'])
     const [folderWidth, setFolderWidth] = useState(240)
-    const [listWidth, setListWidth] = useState(360)
+    const [listWidth, setListWidth] = useState(380)
     const [minListWidth, setMinListWidth] = useState(300)
 	    const [expandedThreadIds, setExpandedThreadIds] = useState(() => new Set())
 	    const [activeThreadReaderId, setActiveThreadReaderId] = useState(null)
@@ -2046,11 +2049,12 @@ export function MailSection({
         if (!el) return
 
         // Sum the controls rather than taking the last one's right edge, which
-        // the spacer pins to the current width.
+        // the title pins to the current width. The title itself can shrink, so
+        // it only counts for enough room to stay readable.
         const style = window.getComputedStyle(el)
-        const controls = Array.from(el.children).filter((child) => !child.classList.contains('db-toolbar-spacer'))
+        const controls = Array.from(el.children).filter((child) => !child.classList.contains('db-list-title'))
         const needed = Math.max(300, Math.ceil(
-            controls.reduce((sum, child) => sum + child.getBoundingClientRect().width, 0)
+            96 + controls.reduce((sum, child) => sum + child.getBoundingClientRect().width, 0)
             + (parseFloat(style.columnGap) || 0) * Math.max(0, el.children.length - 1)
             + (parseFloat(style.paddingLeft) || 0)
             + (parseFloat(style.paddingRight) || 0),
@@ -2871,7 +2875,7 @@ export function MailSection({
                         <div className="db-folder-item-main">
                             {hasChildren ? (
                                 <span className={`db-folder-chevron ${isExpanded ? 'expanded' : ''}`} onClick={(e) => toggleExpand(e, node.fullPath)}>
-                                    <img alt="" src="/img/icons/dock-shown.svg" className="svg-icon-inline" />
+                                    <img alt="" src="/img/icons/arrow-no-tail.svg" className="svg-icon-inline" />
                                 </span>
                             ) : (
                                 <span className="db-folder-chevron-placeholder" />
@@ -3840,14 +3844,15 @@ export function MailSection({
     }, [shortcutComboMap, shortcutsBlocked, composeExitPrompt])
 
     const activeFolderKey = selectedFolder || 'INBOX'
-    const activeFolderInfo = folderInfo(activeFolderKey)
+    const activeFolderInfo = folderInfo(activeFolderKey, mailboxRoles[activeFolderKey])
+    const activeFolderTitle = activeFolderInfo.builtin ? t(activeFolderInfo.label, { context: 'folder' }) : activeFolderInfo.label
     const tabsBarNode = (
             <div className="mail-tab-bar">
                 <button
                     className={`mail-tab-item main-tab ${!activeTabId ? 'active' : ''}`}
                     onClick={() => setActiveTabId(null)}
                 >
-                    {activeFolderInfo.icon} {activeFolderInfo.builtin ? t(activeFolderInfo.label, { context: 'folder' }) : activeFolderInfo.label}
+                    {activeFolderInfo.icon} {activeFolderTitle}
                 </button>
                 {tabs.map(tab => (
                     <button
@@ -3888,6 +3893,11 @@ export function MailSection({
     const toolbarMails = toolbarInTab ? [activeTabMail].filter(Boolean) : actionableMails
     const toolbarImported = toolbarInTab && Boolean(activeTabMail?.isImported)
     const toolbarBlocked = toolbarMails.length === 0 || toolbarImported
+    // The Move menu goes away with its button; it must not reopen by itself on
+    // the next selection.
+    useEffect(() => {
+        if (toolbarBlocked) setIsMoveMenuOpen(false)
+    }, [toolbarBlocked])
     const toolbarTitle = (label) => (toolbarBlocked && !toolbarImported ? selectionRequiredTitle : label)
     const toolbarAllSeen = toolbarMails.length > 0 && toolbarMails.every((mail) => mail.seen === true)
     const toolbarReadLabel = t(toolbarInTab ? (toolbarAllSeen ? 'Mark as unread' : 'Mark as read') : readToggleLabel)
@@ -4012,19 +4022,14 @@ export function MailSection({
         ],
     ].map((group) => group || [])
 
-    const toolsBarNode = showComposeFormatTools ? (
-        <div className="db-tools-bar">
-            <div className="db-submenu db-submenu--format">
-                <ComposeFormatTools />
-            </div>
-        </div>
-    ) : (
+    const mailToolbarNode = (
         <MailToolbar
             toolbarStyle={safeToolbarStyle}
             onNewMail={() => { void handleNewMail() }}
             actions={toolbarActions}
             menuGroups={toolbarMenuGroups}
             menuRef={overflowMenuRef}
+            inNavbar={toolbarInNavbar}
         >
             {isLabelMenuOpen && (
                 <div ref={labelPopoverRef}>
@@ -4045,6 +4050,14 @@ export function MailSection({
             />
         </MailToolbar>
     )
+    // While composing, the row under the navbar holds the formatting tools.
+    const toolsBarNode = showComposeFormatTools ? (
+        <div className="db-tools-bar">
+            <div className="db-submenu db-submenu--format">
+                <ComposeFormatTools />
+            </div>
+        </div>
+    ) : (toolbarInNavbar ? null : mailToolbarNode)
 
     // Only one pane fits in a narrow window: the open message, or the list.
     const readerHasContent = Boolean(selectedMail || inlineComposeSession || importPreview || linkedComposeTab)
@@ -4092,7 +4105,8 @@ export function MailSection({
                     {labelsForRow.length > 0 && (
                         <span className="db-mail-labels" title={labelsForRow.join(', ')}>
                             {labelsForRow.slice(0, 2).map((label) => (
-                                <span key={label} className="db-mail-label-chip" style={{ borderInlineStart: getLabelColor(label) ? `3px solid ${getLabelColor(label)}` : undefined }}>
+                                <span key={label} className="db-mail-label-chip">
+                                    {getLabelColor(label) && <span className="db-label-color-dot" style={{ backgroundColor: getLabelColor(label) }} />}
                                     {label}
                                 </span>
                             ))}
@@ -4401,6 +4415,7 @@ export function MailSection({
         </>
     )
 
+    const listTitle = listMode === 'search' ? t('Search results') : activeFolderTitle
     const maillistBarNode = (
         <React.Fragment>
                         {showListPane && (
@@ -4426,7 +4441,7 @@ export function MailSection({
                                             <span>{t('Loading...')}</span>
                                         </div>
                                     )}
-                                    <div className={`db-mail-toolbar${isMaillistRight ? ' db-mail-toolbar--mirrored' : ''}`} ref={mailToolbarRef}>
+                                    <div className="db-mail-toolbar" ref={mailToolbarRef}>
                                             {foldersHidden && (
                                                 <button
                                                     type="button"
@@ -4439,6 +4454,7 @@ export function MailSection({
                                                     <img alt="" src="/img/icons/folder.svg" className="svg-icon-inline" />
                                                 </button>
                                             )}
+                                    <h2 className="db-list-title" title={listTitle}>{listTitle}</h2>
                                     <div className="db-mail-toolbar-split" ref={selectionMenuRef}>
                                         <button
                                             type="button"
@@ -4604,7 +4620,6 @@ export function MailSection({
                                         >
                                             <img alt="" src="/img/icons/reload.svg" className={`svg-icon-inline${isSyncing ? ' spinning' : ''}`} />
                                         </button>
-                                        <span className="db-toolbar-spacer" />
                                         {filteredMaxPage > 1 && (
                                             <div className="db-pagination-controls">
                                                 <button
@@ -5061,13 +5076,20 @@ export function MailSection({
         </React.Fragment>
     )
 
+    // Two variants of the same mark; CSS shows the one for the theme.
+    const emptyLogoNode = (
+        <div className="db-empty-icon">
+            <img src="/img/logo/guvercin-notext-nobackground-light.svg" alt="" className="db-empty-logo-img db-empty-logo-img--light" />
+            <img src="/img/logo/guvercin-notext-nobackground.svg" alt="" className="db-empty-logo-img db-empty-logo-img--dark" />
+        </div>
+    )
     const centerPlanePanelNode = (
         <React.Fragment>
                         {!isMailFullscreen && (
                             <div className="db-right-panel">
                                 {keyringBlocked ? null : !hasMailSource ? (
                                     <div className="db-empty-state" style={{ paddingTop: 100 }}>
-                                        <div className="db-empty-icon"><img src="/img/logo/guvercin-notext-nobackground.svg" alt="guvercin" className="db-empty-logo-img" /></div>
+                                        {emptyLogoNode}
                                         <div className="db-empty-text">
                                             {connecting
                                                 ? t('Connecting...')
@@ -5107,9 +5129,14 @@ export function MailSection({
                                         downloadAttachmentFromBase64={downloadAttachmentFromBase64}
                                     />
                                 ) : !selectedMail ? (
-                                    <div className="db-empty-state">
-                                        <div className="db-empty-icon"><img src="/img/logo/guvercin-notext-nobackground.svg" alt="guvercin" className="db-empty-logo-img" /></div>
+                                    <div className="db-empty-state db-empty-state--reader">
+                                        {emptyLogoNode}
                                         <div className="db-empty-text">{t('Select an email')}</div>
+                                        <ul className="db-empty-hints">
+                                            {[['C', t('New Mail')], ['/', t('Search')], ['?', t('Keyboard Shortcuts')]].map(([key, label]) => (
+                                                <li key={key}><kbd>{key}</kbd> {label}</li>
+                                            ))}
+                                        </ul>
                                     </div>
                                 ) : loadingContent ? (
                                     <div className="db-loading" style={{ paddingTop: 60 }}><div className="db-spinner" />{t('Loading content...')}</div>
@@ -5423,6 +5450,7 @@ export function MailSection({
     return (
         <ComposeEditorProvider>
         <React.Fragment>
+            {toolbarInNavbar && toolbarSlot && !showComposeFormatTools && createPortal(mailToolbarNode, toolbarSlot)}
             <LayoutFrame region={mainBarRegion} bar={injectedMainBar}>
                 <LayoutFrame region={appsBarRegion} bar={injectedAppsBar}>
                     <MailDynamicLayout

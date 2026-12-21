@@ -40,7 +40,7 @@ export default function SmartInboxTabs({ mails = [], active = 'all', onSelect })
     <div className="smart-tabs" role="tablist" aria-label={t('Inbox categories')} onKeyDown={onKeyDown}>
       {TABS.map((tab) => (
         <button type="button" role="tab" key={tab} data-tab={tab} aria-selected={tab === active}
-          tabIndex={tab === active ? 0 : -1} onClick={() => onSelect?.(tab)}>
+          title={`${t(LABELS[tab])}: ${counts[tab]}`} tabIndex={tab === active ? 0 : -1} onClick={() => onSelect?.(tab)}>
           {t(LABELS[tab])}
           <span className="smart-tabs__count">{counts[tab]}</span>
         </button>

@@ -1,32 +1,51 @@
+/* Pills that wrap to a second line rather than cut a label off, in any language. */
 .smart-tabs {
+  container-type: inline-size;
+  flex-shrink: 0;
   display: flex;
+  flex-wrap: wrap;
   gap: 4px;
-  overflow-x: auto;
-  border-bottom: 1px solid var(--c-border-1);
+  padding: 2px 12px 8px;
 }
 
 .smart-tabs button {
-  display: flex;
+  display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 8px 12px;
+  gap: 5px;
+  padding: 4px 9px;
   border: 0;
-  border-bottom: 2px solid transparent;
+  border-radius: 999px;
   background: none;
-  color: var(--c-text-3);
+  color: var(--c-text-2);
   font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 16px;
   white-space: nowrap;
   cursor: pointer;
 }
 
-.smart-tabs button[aria-selected='true'] {
-  border-bottom-color: var(--c-primary);
+.smart-tabs button:hover {
+  background: var(--overlay-hover-1);
   color: var(--c-text-1);
 }
 
+.smart-tabs button[aria-selected='true'] {
+  background: var(--c-primary-soft);
+  color: var(--c-text-1);
+  font-weight: 600;
+}
+
 .smart-tabs__count {
-  padding: 0 6px;
-  border-radius: 8px;
-  background: var(--c-surface-2);
-  font-size: 0.85em;
+  font-size: 11px;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+
+/* In a narrow list only the active tab spells its count out; the others keep
+   theirs in the tooltip. */
+@container (max-width: 440px) {
+  .smart-tabs button[aria-selected='false'] .smart-tabs__count {
+    display: none;
+  }
 }
