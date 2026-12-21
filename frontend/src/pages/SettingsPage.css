@@ -22,7 +22,7 @@
   width: min(1040px, calc(100vw - 48px));
   height: min(740px, calc(100vh - 64px));
   background: var(--c-surface-2);
-  border: 1px solid var(--c-border-1);
+  border: 1px solid var(--c-border-2);
   border-radius: 10px;
   overflow: hidden;
   box-shadow: var(--shadow-2);
@@ -56,9 +56,9 @@
 
 .sp-sidebar__title {
   font-family: var(--font-display, var(--font-sans));
-  font-size: 12px;
+  font-size: 11.5px;
   font-weight: 700;
-  color: var(--c-text-2);
+  color: var(--c-text-3);
   text-transform: uppercase;
   letter-spacing: 0.06em;
 }
@@ -74,7 +74,7 @@
   align-items: center;
   justify-content: center;
   color: var(--c-text-2);
-  transition: background-color 0.15s ease, color 0.15s ease;
+  transition: background-color 120ms ease, color 120ms ease;
   flex-shrink: 0;
 }
 
@@ -104,7 +104,7 @@
   width: 100%;
   box-sizing: border-box;
   background: var(--c-surface-2);
-  border: 1px solid var(--c-border-1);
+  border: 1px solid var(--c-border-2);
   border-radius: 8px;
   min-height: 34px;
   padding: 6px 32px;
@@ -112,7 +112,7 @@
   line-height: 1.45;
   color: var(--c-text-1);
   outline: none;
-  transition: border-color 0.15s ease;
+  transition: border-color 120ms ease, box-shadow 120ms ease;
 }
 
 .sp-search-input::placeholder {
@@ -121,6 +121,7 @@
 
 .sp-search-input:focus {
   border-color: var(--c-primary);
+  box-shadow: var(--focus-ring-primary);
 }
 
 .sp-search-clear {
@@ -136,7 +137,7 @@
   align-items: center;
   padding: 2px;
   border-radius: 4px;
-  transition: color 0.15s;
+  transition: color 120ms ease;
 }
 
 .sp-search-clear:hover {
@@ -278,7 +279,7 @@
   font-size: 13.5px;
   font-weight: 500;
   color: var(--c-text-1);
-  transition: background-color 0.13s ease, color 0.13s ease;
+  transition: background-color 120ms ease, color 120ms ease;
 }
 
 .sp-tree__parent:hover {
@@ -356,7 +357,7 @@ button.sp-tree__parent-label {
   font-size: 13px;
   font-weight: 500;
   color: var(--c-text-2);
-  transition: background-color 0.13s ease, color 0.13s ease;
+  transition: background-color 120ms ease, color 120ms ease;
 }
 
 .sp-tree__child:hover {
@@ -395,7 +396,7 @@ button.sp-tree__parent-label {
 .sp-content::-webkit-scrollbar-thumb { background: var(--c-border-1); border-radius: 4px; }
 
 .sp-content__inner {
-  padding: 32px 40px;
+  padding: 32px 40px 44px;
   max-width: 920px;
 }
 
@@ -405,19 +406,19 @@ button.sp-tree__parent-label {
 }
 
 .sp-section__title {
-  margin: 0 0 8px;
+  margin: 0 0 6px;
   font-family: var(--font-display, var(--font-sans));
   font-size: 20px;
   font-weight: 600;
   color: var(--c-text-1);
-  letter-spacing: -0.015em;
+  letter-spacing: -0.02em;
   line-height: 1.3;
 }
 
 .sp-section__desc {
   margin: 0 0 24px;
-  font-size: 13.5px;
-  color: var(--c-text-2);
+  font-size: 13px;
+  color: var(--c-text-3);
   line-height: 1.55;
 }
 
@@ -444,9 +445,9 @@ button.sp-tree__parent-label {
   padding: 16px 20px;
   border: 1px solid var(--c-border-1);
   border-radius: 10px;
-  background: var(--c-surface-2);
+  background: var(--c-surface-1);
   cursor: pointer;
-  transition: border-color 0.15s ease, background-color 0.15s ease;
+  transition: border-color 120ms ease, background-color 120ms ease;
   min-width: 116px;
 }
 
@@ -496,12 +497,12 @@ button.sp-tree__parent-label {
   padding: 9px 16px;
   border: 1px solid var(--c-border-1);
   border-radius: 10px;
-  background: var(--c-surface-2);
+  background: var(--c-surface-1);
   color: var(--c-text-1);
   font-size: 13px;
   font-weight: 600;
   cursor: pointer;
-  transition: border-color 0.15s, background 0.15s;
+  transition: border-color 120ms ease, background-color 120ms ease;
 }
 
 .sp-system-btn:hover {
@@ -601,14 +602,14 @@ button.sp-tree__parent-label {
 .sp-form-field input[type="number"],
 .sp-form-field input[type="password"] {
   background: var(--c-surface-2);
-  border: 1px solid var(--c-border-1);
+  border: 1px solid var(--c-border-2);
   border-radius: 8px;
   padding: 9px 12px;
   font-size: 13.5px;
   line-height: 1.45;
   color: var(--c-text-1);
   outline: none;
-  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+  transition: border-color 120ms ease, box-shadow 120ms ease;
 }
 
 .sp-form-field input:focus {
@@ -623,7 +624,7 @@ button.sp-tree__parent-label {
 .sp-form-field select,
 .sp-font-select {
   background: var(--c-surface-2);
-  border: 1px solid var(--c-border-1);
+  border: 1px solid var(--c-border-2);
   border-radius: 8px;
   padding: 9px 12px;
   font-size: 13.5px;
@@ -632,7 +633,7 @@ button.sp-tree__parent-label {
   outline: none;
   max-width: 100%;
   cursor: pointer;
-  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+  transition: border-color 120ms ease, box-shadow 120ms ease;
   min-height: 40px;
 }
 
@@ -669,13 +670,13 @@ button.sp-tree__parent-label {
 .sp-toolbar-style-card {
   border: 1px solid var(--c-border-1);
   border-radius: 10px;
-  padding: 14px;
-  background: var(--c-surface-2);
+  padding: 16px;
+  background: var(--c-surface-1);
   display: flex;
   flex-direction: column;
   gap: 10px;
   cursor: pointer;
-  transition: border-color 0.15s ease, background-color 0.15s ease;
+  transition: border-color 120ms ease, background-color 120ms ease;
 }
 
 .sp-toolbar-style-card:hover {
@@ -825,7 +826,7 @@ button.sp-tree__parent-label {
 /* ─── Number input ──────────────────────────────────────────────── */
 .sp-number-input {
   background: var(--c-surface-2);
-  border: 1px solid var(--c-border-1);
+  border: 1px solid var(--c-border-2);
   border-radius: 8px;
   padding: 9px 12px;
   font-size: 13px;
@@ -833,11 +834,12 @@ button.sp-tree__parent-label {
   outline: none;
   width: 120px;
   margin-top: 8px;
-  transition: border-color 0.15s;
+  transition: border-color 120ms ease, box-shadow 120ms ease;
 }
 
 .sp-number-input:focus {
   border-color: var(--c-primary);
+  box-shadow: var(--focus-ring-primary);
 }
 
 /* ─── Save button ───────────────────────────────────────────────── */
@@ -855,12 +857,16 @@ button.sp-tree__parent-label {
   font-size: 13.5px;
   font-weight: 600;
   cursor: pointer;
-  transition: background-color 0.15s ease, opacity 0.15s ease;
+  transition: background-color 120ms ease, opacity 120ms ease, transform 120ms ease;
   align-self: flex-start;
 }
 
 .sp-save-btn:hover:not(:disabled) {
   background: var(--c-primary-hover);
+}
+
+.sp-save-btn:active:not(:disabled) {
+  transform: scale(0.985);
 }
 
 .sp-save-btn:disabled {
@@ -895,21 +901,21 @@ button.sp-tree__parent-label {
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-  padding: 14px 18px;
-  background: var(--c-surface-2);
+  padding: 16px 18px;
+  background: var(--c-surface-1);
   border: 1px solid var(--c-border-1);
   border-radius: 10px;
-  margin-bottom: 6px;
+  margin-bottom: 10px;
 }
 
 .sp-toggle-row__info {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 3px;
 }
 
 .sp-toggle-row__label {
-  font-size: 14px;
+  font-size: 13.5px;
   font-weight: 600;
   color: var(--c-text-1);
 }
@@ -917,46 +923,47 @@ button.sp-tree__parent-label {
 .sp-toggle-row__sub {
   font-size: 12.5px;
   line-height: 1.45;
-  color: var(--c-text-2);
+  color: var(--c-text-3);
 }
 
 /* Toggle switch */
 .sp-toggle {
   position: relative;
-  width: 44px;
-  height: 24px;
+  width: 40px;
+  height: 22px;
   background: var(--c-border-2);
-  border: none;
+  border: 1px solid var(--c-border-1);
   border-radius: 999px;
   cursor: pointer;
   padding: 0;
-  transition: background-color 0.2s ease;
+  transition: background-color 120ms ease, border-color 120ms ease;
   flex-shrink: 0;
 }
 
 .sp-toggle.on {
   background: var(--c-primary);
+  border-color: var(--c-primary);
 }
 
 .sp-toggle__knob {
   position: absolute;
-  top: 3px;
-  inset-inline-start: 3px;
-  width: 18px;
-  height: 18px;
+  top: 2px;
+  inset-inline-start: 2px;
+  width: 16px;
+  height: 16px;
   background: var(--c-button-inverse-bg);
   border-radius: 50%;
-  transition: transform 0.15s ease;
+  transition: transform 140ms ease;
   box-shadow: var(--shadow-soft);
 }
 
 .sp-toggle.on .sp-toggle__knob {
-  transform: translateX(20px);
+  transform: translateX(18px);
 }
 
 /* transform is physical, so the knob has to travel the other way under RTL */
 [dir="rtl"] .sp-toggle.on .sp-toggle__knob {
-  transform: translateX(-20px);
+  transform: translateX(-18px);
 }
 
 /* ─── Offline section ───────────────────────────────────────────── */
@@ -977,8 +984,8 @@ button.sp-tree__parent-label {
   border-radius: 10px;
   max-height: 220px;
   overflow-y: auto;
-  padding: 8px;
-  background: var(--c-surface-2);
+  padding: 10px;
+  background: var(--c-surface-1);
 }
 
 .sp-off-tree::-webkit-scrollbar { width: 4px; }
@@ -1090,12 +1097,12 @@ button.sp-tree__parent-label {
   display: flex;
   align-items: flex-start;
   gap: 12px;
-  padding: 14px 16px;
-  background: var(--c-surface-2);
+  padding: 15px 16px;
+  background: var(--c-surface-1);
   border: 1px solid var(--c-border-1);
   border-radius: 10px;
   cursor: pointer;
-  transition: border-color 0.15s ease, background-color 0.15s ease;
+  transition: border-color 120ms ease, background-color 120ms ease;
   user-select: none;
 }
 
@@ -1229,10 +1236,14 @@ button.sp-tree__parent-label {
   padding: 8px 16px;
   font-size: 13px;
   font-weight: 600;
-  border-radius: 6px;
+  border-radius: 8px;
   border: none;
   cursor: pointer;
-  transition: all 0.15s ease;
+  transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease, transform 120ms ease;
+}
+
+.sp-confirm-btn:active:not(:disabled) {
+  transform: scale(0.985);
 }
 
 .sp-confirm-btn--danger {
@@ -1253,12 +1264,12 @@ button.sp-tree__parent-label {
   padding: 0 14px;
   font-size: 13px;
   font-weight: 600;
-  border-radius: 6px;
+  border-radius: 8px;
   background: transparent;
   color: var(--c-text-2);
   border: 1px solid var(--c-border-2);
   cursor: pointer;
-  transition: all 0.15s ease;
+  transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
 }
 
 .sp-ghost-btn:hover {
@@ -1268,7 +1279,7 @@ button.sp-tree__parent-label {
 
 .sp-ghost-btn svg {
   color: var(--c-text-3);
-  transition: color 0.18s;
+  transition: color 120ms ease;
 }
 
 .sp-ghost-btn:hover svg {
@@ -1280,10 +1291,10 @@ button.sp-tree__parent-label {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  background: var(--c-surface-2);
+  background: var(--c-surface-1);
   border: 1px solid var(--c-border-1);
-  border-radius: 12px;
-  padding: 8px;
+  border-radius: 10px;
+  padding: 10px;
 }
 
 .sp-order-item {
@@ -1291,10 +1302,10 @@ button.sp-tree__parent-label {
   align-items: center;
   justify-content: space-between;
   padding: 10px 14px;
-  background: var(--c-bg-alt);
+  background: var(--c-surface-2);
   border: 1px solid var(--c-border-1);
   border-radius: 8px;
-  transition: border-color 0.15s;
+  transition: border-color 120ms ease;
 }
 
 .sp-order-item:hover {
@@ -1324,12 +1335,12 @@ button.sp-tree__parent-label {
   display: flex;
   align-items: center;
   justify-content: center;
-  background: var(--c-surface-2);
+  background: var(--c-surface-1);
   border: 1px solid var(--c-border-1);
   border-radius: 6px;
   color: var(--c-text-2);
   cursor: pointer;
-  transition: all 0.15s;
+  transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
   font-size: 14px;
 }
 
@@ -1377,7 +1388,7 @@ button.sp-tree__parent-label {
   min-height: 34px;
   padding: 0 12px;
   cursor: pointer;
-  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+  transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
 }
 
 .sp-dock__toggle:hover {
@@ -1411,7 +1422,7 @@ button.sp-tree__parent-label {
   background: var(--c-surface-1);
   color: var(--c-text-1);
   cursor: pointer;
-  transition: background-color 0.15s ease, border-color 0.15s ease, opacity 0.15s ease;
+  transition: background-color 120ms ease, border-color 120ms ease, opacity 120ms ease, transform 120ms ease;
 }
 
 .sp-dock__btn:hover:not(:disabled) {
@@ -1431,6 +1442,11 @@ button.sp-tree__parent-label {
 
 .sp-dock__btn--primary:hover:not(:disabled) {
   background: var(--c-primary-hover);
+  border-color: var(--c-primary-hover);
+}
+
+.sp-dock__btn--primary:active:not(:disabled) {
+  transform: scale(0.985);
 }
 
 .sp-dock__btn--ghost {
@@ -1500,7 +1516,7 @@ button.sp-tree__parent-label {
 .sp-quit-card {
   width: min(400px, 100%);
   background: var(--c-surface-2);
-  border: 1px solid var(--c-border-1);
+  border: 1px solid var(--c-border-2);
   border-radius: 10px;
   padding: 22px 22px 18px;
   box-shadow: var(--shadow-2);
@@ -1718,13 +1734,13 @@ button.sp-tree__parent-label {
     justify-content: center;
     align-items: center;
     padding: 5px 10px;
-    background: var(--c-surface-2);
+    background: var(--c-surface-1);
     border: 1px solid var(--c-border-2);
     border-radius: 6px;
     cursor: pointer;
     font-size: 13px;
     color: var(--c-text-1);
-    transition: border-color 0.15s, background 0.15s;
+    transition: border-color 120ms ease, background-color 120ms ease;
 }
 
 .sp-shortcut-row__combo:hover {
@@ -1781,8 +1797,9 @@ button.sp-tree__parent-label {
   gap: 8px;
   border: 1px solid var(--c-border-1);
   border-radius: 10px;
-  background: var(--c-surface-2);
+  background: var(--c-surface-1);
   overflow: hidden;
+  transition: border-color 120ms ease, background-color 120ms ease;
 }
 
 .sp-account-row--current {
@@ -1796,12 +1813,12 @@ button.sp-tree__parent-label {
   flex-direction: column;
   gap: 3px;
   align-items: flex-start;
-  padding: 12px 14px;
+  padding: 14px 16px;
   background: transparent;
   border: none;
   cursor: pointer;
   text-align: start;
-  transition: background 0.15s ease;
+  transition: background-color 120ms ease;
 }
 
 .sp-account-main:hover:not(:disabled) {
@@ -1863,7 +1880,7 @@ button.sp-tree__parent-label {
   width: min(440px, 100%);
   max-width: 100%;
   background: var(--c-surface-2);
-  border-color: var(--c-border-1);
+  border-color: var(--c-border-2);
   border-radius: 10px;
   padding: 22px;
   box-shadow: var(--shadow-2);

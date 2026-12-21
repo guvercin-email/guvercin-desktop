@@ -2,6 +2,8 @@
 .notify-host {
   bottom: 16px;
   inset-inline-start: 16px;
+  max-width: min(300px, calc(100vw - 32px)) !important;
+  gap: 8px !important;
 }
 
 /* The undo notices use the same corner; stack above one of them. */
@@ -16,4 +18,85 @@ body:has(.cv-actions) .notify-host {
 
 body:has(.cv-actions):has(.db-action-notices) .notify-host {
   bottom: 140px;
+}
+
+/* Sleeker, less obtrusive toast card; preserves inline per-level start accent. */
+.notify-host > [role="status"],
+.notify-host > [role="alert"] {
+  max-width: 300px;
+  align-items: flex-start !important;
+  gap: 8px !important;
+  padding: 10px 12px !important;
+  border-radius: 10px !important;
+  border-top: 1px solid var(--c-border-2) !important;
+  border-bottom: 1px solid var(--c-border-2) !important;
+  border-inline-end: 1px solid var(--c-border-2) !important;
+  border-inline-start-width: 3px !important;
+  border-inline-start-style: solid !important;
+  background: var(--c-surface-2) !important;
+  color: var(--c-text-1) !important;
+  box-shadow: var(--shadow-1) !important;
+  font-size: 12.5px !important;
+  line-height: 1.42 !important;
+  transition: border-color 120ms ease, background-color 120ms ease;
+}
+
+/* Crisp title and quiet body typography */
+.notify-host > [role="status"] > div > div:first-child:not(:only-child),
+.notify-host > [role="alert"] > div > div:first-child:not(:only-child) {
+  font-size: 12.5px !important;
+  font-weight: 600 !important;
+  line-height: 1.35 !important;
+  letter-spacing: -0.005em;
+  color: var(--c-text-1);
+  margin-bottom: 2px !important;
+}
+
+.notify-host > [role="status"] > div > div:last-child,
+.notify-host > [role="alert"] > div > div:last-child {
+  font-size: 12px;
+  line-height: 1.42;
+  color: var(--c-text-2);
+}
+
+.notify-host > [role="status"] > div > div:only-child,
+.notify-host > [role="alert"] > div > div:only-child {
+  font-size: 12.5px;
+  color: var(--c-text-1);
+}
+
+/* Subtle tactile close button */
+.notify-host > [role="status"] > button,
+.notify-host > [role="alert"] > button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  margin-block: -2px;
+  margin-inline-end: -4px;
+  padding: 0 !important;
+  border-radius: 6px;
+  color: var(--c-text-3) !important;
+  opacity: 1 !important;
+  font-size: 15px !important;
+  line-height: 1 !important;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+.notify-host > [role="status"] > button:hover,
+.notify-host > [role="alert"] > button:hover {
+  background: var(--overlay-hover-1) !important;
+  color: var(--c-text-1) !important;
+}
+
+.notify-host > [role="status"] > button:active,
+.notify-host > [role="alert"] > button:active {
+  background: var(--overlay-hover-2) !important;
+}
+
+.notify-host > [role="status"] > button:focus-visible,
+.notify-host > [role="alert"] > button:focus-visible {
+  outline: 2px solid var(--c-focus-ring);
+  outline-offset: 1px;
 }
