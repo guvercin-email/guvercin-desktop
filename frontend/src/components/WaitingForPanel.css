@@ -1,14 +1,16 @@
 .waiting-panel {
     display: flex;
     flex-direction: column;
-    gap: 12px;
-    padding-block: 12px;
-    padding-inline: 14px;
+    gap: 16px;
+    padding-block: 18px;
+    padding-inline: 20px;
     border: 1px solid var(--c-border-1);
-    border-radius: 8px;
+    border-radius: 10px;
     background: var(--c-surface-2);
+    box-shadow: var(--shadow-2);
     color: var(--c-text-1);
-    font-size: 13px;
+    font-size: 13.5px;
+    line-height: 1.5;
     min-inline-size: 0;
 }
 
@@ -16,45 +18,52 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 8px;
+    gap: 12px;
+    padding-bottom: 12px;
+    border-bottom: 1px solid var(--c-border-1);
 }
 
 .waiting-panel__title {
     margin: 0;
-    font-size: 15px;
+    font-family: var(--font-display, var(--font-sans));
+    font-size: 16px;
     font-weight: 600;
+    letter-spacing: -0.015em;
+    color: var(--c-text-1);
 }
 
 .waiting-panel__group {
     display: flex;
     flex-direction: column;
-    gap: 6px;
+    gap: 10px;
 }
 
 .waiting-panel__heading {
     display: flex;
     align-items: center;
-    gap: 6px;
+    gap: 8px;
     margin: 0;
-    font-size: 12px;
-    font-weight: 600;
+    font-size: 11.5px;
+    font-weight: 700;
     text-transform: uppercase;
-    letter-spacing: 0.04em;
+    letter-spacing: 0.05em;
     color: var(--c-text-2);
 }
 
 .waiting-panel__count {
-    padding-inline: 6px;
+    padding-inline: 7px;
+    padding-block: 1px;
     border-radius: 6px;
-    background: var(--c-bg-alt);
+    background: var(--c-surface-3);
     color: var(--c-text-2);
     font-size: 11px;
+    font-variant-numeric: tabular-nums;
 }
 
 .waiting-panel__list {
     display: flex;
     flex-direction: column;
-    gap: 6px;
+    gap: 8px;
     margin: 0;
     padding: 0;
     list-style: none;
@@ -64,12 +73,13 @@
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
     align-items: center;
-    gap: 6px 10px;
-    padding-block: 8px;
-    padding-inline: 10px;
+    gap: 8px 12px;
+    padding-block: 12px;
+    padding-inline: 14px;
     border-radius: 8px;
+    border: 1px solid var(--c-border-1);
     border-inline-start: 3px solid var(--c-border-2);
-    background: var(--c-bg-alt);
+    background: var(--c-surface-1);
 }
 
 .waiting-panel__item.is-overdue {
@@ -79,6 +89,7 @@
 .waiting-panel__meta {
     display: flex;
     flex-direction: column;
+    gap: 2px;
     min-inline-size: 0;
 }
 
@@ -87,6 +98,7 @@
     white-space: nowrap;
     text-overflow: ellipsis;
     font-weight: 600;
+    color: var(--c-text-1);
     text-align: start;
 }
 
@@ -101,7 +113,7 @@
 }
 
 .waiting-panel__subject--link:hover {
-    color: var(--c-accent-text, var(--c-primary));
+    color: var(--c-accent-text);
     text-decoration: underline;
 }
 
@@ -109,7 +121,7 @@
     overflow: hidden;
     white-space: nowrap;
     text-overflow: ellipsis;
-    font-size: 12px;
+    font-size: 12.5px;
     color: var(--c-text-2);
 }
 
@@ -119,7 +131,7 @@
     padding-inline: 8px;
     border-radius: 6px;
     background: var(--c-primary-soft);
-    color: var(--c-accent-text, var(--c-primary));
+    color: var(--c-accent-text);
     font-size: 11px;
     font-weight: 600;
     white-space: nowrap;
@@ -135,22 +147,25 @@
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 6px;
+    gap: 8px;
 }
 
 .waiting-panel__btn {
     min-height: 32px;
-    padding-inline: 10px;
-    border: 1px solid var(--c-border-2);
-    border-radius: 6px;
-    background: var(--c-surface-1);
-    color: inherit;
-    font-size: 12px;
+    padding-inline: 12px;
+    border: 1px solid var(--c-border-1);
+    border-radius: 8px;
+    background: var(--c-surface-2);
+    color: var(--c-text-1);
+    font-size: 12.5px;
+    font-weight: 500;
     cursor: pointer;
+    transition: background-color 0.15s ease, border-color 0.15s ease;
 }
 
 .waiting-panel__btn:hover:not(:disabled) {
     background: var(--overlay-hover-1);
+    border-color: var(--c-border-2);
 }
 
 .waiting-panel__btn:focus-visible,
@@ -169,10 +184,12 @@
     border-color: var(--c-primary);
     background: var(--c-primary);
     color: var(--c-primary-contrast);
+    font-weight: 600;
 }
 
 .waiting-panel__btn--primary:hover:not(:disabled) {
     background: var(--c-primary-hover);
+    border-color: var(--c-primary-hover);
 }
 
 .waiting-panel__btn--quiet {
@@ -180,4 +197,9 @@
     border-color: transparent;
     background: transparent;
     color: var(--c-text-2);
+}
+
+.waiting-panel__btn--quiet:hover:not(:disabled) {
+    background: var(--overlay-hover-1);
+    color: var(--c-text-1);
 }
