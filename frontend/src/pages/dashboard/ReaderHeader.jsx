@@ -46,7 +46,10 @@ export function ReaderNotices({ children }) {
     )
 }
 
-/** Subject on its own line, then sender, recipients, time and the actions. */
+/**
+ * Subject on its own line, then sender, recipients, time and the actions.
+ * `children` (the notice line) sit directly under the header.
+ */
 export default function ReaderHeader({
     accountId,
     accountEmail,
@@ -75,60 +78,62 @@ export default function ReaderHeader({
         && normalizeSenderAddress(recipients[0]) === normalizeSenderAddress(accountEmail)
 
     return (
-        <header className="db-reader-header">
-            <div className="db-reader-header__title">
-                {onBack && (
-                    <button type="button" className="db-mail-action-btn db-reader-back" onClick={onBack} title={t('Back')} aria-label={t('Back')}>
-                        <img alt="" src="/img/icons/arrow-no-tail.svg" className="svg-icon-inline" />
-                    </button>
-                )}
-                <h2 className="db-mail-content-subject" title={subject}>{subject}</h2>
-            </div>
-            <div className="db-reader-header__meta">
-                <Avatar email={address} name={name} accountId={accountId} size={30} className="db-reader-avatar" />
-                <div className="db-reader-sender">
-                    <div className="db-reader-sender__line">
-                        <strong className="db-reader-sender__name">{name}</strong>
-                        {address && address !== name && <span className="db-reader-sender__address">{address}</span>}
-                        <time className="db-reader-sender__time" title={dateLabel}>{shortDate || dateLabel}</time>
+        <>
+            <header className="db-reader-header">
+                <div className="db-reader-header__title">
+                    {onBack && (
+                        <button type="button" className="db-mail-action-btn db-reader-back" onClick={onBack} title={t('Back')} aria-label={t('Back')}>
+                            <img alt="" src="/img/icons/arrow-no-tail.svg" className="svg-icon-inline" />
+                        </button>
+                    )}
+                    <h2 className="db-mail-content-subject" title={subject}>{subject}</h2>
+                </div>
+                <div className="db-reader-header__meta">
+                    <Avatar email={address} name={name} accountId={accountId} size={32} className="db-reader-avatar" />
+                    <div className="db-reader-sender">
+                        <div className="db-reader-sender__line">
+                            <strong className="db-reader-sender__name">{name}</strong>
+                            {address && address !== name && <span className="db-reader-sender__address">{address}</span>}
+                            <time className="db-reader-sender__time" title={dateLabel}>{shortDate || dateLabel}</time>
+                        </div>
+                        <button
+                            type="button"
+                            className="db-reader-recipients"
+                            aria-expanded={detailsOpen}
+                            title={t('Details')}
+                            onClick={() => setDetailsOpen((open) => !open)}
+                        >
+                            <span>{onlyMe ? t('To me') : (to ? `${t('To:')} ${to}` : t('Details'))}</span>
+                            <img alt="" src="/img/icons/arrow-no-tail.svg" className="svg-icon-inline" />
+                        </button>
                     </div>
-                    <button
-                        type="button"
-                        className="db-reader-recipients"
-                        aria-expanded={detailsOpen}
-                        title={t('Details')}
-                        onClick={() => setDetailsOpen((open) => !open)}
-                    >
-                        <span>{onlyMe ? t('To me') : (to ? `${t('To:')} ${to}` : t('Details'))}</span>
-                        <img alt="" src="/img/icons/arrow-no-tail.svg" className="svg-icon-inline" />
-                    </button>
+                    <div className="db-mail-content-actions">
+                        {onReply && (
+                            <button type="button" className="db-mail-action-btn" onClick={onReply} title={t('Reply')} aria-label={t('Reply')}>
+                                <img alt="" src="/img/icons/reply.svg" className="svg-icon-inline" />
+                            </button>
+                        )}
+                        {onForward && (
+                            <button type="button" className="db-mail-action-btn" onClick={onForward} title={t('Forward')} aria-label={t('Forward')}>
+                                <img alt="" src="/img/icons/forward.svg" className="svg-icon-inline" />
+                            </button>
+                        )}
+                        {actions}
+                        {toggleSlotRef && <span className="db-reader-toggle-slot" ref={toggleSlotRef} />}
+                        <ActionMenu groups={menuGroups} label={t('More actions')} buttonClassName="db-mail-action-btn" />
+                    </div>
                 </div>
-                <div className="db-mail-content-actions">
-                    {onReply && (
-                        <button type="button" className="db-mail-action-btn" onClick={onReply} title={t('Reply')} aria-label={t('Reply')}>
-                            <img alt="" src="/img/icons/reply.svg" className="svg-icon-inline" />
-                        </button>
-                    )}
-                    {onForward && (
-                        <button type="button" className="db-mail-action-btn" onClick={onForward} title={t('Forward')} aria-label={t('Forward')}>
-                            <img alt="" src="/img/icons/forward.svg" className="svg-icon-inline" />
-                        </button>
-                    )}
-                    {actions}
-                    {toggleSlotRef && <span className="db-reader-toggle-slot" ref={toggleSlotRef} />}
-                    <ActionMenu groups={menuGroups} label={t('More actions')} buttonClassName="db-mail-action-btn" />
-                </div>
-            </div>
-            {detailsOpen && (
-                <div className="db-reader-details">
-                    <div className="db-mail-meta"><strong>{t('From:')}</strong> {name !== address ? `${name} <${address}>` : address}</div>
-                    {!!to && <div className="db-mail-meta"><strong>{t('To:')}</strong> {to}</div>}
-                    {!!cc && <div className="db-mail-meta"><strong>{t('CC:')}</strong> {cc}</div>}
-                    {!!bcc && <div className="db-mail-meta"><strong>{t('BCC:')}</strong> {bcc}</div>}
-                    <div className="db-mail-meta"><strong>{t('Date:')}</strong> {dateLabel}</div>
-                </div>
-            )}
+                {detailsOpen && (
+                    <div className="db-reader-details">
+                        <div className="db-mail-meta"><strong>{t('From:')}</strong> {name !== address ? `${name} <${address}>` : address}</div>
+                        {!!to && <div className="db-mail-meta"><strong>{t('To:')}</strong> {to}</div>}
+                        {!!cc && <div className="db-mail-meta"><strong>{t('CC:')}</strong> {cc}</div>}
+                        {!!bcc && <div className="db-mail-meta"><strong>{t('BCC:')}</strong> {bcc}</div>}
+                        <div className="db-mail-meta"><strong>{t('Date:')}</strong> {dateLabel}</div>
+                    </div>
+                )}
+            </header>
             {children}
-        </header>
+        </>
     )
 }

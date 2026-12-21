@@ -143,16 +143,74 @@ body.resizing * {
 .db-navbar {
   position: relative;
   width: 100%;
-  height: 44px;
+  height: 48px;
   box-sizing: border-box;
-  background: var(--c-surface-2);
-  display: flex;
+  background: var(--db-navbar-bg, var(--c-bg));
+  /* The outer columns share what the search leaves, which centers it. */
+  display: grid;
+  grid-template-columns: minmax(max-content, 1fr) minmax(160px, 480px) minmax(max-content, 1fr);
   align-items: center;
   padding: 0 12px;
-  gap: 12px;
+  gap: 16px;
   border-bottom: 1px solid var(--c-border-1);
   flex-shrink: 0;
   z-index: 6000;
+}
+
+/* Room for New Mail and the message actions is set aside from the start, so
+   the search stays put when a message is selected. */
+.db-navbar--with-tools .db-navbar-start {
+  min-width: 436px;
+}
+
+.db-navbar-start {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.db-navbar-tools {
+  display: flex;
+  min-width: 0;
+}
+
+@media (max-width: 1439px) {
+  .db-navbar .demo-badge__text {
+    display: none;
+  }
+
+  /* No room to center: the search sits next to the right-hand controls. */
+  .db-navbar--with-tools {
+    grid-template-columns: minmax(max-content, 1fr) minmax(140px, 400px) max-content;
+  }
+}
+
+@media (max-width: 900px) {
+  .db-navbar--with-tools {
+    gap: 10px;
+  }
+
+  .db-navbar--with-tools .db-navbar-start {
+    min-width: 400px;
+    gap: 6px;
+  }
+
+  .db-navbar .db-tools-bar--navbar .db-mail-actionbar__actions .db-submenu-main-btn {
+    width: 28px;
+  }
+
+  .db-tools-bar--navbar .db-mail-actionbar__group-start::before {
+    margin: 0 4px;
+  }
+
+  /* A few languages need more than twice the usual width for "New Mail". */
+  .db-tools-bar--navbar .db-new-mail-btn .db-submenu-main-btn__text {
+    max-width: 96px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    line-height: 1.4;
+  }
 }
 
 .db-logo-btn {
@@ -172,10 +230,10 @@ body.resizing * {
   flex-shrink: 0;
 }
 
-/* Theme-specific logo variants. The light theme's navbar is yellow, so the
-   yellow mark disappears against it; that theme gets the gray-bodied variant
-   instead. Default (and any custom theme) uses the light-theme variant, which
-   matches how the icon rules below treat dark as the special case. */
+/* Theme-specific logo variants. The pale mark disappears on a light navbar, so
+   the light theme gets the gray-bodied variant. Default (and any custom theme)
+   uses the light-theme variant, which matches how the icon rules below treat
+   dark as the special case. */
 .db-logo-img {
   height: 100%;
   width: auto;
@@ -214,23 +272,25 @@ body.resizing * {
 .db-search {
   display: flex;
   align-items: center;
-  background: var(--c-surface-3);
+  background: var(--db-search-bg, var(--c-surface-2));
   border-radius: 8px;
   height: 32px;
   border: 1px solid var(--c-border-1);
   overflow: hidden;
   flex: 1;
-  max-width: 560px;
+  min-width: 0;
+  max-width: 480px;
 }
 
 .db-search:focus-within {
   border-color: var(--c-primary);
+  box-shadow: 0 0 0 3px var(--c-primary-soft);
 }
 
 .db-search input {
   border: none;
   outline: none;
-  padding: 0 12px;
+  padding: 0 10px;
   min-width: 0;
   font-size: 13px;
   flex: 1;
@@ -243,27 +303,41 @@ body.resizing * {
 }
 
 .db-search-btn {
+  display: inline-flex;
+  align-items: center;
+  align-self: stretch;
   background: none;
   border: none;
   cursor: pointer;
-  padding: 5px 10px;
-  font-size: 16px;
-  color: var(--c-text-1);
-  transition: background 0.2s ease, color 0.2s ease;
+  padding: 0;
+  padding-inline: 10px 2px;
+  color: var(--c-text-2);
 }
 
-.db-search-btn:hover {
-  background: var(--overlay-hover-1);
+.db-search-btn .svg-icon-inline,
+.db-search-filters-btn .svg-icon-inline,
+.db-search-icon.svg-icon-inline {
+  width: 16px;
+  height: 16px;
+  min-width: 16px;
+  min-height: 16px;
+  opacity: 0.72;
 }
+
+.db-search-icon.svg-icon-inline {
+  flex: none;
+  margin-inline-start: 10px;
+}
+
 
 .db-search-filters-btn {
+  display: inline-flex;
+  align-items: center;
+  align-self: stretch;
   background: none;
   border: none;
   cursor: pointer;
-  padding: 5px 10px;
-  font-size: 14px;
-  transition: background 0.2s ease, color 0.2s ease;
-  border-inline-start: 1px solid color-mix(in srgb, var(--c-border-1) 90%, transparent);
+  padding: 0 10px;
   color: var(--c-text-2);
 }
 
@@ -271,11 +345,17 @@ body.resizing * {
   background: var(--overlay-hover-1);
 }
 
+.db-search-btn:hover .svg-icon-inline,
+.db-search-filters-btn:hover .svg-icon-inline {
+  opacity: 1;
+}
+
 .db-navbar-right {
-  margin-inline-start: auto;
   display: flex;
   align-items: center;
-  gap: 6px;
+  justify-content: flex-end;
+  gap: 8px;
+  min-width: 0;
 }
 
 .db-navbar-right__top,
@@ -332,7 +412,7 @@ body.resizing * {
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 16px;
+  font-size: 13px;
   color: var(--c-text-1);
 }
 
@@ -412,9 +492,8 @@ body.resizing * {
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  box-shadow: 0 0 0 2px var(--c-surface-2);
+  box-shadow: 0 0 0 2px var(--db-navbar-bg, var(--c-bg));
   background: var(--c-status-neutral);
-
 }
 
 .db-sync-indicator__dot.live {
@@ -916,8 +995,8 @@ body.resizing * {
   align-items: center;
   flex-shrink: 0;
   border: none;
-  border-radius: 6px;
-  padding: 0 12px;
+  border-radius: 8px;
+  padding: 0 14px;
   background: var(--c-primary);
   color: var(--c-primary-contrast);
   font-weight: 600;
@@ -928,8 +1007,31 @@ body.resizing * {
   background: var(--c-primary-hover);
 }
 
+/* The icon files are black; match the label. */
+.db-mail-actionbar .db-new-mail-btn .svg-icon-inline {
+  filter: brightness(0) invert(1);
+}
+
 [data-theme='dark'] .db-mail-actionbar .db-new-mail-btn .svg-icon-inline {
   filter: brightness(0);
+}
+
+/* Sharing the navbar's row: no bar of its own, the actions are icons. */
+.db-tools-bar--navbar .db-submenu.db-mail-actionbar {
+  height: 32px;
+  padding: 0;
+  background: none;
+  border: none;
+}
+
+.db-tools-bar--navbar .db-mail-actionbar__actions .db-submenu-main-btn {
+  justify-content: center;
+  width: 32px;
+  padding: 0;
+}
+
+.db-tools-bar--navbar .db-mail-actionbar__actions .db-mail-actionbar__group-start::before {
+  height: 16px;
 }
 
 .db-submenu--icon_text_large_vertical.db-mail-actionbar .db-submenu-main-btn {
@@ -1207,13 +1309,17 @@ body.resizing * {
   cursor: pointer;
   width: 36px;
   height: 36px;
-  border-radius: 6px;
+  border-radius: 8px;
   margin: 0 auto;
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 18px;
+  font-size: 14px;
   color: var(--c-text-2);
+}
+
+.db-sidebar-btn:not(.active, :hover) .svg-icon-inline {
+  opacity: 0.72;
 }
 
 .db-sidebar-btn:hover {
@@ -1445,7 +1551,7 @@ body.resizing * {
 
 .db-folder-scroll-area {
   flex: 1;
-  padding: 6px 8px 10px;
+  padding: 2px 10px 16px;
   min-height: 0;
   overflow-y: auto;
 }
@@ -1455,15 +1561,15 @@ body.resizing * {
   align-items: center;
   justify-content: space-between;
   gap: 2px;
-  height: 40px;
+  height: 44px;
   box-sizing: border-box;
-  padding-inline: 16px 8px;
+  padding-inline: 20px 12px;
   flex-shrink: 0;
 }
 
 .db-panel-title {
   flex: 1;
-  font-size: 13px;
+  font-size: 12px;
   font-weight: 600;
   color: var(--c-text-2);
   overflow: hidden;
@@ -1473,21 +1579,34 @@ body.resizing * {
 
 .db-panel-hide-btn {
   background: transparent;
-  border: 1px solid transparent;
+  border: none;
   cursor: pointer;
-  width: 24px;
-  height: 24px;
+  width: 26px;
+  height: 26px;
   border-radius: 6px;
   display: flex;
   align-items: center;
   justify-content: center;
+  font-size: 11px;
   color: var(--c-text-2);
-  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.db-panel-hide-btn .svg-icon-inline,
+.db-folder-add-btn .svg-icon-inline {
+  width: 15px;
+  height: 15px;
+  min-width: 15px;
+  min-height: 15px;
+  opacity: 0.72;
+}
+
+.db-panel-hide-btn:hover .svg-icon-inline,
+.db-folder-add-btn:hover .svg-icon-inline {
+  opacity: 1;
 }
 
 .db-panel-hide-btn:hover {
   background: var(--overlay-hover-1);
-  border-color: var(--shell-panel-border, var(--c-border-1));
 }
 
 .db-folder-list {
@@ -1503,11 +1622,23 @@ body.resizing * {
 }
 
 .db-folder-icon {
-  margin-inline-end: 6px;
-  font-size: 15px;
+  margin-inline-end: 8px;
+  font-size: 12px;
   width: 20px;
+  opacity: 0.8;
   display: flex;
   justify-content: center;
+}
+
+.db-folder-icon .svg-icon-inline {
+  width: 18px;
+  height: 18px;
+  min-width: 18px;
+  min-height: 18px;
+}
+
+.db-folder-item.selected .db-folder-icon {
+  opacity: 1;
 }
 
 .db-folder-children {
@@ -1521,10 +1652,6 @@ body.resizing * {
   flex-direction: column;
 }
 
-.db-folder-node.db-folder-section {
-  margin-top: 15px;
-  padding-top: 10px;
-}
 
 .db-folder-section {
   display: flex;
@@ -1532,11 +1659,13 @@ body.resizing * {
 }
 
 .db-folder-section--divided {
-  margin-top: 8px;
+  margin-top: 20px;
 }
 
 .db-folder-section__header {
-  padding: 4px 10px;
+  height: 28px;
+  padding-inline: 10px 2px;
+  margin-bottom: 2px;
   color: var(--c-text-2);
   font-size: 12px;
   font-weight: 600;
@@ -1575,12 +1704,12 @@ body.resizing * {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  height: 30px;
+  height: 34px;
   box-sizing: border-box;
-  padding: 0 8px;
+  padding-inline: 4px 10px;
   color: var(--c-text-1);
   font-size: 13px;
-  border-radius: 6px;
+  border-radius: 8px;
   cursor: pointer;
   user-select: none;
 }
@@ -1634,7 +1763,19 @@ body.resizing * {
   border-radius: 2px;
 }
 
-.db-folder-chevron.expanded {
+.db-folder-chevron .svg-icon-inline {
+  width: 9px;
+  height: 9px;
+  min-width: 9px;
+  min-height: 9px;
+}
+
+[dir='rtl'] .db-folder-chevron {
+  transform: rotate(180deg);
+}
+
+.db-folder-chevron.expanded,
+[dir='rtl'] .db-folder-chevron.expanded {
   transform: rotate(90deg);
 }
 
@@ -1689,6 +1830,7 @@ body.resizing * {
 
 .db-folder-item.selected .db-folder-count {
   color: var(--c-text-1);
+  font-weight: 600;
 }
 
 .db-folder-count--alert {
@@ -1697,14 +1839,48 @@ body.resizing * {
 }
 
 .db-mail-toolbar {
-  height: 40px;
+  height: 44px;
   box-sizing: border-box;
-  border-bottom: 1px solid var(--c-border-1);
   display: flex;
   align-items: center;
   gap: 2px;
-  padding: 0 8px;
+  padding-inline: 20px 10px;
   flex-shrink: 0;
+}
+
+/* A leading button carries its own inset. */
+.db-mail-toolbar:has(> .db-mail-toolbar-btn:first-child) {
+  padding-inline-start: 10px;
+}
+
+.db-list-title {
+  flex: 1;
+  min-width: 0;
+  margin-inline-end: 8px;
+  font-family: var(--font-display, var(--font-sans));
+  font-size: 17px;
+  font-weight: 700;
+  line-height: 24px;
+  letter-spacing: -0.01em;
+  color: var(--c-text-1);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  unicode-bidi: plaintext;
+  text-align: start;
+}
+
+.db-mail-toolbar > .db-mail-toolbar-btn + .db-list-title {
+  margin-inline-start: 6px;
+}
+
+.db-mail-toolbar .svg-icon-inline {
+  opacity: 0.76;
+}
+
+.db-mail-toolbar button:hover .svg-icon-inline,
+.db-mail-toolbar button.active .svg-icon-inline {
+  opacity: 1;
 }
 
 .db-search-results-banner {
@@ -1713,8 +1889,9 @@ body.resizing * {
   justify-content: space-between;
   gap: 12px;
   padding: 8px 10px;
-  background: color-mix(in srgb, var(--c-primary) 14%, transparent);
-  border-bottom: 1px solid color-mix(in srgb, var(--c-primary) 26%, transparent);
+  margin: 0 8px 4px;
+  border-radius: 8px;
+  background: var(--c-primary-soft);
   font-size: 13px;
 }
 
@@ -1808,7 +1985,7 @@ body.resizing * {
 .db-toolbar-dropdown {
   position: absolute;
   top: calc(100% + 6px);
-  inset-inline-start: 0;
+  inset-inline-end: 0;
   min-width: 156px;
   padding: 4px;
   display: flex;
@@ -1848,7 +2025,7 @@ body.resizing * {
 .db-toolbar-popover {
   position: absolute;
   top: calc(100% + 6px);
-  inset-inline-start: 0;
+  inset-inline-end: 0;
   min-width: 176px;
   padding: 8px 0;
   background: var(--c-surface-2);
@@ -1939,9 +2116,6 @@ body.resizing * {
   flex: 0 0 auto;
 }
 
-.db-toolbar-spacer {
-  flex: 1;
-}
 
 .db-pagination-controls {
   display: flex;
@@ -2106,24 +2280,29 @@ body.resizing * {
   min-height: 0;
   overflow-y: auto;
   list-style: none;
-  padding: 0;
+  /* The space around rows is padding and gap, not row margins: the windowed
+     list positions its rows from these two. */
+  padding: 4px 8px 12px;
+  gap: 4px;
   margin: 0;
   --db-row-height: 60px;
+  --db-row-padding: 8px;
   --db-row-avatar: 32px;
 }
 
 .db-mail-list[data-density="compact"] {
-  --db-row-height: 40px;
+  gap: 2px;
+  --db-row-height: 38px;
+  --db-row-padding: 5px;
   --db-row-avatar: 24px;
 }
 
 .db-mail-list[data-density="comfortable"] {
-  --db-row-height: 72px;
+  --db-row-height: 74px;
 }
 
 .db-mail-list:is([data-cols="2"], [data-cols="3"], [data-cols="4"]) {
   display: grid;
-  column-gap: 1px;
   align-content: start;
 }
 
@@ -2156,12 +2335,15 @@ body.resizing * {
   display: flex;
   align-items: center;
   flex-shrink: 0;
-  gap: 10px;
+  gap: 12px;
   min-width: 0;
   min-height: var(--db-row-height);
   box-sizing: border-box;
-  padding: 0 12px;
-  border-bottom: 1px solid var(--c-border-1);
+  /* The leading gutter holds the unread dot, so names line up either way. */
+  padding-block: var(--db-row-padding);
+  padding-inline: 18px 12px;
+  border: 1px solid transparent;
+  border-radius: 8px;
   cursor: pointer;
   position: relative;
 }
@@ -2189,7 +2371,7 @@ body.resizing * {
 .db-thread-expander {
   width: 18px;
   height: 24px;
-  margin-inline: -8px -6px;
+  margin-inline: -4px -10px;
   padding: 0;
   border: none;
   border-radius: 6px;
@@ -2302,14 +2484,16 @@ body.resizing * {
 .db-mail-hover-actions {
   position: absolute;
   inset-inline-end: 8px;
-  top: 0;
-  /* Fixed rather than stretched: the windowed list measures row children. */
-  height: calc(var(--db-row-height) - 2px);
+  top: var(--db-row-padding);
+  /* Exactly the row's content box: the windowed list measures row children. */
+  height: calc(var(--db-row-height) - 2 * var(--db-row-padding) - 2px);
   display: flex;
   align-items: center;
+  padding-inline-start: 4px;
   opacity: 0;
   pointer-events: none;
-  background: var(--db-row-bg, var(--c-surface-2));
+  /* The row's own tint over the pane color, so the text underneath is hidden. */
+  background: linear-gradient(var(--db-row-tint), var(--db-row-tint)), var(--c-surface-2);
 }
 
 .db-mail-item:hover .db-mail-hover-actions,
@@ -2343,30 +2527,37 @@ body.resizing * {
 }
 
 .db-mail-item:hover {
-  --db-row-bg: var(--c-surface-3);
+  --db-row-tint: var(--overlay-hover-1);
 }
 
 .db-mail-item.selected,
 .db-mail-item.checked {
-  --db-row-bg: color-mix(in srgb, var(--c-primary) 16%, var(--c-surface-2));
+  --db-row-tint: var(--c-primary-soft);
+  border-color: color-mix(in srgb, var(--c-primary) 28%, transparent);
 }
 
 .db-mail-item:is(:hover, .selected, .checked) {
-  background: var(--db-row-bg);
+  background: var(--db-row-tint);
 }
 
-.db-mail-item.unread .db-mail-item-head::before {
+.db-mail-item.unread::before {
   content: '';
-  width: 6px;
-  height: 6px;
-  flex: 0 0 6px;
+  position: absolute;
+  inset-inline-start: 5px;
+  top: calc(50% - 3.5px);
+  width: 7px;
+  height: 7px;
   border-radius: 50%;
-  background: var(--c-warm-text-3);
+  background: var(--c-primary);
 }
 
-.db-mail-item.unread :is(.db-mail-sender, .db-mail-subject) {
+.db-mail-item.unread .db-mail-sender {
+  font-weight: 700;
+}
+
+.db-mail-item.unread .db-mail-subject {
   color: var(--c-text-1);
-  font-weight: 600;
+  font-weight: 500;
 }
 
 .db-thread-count {
@@ -2411,9 +2602,8 @@ body.resizing * {
   display: none;
 }
 
-.db-mail-item--thread-child {
-  padding-inline-start: 34px;
-  background: var(--c-bg);
+.db-mail-list .db-mail-item--thread-child {
+  margin-inline-start: 24px;
   --db-row-avatar: 24px;
 }
 
@@ -2532,6 +2722,7 @@ body.resizing * {
 
 .db-mail-sender {
   font-size: 13.5px;
+  font-weight: 500;
   color: var(--c-text-1);
   flex: 0 1 auto;
   min-width: 0;
@@ -2551,17 +2742,26 @@ body.resizing * {
 }
 
 .db-mail-label-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   min-width: 0;
-  max-width: 90px;
-  padding: 0 6px;
-  border-radius: 4px;
-  background: var(--c-surface-3);
+  max-width: 96px;
+  padding: 0 7px;
+  border-radius: 999px;
+  background: var(--overlay-hover-1);
   color: var(--c-text-2);
   font-size: 11px;
-  line-height: 16px;
+  line-height: 17px;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.db-mail-label-chip .db-label-color-dot {
+  inline-size: 6px;
+  block-size: 6px;
+  flex-basis: 6px;
 }
 
 .db-mail-label-chip--more {
@@ -2613,7 +2813,7 @@ body.resizing * {
 
 .db-mail-content {
   flex: 1;
-  padding: 4px 24px 32px;
+  padding: 20px 28px 32px;
   overflow-y: auto;
   display: flex;
   flex-direction: column;
@@ -2621,9 +2821,11 @@ body.resizing * {
 }
 
 .db-mail-content-subject {
+  font-family: var(--font-display, var(--font-sans));
   font-size: 20px;
   line-height: 24px;
-  font-weight: 600;
+  font-weight: 700;
+  letter-spacing: -0.02em;
   color: var(--c-text-1);
   margin: 0;
   min-width: 0;
@@ -2633,15 +2835,15 @@ body.resizing * {
 
 .db-reader-header {
   flex-shrink: 0;
-  margin-inline: -24px;
-  padding: 0 24px 3px;
+  /* Bleeds to the pane's edges, over the content padding. */
+  margin: -20px -28px 20px;
+  padding: 18px 28px 14px;
   border-bottom: 1px solid var(--c-border-1);
 }
 
-/* Without a notice line there is room to breathe before the message. */
-.db-reader-header:has(.db-reader-notices[hidden]) {
-  padding-bottom: 6px;
-  margin-bottom: 8px;
+/* A notice line, when there is one, closes the header block itself. */
+.db-reader-header:has(+ .db-reader-notices:not([hidden])) {
+  margin-bottom: 0;
 }
 
 .db-reader-header__title {
@@ -2674,9 +2876,9 @@ body.resizing * {
 .db-reader-header__meta {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 12px;
   min-height: 32px;
-  margin-top: 1px;
+  margin-top: 6px;
 }
 
 .db-reader-sender {
@@ -2712,11 +2914,14 @@ body.resizing * {
 
 .db-reader-sender__time {
   flex: 0 0 auto;
+  margin-inline-start: auto;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
   color: var(--c-text-2);
 }
 
 .db-reader-recipients {
-  display: inline-flex;
+  display: flex;
   align-items: center;
   gap: 4px;
   max-width: 100%;
@@ -2756,8 +2961,11 @@ body.resizing * {
 .db-reader-notices {
   display: flex;
   align-items: flex-start;
+  flex-shrink: 0;
   gap: 8px;
-  margin-top: 1px;
+  margin: 0 -28px 8px;
+  padding: 2px 28px;
+  border-bottom: 1px solid var(--c-border-1);
 }
 
 .db-reader-notices[hidden] {
@@ -3020,13 +3228,53 @@ body.resizing * {
 }
 
 .db-empty-logo-img {
-  width: clamp(60px, 15vw, 180px);
+  width: 112px;
   height: auto;
   max-height: 25vh;
   object-fit: contain;
   display: block;
   margin: 0 auto;
-  transition: width 0.15s ease, height 0.15s ease;
+  opacity: 0.72;
+}
+
+.db-empty-logo-img--dark,
+[data-theme='dark'] .db-empty-logo-img--light {
+  display: none;
+}
+
+[data-theme='dark'] .db-empty-logo-img--dark {
+  display: block;
+}
+
+.db-empty-state--reader {
+  gap: 8px;
+}
+
+.db-empty-state--reader .db-empty-text {
+  font-weight: 500;
+}
+
+.db-empty-hints {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px 18px;
+  margin-top: 8px;
+  list-style: none;
+  font-size: 12px;
+  color: var(--c-text-2);
+}
+
+.db-empty-hints kbd {
+  display: inline-block;
+  min-width: 20px;
+  margin-inline-end: 4px;
+  padding: 0 5px;
+  border: 1px solid var(--c-border-2);
+  border-radius: 5px;
+  font: 500 11px/18px var(--font-sans);
+  text-align: center;
+  color: var(--c-text-2);
 }
 
 .db-empty-text {
@@ -3071,6 +3319,14 @@ body.resizing * {
   justify-content: space-between;
   margin-bottom: 16px;
   gap: 10px;
+}
+
+.db-reader-header .db-mail-action-btn .svg-icon-inline:not([viewBox]) {
+  opacity: 0.8;
+}
+
+.db-reader-header .db-mail-action-btn:hover .svg-icon-inline {
+  opacity: 1;
 }
 
 .db-mail-content-actions {
@@ -3843,6 +4099,7 @@ body.resizing * {
 /* 4. Navbar (Main Bar) */
 .db-navbar--left,
 .db-navbar--right {
+  display: flex;
   flex-direction: column;
   width: 48px;
   height: 100%;
@@ -3870,6 +4127,17 @@ body.resizing * {
   align-items: center;
   justify-content: flex-start;
   gap: 16px;
+}
+
+.db-navbar--left .demo-badge,
+.db-navbar--right .demo-badge {
+  writing-mode: vertical-rl;
+  margin: 0;
+}
+
+.db-navbar--left .demo-badge__text,
+.db-navbar--right .demo-badge__text {
+  display: none;
 }
 
 .db-navbar--left .db-navbar-right__top,
@@ -3948,29 +4216,6 @@ body.resizing * {
   border-inline-start: 1px solid var(--c-border-1);
 }
 
-.db-mail-toolbar--mirrored {
-  flex-direction: row-reverse;
-  justify-content: flex-end;
-  padding: 0;
-  padding-inline-start: 8px;
-}
-
-.db-mail-toolbar--mirrored .db-mail-toolbar-btn--split {
-  border-inline-start: none;
-  border-inline-end: 1px solid var(--shadow-color-2);
-  border-start-start-radius: 4px;
-  border-end-start-radius: 4px;
-  border-start-end-radius: 0;
-  border-end-end-radius: 0;
-}
-
-.db-mail-toolbar--mirrored .db-mail-toolbar-split>.db-mail-toolbar-btn:first-child {
-  border-start-end-radius: 4px;
-  border-end-end-radius: 4px;
-  border-start-start-radius: 0;
-  border-end-start-radius: 0;
-}
-
 .db-layout-region--right .db-toolbar-dropdown,
 .db-layout-region--right .db-toolbar-popover {
   inset-inline-start: auto;
@@ -3982,7 +4227,7 @@ body.resizing * {
 }
 
 .db-mailbox-display {
-  margin-top: 12px;
+  margin-top: 16px;
   padding: 6px 10px;
   font-size: 12px;
   color: var(--c-text-2);
@@ -4102,34 +4347,6 @@ body.resizing * {
 
 [dir="rtl"] .db-folder-panel--overlay.db-folder-panel--right {
   box-shadow: 4px 0 16px rgba(0, 0, 0, 0.25);
-}
-
-.db-center-panel .smart-tabs {
-  flex-shrink: 0;
-  padding: 0 4px;
-  gap: 0;
-  scrollbar-width: none;
-}
-
-.db-center-panel .smart-tabs button {
-  height: 34px;
-  padding: 0 8px;
-  gap: 4px;
-  font-size: 13px;
-  color: var(--c-text-2);
-}
-
-.db-center-panel .smart-tabs button[aria-selected='true'] {
-  color: var(--c-text-1);
-  font-weight: 600;
-}
-
-.db-center-panel .smart-tabs__count {
-  padding: 0;
-  background: none;
-  font-size: 12px;
-  font-weight: 400;
-  font-variant-numeric: tabular-nums;
 }
 
 /* Nothing saved and nothing to save: leave the section out. */
