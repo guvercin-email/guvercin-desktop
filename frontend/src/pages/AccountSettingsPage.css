@@ -1,19 +1,27 @@
-.account-settings-page {
+:root .account-settings-page {
+    background: var(--c-bg);
     min-height: 100vh;
     display: flex;
     justify-content: center;
     padding: 40px 20px;
-    /* Background and global properties are now handled by .account-settings-page global selectors in index.css */
     color: var(--c-text-1);
 }
 
-.asp-container {
+:root .account-settings-page::before {
+    content: none;
+}
+
+:root .account-settings-page > .asp-container {
+    background: var(--c-surface-2);
+    border: 1px solid var(--c-border-1);
+    border-radius: 10px;
+    box-shadow: none;
+    backdrop-filter: none;
     width: 100%;
     max-width: 600px;
     display: flex;
     flex-direction: column;
     padding: 30px;
-    /* Removed background, border, shadow and backdrop-filter since .account-settings-page .asp-container in index.css inherits them */
 }
 
 .asp-header {
@@ -175,8 +183,8 @@
 }
 
 .asp-delete-btn:hover {
-    color: #ef4444;
-    background: rgba(239, 68, 68, 0.1);
+    color: var(--c-danger);
+    background: var(--c-danger-bg);
 }
 
 /* Modal */
@@ -186,8 +194,7 @@
     left: 0;
     right: 0;
     bottom: 0;
-    background: rgba(0, 0, 0, 0.6);
-    backdrop-filter: blur(4px);
+    background: var(--overlay-1);
     display: flex;
     align-items: center;
     justify-content: center;
@@ -196,13 +203,13 @@
 }
 
 .asp-modal {
-    background: var(--c-surface-1);
+    background: var(--c-surface-2);
     border: 1px solid var(--c-border-1);
-    border-radius: 12px;
+    border-radius: 10px;
     width: 100%;
     max-width: 400px;
     padding: 24px;
-    box-shadow: 0 20px 40px rgba(0, 0, 0, 0.4);
+    box-shadow: var(--shadow-2);
     animation: asp-modal-in 0.2s ease-out;
 }
 
@@ -242,8 +249,8 @@
 }
 
 .asp-input-group input {
-    background: var(--c-bg);
-    border: 1px solid var(--c-border-1);
+    background: var(--c-surface-2);
+    border: 1px solid var(--c-border-2);
     color: var(--c-text-1);
     padding: 10px 12px;
     border-radius: 6px;
@@ -275,7 +282,8 @@
 
 .asp-btn-cancel,
 .asp-btn-danger {
-    padding: 10px 16px;
+    min-height: 32px;
+    padding: 0 12px;
     border-radius: 6px;
     font-weight: 500;
     font-size: 14px;
@@ -290,17 +298,17 @@
 }
 
 .asp-btn-cancel:hover:not(:disabled) {
-    background: var(--c-surface-2);
+    background: var(--c-surface-3);
     color: var(--c-text-1);
 }
 
 .asp-btn-danger {
-    background: #ef4444;
-    color: white;
+    background: var(--c-danger-bg);
+    color: var(--c-danger-text);
 }
 
 .asp-btn-danger:hover:not(:disabled) {
-    background: #dc2626;
+    background: color-mix(in srgb, var(--c-danger) 20%, var(--c-danger-bg));
 }
 
 .asp-btn-danger:disabled,
@@ -335,7 +343,8 @@
 }
 
 .asp-btn {
-    padding: 12px 20px;
+    min-height: 32px;
+    padding: 0 12px;
     background: var(--c-primary);
     color: var(--c-primary-contrast);
     border: none;
@@ -356,9 +365,10 @@
 }
 
 .asp-btn-uninstall {
-    padding: 12px 20px;
-    background: #ef4444;
-    color: white;
+    min-height: 32px;
+    padding: 0 12px;
+    background: var(--c-danger-bg);
+    color: var(--c-danger-text);
     border: none;
     border-radius: 6px;
     font-weight: 500;
@@ -368,7 +378,7 @@
 }
 
 .asp-btn-uninstall:hover:not(:disabled) {
-    background: #dc2626;
+    background: color-mix(in srgb, var(--c-danger) 20%, var(--c-danger-bg));
 }
 
 .asp-btn-uninstall:disabled {

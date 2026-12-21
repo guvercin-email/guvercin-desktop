@@ -3,8 +3,7 @@
   position: fixed;
   inset: 0;
   z-index: 8000;
-  background: rgba(0, 0, 0, 0.45);
-  backdrop-filter: blur(4px);
+  background: var(--overlay-1);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -20,13 +19,13 @@
 .sp-modal {
   display: flex;
   flex-direction: column;
-  width: min(1350px, calc(100vw - 48px));
-  height: min(930px, calc(100vh - 80px));
-  background: var(--c-bg-alt);
-  border-radius: 16px;
+  width: min(1040px, calc(100vw - 48px));
+  height: min(740px, calc(100vh - 64px));
+  background: var(--c-surface-2);
+  border: 1px solid var(--c-border-1);
+  border-radius: 10px;
   overflow: hidden;
-  box-shadow: 0 32px 80px rgba(0, 0, 0, 0.35), 0 0 0 1px var(--c-border-1);
-  animation: sp-slide-in 0.2s cubic-bezier(0.34, 1.4, 0.64, 1);
+  box-shadow: var(--shadow-3);
 }
 
 .sp-modal__body {
@@ -36,18 +35,13 @@
   overflow: hidden;
 }
 
-@keyframes sp-slide-in {
-  from { opacity: 0; transform: scale(0.94) translateY(8px); }
-  to   { opacity: 1; transform: scale(1) translateY(0); }
-}
-
 /* ─── Sidebar ───────────────────────────────────────────────────── */
 .sp-sidebar {
-  width: 220px;
+  width: min(220px, 38%);
   flex-shrink: 0;
   display: flex;
   flex-direction: column;
-  background: var(--c-surface-2);
+  background: var(--c-surface-1);
   border-inline-end: 1px solid var(--c-border-1);
   overflow: hidden;
 }
@@ -109,9 +103,10 @@
   width: 100%;
   box-sizing: border-box;
   background: var(--c-bg-alt);
-  border: 1px solid var(--c-border-1);
-  border-radius: 8px;
-  padding: 7px 30px 7px 30px;
+  border: 1px solid var(--c-border-2);
+  border-radius: 6px;
+  min-height: 32px;
+  padding: 4px 30px;
   font-size: 12px;
   color: var(--c-text-1);
   outline: none;
@@ -156,7 +151,8 @@
 }
 
 .sp-search-highlight {
-  background: rgba(255, 200, 0, 0.35);
+  background: var(--c-primary-soft-hover);
+  color: var(--c-text-1);
   border-radius: 2px;
   margin: 0;
   padding: 0;
@@ -189,16 +185,11 @@
   font-size: 18px;
   font-weight: 700;
   letter-spacing: -0.02em;
-  color: var(--c-primary);
+  color: var(--c-accent-text, var(--c-primary));
   background: none;
   border: none;
   cursor: pointer;
   transition: color 0.15s, text-decoration 0.15s;
-}
-
-.sp-search-results__category-title:hover {
-  color: var(--c-primary);
-  text-decoration: underline;
 }
 
 .sp-search-results__item {
@@ -218,21 +209,21 @@
   padding: 0;
   font-size: 15px;
   font-weight: 600;
-  color: var(--c-primary);
+  color: var(--c-accent-text, var(--c-primary));
   background: none;
   border: none;
   cursor: pointer;
   transition: color 0.15s, text-decoration 0.15s;
 }
 
+.sp-search-results__category-title:hover,
 .sp-search-results__item-title:hover {
-  color: var(--c-primary);
   text-decoration: underline;
 }
 
 .sp-search-results__item-body {
   margin-top: 20px;
-  border-radius: 17px;
+  border-radius: 8px;
   border: 1px solid var(--c-border-1);
   background: var(--c-surface-1);
   overflow: auto;
@@ -273,23 +264,18 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding-block: 12px; padding-inline: 10px 8px;
-  border-radius: 7px;
+  padding-block: 6px; padding-inline: 10px 8px;
+  border-radius: 6px;
   cursor: pointer;
   user-select: none;
   font-size: 13px;
-  font-weight: 600;
+  font-weight: 500;
   color: var(--c-text-1);
   transition: background 0.13s;
 }
 
 .sp-tree__parent:hover {
   background: var(--overlay-hover-1);
-}
-
-.sp-tree__parent.active {
-  background: color-mix(in srgb, var(--c-primary) 18%, transparent);
-  color: var(--c-primary);
 }
 
 .sp-tree__parent-label {
@@ -306,7 +292,7 @@
 }
 
 button.sp-tree__parent-label {
-  padding-block: 12px;
+  padding-block: 6px;
   padding-inline: 10px 0;
   border: 0;
   border-radius: inherit;
@@ -345,7 +331,7 @@ button.sp-tree__parent-label {
 /* Children */
 .sp-tree__children {
   margin-block: 1px 2px; margin-inline: 12px 0;
-  border-inline-start: 1.5px solid var(--c-border-1);
+  border-inline-start: 1px solid var(--c-border-1);
   padding-inline-start: 4px;
 }
 
@@ -353,11 +339,11 @@ button.sp-tree__parent-label {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 8px 8px;
+  padding: 6px 8px;
   border-radius: 6px;
   cursor: pointer;
   user-select: none;
-  font-size: 12.5px;
+  font-size: 13px;
   font-weight: 500;
   color: var(--c-text-2);
   transition: background 0.13s, color 0.13s;
@@ -368,9 +354,10 @@ button.sp-tree__parent-label {
   color: var(--c-text-1);
 }
 
+.sp-tree__parent.active,
 .sp-tree__child.active {
-  background: color-mix(in srgb, var(--c-primary) 14%, transparent);
-  color: var(--c-primary);
+  background: var(--c-primary-soft);
+  color: var(--c-text-1);
   font-weight: 600;
 }
 
@@ -390,8 +377,8 @@ button.sp-tree__parent-label {
 /* ─── Content panel ─────────────────────────────────────────────── */
 .sp-content {
   flex: 1;
+  min-width: 0;
   overflow-y: auto;
-  background: var(--c-bg-alt);
 }
 
 .sp-content::-webkit-scrollbar { width: 5px; }
@@ -443,23 +430,22 @@ button.sp-tree__parent-label {
   align-items: center;
   gap: 10px;
   padding: 14px 18px;
-  border: 2px solid var(--c-border-1);
+  border: 1px solid var(--c-border-1);
   border-radius: 12px;
   background: var(--c-surface-2);
   cursor: pointer;
-  transition: border-color 0.18s, box-shadow 0.18s, transform 0.18s;
+  transition: border-color 0.18s, background-color 0.18s;
   min-width: 110px;
 }
 
 .sp-theme-card:hover {
   border-color: var(--c-primary);
-  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.12);
-  transform: translateY(-2px);
+  background: var(--c-surface-3);
 }
 
 .sp-theme-card.active {
   border-color: var(--c-primary);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--c-primary) 25%, transparent);
+  background: var(--c-primary-soft);
 }
 
 .sp-theme-card__swatches {
@@ -486,7 +472,7 @@ button.sp-tree__parent-label {
   top: 6px;
   inset-inline-end: 8px;
   font-size: 12px;
-  color: var(--c-primary);
+  color: var(--c-accent-text, var(--c-primary));
   font-weight: 800;
 }
 
@@ -496,25 +482,24 @@ button.sp-tree__parent-label {
   align-items: center;
   gap: 8px;
   padding: 9px 16px;
-  border: 1.5px solid var(--c-border-1);
+  border: 1px solid var(--c-border-1);
   border-radius: 10px;
   background: var(--c-surface-2);
   color: var(--c-text-1);
   font-size: 13px;
   font-weight: 600;
   cursor: pointer;
-  transition: border-color 0.15s, background 0.15s, transform 0.15s;
+  transition: border-color 0.15s, background 0.15s;
 }
 
 .sp-system-btn:hover {
   border-color: var(--c-primary);
-  transform: translateY(-1px);
 }
 
 .sp-system-btn.active {
   border-color: var(--c-primary);
   background: color-mix(in srgb, var(--c-primary) 10%, transparent);
-  color: var(--c-primary);
+  color: var(--c-accent-text, var(--c-primary));
 }
 
 .sp-system-btn__icon {
@@ -542,7 +527,7 @@ button.sp-tree__parent-label {
   justify-content: center;
   gap: 14px;
   padding: 48px 24px;
-  border: 1.5px dashed var(--c-border-1);
+  border: 1px dashed var(--c-border-1);
   border-radius: 14px;
   color: var(--c-text-3);
   font-size: 13px;
@@ -563,7 +548,7 @@ button.sp-tree__parent-label {
 .sp-spinner {
   width: 16px;
   height: 16px;
-  border: 2px solid var(--c-border-1);
+  border: 1px solid var(--c-border-1);
   border-top-color: var(--c-primary);
   border-radius: 50%;
   animation: sp-spin 0.7s linear infinite;
@@ -604,7 +589,7 @@ button.sp-tree__parent-label {
 .sp-form-field input[type="number"],
 .sp-form-field input[type="password"] {
   background: var(--c-surface-2);
-  border: 1.5px solid var(--c-border-1);
+  border: 1px solid var(--c-border-1);
   border-radius: 8px;
   padding: 9px 12px;
   font-size: 13px;
@@ -625,7 +610,7 @@ button.sp-tree__parent-label {
 .sp-form-field select,
 .sp-font-select {
   background: var(--c-surface-2);
-  border: 1.5px solid var(--c-border-1);
+  border: 1px solid var(--c-border-1);
   border-radius: 8px;
   padding: 10px 12px;
   font-size: 13px;
@@ -654,7 +639,7 @@ button.sp-tree__parent-label {
   margin-top: 18px;
   padding: 16px 18px;
   border-radius: 10px;
-  border: 1.5px solid var(--c-border-1);
+  border: 1px solid var(--c-border-1);
   background: var(--c-surface-2);
   font-size: 15px;
   color: var(--c-text-1);
@@ -668,7 +653,7 @@ button.sp-tree__parent-label {
 }
 
 .sp-toolbar-style-card {
-  border: 1.5px solid var(--c-border-1);
+  border: 1px solid var(--c-border-1);
   border-radius: 12px;
   padding: 12px;
   background: var(--c-surface-2);
@@ -821,7 +806,7 @@ button.sp-tree__parent-label {
 /* ─── Number input ──────────────────────────────────────────────── */
 .sp-number-input {
   background: var(--c-surface-2);
-  border: 1.5px solid var(--c-border-1);
+  border: 1px solid var(--c-border-1);
   border-radius: 8px;
   padding: 9px 12px;
   font-size: 13px;
@@ -850,13 +835,12 @@ button.sp-tree__parent-label {
   font-size: 13px;
   font-weight: 700;
   cursor: pointer;
-  transition: opacity 0.15s, transform 0.15s;
+  transition: opacity 0.15s;
   align-self: flex-start;
 }
 
 .sp-save-btn:hover:not(:disabled) {
   opacity: 0.88;
-  transform: translateY(-1px);
 }
 
 .sp-save-btn:disabled {
@@ -893,7 +877,7 @@ button.sp-tree__parent-label {
   gap: 16px;
   padding: 14px 16px;
   background: var(--c-surface-2);
-  border: 1.5px solid var(--c-border-1);
+  border: 1px solid var(--c-border-1);
   border-radius: 12px;
   margin-bottom: 4px;
 }
@@ -941,7 +925,7 @@ button.sp-tree__parent-label {
   height: 18px;
   background: #fff;
   border-radius: 50%;
-  transition: transform 0.22s cubic-bezier(0.34, 1.56, 0.64, 1);
+  transition: transform 0.15s ease;
   box-shadow: 0 1px 4px rgba(0,0,0,0.18);
 }
 
@@ -968,7 +952,7 @@ button.sp-tree__parent-label {
 
 /* ─── Offline tree ──────────────────────────────────────────────── */
 .sp-off-tree {
-  border: 1.5px solid var(--c-border-1);
+  border: 1px solid var(--c-border-1);
   border-radius: 10px;
   max-height: 220px;
   overflow-y: auto;
@@ -1034,7 +1018,7 @@ button.sp-tree__parent-label {
 
 .sp-off-node__children {
   margin-inline-start: 10px;
-  border-inline-start: 1.5px solid var(--c-border-1);
+  border-inline-start: 1px solid var(--c-border-1);
   padding-inline-start: 4px;
 }
 
@@ -1069,36 +1053,6 @@ button.sp-tree__parent-label {
   flex-wrap: wrap;
 }
 
-.sp-ghost-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  padding: 8px 16px;
-  border: 1.5px solid var(--c-border-1);
-  border-radius: 10px;
-  background: none;
-  color: var(--c-text-1);
-  font-size: 13px;
-  font-weight: 600;
-  cursor: pointer;
-  transition: border-color 0.15s, background 0.15s, transform 0.15s;
-  align-self: flex-start;
-}
-
-.sp-ghost-btn:hover {
-  border-color: var(--c-primary);
-  transform: translateY(-1px);
-}
-
-.sp-ghost-btn svg {
-  color: var(--c-text-3);
-  transition: color 0.18s;
-}
-
-.sp-ghost-btn:hover svg {
-  color: var(--c-primary);
-}
-
 /* ─── Encryption policy list ────────────────────────────────────── */
 .sp-enc-policy {
   margin-bottom: 4px;
@@ -1117,7 +1071,7 @@ button.sp-tree__parent-label {
   gap: 12px;
   padding: 13px 16px;
   background: var(--c-surface-2);
-  border: 1.5px solid var(--c-border-1);
+  border: 1px solid var(--c-border-1);
   border-radius: 12px;
   cursor: pointer;
   transition: border-color 0.15s, box-shadow 0.15s, background 0.15s;
@@ -1136,12 +1090,12 @@ button.sp-tree__parent-label {
 }
 
 .sp-policy-card.unrecommended {
-  border-color: color-mix(in srgb, #f59e0b 40%, var(--c-border-1));
+  border-color: color-mix(in srgb, var(--c-status-warning) 40%, var(--c-border-1));
 }
 
 .sp-policy-card.unrecommended.active {
-  border-color: #f59e0b;
-  box-shadow: 0 0 0 3px color-mix(in srgb, #f59e0b 18%, transparent);
+  border-color: var(--c-status-warning);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--c-status-warning) 18%, transparent);
 }
 
 .sp-policy-card input[type="radio"] {
@@ -1194,12 +1148,12 @@ button.sp-tree__parent-label {
 
 .sp-badge--recommended {
   background: color-mix(in srgb, var(--c-primary) 16%, transparent);
-  color: var(--c-primary);
+  color: var(--c-accent-text, var(--c-primary));
 }
 
 .sp-badge--warn {
-  background: color-mix(in srgb, #f59e0b 16%, transparent);
-  color: #b45309;
+  background: var(--c-warning-bg);
+  color: var(--c-warning-text);
 }
 
 /* ─── Confirmation Box ─────────────────────────────────────────── */
@@ -1215,8 +1169,8 @@ button.sp-tree__parent-label {
 }
 
 .sp-confirm-box--warn {
-  border-color: color-mix(in srgb, #f59e0b 30%, transparent);
-  background: color-mix(in srgb, #f59e0b 6%, transparent);
+  border-color: color-mix(in srgb, var(--c-status-warning) 30%, transparent);
+  background: color-mix(in srgb, var(--c-status-warning) 6%, transparent);
 }
 
 .sp-confirm-box__icon {
@@ -1262,16 +1216,21 @@ button.sp-tree__parent-label {
 }
 
 .sp-confirm-btn--danger {
-  background: #dc2626;
-  color: white;
+  background: var(--c-danger-bg);
+  color: var(--c-danger-text);
 }
 
 .sp-confirm-btn--danger:hover {
-  background: #b91c1c;
+  background: color-mix(in srgb, var(--c-danger) 20%, var(--c-danger-bg));
 }
 
 .sp-ghost-btn {
-  padding: 8px 16px;
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  gap: 8px;
+  min-height: 32px;
+  padding: 0 14px;
   font-size: 13px;
   font-weight: 600;
   border-radius: 6px;
@@ -1285,6 +1244,15 @@ button.sp-tree__parent-label {
 .sp-ghost-btn:hover {
   background: var(--c-bg-3);
   color: var(--c-text-1);
+}
+
+.sp-ghost-btn svg {
+  color: var(--c-text-3);
+  transition: color 0.18s;
+}
+
+.sp-ghost-btn:hover svg {
+  color: var(--c-accent-text, var(--c-primary));
 }
 
 /* ─── Ordering list ────────────────────────────────────────────── */
@@ -1306,16 +1274,11 @@ button.sp-tree__parent-label {
   background: var(--c-bg-alt);
   border: 1px solid var(--c-border-1);
   border-radius: 8px;
-  transition: transform 0.15s, box-shadow 0.15s;
+  transition: border-color 0.15s;
 }
 
 .sp-order-item:hover {
-  transform: translateX(4px);
   border-color: var(--c-primary);
-}
-
-[dir="rtl"] .sp-order-item:hover {
-  transform: translateX(-4px);
 }
 
 /* the collapsed disclosure glyph points along the reading direction */
@@ -1366,30 +1329,22 @@ button.sp-tree__parent-label {
   to { opacity: 1; transform: translateY(0); }
 }
 
-/* ─── Settings wrap (modal + dock) ───────────────────────────────── */
-.sp-settings-wrap {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 12px;
-}
-
-/* ─── Unsaved changes dock (below modal) ─────────────────────────── */
+/* ─── Unsaved changes footer ────────────────────────────────────── */
 .sp-dock {
-  width: min(1350px, calc(100vw - 48px));
+  position: sticky;
+  bottom: 0;
   flex-shrink: 0;
-  border: 1px solid var(--c-border-1);
-  border-radius: 16px;
+  border-top: 1px solid var(--c-border-1);
   background: var(--c-surface-2);
-  padding: 10px 14px 12px;
-  box-shadow: 0 16px 48px rgba(0, 0, 0, 0.2);
 }
 
 .sp-dock__main {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 10px 14px;
+  gap: 4px 10px;
+  min-height: 47px;
+  padding: 4px 12px;
 }
 
 .sp-dock__toggle {
@@ -1398,8 +1353,9 @@ button.sp-tree__parent-label {
   color: var(--c-text-2);
   background: var(--c-bg-alt);
   border: 1px solid var(--c-border-1);
-  border-radius: 8px;
-  padding: 6px 10px;
+  border-radius: 6px;
+  min-height: 32px;
+  padding: 0 10px;
   cursor: pointer;
   transition: background 0.15s, border-color 0.15s;
 }
@@ -1412,7 +1368,8 @@ button.sp-tree__parent-label {
 
 .sp-dock__summary {
   flex: 1;
-  min-width: 160px;
+  min-width: 0;
+  overflow-wrap: anywhere;
   font-size: 12.5px;
   font-weight: 600;
   color: var(--c-text-1);
@@ -1427,8 +1384,9 @@ button.sp-tree__parent-label {
 .sp-dock__btn {
   font-size: 12px;
   font-weight: 600;
-  padding: 7px 14px;
-  border-radius: 8px;
+  min-height: 32px;
+  padding: 0 12px;
+  border-radius: 6px;
   border: 1px solid var(--c-border-1);
   background: var(--c-bg-alt);
   color: var(--c-text-1);
@@ -1452,7 +1410,7 @@ button.sp-tree__parent-label {
 }
 
 .sp-dock__btn--primary:hover:not(:disabled) {
-  filter: brightness(1.06);
+  background: var(--c-primary-hover);
 }
 
 .sp-dock__btn--ghost {
@@ -1467,17 +1425,22 @@ button.sp-tree__parent-label {
 }
 
 .sp-dock__btn--small {
-  padding: 5px 10px;
-  font-size: 11.5px;
+  min-height: 28px;
+  padding: 0 10px;
+  font-size: 12px;
 }
 
 .sp-dock__list {
-  list-style: none;
-  margin: 10px 0 0;
+  position: absolute;
+  inset-inline: 0;
+  bottom: 100%;
+  max-height: min(240px, 40vh);
+  overflow-y: auto;
+  margin: 0;
   padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
+  list-style: none;
+  background: var(--c-surface-2);
+  border-top: 1px solid var(--c-border-1);
 }
 
 .sp-dock__row {
@@ -1486,12 +1449,11 @@ button.sp-tree__parent-label {
   justify-content: space-between;
   gap: 12px;
   padding: 8px 10px;
-  background: var(--c-bg-alt);
-  border: 1px solid var(--c-border-1);
-  border-radius: 8px;
+  border-bottom: 1px solid var(--c-border-1);
 }
 
 .sp-dock__row-label {
+  overflow-wrap: anywhere;
   font-size: 12.5px;
   font-weight: 500;
   color: var(--c-text-1);
@@ -1511,17 +1473,17 @@ button.sp-tree__parent-label {
   align-items: center;
   justify-content: center;
   padding: 24px;
-  background: rgba(0, 0, 0, 0.5);
-  backdrop-filter: blur(3px);
+  background: var(--overlay-1);
   animation: sp-fade-in 0.15s ease;
 }
 
 .sp-quit-card {
   width: min(400px, 100%);
-  background: var(--c-bg-alt);
-  border-radius: 14px;
+  background: var(--c-surface-2);
+  border: 1px solid var(--c-border-1);
+  border-radius: 10px;
   padding: 22px 22px 18px;
-  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.35), 0 0 0 1px var(--c-border-1);
+  box-shadow: var(--shadow-2);
 }
 
 .sp-quit-card__title {
@@ -1562,16 +1524,15 @@ button.sp-tree__parent-label {
     padding: 18px;
     border-radius: 14px;
     border: 1px solid var(--c-border-1);
-    box-shadow: 0 12px 30px var(--shadow-color-2);
 }
 
 .ls-screen {
     display: grid;
-    grid-template-columns: 160px 1fr 160px;
-    grid-template-rows: 70px 260px 70px;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) minmax(0, 1fr);
+    grid-template-rows: minmax(70px, auto) minmax(260px, auto) minmax(70px, auto);
     gap: 10px;
     padding: 12px;
-    background: linear-gradient(180deg, var(--c-surface-3), var(--c-surface-2));
+    background: var(--c-surface-3);
     border-radius: 12px;
     border: 1px solid var(--c-border-1);
     position: relative;
@@ -1579,7 +1540,7 @@ button.sp-tree__parent-label {
 
 .ls-zone {
     background: var(--c-surface-1);
-    border: 2px dashed var(--c-border-2);
+    border: 1px dashed var(--c-border-2);
     border-radius: 10px;
     display: flex;
     flex-direction: column;
@@ -1752,7 +1713,7 @@ button.sp-tree__parent-label {
 .sp-shortcut-row__combo.is-recording {
     border-color: var(--c-primary);
     background: var(--c-primary-muted);
-    color: var(--c-primary);
+    color: var(--c-accent-text, var(--c-primary));
     font-style: italic;
 }
 
@@ -1781,7 +1742,7 @@ button.sp-tree__parent-label {
 }
 
 .sp-shortcut-row__reset:hover {
-    color: var(--c-primary);
+    color: var(--c-accent-text, var(--c-primary));
     background: var(--overlay-hover-1);
 }
 
@@ -1870,7 +1831,7 @@ button.sp-tree__parent-label {
   align-items: center;
   justify-content: center;
   padding: 24px;
-  background: rgba(0, 0, 0, 0.45);
+  background: var(--overlay-1);
   animation: spFadeIn 0.15s ease;
 }
 
@@ -1880,10 +1841,11 @@ button.sp-tree__parent-label {
   align-items: stretch;
   width: min(440px, 100%);
   max-width: 100%;
-  background: var(--c-bg-alt);
-  border-radius: 14px;
+  background: var(--c-surface-2);
+  border-color: var(--c-border-1);
+  border-radius: 10px;
   padding: 22px;
-  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.35);
+  box-shadow: var(--shadow-2);
 }
 
 .sp-account-modal .sp-confirm-box__actions {

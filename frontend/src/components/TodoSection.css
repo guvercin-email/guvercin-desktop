@@ -30,12 +30,12 @@
 .td-nav-item {
   display: flex; align-items: center; gap: 8px; width: 100%;
   border: none; background: transparent; color: var(--c-text-1);
-  padding: 7px 9px; border-radius: 8px; cursor: pointer; text-align: start; font-size: 13px;
+  padding: 7px 9px; border-radius: 6px; cursor: pointer; text-align: start; font-size: 13px;
 }
 .td-nav-item:hover { background: var(--c-surface-3); }
 .td-nav-item.active { background: var(--c-primary-soft); font-weight: 600; }
 .td-nav-ic { display: inline-flex; width: 18px; justify-content: center; }
-.td-nav-star { color: var(--c-primary); font-size: 14px; }
+.td-nav-star { color: var(--c-status-warning); font-size: 14px; }
 .td-nav-label { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .td-nav-count { font-size: 11px; color: var(--c-text-3); }
 .td-nav-divider { height: 1px; background: var(--c-border-1); margin: 8px 4px 4px; }
@@ -51,16 +51,16 @@
 .td-list-row-main {
   display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0;
   border: none; background: transparent; color: inherit;
-  padding: 7px 9px; cursor: pointer; text-align: start; font: inherit; border-radius: 8px;
+  padding: 7px 9px; cursor: pointer; text-align: start; font: inherit; border-radius: 6px;
 }
 .td-list-row-actions { display: none; gap: 2px; padding-inline-end: 4px; }
 .td-list-row:hover .td-list-row-actions,
 .td-list-row:focus-within .td-list-row-actions { display: inline-flex; }
-.td-list-row-actions button { border: none; background: transparent; color: var(--c-text-3); cursor: pointer; font-size: 12px; width: 20px; height: 20px; border-radius: 5px; }
+.td-list-row-actions button { border: none; background: transparent; color: var(--c-text-3); cursor: pointer; font-size: 12px; width: 20px; height: 20px; border-radius: 6px; }
 .td-list-row-actions button:hover { background: var(--c-surface-2); color: var(--c-text-1); }
 
 .td-name-input {
-  width: 100%; border: 1px solid var(--c-primary); border-radius: 8px;
+  width: 100%; border: 1px solid var(--c-primary); border-radius: 6px;
   background: var(--c-surface-2); color: var(--c-text-1);
   padding: 6px 9px; font-size: 13px; outline: none; margin: 2px 0;
 }
@@ -74,7 +74,7 @@
   border-radius: 10px; padding: 8px; box-shadow: var(--shadow-2);
 }
 .td-colorpop-swatch { width: 18px; height: 18px; border-radius: 50%; border: none; cursor: pointer; padding: 0; }
-.td-colorpop-swatch:hover { transform: scale(1.15); }
+.td-colorpop-swatch:hover { outline: 1px solid var(--c-border-strong); outline-offset: 1px; }
 
 /* Main */
 .td-main { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
@@ -83,8 +83,8 @@
 .td-loading { color: var(--c-text-3); letter-spacing: 2px; font-size: 13px; animation: td-pulse 1s infinite; }
 @keyframes td-pulse { 0%,100% { opacity: 0.35; } 50% { opacity: 1; } }
 .td-search {
-  border: 1px solid var(--c-border-2); border-radius: 8px; background: var(--c-surface-2);
-  color: var(--c-text-1); padding: 7px 10px; font-size: 13px; outline: none; width: 200px;
+  border: 1px solid var(--c-border-2); border-radius: 6px; background: var(--c-surface-2);
+  color: var(--c-text-1); min-height: 32px; padding: 0 10px; font-size: 13px; outline: none; width: 200px;
 }
 .td-search:focus { border-color: var(--c-primary); }
 
@@ -97,14 +97,14 @@
   text-transform: uppercase; letter-spacing: 0.04em; color: var(--c-text-3);
 }
 .td-bucket-head.overdue { color: var(--c-danger); }
-.td-bucket-count { font-size: 11px; font-weight: 600; color: var(--c-text-3); background: var(--c-surface-3); border-radius: 999px; padding: 1px 8px; }
+.td-bucket-count { font-size: 11px; font-weight: 600; color: var(--c-text-3); background: var(--c-surface-3); border-radius: 6px; padding: 1px 8px; }
 .td-completed-head { display: flex; flex: 1; align-items: center; gap: 8px; padding: 0; border: none; background: transparent; color: inherit; font: inherit; cursor: pointer; text-transform: inherit; }
-.td-clear-btn { margin-inline-start: auto; border: none; background: transparent; color: var(--c-accent-2); cursor: pointer; font-size: 11px; font-weight: 600; text-transform: none; }
+.td-clear-btn { margin-inline-start: auto; border: none; background: transparent; color: var(--c-accent-text, var(--c-primary)); cursor: pointer; font-size: 11px; font-weight: 600; text-transform: none; }
 .td-clear-btn:hover { text-decoration: underline; }
 
 .td-task {
   display: flex; align-items: center; gap: 10px;
-  padding: 8px 10px; border-radius: 10px;
+  padding: 8px 10px; border-radius: 6px;
   border: 1px solid transparent;
 }
 .td-task:hover { background: var(--c-surface-2); border-color: var(--c-border-1); }
@@ -112,7 +112,7 @@
 
 .td-check {
   width: 20px; height: 20px; min-width: 20px; border-radius: 50%;
-  border: 2px solid var(--c-border-strong, var(--c-border-2)); background: transparent;
+  border: 1px solid var(--c-border-strong); background: transparent;
   color: #fff; cursor: pointer; font-size: 12px; line-height: 1;
   display: inline-flex; align-items: center; justify-content: center;
 }
@@ -129,7 +129,7 @@
 .td-due.overdue {
   color: var(--c-danger);
   border: 1px solid currentColor;
-  border-radius: 999px;
+  border-radius: 6px;
   padding: 1px 6px;
   font-weight: 600;
 }
@@ -139,13 +139,13 @@
 .td-task-list-dot { width: 8px; height: 8px; border-radius: 50%; }
 .td-note-ic { font-size: 11px; opacity: 0.7; }
 .td-star { font-size: 16px; color: var(--c-text-3); cursor: pointer; background: none; border: none; padding: 2px; line-height: 1; }
-.td-star.on { color: var(--c-primary); }
-.td-star:hover { transform: scale(1.12); }
+.td-star.on { color: var(--c-status-warning); }
+.td-star:hover { color: var(--c-status-warning); }
 
 /* Buttons */
 .td-btn {
   border: 1px solid var(--c-border-2); background: var(--c-surface-2); color: var(--c-text-1);
-  border-radius: 8px; padding: 8px 14px; font-size: 13px; font-weight: 600; cursor: pointer; white-space: nowrap;
+  border-radius: 6px; height: 32px; padding: 0 12px; font-size: 13px; font-weight: 600; cursor: pointer; white-space: nowrap;
   transition: background 0.15s ease, opacity 0.15s ease;
 }
 .td-btn:hover { background: var(--c-surface-3); }
@@ -162,20 +162,21 @@
 }
 .td-editor {
   width: 520px; max-width: 100%; max-height: 92%;
-  background: var(--c-surface-2); border-radius: 14px; overflow: hidden;
-  box-shadow: var(--shadow-3); display: flex; flex-direction: column; animation: td-pop 0.15s ease;
+  background: var(--c-surface-2); border: 1px solid var(--c-border-1); border-radius: 10px; overflow: hidden;
+  box-shadow: var(--shadow-2); display: flex; flex-direction: column; animation: td-pop 0.15s ease;
 }
 @keyframes td-pop { from { opacity: 0; transform: translateY(8px) scale(0.98); } to { opacity: 1; transform: none; } }
-.td-editor-topbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 18px; border-bottom: 1px solid var(--c-border-1); }
+.td-editor-topbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 16px; border-bottom: 1px solid var(--c-border-1); }
 .td-editor-title { font-size: 17px; font-weight: 700; }
 .td-editor-actions { display: flex; gap: 8px; }
 .td-editor-body { padding: 16px 18px; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; }
 .td-editor-footer { padding: 12px 18px; border-top: 1px solid var(--c-border-1); display: flex; gap: 8px; align-items: center; }
 .td-footer-right { margin-inline-start: auto; }
 
+.td-input, .td-select { min-height: 32px; }
 .td-input, .td-select, .td-textarea {
   border: 1px solid var(--c-border-2); background: var(--c-surface-2); color: var(--c-text-1);
-  border-radius: 8px; padding: 8px 10px; font-size: 13px; outline: none; width: 100%; font-family: inherit;
+  border-radius: 6px; padding: 6px 10px; font-size: 13px; outline: none; width: 100%; font-family: inherit;
 }
 .td-input:focus, .td-select:focus, .td-textarea:focus { border-color: var(--c-primary); }
 .td-textarea { resize: vertical; }
@@ -191,14 +192,14 @@
 .td-important-toggle {
   display: flex; align-items: center; gap: 10px; width: 100%;
   border: 1px solid var(--c-border-2); background: var(--c-surface-2); color: var(--c-text-1);
-  border-radius: 10px; padding: 10px 14px; font-size: 14px; font-weight: 600;
+  border-radius: 6px; min-height: 32px; padding: 0 14px; font-size: 14px; font-weight: 600;
   cursor: pointer; text-align: start;
   transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
 }
 .td-important-toggle:hover { background: var(--c-surface-3); }
 .td-important-toggle .td-important-star { font-size: 18px; line-height: 1; color: var(--c-text-3); }
 .td-important-toggle.on { border-color: var(--c-primary); background: var(--c-primary-soft); }
-.td-important-toggle.on .td-important-star { color: var(--c-primary); }
+.td-important-toggle.on .td-important-star { color: var(--c-status-warning); }
 
 /* Inline "set a time" checkbox aligned with the due-date input.
    Uses its own class so it doesn't inherit the round .td-check button style. */
@@ -220,20 +221,56 @@
 .td-subrow > .td-icon-btn,
 .td-subrow > .td-add-btn { flex: none; }
 .td-subrow--add .td-input { border-style: dashed; }
-.td-icon-btn { border: 1px solid var(--c-border-2); background: var(--c-surface-2); color: var(--c-text-3); border-radius: 8px; height: 30px; width: 30px; cursor: pointer; font-size: 12px; }
+.td-icon-btn { border: 1px solid var(--c-border-2); background: var(--c-surface-2); color: var(--c-text-3); border-radius: 6px; height: 32px; width: 32px; cursor: pointer; font-size: 12px; }
 .td-icon-btn:hover { color: var(--c-danger); border-color: var(--c-danger); }
-.td-add-btn { border: 1px dashed var(--c-border-2); background: transparent; color: var(--c-accent-2); border-radius: 8px; height: 30px; font-size: 16px; cursor: pointer; }
+.td-add-btn { border: 1px dashed var(--c-border-2); background: transparent; color: var(--c-accent-text, var(--c-primary)); border-radius: 6px; height: 30px; font-size: 16px; cursor: pointer; }
 .td-add-btn:hover { background: var(--c-surface-3); }
 .td-add-btn:disabled { opacity: 0.5; cursor: not-allowed; }
 
 /* Toasts */
-.td-toasts { position: absolute; bottom: 18px; left: 50%; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 8px; z-index: 60; pointer-events: none; }
-.td-toast { display: flex; align-items: center; gap: 12px; background: var(--c-button-dark-bg); color: var(--c-text-inverse); padding-block: 9px; padding-inline: 16px 10px; border-radius: 999px; font-size: 13px; box-shadow: 0 6px 20px rgba(0,0,0,0.25); pointer-events: auto; max-width: min(460px, calc(100vw - 32px)); animation: td-toast-in 0.18s ease; }
-.td-toast--error { background: var(--c-danger); color: var(--c-text-inverse); }
-.td-toast-text { line-height: 1.4; }
-.td-toast-close { border: none; background: rgba(255,255,255,0.18); color: inherit; width: 20px; height: 20px; border-radius: 50%; cursor: pointer; font-size: 11px; line-height: 1; flex-shrink: 0; }
-.td-toast-close:hover { background: rgba(255,255,255,0.32); }
-@keyframes td-toast-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
+.td-toasts {
+  position: absolute;
+  inset-inline: 16px;
+  bottom: 18px;
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  pointer-events: none;
+}
+.td-toast {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  max-width: min(460px, 100%);
+  padding-block: 6px;
+  padding-inline: 12px 8px;
+  background: var(--c-surface-2);
+  color: var(--c-text-1);
+  border: 1px solid var(--c-border-1);
+  border-radius: 8px;
+  box-shadow: var(--shadow-2);
+  font-size: 13px;
+  pointer-events: auto;
+}
+.td-toast--error {
+  border-color: var(--c-danger);
+  color: var(--c-danger-text);
+  background: var(--c-danger-bg);
+}
+.td-toast-text { line-height: 1.4; overflow-wrap: anywhere; }
+.td-toast-close {
+  width: 28px;
+  height: 28px;
+  flex-shrink: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+.td-toast-close:hover { background: var(--overlay-hover-1); }
 
 @media (max-width: 900px) {
   .td-lists-pane { width: 180px; min-width: 160px; }

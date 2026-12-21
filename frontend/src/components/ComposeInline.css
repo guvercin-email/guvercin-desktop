@@ -3,7 +3,7 @@
   margin: 20px 0 8px;
   max-width: 82ch;
   border: 1px solid var(--c-border-1);
-  border-radius: 10px;
+  border-radius: 8px;
   background: var(--c-surface-1);
   padding: 10px 12px;
   display: flex;
@@ -29,12 +29,13 @@
   gap: 6px;
   font: inherit;
   font-size: 13px;
-  border-radius: 8px;
+  border-radius: 6px;
   cursor: pointer;
   border: 1px solid var(--c-border-1);
   background: var(--c-surface-2);
   color: var(--c-text-1);
-  padding: 6px 12px;
+  min-height: 32px;
+  padding: 0 12px;
 }
 
 .guv-quick-reply__start:hover,
@@ -49,8 +50,8 @@
 .guv-quick-reply__send:focus-visible,
 .guv-quick-reply__input:focus-visible,
 .guv-quote-toggle:focus-visible {
-  outline: 2px solid var(--c-primary);
-  outline-offset: 2px;
+  outline: 2px solid var(--c-focus-ring);
+  outline-offset: 1px;
 }
 
 .guv-quick-reply button:disabled {
@@ -72,7 +73,8 @@
 }
 
 .guv-quick-reply__mode {
-  padding: 3px 10px;
+  min-height: 28px;
+  padding: 0 10px;
   font-size: 12px;
 }
 
@@ -167,7 +169,7 @@
   color: var(--c-text-2);
   background: var(--c-surface-2);
   border: 1px solid var(--c-border-1);
-  border-radius: 9px;
+  border-radius: 6px;
   padding: 0 8px;
   cursor: pointer;
 }

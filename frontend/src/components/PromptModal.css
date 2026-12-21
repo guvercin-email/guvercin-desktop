@@ -4,14 +4,14 @@
   margin: auto;
   padding: 20px;
   border: 1px solid var(--c-border-1);
-  border-radius: 12px;
+  border-radius: 10px;
   background: var(--c-surface-2);
   color: var(--c-text-1);
-  box-shadow: 0 22px 46px var(--shadow-color-6);
+  box-shadow: var(--shadow-2);
 }
 
 .prompt-modal::backdrop {
-  background: rgb(0 0 0 / 45%);
+  background: var(--overlay-1);
 }
 
 .prompt-modal form {
@@ -27,10 +27,11 @@
 .prompt-modal input,
 .prompt-modal button {
   font: inherit;
-  border: 1px solid var(--c-border-1);
+  min-height: 32px;
+  border: 1px solid var(--c-border-2);
   border-radius: 6px;
-  padding: 8px 12px;
-  background: var(--c-surface-1);
+  padding: 0 12px;
+  background: var(--c-surface-2);
   color: inherit;
 }
 
@@ -40,8 +41,8 @@
 
 .prompt-modal input:focus-visible,
 .prompt-modal button:focus-visible {
-  outline: 2px solid var(--c-primary);
-  outline-offset: 2px;
+  outline: 2px solid var(--c-focus-ring);
+  outline-offset: 1px;
 }
 
 .prompt-modal__actions {
