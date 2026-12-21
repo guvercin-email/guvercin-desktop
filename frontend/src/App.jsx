@@ -104,7 +104,7 @@ function App() {
     const tempFont = localStorage.getItem('temp_font')
     const savedFont = localStorage.getItem('font')
 
-    const defaultFontStack = '"Hanken Grotesk", "Helvetica Neue", Helvetica, Arial, sans-serif'
+    const defaultFontStack = '-apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", system-ui, sans-serif'
     const chosenFont = tempFont || savedFont
     let fontToUse = chosenFont ? `"${chosenFont}", ${defaultFontStack}` : defaultFontStack
 

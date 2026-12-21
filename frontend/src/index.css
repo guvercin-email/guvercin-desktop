@@ -9,29 +9,40 @@
 
 :root {
   /* Semantic token aliases & safe defaults (overridden by themeManager.js at runtime) */
-  --c-bg-2: var(--c-surface-2, #fffdf7);
-  --c-bg-3: var(--c-surface-3, #f7f0e3);
-  --c-bg-hover: var(--overlay-hover-1, rgba(35, 29, 17, 0.07));
-  --c-primary-muted: var(--c-primary-soft, rgba(254, 205, 1, 0.18));
-  --c-primary-dark: var(--c-primary-hover, #e3b900);
-  --c-accent: var(--c-accent-2, #2596be);
-  --c-status-danger: var(--c-danger, #e53935);
-  --c-warning: var(--c-status-warning, #ff8f00);
-  --c-focus-ring: var(--c-accent-2, #2596be);
+  --c-bg-2: var(--c-surface-2, #ffffff);
+  --c-bg-3: var(--c-surface-3, #ecedf0);
+  --c-bg-hover: var(--overlay-hover-1, rgba(15, 23, 42, 0.05));
+  --c-primary-muted: var(--c-primary-soft, rgba(29, 108, 224, 0.11));
+  --c-primary-dark: var(--c-primary-hover, #185cc2);
+  --c-accent: var(--c-accent-2, #1d6ce0);
+  --c-accent-text: #175cd3;
+  --c-status-danger: var(--c-danger, #dc2626);
+  --c-warning: var(--c-status-warning, #d97706);
+  --c-focus-ring: var(--c-primary, #1d6ce0);
 
   /* Legacy/inline style aliases */
-  --border-color: var(--c-border-1, rgba(93, 75, 38, 0.14));
-  --border: var(--c-border-1, rgba(93, 75, 38, 0.14));
-  --bg-primary: var(--c-bg, #f4efe4);
-  --bg-secondary: var(--c-surface-2, #fffdf7);
-  --sp-bg-secondary: var(--c-surface-2, #fffdf7);
-  --surface: var(--c-surface-1, rgba(255, 252, 244, 0.88));
-  --hover: var(--overlay-hover-1, rgba(35, 29, 17, 0.07));
-  --brand-accent: var(--c-primary, #fecd01);
-  --text-color: var(--c-text-1, #2c2f33);
-  --text: var(--c-text-1, #2c2f33);
-  --text-muted: var(--c-text-2, #555b63);
-  --text-tertiary: var(--c-text-3, #838a93);
+  --border-color: var(--c-border-1, rgba(15, 23, 42, 0.09));
+  --border: var(--c-border-1, rgba(15, 23, 42, 0.09));
+  --bg-primary: var(--c-bg, #f3f4f6);
+  --bg-secondary: var(--c-surface-2, #ffffff);
+  --sp-bg-secondary: var(--c-surface-2, #ffffff);
+  --surface: var(--c-surface-1, #f8f9fa);
+  --hover: var(--overlay-hover-1, rgba(15, 23, 42, 0.05));
+  --brand-accent: var(--c-primary, #1d6ce0);
+  --text-color: var(--c-text-1, #18181b);
+  --text: var(--c-text-1, #18181b);
+  --text-muted: var(--c-text-2, #52525b);
+  --text-tertiary: var(--c-text-3, #666d77);
+
+  /* Geometry & typography defaults */
+  --font-sans: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", system-ui, sans-serif;
+  --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 10px;
+  --ctrl-h-sm: 28px;
+  --ctrl-h-md: 32px;
+  --ctrl-h-lg: 36px;
 
   /* Runtime layout & reading defaults */
   --db-list-min: 380px;
@@ -40,28 +51,29 @@
 }
 
 :root[data-theme='dark'] {
-  --c-bg-2: var(--c-surface-2, #22272f);
-  --c-bg-3: var(--c-surface-3, #2b313b);
+  --c-bg-2: var(--c-surface-2, #1c1f24);
+  --c-bg-3: var(--c-surface-3, #252932);
   --c-bg-hover: var(--overlay-hover-1, rgba(255, 255, 255, 0.06));
-  --c-primary-muted: var(--c-primary-soft, rgba(214, 177, 74, 0.14));
-  --c-primary-dark: var(--c-primary-hover, #edcf84);
-  --c-accent: var(--c-accent-2, #2f88a6);
-  --c-status-danger: var(--c-danger, #ff6d6d);
-  --c-warning: var(--c-status-warning, #ff8f00);
-  --c-focus-ring: var(--c-primary, #d6b14a);
+  --c-primary-muted: var(--c-primary-soft, rgba(59, 130, 246, 0.16));
+  --c-primary-dark: var(--c-primary-hover, #3b7ef0);
+  --c-accent: var(--c-accent-2, #6aa0ff);
+  --c-accent-text: #6aa0ff;
+  --c-status-danger: var(--c-danger, #f87171);
+  --c-warning: var(--c-status-warning, #fbbf24);
+  --c-focus-ring: var(--c-primary, #4c8dff);
 
-  --border-color: var(--c-border-1, rgba(229, 218, 190, 0.10));
-  --border: var(--c-border-1, rgba(229, 218, 190, 0.10));
-  --bg-primary: var(--c-bg, #121417);
-  --bg-secondary: var(--c-surface-2, #22272f);
-  --sp-bg-secondary: var(--c-surface-2, #22272f);
-  --surface: var(--c-surface-1, rgba(30, 33, 39, 0.86));
+  --border-color: var(--c-border-1, rgba(255, 255, 255, 0.08));
+  --border: var(--c-border-1, rgba(255, 255, 255, 0.08));
+  --bg-primary: var(--c-bg, #111215);
+  --bg-secondary: var(--c-surface-2, #1c1f24);
+  --sp-bg-secondary: var(--c-surface-2, #1c1f24);
+  --surface: var(--c-surface-1, #16181c);
   --hover: var(--overlay-hover-1, rgba(255, 255, 255, 0.06));
-  --brand-accent: var(--c-primary, #d6b14a);
-  --text-color: var(--c-text-1, #ede9df);
-  --text: var(--c-text-1, #ede9df);
-  --text-muted: var(--c-text-2, #c6c1b5);
-  --text-tertiary: var(--c-text-3, #928d81);
+  --brand-accent: var(--c-primary, #4c8dff);
+  --text-color: var(--c-text-1, #f1f2f4);
+  --text: var(--c-text-1, #f1f2f4);
+  --text-muted: var(--c-text-2, #a1a6b0);
+  --text-tertiary: var(--c-text-3, #858b96);
 }
 
 *,
@@ -70,6 +82,17 @@
   box-sizing: border-box;
   margin: 0;
   padding: 0;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+}
+
+dialog {
+  margin: auto;
 }
 
 html, body, #root {
@@ -86,7 +109,7 @@ body.no-select *:not(input):not(textarea) {
 }
 
 body {
-  font-family: "Hanken Grotesk", "Helvetica Neue", Helvetica, Arial, sans-serif;
+  font-family: var(--font-sans);
   background: var(--shell-bg, var(--c-bg));
   display: flex;
   justify-content: center;
@@ -116,8 +139,6 @@ body {
 }
 
 .account-selection-page,
-.language-page,
-.font-page,
 .login-page,
 .not-auth-page,
 .offline-setup-page,
@@ -128,45 +149,20 @@ body {
   background: transparent;
 }
 
-.account-selection-page::before,
-.language-page::before,
-.font-page::before,
-.login-page::before,
-.not-auth-page::before,
-.offline-setup-page::before,
-.theme-page::before,
-.account-settings-page::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  z-index: -1;
-  background:
-    radial-gradient(circle at 12% 18%, var(--shell-glow-1, rgba(255, 203, 8, 0.24)) 0, transparent 26%),
-    radial-gradient(circle at 85% 12%, var(--shell-glow-2, rgba(74, 163, 255, 0.16)) 0, transparent 22%);
-  opacity: 0.95;
-}
-
 .account-selection-page .selection-panel,
-.language-page .language-container,
-.font-page .font-container,
 .login-page .form-container,
 .not-auth-page .not-auth-container,
 .offline-setup-page .offline-setup-card,
 .theme-page .theme-container,
 .account-settings-page .asp-container {
-  background:
-    linear-gradient(160deg, color-mix(in srgb, var(--c-surface-1) 88%, transparent), color-mix(in srgb, var(--c-surface-2) 92%, transparent)),
-    var(--c-surface-1);
-  border: 1px solid var(--shell-panel-border, var(--c-border-1));
-  border-radius: 24px;
-  box-shadow: var(--shell-panel-shadow, var(--shadow-2)), inset 0 1px 0 var(--overlay-inverse-1);
-  backdrop-filter: blur(20px) saturate(145%);
+  background: var(--c-surface-2);
+  border: 1px solid var(--c-border-1);
+  border-radius: var(--radius-lg, 10px);
+  box-shadow: var(--shadow-2);
 }
 
 .login-page .form-container,
 .not-auth-page .not-auth-container,
-.font-page .font-container,
 .theme-page .theme-container,
 .account-settings-page .asp-container {
   max-width: 720px;
