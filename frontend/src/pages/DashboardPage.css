@@ -1007,11 +1007,8 @@ body.resizing * {
   background: var(--c-primary-hover);
 }
 
-/* The icon files are black; match the label. */
-.db-mail-actionbar .db-new-mail-btn .svg-icon-inline {
-  filter: brightness(0) invert(1);
-}
-
+/* The icon files are black; match the dark charcoal label on Güvercin gold. */
+.db-mail-actionbar .db-new-mail-btn .svg-icon-inline,
 [data-theme='dark'] .db-mail-actionbar .db-new-mail-btn .svg-icon-inline {
   filter: brightness(0);
 }

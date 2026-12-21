@@ -28,7 +28,7 @@
   font-weight: 600;
 }
 .db-submenu .cal-toolbar-primary:hover { background: var(--c-primary-hover); }
-.cal-toolbar-primary .svg-icon-inline { filter: brightness(0) invert(1); }
+.cal-toolbar-primary .svg-icon-inline { filter: brightness(0); }
 [data-theme='dark'] .cal-toolbar-primary .svg-icon-inline { filter: brightness(0); }
 .cal-toolbar-sep {
   width: 1px; height: 20px;

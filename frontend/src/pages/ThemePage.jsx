@@ -7,8 +7,8 @@ import LanguageSelector from '../components/LanguageSelector.jsx'
 import './ThemePage.css'
 
 const BUILTIN = [
-  { name: 'light', labelKey: 'Light', swatches: ['#f4f4f2', '#ffffff', '#1a7396'] },
-  { name: 'dark', labelKey: 'Dark', swatches: ['#141517', '#202225', '#4ba8d4'] },
+  { name: 'light', labelKey: 'Light', swatches: ['#f4f4f2', '#ffffff', '#f2c200'] },
+  { name: 'dark', labelKey: 'Dark', swatches: ['#141517', '#202225', '#f5c518'] },
 ]
 
 function ThemePage() {

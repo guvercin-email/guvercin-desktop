@@ -23,7 +23,7 @@
   font-weight: 600;
 }
 .db-submenu .td-toolbar-primary:hover { background: var(--c-primary-hover); }
-.td-toolbar-primary .svg-icon-inline { filter: brightness(0) invert(1); }
+.td-toolbar-primary .svg-icon-inline { filter: brightness(0); }
 [data-theme='dark'] .td-toolbar-primary .svg-icon-inline { filter: brightness(0); }
 .td-toolbar-sep { width: 1px; height: 20px; background: var(--c-border-2); margin: 0 6px; list-style: none; }
 

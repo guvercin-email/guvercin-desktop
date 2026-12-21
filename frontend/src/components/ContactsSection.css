@@ -39,7 +39,7 @@
   font-weight: 600;
 }
 .db-submenu .cs-toolbar-primary:hover { background: var(--c-primary-hover); }
-.cs-toolbar-primary .svg-icon-inline { filter: brightness(0) invert(1); }
+.cs-toolbar-primary .svg-icon-inline { filter: brightness(0); }
 [data-theme='dark'] .cs-toolbar-primary .svg-icon-inline { filter: brightness(0); }
 .cs-toolbar-sep {
   width: 1px;
