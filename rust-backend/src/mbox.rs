@@ -92,13 +92,16 @@ impl<R: BufRead> MboxReader<R> {
 
         let mut message = Vec::new();
         let mut trailing_blank = 0;
+        let mut in_headers = true;
         loop {
             line.clear();
             if self.reader.read_until(b'\n', &mut line)? == 0 {
                 self.finished = true;
                 break;
             }
-            if line.starts_with(FROM_PREFIX) {
+            if line.starts_with(FROM_PREFIX)
+                && (in_headers || trailing_blank > 0 || looks_like_envelope(&line))
+            {
                 break;
             }
 
@@ -106,6 +109,7 @@ impl<R: BufRead> MboxReader<R> {
                 b"\n" | b"\r\n" => line.len(),
                 _ => 0,
             };
+            in_headers &= trailing_blank == 0;
             let content = line
                 .strip_prefix(b">")
                 .filter(|rest| self.format.quotes(rest))
@@ -115,6 +119,34 @@ impl<R: BufRead> MboxReader<R> {
         message.truncate(message.len() - trailing_blank);
         Ok(Some(message))
     }
+}
+
+/// Whether a `From ` line reads as a delivery envelope (`From sender date`),
+/// which always carries a clock time and a four-digit year. RFC 4155 puts an
+/// empty line before every envelope, and the reader trusts that first; this
+/// check only rescues archives whose writer left the empty line out. Without
+/// it, any body line that starts with "From " in an archive that does not
+/// quote such lines would cut a message in two.
+fn looks_like_envelope(line: &[u8]) -> bool {
+    let Ok(line) = std::str::from_utf8(line) else {
+        return false;
+    };
+    let mut time = false;
+    let mut year = false;
+    // Skip "From" and the sender.
+    for word in line.split_ascii_whitespace().skip(2) {
+        let bytes = word.as_bytes();
+        time |= matches!(bytes.len(), 5 | 8)
+            && bytes.iter().enumerate().all(|(index, byte)| {
+                if index % 3 == 2 {
+                    *byte == b':'
+                } else {
+                    byte.is_ascii_digit()
+                }
+            });
+        year |= bytes.len() == 4 && bytes.iter().all(u8::is_ascii_digit);
+    }
+    time && year
 }
 
 impl<R: BufRead> Iterator for MboxReader<R> {
@@ -225,6 +257,55 @@ mod tests {
         for format in [MboxFormat::MboxO, MboxFormat::MboxRd] {
             let messages = [message.as_slice(), next.as_slice()];
             assert_eq!(import(&export(&messages, format), format), messages);
+        }
+    }
+
+    #[test]
+    fn unquoted_from_lines_inside_a_body_do_not_split_the_message() {
+        // Written by a tool that neither quotes "From " lines nor is careful.
+        let archive = b"From alice@example.net Fri Jun 23 02:56:55 2000\n\
+            Subject: Plan\n\nThe schedule is fixed.\nFrom here on, nothing moves.\n\
+            From 9 to 5 we work.\n\n\
+            From bob@example.net Sat Jun 24 02:56:55 2000\nSubject: Next\n\nsecond\n";
+        for format in [MboxFormat::MboxO, MboxFormat::MboxRd] {
+            assert_eq!(
+                import(archive, format),
+                [
+                    b"Subject: Plan\n\nThe schedule is fixed.\nFrom here on, nothing moves.\nFrom 9 to 5 we work.\n".as_slice(),
+                    b"Subject: Next\n\nsecond\n".as_slice(),
+                ]
+            );
+        }
+    }
+
+    #[test]
+    fn an_envelope_without_a_preceding_blank_line_still_starts_a_message() {
+        let archive = b"From a@example.net Fri Jun 23 02:56:55 2000\r\nSubject: One\r\n\r\nbody\r\n\
+            From b@example.net Sat Jun 24 02:56:55 2000\r\nSubject: Two\r\n\r\nmore\r\n\
+            From 1600000000@xxx Mon Jan 01 00:00:00 +0000 2024\nSubject: Three\nFrom c Thu Jan  1 00:00:00 1970\n";
+        assert_eq!(
+            import(archive, MboxFormat::MboxRd),
+            [
+                b"Subject: One\r\n\r\nbody\r\n".as_slice(),
+                b"Subject: Two\r\n\r\nmore\r\n".as_slice(),
+                b"Subject: Three\n".as_slice(),
+                b"".as_slice(),
+            ]
+        );
+        assert!(looks_like_envelope(
+            b"From MAILER-DAEMON Thu Jan  1 00:00:00 1970\n"
+        ));
+        for prose in [
+            &b"From here on, nothing moves.\n"[..],
+            b"From 9 to 5 we work in 2024.\n",
+            b"From me at 10:30.\n",
+            b"From \xff\xfe 10:30:00 2024\n",
+        ] {
+            assert!(
+                !looks_like_envelope(prose),
+                "{:?}",
+                String::from_utf8_lossy(prose)
+            );
         }
     }
 
