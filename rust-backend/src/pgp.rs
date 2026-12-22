@@ -39,6 +39,7 @@ const TAG_PUBLIC_KEY: u8 = 6;
 const TAG_SECRET_SUBKEY: u8 = 7;
 const TAG_PUBLIC_SUBKEY: u8 = 14;
 const TAG_USER_ID: u8 = 13;
+const TAG_USER_ATTRIBUTE: u8 = 17;
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum PgpError {
@@ -477,7 +478,7 @@ pub fn parse_public_keys_binary(data: &[u8]) -> Result<Vec<PublicKey>, PgpError>
             TAG_PUBLIC_SUBKEY => {
                 parse_key_packet(packet.body)?;
             }
-            2 | TAG_PUBLIC_KEY | 12 | 17 => {}
+            2 | TAG_PUBLIC_KEY | 12 | TAG_USER_ATTRIBUTE => {}
             _ => {
                 return Err(PgpError::Malformed(
                     "unexpected packet in a public key block",
@@ -521,6 +522,34 @@ pub fn parse_public_keys(text: &str) -> Result<Vec<PublicKey>, PgpError> {
     }
     let block = dearmor(text)?;
     parse_public_keys_binary(&block.data)
+}
+
+/// A copy of the certificate `key` that keeps only the user IDs `keep`
+/// accepts, each with the signatures that follow it. User attributes (photo
+/// IDs) are dropped; the primary key, its direct signatures and the subkeys
+/// with their bindings stay. Fails when no user ID is left.
+pub fn retain_user_ids(
+    key: &PublicKey,
+    keep: impl Fn(&UserId) -> bool,
+) -> Result<PublicKey, PgpError> {
+    let data = dearmor(&key.armored)?.data;
+    let mut kept = Vec::with_capacity(data.len());
+    let mut keeping = true;
+    for packet in packets(&data)? {
+        match packet.tag {
+            TAG_PUBLIC_KEY | TAG_PUBLIC_SUBKEY => keeping = true,
+            TAG_USER_ID => keeping = keep(&parse_user_id(&String::from_utf8_lossy(packet.body))),
+            TAG_USER_ATTRIBUTE => keeping = false,
+            _ => {}
+        }
+        if keeping {
+            kept.extend_from_slice(packet.raw);
+        }
+    }
+    match <[PublicKey; 1]>::try_from(parse_public_keys_binary(&kept)?) {
+        Ok([filtered]) if !filtered.user_ids.is_empty() => Ok(filtered),
+        _ => Err(PgpError::Malformed("no matching user ID")),
+    }
 }
 
 /// Parses public keys from either ASCII-armored text or raw binary OpenPGP
@@ -963,17 +992,20 @@ impl Gpg {
         let output = self
             .run(home, &["--decrypt"], message, StatusFd::Stderr)
             .await?;
-        let decrypted_ok = output
-            .status
-            .iter()
-            .any(|l| l.starts_with("DECRYPTION_OKAY"));
-        if !decrypted_ok {
+        if !decryption_succeeded(&output.status) {
             if output.status.iter().any(|l| l.starts_with("NO_SECKEY")) {
                 return Err(GpgError::Failed(
                     "no matching secret key was found in your local GnuPG keyring".into(),
                 ));
             }
             return Err(GpgError::Failed("decryption failed".into()));
+        }
+        if !integrity_protected(&output.status) {
+            // EFAIL: without an MDC or AEAD the ciphertext can be altered
+            // undetected, so its plaintext is never handed out.
+            return Err(GpgError::Failed(
+                "the message is not integrity protected and may have been altered".into(),
+            ));
         }
         let verification = output.verification();
         Ok(DecryptOutput {
@@ -987,6 +1019,28 @@ impl Gpg {
     pub async fn decrypt(&self, home: GpgHome<'_>, message: &[u8]) -> Result<Vec<u8>, GpgError> {
         Ok(self.decrypt_with_status(home, message).await?.plaintext)
     }
+}
+
+/// `DECRYPTION_OKAY` without a later `DECRYPTION_FAILED`. GnuPG streams the
+/// plaintext before it reaches the end of the message, so a failure reported
+/// after the okay line (a second encrypted packet, a damaged tail) still
+/// means the output cannot be trusted.
+fn decryption_succeeded(status: &[String]) -> bool {
+    status.iter().any(|l| l.starts_with("DECRYPTION_OKAY"))
+        && !status.iter().any(|l| l.starts_with("DECRYPTION_FAILED"))
+}
+
+/// False when GnuPG reports that the message had neither a modification
+/// detection code nor AEAD (`DECRYPTION_INFO <mdc> <sym> [<aead>]`). Such
+/// output is only accepted by GnuPG under `ignore-mdc-error`, which a user's
+/// own gpg.conf may set.
+fn integrity_protected(status: &[String]) -> bool {
+    !status.iter().any(|line| {
+        let mut words = line.split_whitespace();
+        words.next() == Some("DECRYPTION_INFO")
+            && words.next() == Some("0")
+            && words.nth(1).is_none_or(|aead| aead == "0")
+    })
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -1158,6 +1212,62 @@ pub(crate) mod tests {
     async fn gpg_pipes_enforce_their_read_limit() {
         assert_eq!(read_gpg_output(&b"1234"[..], 4).await.unwrap(), b"1234");
         assert!(read_gpg_output(&b"12345"[..], 4).await.is_err());
+    }
+
+    #[test]
+    fn decryption_requires_integrity_protection_and_no_late_failure() {
+        let lines = |text: &str| -> Vec<String> { text.lines().map(str::to_owned).collect() };
+        let mdc = lines("BEGIN_DECRYPTION\nDECRYPTION_INFO 2 9\nDECRYPTION_OKAY\nEND_DECRYPTION");
+        assert!(decryption_succeeded(&mdc) && integrity_protected(&mdc));
+        let aead = lines("DECRYPTION_INFO 0 9 2\nDECRYPTION_OKAY");
+        assert!(decryption_succeeded(&aead) && integrity_protected(&aead));
+        // Old GnuPG that prints no DECRYPTION_INFO is not penalised.
+        assert!(integrity_protected(&lines("DECRYPTION_OKAY")));
+
+        // ignore-mdc-error in gpg.conf lets an unprotected message through.
+        for unprotected in [
+            "DECRYPTION_INFO 0 9\nDECRYPTION_OKAY",
+            "DECRYPTION_INFO 0 7 0",
+        ] {
+            assert!(!integrity_protected(&lines(unprotected)), "{unprotected}");
+        }
+        assert!(!decryption_succeeded(&lines(
+            "DECRYPTION_INFO 2 9\nDECRYPTION_OKAY\nDECRYPTION_FAILED"
+        )));
+        assert!(!decryption_succeeded(&lines("DECRYPTION_FAILED")));
+    }
+
+    #[tokio::test]
+    async fn decrypt_refuses_output_gpg_marks_as_unprotected() {
+        // A stand-in gpg that streams plaintext and reports a message without
+        // an MDC, as GnuPG does when gpg.conf sets ignore-mdc-error.
+        if cfg!(windows) {
+            return;
+        }
+        let dir = IsolatedHome::create().unwrap();
+        let script = dir.path().join("fake-gpg");
+        std::fs::write(
+            &script,
+            "#!/bin/sh\ncat >/dev/null\nprintf 'tampered plaintext'\n\
+             printf '[GNUPG:] DECRYPTION_INFO 0 9\\n[GNUPG:] DECRYPTION_OKAY\\n' >&2\n",
+        )
+        .unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o700)).unwrap();
+        }
+        let gpg = Gpg {
+            program: script,
+            version: String::new(),
+        };
+        let result = gpg
+            .decrypt_with_status(GpgHome::Isolated(dir.path()), b"message")
+            .await;
+        assert!(
+            matches!(&result, Err(GpgError::Failed(message)) if message.contains("integrity")),
+            "{result:?}"
+        );
     }
 
     #[test]
@@ -1449,6 +1559,34 @@ pub(crate) mod tests {
             parse_public_keys(&"A".repeat(MAX_ARMOR_BYTES + 1)),
             Err(PgpError::TooLarge)
         );
+    }
+
+    #[test]
+    fn retain_user_ids_rebuilds_the_certificate_with_only_the_kept_identities() {
+        let mut data = dearmor(&synthetic_block("PUBLIC KEY BLOCK", TAG_PUBLIC_KEY))
+            .unwrap()
+            .data;
+        data.extend(packet(TAG_USER_ATTRIBUTE, b"\x01photo"));
+        data.extend(packet(TAG_PUBLIC_SUBKEY, &synthetic_rsa_body()));
+        let key = &parse_public_keys(&armor("PUBLIC KEY BLOCK", &data)).unwrap()[0];
+        assert_eq!(key.user_ids.len(), 2);
+
+        let alt = |uid: &UserId| uid.email.as_deref() == Some("grace.alt@example.test");
+        let filtered = retain_user_ids(key, alt).unwrap();
+        assert_eq!(filtered.fingerprint, key.fingerprint);
+        assert_eq!(filtered.user_ids, [key.user_ids[1].clone()]);
+        // The armored block itself no longer carries the other identities.
+        let reparsed = &parse_public_keys(&filtered.armored).unwrap()[0];
+        assert_eq!(reparsed, &filtered);
+        let packets = dearmor(&filtered.armored).unwrap().data;
+        let tags: Vec<u8> = super::packets(&packets)
+            .unwrap()
+            .iter()
+            .map(|p| p.tag)
+            .collect();
+        assert_eq!(tags, [TAG_PUBLIC_KEY, TAG_USER_ID, TAG_PUBLIC_SUBKEY]);
+
+        assert!(retain_user_ids(key, |_| false).is_err());
     }
 
     #[test]
