@@ -1,5 +1,5 @@
 import React, { useState } from 'react'
-import { useAvatar } from '../utils/avatar'
+import { useAvatar } from '../utils/avatar.js'
 
 const Avatar = React.memo(function Avatar({ email, name, accountId, size = 36, className = '' }) {
     const { src, initials, tone, cacheKey } = useAvatar(email, name, accountId)

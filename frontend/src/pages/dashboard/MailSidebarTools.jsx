@@ -77,7 +77,7 @@ const renderSidebarToolItem = ({ key, className = '', icon, label, title, onActi
 
 export function MailToolsSidebarItems({ onImportMail, onOpenAttachments, onOpenWaiting, onOpenSubscriptions, waitingCounts }) {
     const { t } = useTranslation()
-    const [waitingFocused, focusProps] = useHoldWhileFocused()
+    const [, focusProps] = useHoldWhileFocused()
     const waitingOverdue = Number(waitingCounts?.overdue) || 0
     const waitingTotal = waitingOverdue + (Number(waitingCounts?.waiting) || 0)
     return (

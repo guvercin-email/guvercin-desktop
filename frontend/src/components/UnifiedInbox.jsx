@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import Avatar from './Avatar.jsx'
 import { apiFetch } from '../utils/api.js'
 import { mailboxIdentity, mailKey } from '../utils/mailIdentity.js'
 import { loadSnoozedMail } from '../utils/snoozedMail.js'
@@ -359,82 +360,177 @@ export default function UnifiedInbox({ onOpen, onChanged, online, searchQuery = 
 
     return (
         <section className="db-unified-inbox" aria-label={t('Unified inbox')}>
-            <header>
-                <h2>{t('Unified inbox')}</h2>
-                <div className="db-unified-controls">
-                    <label>
-                        {t('Mailbox role')}
-                        <select value={role} disabled={busy} onChange={(event) => {
-                            setRole(event.target.value)
-                            setSelected(new Set())
-                            setActionResult(null)
-                            setPagination(null)
-                            setLiveFailures(0)
-                        }}>
-                            {roles.map(([value, label]) => <option key={value} value={value}>{t(label)}</option>)}
-                        </select>
-                    </label>
-                    <button type="button"
-                        disabled={busy || !currentSnapshot || (!currentSnapshot.hasMore && !selectable.some((mail) => !mail.seen))}
-                        onClick={() => void applyAction('mark_read', true)}>{t('Mark All Read')}</button>
-                    <button type="button" disabled={online && refreshing} onClick={() => setRevision((value) => value + 1)}>{t('Refresh')}</button>
-                </div>
-            </header>
-            {online && refreshing && <p role="status">{t('Refreshing account mailboxes…')}</p>}
-            {online && !!liveFailures && <p role="status">{t('Some mailboxes could only be loaded from the cache.')}</p>}
-            {!currentSnapshot && <p role="status">{t('Loading…')}</p>}
-            {currentSnapshot?.failed && <p role="alert">{t('Could not load the unified inbox.')}</p>}
-            {!!currentSnapshot?.unavailable && <p role="status">{t('Some account mailboxes are unavailable.')}</p>}
-            {currentSnapshot?.fallback && query && <p role="status">{t('Searching loaded message headers only.')}</p>}
-            {currentSnapshot && !currentSnapshot.failed && !rows.length &&
-                <p>{query ? t('No matching messages.') : t('No cached messages in this view.')}</p>}
-            {selectable.length > 0 && (
-                <div className="db-unified-actions">
-                    <label><input type="checkbox" checked={allSelected} disabled={busy}
-                        onChange={() => setSelected((current) => {
-                            const next = new Set(current)
-                            for (const mail of selectable) {
-                                if (allSelected) next.delete(rowKey(mail))
-                                else next.add(rowKey(mail))
-                            }
-                            return next
-                        })} /> {t(query ? 'Select all matching messages' : 'Select all loaded messages')}</label>
-                    {actions.map(([action, label]) => (
-                        <button type="button" key={action} disabled={busy || !selectedRows.length || (!online && Boolean(standardFolders[action]))}
-                            onClick={() => void applyAction(action)}>{t(label)}</button>
-                    ))}
-                </div>
-            )}
-            {actionResult && <p role="status">{actionResult.error
-                ? t('Could not mark all messages as read.')
-                : t('Queued actions: {{queued}}. Could not queue: {{failed}}.', actionResult)}</p>}
-            <ul>
-                {rows.map((mail) => {
-                    const key = rowKey(mail)
-                    return (
-                        <li key={key}>
-                            <input type="checkbox" checked={selected.has(key)} disabled={busy || !(mail.uid_validity > 0)}
-                                aria-label={t('Select {{subject}}', { subject: mail.subject || t('(no subject)') })}
-                                onChange={(event) => {
-                                    const checked = event.target.checked
-                                    setSelected((current) => {
-                                        const next = new Set(current)
-                                        if (checked) next.add(key)
-                                        else next.delete(key)
-                                        return next
-                                    })
-                                }} />
-                            <button type="button" onClick={() => onOpen(normalizeUnifiedMailRow(mail))}>
-                                <span>{mail.name || mail.address}</span>
-                                {mail.seen ? <span>{mail.subject || t('(no subject)')}</span> : <strong>{mail.subject || t('(no subject)')}</strong>}
-                                <small>{mail.flagged ? '★ ' : ''}{mail.accountEmail}</small>
-                                <small>{formatDate(mail.date)}</small>
-                            </button>
-                        </li>
-                    )
-                })}
-            </ul>
-            {currentSnapshot?.hasMore && <button type="button" onClick={() => setPagination({ viewKey, page: page + 1 })}>{t('Load more')}</button>}
+            <div className="db-unified-shell">
+                <header className="db-unified-header">
+                    <div className="db-unified-title-group">
+                        <h2 className="db-unified-title">{t('Unified inbox')}</h2>
+                        {currentSnapshot && !currentSnapshot.failed && (
+                            <span className="db-unified-count">{rows.length}</span>
+                        )}
+                    </div>
+                    <div className="db-unified-controls">
+                        <div className="db-unified-role-tabs" role="tablist" aria-label={t('Mailbox role')}>
+                            {roles.map(([value, label]) => (
+                                <button
+                                    key={value}
+                                    type="button"
+                                    role="tab"
+                                    aria-selected={role === value}
+                                    className={`db-unified-role-tab${role === value ? ' active' : ''}`}
+                                    disabled={busy}
+                                    onClick={() => {
+                                        if (role === value) return
+                                        setRole(value)
+                                        setSelected(new Set())
+                                        setActionResult(null)
+                                        setPagination(null)
+                                        setLiveFailures(0)
+                                    }}
+                                >
+                                    {t(label)}
+                                </button>
+                            ))}
+                        </div>
+                        <button
+                            type="button"
+                            className="db-unified-btn"
+                            disabled={busy || !currentSnapshot || (!currentSnapshot.hasMore && !selectable.some((mail) => !mail.seen))}
+                            onClick={() => void applyAction('mark_read', true)}
+                        >
+                            {t('Mark All Read')}
+                        </button>
+                        <button
+                            type="button"
+                            className="db-unified-btn"
+                            disabled={online && refreshing}
+                            onClick={() => setRevision((value) => value + 1)}
+                        >
+                            {t('Refresh')}
+                        </button>
+                    </div>
+                </header>
+                {online && refreshing && <p className="db-unified-notice" role="status">{t('Refreshing account mailboxes…')}</p>}
+                {online && !!liveFailures && <p className="db-unified-notice" role="status">{t('Some mailboxes could only be loaded from the cache.')}</p>}
+                {!currentSnapshot && <p className="db-unified-notice" role="status">{t('Loading…')}</p>}
+                {currentSnapshot?.failed && <p className="db-unified-notice db-unified-notice--error" role="alert">{t('Could not load the unified inbox.')}</p>}
+                {!!currentSnapshot?.unavailable && <p className="db-unified-notice" role="status">{t('Some account mailboxes are unavailable.')}</p>}
+                {currentSnapshot?.fallback && query && <p className="db-unified-notice" role="status">{t('Searching loaded message headers only.')}</p>}
+                {currentSnapshot && !currentSnapshot.failed && !rows.length && (
+                    <div className="db-unified-empty">
+                        <p>{query ? t('No matching messages.') : t('No cached messages in this view.')}</p>
+                    </div>
+                )}
+                {selectable.length > 0 && (
+                    <div className="db-unified-actions">
+                        <label className="db-unified-select-all">
+                            <input
+                                type="checkbox"
+                                checked={allSelected}
+                                disabled={busy}
+                                onChange={() => setSelected((current) => {
+                                    const next = new Set(current)
+                                    for (const mail of selectable) {
+                                        if (allSelected) next.delete(rowKey(mail))
+                                        else next.add(rowKey(mail))
+                                    }
+                                    return next
+                                })}
+                            />
+                            <span>{t(query ? 'Select all matching messages' : 'Select all loaded messages')}</span>
+                            {selectedRows.length > 0 && (
+                                <span className="db-unified-selected-badge">{selectedRows.length}</span>
+                            )}
+                        </label>
+                        <div className="db-unified-action-buttons">
+                            {actions.map(([action, label]) => (
+                                <button
+                                    type="button"
+                                    key={action}
+                                    className={`db-unified-action-btn${action === 'trash' || action === 'spam' ? ' db-unified-action-btn--danger' : ''}`}
+                                    disabled={busy || !selectedRows.length || (!online && Boolean(standardFolders[action]))}
+                                    onClick={() => void applyAction(action)}
+                                >
+                                    {t(label)}
+                                </button>
+                            ))}
+                        </div>
+                    </div>
+                )}
+                {actionResult && (
+                    <p className={`db-unified-notice${actionResult.error ? ' db-unified-notice--error' : ''}`} role="status">
+                        {actionResult.error
+                            ? t('Could not mark all messages as read.')
+                            : t('Queued actions: {{queued}}. Could not queue: {{failed}}.', actionResult)}
+                    </p>
+                )}
+                <ul className="db-unified-list">
+                    {rows.map((mail) => {
+                        const key = rowKey(mail)
+                        const isSelected = selected.has(key)
+                        const isUnread = !mail.seen
+                        const snippet = mail.preview_snippet || mail.snippet || ''
+                        return (
+                            <li
+                                key={key}
+                                className={`db-unified-row${isUnread ? ' is-unread' : ''}${isSelected ? ' is-selected' : ''}`}
+                            >
+                                <span className={`db-unified-unread-dot${isUnread ? ' visible' : ''}`} aria-hidden="true" />
+                                <input
+                                    type="checkbox"
+                                    className="db-unified-checkbox"
+                                    checked={isSelected}
+                                    disabled={busy || !(mail.uid_validity > 0)}
+                                    aria-label={t('Select {{subject}}', { subject: mail.subject || t('(no subject)') })}
+                                    onChange={(event) => {
+                                        const checked = event.target.checked
+                                        setSelected((current) => {
+                                            const next = new Set(current)
+                                            if (checked) next.add(key)
+                                            else next.delete(key)
+                                            return next
+                                        })
+                                    }}
+                                />
+                                <button
+                                    type="button"
+                                    className="db-unified-row-btn"
+                                    onClick={() => onOpen(normalizeUnifiedMailRow(mail))}
+                                >
+                                    <Avatar
+                                        email={mail.address}
+                                        name={mail.name || mail.address}
+                                        accountId={mail.accountId}
+                                        size={32}
+                                    />
+                                    <span className="db-unified-sender">{mail.name || mail.address}</span>
+                                    <span className="db-unified-content">
+                                        <span className="db-unified-subject">
+                                            {isUnread ? <strong>{mail.subject || t('(no subject)')}</strong> : (mail.subject || t('(no subject)'))}
+                                        </span>
+                                        {snippet && <span className="db-unified-snippet">{snippet}</span>}
+                                    </span>
+                                    <span className="db-unified-meta">
+                                        {mail.flagged && <span className="db-unified-star" aria-label={t('Starred')}>★</span>}
+                                        {mail.accountEmail && <span className="db-unified-account-pill">{mail.accountEmail}</span>}
+                                        <time className="db-unified-date">{formatDate(mail.date)}</time>
+                                    </span>
+                                </button>
+                            </li>
+                        )
+                    })}
+                </ul>
+                {currentSnapshot?.hasMore && (
+                    <div className="db-unified-footer">
+                        <button
+                            type="button"
+                            className="db-unified-btn"
+                            onClick={() => setPagination({ viewKey, page: page + 1 })}
+                        >
+                            {t('Load more')}
+                        </button>
+                    </div>
+                )}
+            </div>
         </section>
     )
 }
