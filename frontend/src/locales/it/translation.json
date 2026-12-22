@@ -1758,5 +1758,19 @@
   "The backup operation failed.": "L’operazione di backup non è riuscita.",
   "Could not load the automatic backup settings.": "Impossibile caricare le impostazioni dei backup automatici.",
   "Certificate trust could not be established.": "Non è stato possibile stabilire l’attendibilità del certificato.",
-  "A backup passphrase of 1 to 1024 bytes is required.": "Per il backup è necessaria una passphrase da 1 a 1024 byte."
+  "A backup passphrase of 1 to 1024 bytes is required.": "Per il backup è necessaria una passphrase da 1 a 1024 byte.",
+  "Import mail": "Importa posta",
+  "Import into this account’s local mail cache. Each file can be up to 50 MiB.": "Importa nella cache locale della posta di questo account. Ogni file può arrivare a 50 MiB.",
+  "Export from Thunderbird or Apple Mail": "Esporta da Thunderbird o Apple Mail",
+  "Thunderbird — In ImportExportTools NG, right-click a folder and choose Export Folder to save an MBOX. For an EML, select a message and choose File → Save As → File.": "Thunderbird — In ImportExportTools NG, fai clic con il pulsante destro su una cartella e scegli Export Folder per salvare un MBOX. Per un EML, seleziona un messaggio e scegli File → Save As → File.",
+  "Apple Mail — Select a mailbox and choose Mailbox → Export Mailbox. In Finder, open the exported package and select the file named {{file}} inside it.": "Apple Mail — Seleziona una casella di posta e scegli Mailbox → Export Mailbox. Nel Finder, apri il pacchetto esportato e seleziona il file denominato {{file}} al suo interno.",
+  "Mail file (.mbox or .eml)": "File di posta (.mbox o .eml)",
+  "Importing mail…": "Importazione della posta…",
+  "Folder {{folder}}: {{imported}} imported, {{duplicates}} duplicates skipped, {{failed}} failed.": "Cartella {{folder}}: {{imported}} importati, {{duplicates}} duplicati saltati, {{failed}} non riusciti.",
+  "Record errors": "Errori dei messaggi",
+  "Record {{record}}: {{message}}": "Messaggio {{record}}: {{message}}",
+  "Showing the first {{count}} errors.": "Vengono mostrati i primi {{count}} errori.",
+  "Choose an MBOX archive or an EML message.": "Scegli un archivio MBOX o un messaggio EML.",
+  "The mail file is empty.": "Il file di posta è vuoto.",
+  "The mail file exceeds 50 MiB.": "Il file di posta supera i 50 MiB."
 }

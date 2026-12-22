@@ -5,7 +5,7 @@ import ComposeIcon from './ComposeIcon.jsx'
 import { OfficeAttachmentContents } from './OfficeAttachmentPreview.jsx'
 import { canPreviewOffice } from '../utils/officePreview.js'
 import { buildComposePreviewDocument, escapeHtml, htmlToPlainText, seedHtmlFromPlainText } from '../utils/composeHtml.js'
-import { composeRecipientsToString, ensureHtmlDraftSeed } from '../utils/compose.js'
+import { composeRecipientsToString, ensureHtmlDraftSeed, hasOpenRecipientToken, shouldCommitRecipientDraft, splitRecipientList } from '../utils/compose.js'
 import { fetchContacts, displayNameOf } from '../utils/contactsApi.js'
 import { buildNewMailFields, getComposeSettings } from '../utils/composeSettings.js'
 import { expandSnippetVariables, listIdentities, listSnippets } from '../utils/identitiesApi.js'
@@ -20,6 +20,7 @@ import {
     ATTACHMENT_LIMIT,
     attachmentBytes,
     checkAttachmentTotal,
+    createAttachmentReservations,
     dragHasFiles,
     formatAttachmentSize,
     isComposeSendShortcut,
@@ -150,7 +151,7 @@ function readFileAsBase64(file) {
 }
 
 function splitRecipientDraft(value) {
-    return `${value || ''}`.split(/[,\n;]+/).map((part) => part.trim()).filter(Boolean)
+    return splitRecipientList(value)
 }
 
 function SegmentSwitch({ value, options, onChange }) {
@@ -360,6 +361,8 @@ function RecipientField({ label, recipients, onChange, placeholder, trailingActi
             return
         }
         if (event.key === 'Enter' || event.key === 'Tab' || event.key === ',' || event.key === ';') {
+            // A comma inside `"Doe, Jane"` or `<…>` is part of the recipient.
+            if ((event.key === ',' || event.key === ';') && hasOpenRecipientToken(draftToken)) return
             if (draftToken.trim()) {
                 event.preventDefault()
                 finalizeToken()
@@ -381,7 +384,7 @@ function RecipientField({ label, recipients, onChange, placeholder, trailingActi
 
     const handleChange = useCallback((event) => {
         const nextValue = event.target.value
-        if (/[,\n;]$/.test(nextValue) || /\s$/.test(nextValue)) {
+        if (shouldCommitRecipientDraft(nextValue)) {
             finalizeToken(nextValue)
             return
         }
@@ -546,6 +549,7 @@ export default function ComposeView({ draft, onDraftChange, onSend, onDiscard, a
     const recipients = useMemo(() => [...(draft?.toRecipients || []), ...(draft?.ccRecipients || []), ...(draft?.bccRecipients || [])], [draft?.bccRecipients, draft?.ccRecipients, draft?.toRecipients])
     const manualAttachments = (draft?.attachments || []).filter((attachment) => attachment.disposition !== 'inline')
     const totalAttachmentBytes = attachmentBytes(draft?.attachments)
+    const [attachmentReservations] = useState(createAttachmentReservations)
     const fileInputRef = useRef(null)
     const inlineImageInputRef = useRef(null)
     const monacoRef = useRef(null)
@@ -764,7 +768,8 @@ export default function ComposeView({ draft, onDraftChange, onSend, onDiscard, a
         if (files.length === 0) return
 
         const incoming = files.reduce((total, file) => total + (file.size || 0), 0)
-        if (checkAttachmentTotal(totalAttachmentBytes, incoming).exceeds) {
+        const release = attachmentReservations.reserve(totalAttachmentBytes, incoming)
+        if (!release) {
             setError(t('Attachments may total up to 20 MiB.'))
             notifyWarning(t('Attachments may total up to 20 MiB.'))
             return
@@ -786,7 +791,7 @@ export default function ComposeView({ draft, onDraftChange, onSend, onDiscard, a
         })).catch(() => {
             setError(t('Could not read the selected attachments.'))
             return null
-        })
+        }).finally(release)
         if (!prepared) return
 
         if (disposition !== 'inline') {
@@ -822,7 +827,7 @@ export default function ComposeView({ draft, onDraftChange, onSend, onDiscard, a
                 ? nextHtmlBody
                 : `${currentDraft?.htmlBody || ''}${currentDraft?.htmlBody ? '\n' : ''}${snippets}`,
         }))
-    }, [patchDraft, t, totalAttachmentBytes])
+    }, [attachmentReservations, patchDraft, t, totalAttachmentBytes])
 
     const handleAttachmentInput = useCallback(async (event, disposition) => {
         const input = event.target

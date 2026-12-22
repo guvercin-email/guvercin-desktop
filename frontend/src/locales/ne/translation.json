@@ -1758,5 +1758,19 @@
   "The backup operation failed.": "ब्याकअप प्रक्रिया असफल भयो।",
   "Could not load the automatic backup settings.": "स्वचालित ब्याकअप सेटिङहरू लोड गर्न सकिएन।",
   "Certificate trust could not be established.": "प्रमाणपत्रको विश्वसनीयता पुष्टि गर्न सकिएन।",
-  "A backup passphrase of 1 to 1024 bytes is required.": "ब्याकअपका लागि १ देखि १०२४ बाइटको पासफ्रेज आवश्यक छ।"
+  "A backup passphrase of 1 to 1024 bytes is required.": "ब्याकअपका लागि १ देखि १०२४ बाइटको पासफ्रेज आवश्यक छ।",
+  "Import mail": "मेल आयात गर्नुहोस्",
+  "Import into this account’s local mail cache. Each file can be up to 50 MiB.": "यस खाताको स्थानीय मेल क्यासमा आयात गर्नुहोस्। प्रत्येक फाइल 50 MiB सम्मको हुन सक्छ।",
+  "Export from Thunderbird or Apple Mail": "Thunderbird वा Apple Mail बाट निर्यात गर्नुहोस्",
+  "Thunderbird — In ImportExportTools NG, right-click a folder and choose Export Folder to save an MBOX. For an EML, select a message and choose File → Save As → File.": "Thunderbird — ImportExportTools NG मा कुनै फोल्डरमा दायाँ-क्लिक गर्नुहोस् र MBOX सुरक्षित गर्न Export Folder छान्नुहोस्। EML का लागि कुनै सन्देश चयन गर्नुहोस् र File → Save As → File छान्नुहोस्।",
+  "Apple Mail — Select a mailbox and choose Mailbox → Export Mailbox. In Finder, open the exported package and select the file named {{file}} inside it.": "Apple Mail — कुनै मेलबक्स चयन गर्नुहोस् र Mailbox → Export Mailbox छान्नुहोस्। Finder मा निर्यात गरिएको प्याकेज खोल्नुहोस् र भित्र रहेको {{file}} नामको फाइल चयन गर्नुहोस्।",
+  "Mail file (.mbox or .eml)": "मेल फाइल (.mbox वा .eml)",
+  "Importing mail…": "मेल आयात हुँदैछ…",
+  "Folder {{folder}}: {{imported}} imported, {{duplicates}} duplicates skipped, {{failed}} failed.": "फोल्डर {{folder}}: {{imported}} आयात भयो, {{duplicates}} दोहोरिएका छोडियो, {{failed}} असफल भयो।",
+  "Record errors": "रेकर्ड त्रुटिहरू",
+  "Record {{record}}: {{message}}": "रेकर्ड {{record}}: {{message}}",
+  "Showing the first {{count}} errors.": "पहिलो {{count}} त्रुटिहरू देखाइँदैछ।",
+  "Choose an MBOX archive or an EML message.": "MBOX अभिलेख वा EML सन्देश छान्नुहोस्।",
+  "The mail file is empty.": "मेल फाइल खाली छ।",
+  "The mail file exceeds 50 MiB.": "मेल फाइल 50 MiB भन्दा ठूलो छ।"
 }

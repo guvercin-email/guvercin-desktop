@@ -1758,5 +1758,19 @@
   "The backup operation failed.": "Uhifadhi wa nakala rudufu umeshindwa.",
   "Could not load the automatic backup settings.": "Imeshindwa kupakia mipangilio ya hifadhi rudufu za kiotomatiki.",
   "Certificate trust could not be established.": "Haikuwezekana kuthibitisha kama cheti kinaaminika.",
-  "A backup passphrase of 1 to 1024 bytes is required.": "Kaulisiri ya baiti 1 hadi 1024 inahitajika kwa nakala rudufu."
+  "A backup passphrase of 1 to 1024 bytes is required.": "Kaulisiri ya baiti 1 hadi 1024 inahitajika kwa nakala rudufu.",
+  "Import mail": "Ingiza barua",
+  "Import into this account’s local mail cache. Each file can be up to 50 MiB.": "Ingiza kwenye akiba ya barua pepe ya ndani ya akaunti hii. Kila faili linaweza kuwa hadi MiB 50.",
+  "Export from Thunderbird or Apple Mail": "Hamisha kutoka Thunderbird au Apple Mail",
+  "Thunderbird — In ImportExportTools NG, right-click a folder and choose Export Folder to save an MBOX. For an EML, select a message and choose File → Save As → File.": "Thunderbird — Katika ImportExportTools NG, bofya kulia folda na uchague Export Folder ili kuhifadhi MBOX. Kwa EML, chagua ujumbe kisha uchague File → Save As → File.",
+  "Apple Mail — Select a mailbox and choose Mailbox → Export Mailbox. In Finder, open the exported package and select the file named {{file}} inside it.": "Apple Mail — Chagua kisanduku cha barua kisha uchague Mailbox → Export Mailbox. Katika Finder, fungua kifurushi kilichohamishwa na uchague faili linaloitwa {{file}} lililo ndani yake.",
+  "Mail file (.mbox or .eml)": "Faili la barua (.mbox au .eml)",
+  "Importing mail…": "Inaingiza barua…",
+  "Folder {{folder}}: {{imported}} imported, {{duplicates}} duplicates skipped, {{failed}} failed.": "Folda {{folder}}: {{imported}} zimeingizwa, nakala {{duplicates}} zimerukwa, {{failed}} zimeshindwa.",
+  "Record errors": "Hitilafu za rekodi",
+  "Record {{record}}: {{message}}": "Rekodi {{record}}: {{message}}",
+  "Showing the first {{count}} errors.": "Inaonyesha hitilafu {{count}} za kwanza.",
+  "Choose an MBOX archive or an EML message.": "Chagua kumbukumbu ya MBOX au ujumbe wa EML.",
+  "The mail file is empty.": "Faili la barua ni tupu.",
+  "The mail file exceeds 50 MiB.": "Faili la barua linazidi MiB 50."
 }

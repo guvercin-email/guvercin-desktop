@@ -1758,5 +1758,19 @@
   "The backup operation failed.": "အရန်သိမ်းခြင်း မအောင်မြင်ပါ။",
   "Could not load the automatic backup settings.": "အလိုအလျောက် အရန်သိမ်းခြင်း ဆက်တင်များကို ဖွင့်၍မရပါ။",
   "Certificate trust could not be established.": "လက်မှတ်ကို ယုံကြည်နိုင်ခြင်း ရှိမရှိ အတည်မပြုနိုင်ပါ။",
-  "A backup passphrase of 1 to 1024 bytes is required.": "အရန်ကူးယူရန် ၁ ဘိုက်မှ ၁၀၂၄ ဘိုက်အထိ ရှည်သော စကားဝှက် လိုအပ်သည်။"
+  "A backup passphrase of 1 to 1024 bytes is required.": "အရန်ကူးယူရန် ၁ ဘိုက်မှ ၁၀၂၄ ဘိုက်အထိ ရှည်သော စကားဝှက် လိုအပ်သည်။",
+  "Import mail": "မေးလ် တင်သွင်းရန်",
+  "Import into this account’s local mail cache. Each file can be up to 50 MiB.": "ဤအကောင့်၏ ဒေသတွင်းမေးလ် ကက်ရှ်ထဲသို့ တင်သွင်းပါ။ ဖိုင်တစ်ခုစီသည် 50 MiB အထိ ဖြစ်နိုင်သည်။",
+  "Export from Thunderbird or Apple Mail": "Thunderbird သို့မဟုတ် Apple Mail မှ ထုတ်ယူရန်",
+  "Thunderbird — In ImportExportTools NG, right-click a folder and choose Export Folder to save an MBOX. For an EML, select a message and choose File → Save As → File.": "Thunderbird — ImportExportTools NG တွင် ဖိုင်တွဲတစ်ခုကို ညာကလစ်နှိပ်ပြီး MBOX သိမ်းရန် Export Folder ကို ရွေးပါ။ EML အတွက် စာတိုတစ်ခုကို ရွေးပြီး File → Save As → File ကို ရွေးပါ။",
+  "Apple Mail — Select a mailbox and choose Mailbox → Export Mailbox. In Finder, open the exported package and select the file named {{file}} inside it.": "Apple Mail — မေးလ်ဘောက်စ်တစ်ခုကို ရွေးပြီး Mailbox → Export Mailbox ကို ရွေးပါ။ Finder တွင် ထုတ်ယူထားသော ပက်ကေ့ချ်ကို ဖွင့်ပြီး ၎င်းအတွင်းရှိ {{file}} အမည်ရှိ ဖိုင်ကို ရွေးပါ။",
+  "Mail file (.mbox or .eml)": "မေးလ်ဖိုင် (.mbox သို့မဟုတ် .eml)",
+  "Importing mail…": "မေးလ် တင်သွင်းနေသည်…",
+  "Folder {{folder}}: {{imported}} imported, {{duplicates}} duplicates skipped, {{failed}} failed.": "ဖိုင်တွဲ {{folder}}: {{imported}} ခု တင်သွင်းပြီး၊ ထပ်နေသော {{duplicates}} ခု ကျော်ခဲ့ပြီး၊ {{failed}} ခု မအောင်မြင်ပါ။",
+  "Record errors": "မှတ်တမ်း အမှားများ",
+  "Record {{record}}: {{message}}": "မှတ်တမ်း {{record}}: {{message}}",
+  "Showing the first {{count}} errors.": "ပထမ အမှား {{count}} ခုကို ပြသနေသည်။",
+  "Choose an MBOX archive or an EML message.": "MBOX မော်ကွန်း သို့မဟုတ် EML စာတိုကို ရွေးပါ။",
+  "The mail file is empty.": "မေးလ်ဖိုင်သည် ဗလာဖြစ်နေသည်။",
+  "The mail file exceeds 50 MiB.": "မေးလ်ဖိုင်သည် 50 MiB ထက် ကျော်လွန်နေသည်။"
 }

@@ -353,8 +353,6 @@ export default function CalendarSection({ accountId, toolbarStyle = 'icon_text_s
       card.start = formatIsoLocalDateTime(base)
       card.end = formatIsoLocalDateTime(new Date(base.getTime() + 3600000))
     }
-    setCalendars([])
-    setEvents([])
     setSelected(null)
     setDraft(normalizeEvent(card))
     setDraftMode('create')
@@ -374,8 +372,6 @@ export default function CalendarSection({ accountId, toolbarStyle = 'icon_text_s
       card.start = formatIsoLocalDateTime(s)
       card.end = formatIsoLocalDateTime(new Date(s.getTime() + 3600000))
     }
-    setCalendars([])
-    setEvents([])
     setSelected(null)
     setDraft(normalizeEvent(card))
     setDraftMode('create')
@@ -468,9 +464,7 @@ export default function CalendarSection({ accountId, toolbarStyle = 'icon_text_s
       await refreshAll()
       syncSoonRef.current()
       setDraft(null)
-      setCalendars([])
-    setEvents([])
-    setSelected(null)
+      setSelected(null)
       void rec
     } catch (e) {
       pushToast(e.message || 'Save failed', 'error')
@@ -503,9 +497,7 @@ export default function CalendarSection({ accountId, toolbarStyle = 'icon_text_s
         await updateEvent(accountId, event.id, targetCard)
       }
       syncSoonRef.current()
-      setCalendars([])
-    setEvents([])
-    setSelected(null)
+      setSelected(null)
       await refreshAll()
       pushToast(t('Event saved'))
     } catch (error) {
@@ -527,9 +519,7 @@ export default function CalendarSection({ accountId, toolbarStyle = 'icon_text_s
         await deleteEvent(accountId, target.id)
       }
       syncSoonRef.current()
-      setCalendars([])
-    setEvents([])
-    setSelected(null)
+      setSelected(null)
       setDraft(null)
       await refreshAll()
       pushToast(t('Event deleted'))

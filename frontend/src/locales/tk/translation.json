@@ -1758,5 +1758,19 @@
   "The backup operation failed.": "Ätiýaçlyk nusgasyny almak şowsuz boldy.",
   "Could not load the automatic backup settings.": "Awtomatik ätiýaçlyk nusgasynyň sazlamalaryny ýükläp bolmady.",
   "Certificate trust could not be established.": "Şahadatnamanyň ygtybarlydygyny tassyklap bolmady.",
-  "A backup passphrase of 1 to 1024 bytes is required.": "Ätiýaçlyk nusgasy üçin 1–1024 baýtlyk parol söz düzümi gerek."
+  "A backup passphrase of 1 to 1024 bytes is required.": "Ätiýaçlyk nusgasy üçin 1–1024 baýtlyk parol söz düzümi gerek.",
+  "Import mail": "Poçtany import et",
+  "Import into this account’s local mail cache. Each file can be up to 50 MiB.": "Bu hasabyň ýerli poçta keşine import ediň. Her faýl 50 MiB-e çenli bolup biler.",
+  "Export from Thunderbird or Apple Mail": "Thunderbird ýa-da Apple Mail-den eksport",
+  "Thunderbird — In ImportExportTools NG, right-click a folder and choose Export Folder to save an MBOX. For an EML, select a message and choose File → Save As → File.": "Thunderbird — ImportExportTools NG-de bukja sag düwme bilen basyň we MBOX saklamak üçin Export Folder saýlaň. EML üçin habary saýlaň we File → Save As → File saýlaň.",
+  "Apple Mail — Select a mailbox and choose Mailbox → Export Mailbox. In Finder, open the exported package and select the file named {{file}} inside it.": "Apple Mail — Poçta gutusyny saýlaň we Mailbox → Export Mailbox saýlaň. Finder-de eksport edilen paketi açyň we içindäki {{file}} atly faýly saýlaň.",
+  "Mail file (.mbox or .eml)": "Poçta faýly (.mbox ýa-da .eml)",
+  "Importing mail…": "Poçta import edilýär…",
+  "Folder {{folder}}: {{imported}} imported, {{duplicates}} duplicates skipped, {{failed}} failed.": "Bukja {{folder}}: {{imported}} import edildi, {{duplicates}} dublikat geçildi, {{failed}} şowsuz boldy.",
+  "Record errors": "Ýazgy ýalňyşlyklary",
+  "Record {{record}}: {{message}}": "Ýazgy {{record}}: {{message}}",
+  "Showing the first {{count}} errors.": "Ilkinji {{count}} ýalňyşlyk görkezilýär.",
+  "Choose an MBOX archive or an EML message.": "MBOX arhiwini ýa-da EML habaryny saýlaň.",
+  "The mail file is empty.": "Poçta faýly boş.",
+  "The mail file exceeds 50 MiB.": "Poçta faýly 50 MiB-den uly."
 }

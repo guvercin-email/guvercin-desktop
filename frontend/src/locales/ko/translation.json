@@ -1758,5 +1758,19 @@
   "The backup operation failed.": "백업 작업에 실패했습니다.",
   "Could not load the automatic backup settings.": "자동 백업 설정을 불러올 수 없습니다.",
   "Certificate trust could not be established.": "인증서의 신뢰성을 확인할 수 없습니다.",
-  "A backup passphrase of 1 to 1024 bytes is required.": "백업에는 1~1024바이트의 암호 문구가 필요합니다."
+  "A backup passphrase of 1 to 1024 bytes is required.": "백업에는 1~1024바이트의 암호 문구가 필요합니다.",
+  "Import mail": "메일 가져오기",
+  "Import into this account’s local mail cache. Each file can be up to 50 MiB.": "이 계정의 로컬 메일 캐시로 가져옵니다. 파일당 최대 50 MiB까지 가능합니다.",
+  "Export from Thunderbird or Apple Mail": "Thunderbird 또는 Apple Mail에서 내보내기",
+  "Thunderbird — In ImportExportTools NG, right-click a folder and choose Export Folder to save an MBOX. For an EML, select a message and choose File → Save As → File.": "Thunderbird — ImportExportTools NG에서 폴더를 마우스 오른쪽 버튼으로 클릭하고 Export Folder를 선택해 MBOX를 저장합니다. EML은 메시지를 선택한 뒤 File → Save As → File을 선택합니다.",
+  "Apple Mail — Select a mailbox and choose Mailbox → Export Mailbox. In Finder, open the exported package and select the file named {{file}} inside it.": "Apple Mail — 메일함을 선택하고 Mailbox → Export Mailbox를 선택합니다. Finder에서 내보낸 패키지를 열고 그 안의 {{file}} 파일을 선택합니다.",
+  "Mail file (.mbox or .eml)": "메일 파일(.mbox 또는 .eml)",
+  "Importing mail…": "메일 가져오는 중…",
+  "Folder {{folder}}: {{imported}} imported, {{duplicates}} duplicates skipped, {{failed}} failed.": "폴더 {{folder}}: {{imported}}개 가져옴, 중복 {{duplicates}}개 건너뜀, {{failed}}개 실패.",
+  "Record errors": "레코드 오류",
+  "Record {{record}}: {{message}}": "레코드 {{record}}: {{message}}",
+  "Showing the first {{count}} errors.": "처음 {{count}}개의 오류를 표시합니다.",
+  "Choose an MBOX archive or an EML message.": "MBOX 아카이브 또는 EML 메시지를 선택하세요.",
+  "The mail file is empty.": "메일 파일이 비어 있습니다.",
+  "The mail file exceeds 50 MiB.": "메일 파일이 50 MiB를 초과합니다."
 }

@@ -37,6 +37,30 @@ function buildReplyHeaders({ messageId, references }) {
   ]
 }
 
+const CONFIRM_PREVIEW_LIMIT = 8
+
+// Text of the "send N separate messages?" confirmation shown before bulk
+// replies and multi-message forwards, with a short preview of the targets.
+// Returns '' when there is nothing to confirm.
+export function bulkSendConfirmMessage(t, normalized, context = {}) {
+  const preview = (targets, total, sender) => {
+    const lines = targets.slice(0, CONFIRM_PREVIEW_LIMIT).map((target) => (
+      `- ${`${sender(target) || ''}`.trim() || t('Unknown sender')} :: ${`${target?.subject || ''}`.trim() || t('(No Subject)')}`
+    ))
+    if (total > CONFIRM_PREVIEW_LIMIT) lines.push(t('…and {{count}} more', { count: total - CONFIRM_PREVIEW_LIMIT }))
+    return lines.join('\n')
+  }
+  if (context?.type === 'forward_many') {
+    const count = Number(context?.count) || 0
+    if (count <= 1) return ''
+    const targets = Array.isArray(normalized?.forwardTargets) ? normalized.forwardTargets : []
+    return `${t('Send {{count}} separate forwards?', { count })}\n\n${preview(targets, count, (target) => target?.from)}`
+  }
+  const targets = Array.isArray(normalized?.bulkReplyTargets) ? normalized.bulkReplyTargets : []
+  if (targets.length === 0) return ''
+  return `${t('Send {{count}} separate replies?', { count: targets.length })}\n\n${preview(targets, targets.length, (target) => target?.address)}`
+}
+
 export async function queueComposeSend({
   draft,
   accountEmail = '',

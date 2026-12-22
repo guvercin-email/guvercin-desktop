@@ -19,7 +19,20 @@ export async function listAttachments(
     const error = await response.json().catch(() => null)
     throw new Error(error?.message || `Could not load attachments (${response.status})`)
   }
-  return response.json()
+  return normalizeAttachmentPage(await response.json())
+}
+
+// The hub renders every row, so a malformed page or row must not crash it.
+function normalizeAttachmentPage(page) {
+  const attachments = Array.isArray(page?.attachments)
+    ? page.attachments
+      .filter((item) => item && typeof item === 'object')
+      .map((item) => (typeof item.filename === 'string' && item.filename
+        ? item
+        : { ...item, filename: 'attachment' }))
+    : []
+  const nextOffset = Number.isSafeInteger(page?.next_offset) && page.next_offset > 0 ? page.next_offset : null
+  return { ...(page && typeof page === 'object' ? page : {}), attachments, next_offset: nextOffset }
 }
 
 export function attachmentPath(attachment) {
@@ -33,8 +46,10 @@ export function downloadAttachment(attachment) {
   return downloadApiFile(attachmentPath(attachment), attachment.filename)
 }
 
-export function formatAttachmentSize(bytes) {
+export function formatAttachmentSize(value) {
   const units = ['B', 'KiB', 'MiB', 'GiB', 'TiB']
+  let bytes = Number(value)
+  if (!Number.isFinite(bytes) || bytes < 0) bytes = 0
   let unit = 0
   while (bytes >= 1024 && unit < units.length - 1) {
     bytes /= 1024

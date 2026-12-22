@@ -19,7 +19,7 @@ import CommandPalette from '../components/CommandPalette.jsx'
 import { setStoredThemePreference } from '../theme/themeManager.js'
 import { normalizeMailboxResponse } from '../utils/mailboxes'
 import { requestNewCompose } from '../utils/mailtoInbox.js'
-import { queueComposeSend } from '../utils/composeSend.js'
+import { bulkSendConfirmMessage, queueComposeSend } from '../utils/composeSend.js'
 import { invoke } from '@tauri-apps/api/core'
 import Avatar from '../components/Avatar.jsx'
 import UnifiedInbox from '../components/UnifiedInbox.jsx'
@@ -2010,25 +2010,8 @@ const DashboardPage = () => {
                 accountEmail: email || accountEmailLabel,
                 queueAction,
                 confirm: async (normalized, context = {}) => {
-                    if (context?.type === 'forward_many') {
-                        const forwardCount = Number(context?.count) || 0
-                        if (forwardCount <= 1) return true
-                        const forwardPreview = (normalized?.forwardTargets || [])
-                            .slice(0, 8)
-                            .map((t) => `- ${(t?.from || '').trim() || '(unknown)'} :: ${(t?.subject || '').trim() || '(No Subject)'}`)
-                            .join('\n')
-                        const forwardSuffix = forwardCount > 8 ? `\n...and ${forwardCount - 8} more` : ''
-                        return confirmDialog(`Send ${forwardCount} separate forwards?\n\n${forwardPreview}${forwardSuffix}`)
-                    }
-
-                    const count = Array.isArray(normalized?.bulkReplyTargets) ? normalized.bulkReplyTargets.length : 0
-                    if (count <= 0) return true
-                    const preview = normalized.bulkReplyTargets
-                        .slice(0, 8)
-                        .map((t) => `- ${t.address || '(unknown)'} :: ${t.subject || '(No Subject)'}`)
-                        .join('\n')
-                    const suffix = count > 8 ? `\n...and ${count - 8} more` : ''
-                    return confirmDialog(`Send ${count} separate replies?\n\n${preview}${suffix}`)
+                    const message = bulkSendConfirmMessage(t, normalized, context)
+                    return message ? confirmDialog(message) : true
                 },
             })
             if (ok) closeLinkedDraftEditors(accountId, composed.syncId)

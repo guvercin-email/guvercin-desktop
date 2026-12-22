@@ -17,7 +17,7 @@ import {
     closeLinkedDraftEditors,
     rememberDraftMessageContext,
 } from '../utils/compose.js'
-import { queueComposeSend } from '../utils/composeSend.js'
+import { bulkSendConfirmMessage, queueComposeSend } from '../utils/composeSend.js'
 import { persistDraftRecovery } from '../utils/draftRecovery.js'
 import { getComposeSettings } from '../utils/composeSettings.js'
 import './DashboardPage.css'
@@ -360,14 +360,8 @@ export default function DetachedComposeWindow({ initialLabel = '' } = {}) {
                     queueOfflineAction(actionType, payload, targetUid, targetFolder, uidValidity)
                 ),
                 confirm: async (normalized, context = {}) => {
-                    if (context?.type === 'forward_many') {
-                        const forwardCount = Number(context?.count) || 0
-                        if (forwardCount <= 1) return true
-                        return confirmDialog(t('Send {{count}} separate forwards?', { count: forwardCount }))
-                    }
-                    const count = Array.isArray(normalized?.bulkReplyTargets) ? normalized.bulkReplyTargets.length : 0
-                    if (count <= 0) return true
-                    return confirmDialog(t('Send {{count}} separate replies?', { count }))
+                    const message = bulkSendConfirmMessage(t, normalized, context)
+                    return message ? confirmDialog(message) : true
                 },
             })
             if (!ok) return false

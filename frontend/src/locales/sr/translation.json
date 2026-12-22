@@ -1758,5 +1758,19 @@
   "The backup operation failed.": "Прављење резервне копије није успело.",
   "Could not load the automatic backup settings.": "Подешавања аутоматских резервних копија није могуће учитати.",
   "Certificate trust could not be established.": "Није било могуће утврдити поузданост сертификата.",
-  "A backup passphrase of 1 to 1024 bytes is required.": "За резервну копију је неопходна приступна фраза дужине од 1 до 1024 бајта."
+  "A backup passphrase of 1 to 1024 bytes is required.": "За резервну копију је неопходна приступна фраза дужине од 1 до 1024 бајта.",
+  "Import mail": "Увези пошту",
+  "Import into this account’s local mail cache. Each file can be up to 50 MiB.": "Увезите у локални кеш поште овог рачуна. Свака датотека може имати до 50 MiB.",
+  "Export from Thunderbird or Apple Mail": "Извоз из Thunderbird-а или Apple Mail-а",
+  "Thunderbird — In ImportExportTools NG, right-click a folder and choose Export Folder to save an MBOX. For an EML, select a message and choose File → Save As → File.": "Thunderbird — У ImportExportTools NG кликните десним тастером миша на фасциклу и изаберите Export Folder да бисте сачували MBOX. За EML изаберите поруку, а затим File → Save As → File.",
+  "Apple Mail — Select a mailbox and choose Mailbox → Export Mailbox. In Finder, open the exported package and select the file named {{file}} inside it.": "Apple Mail — Изаберите поштанско сандуче, а затим Mailbox → Export Mailbox. У Finder-у отворите извезени пакет и изаберите датотеку под називом {{file}} у њему.",
+  "Mail file (.mbox or .eml)": "Датотека поште (.mbox или .eml)",
+  "Importing mail…": "Увоз поште…",
+  "Folder {{folder}}: {{imported}} imported, {{duplicates}} duplicates skipped, {{failed}} failed.": "Фасцикла {{folder}}: увезено {{imported}}, прескочено дупликата {{duplicates}}, неуспешно {{failed}}.",
+  "Record errors": "Грешке записа",
+  "Record {{record}}: {{message}}": "Запис {{record}}: {{message}}",
+  "Showing the first {{count}} errors.": "Приказује се првих {{count}} грешака.",
+  "Choose an MBOX archive or an EML message.": "Изаберите MBOX архиву или EML поруку.",
+  "The mail file is empty.": "Датотека поште је празна.",
+  "The mail file exceeds 50 MiB.": "Датотека поште премашује 50 MiB."
 }

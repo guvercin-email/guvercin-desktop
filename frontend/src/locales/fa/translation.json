@@ -1758,5 +1758,19 @@
   "The backup operation failed.": "عملیات پشتیبان‌گیری ناموفق بود.",
   "Could not load the automatic backup settings.": "بارگیری تنظیمات پشتیبان‌گیری خودکار ممکن نشد.",
   "Certificate trust could not be established.": "قابل اعتماد بودن گواهی تأیید نشد.",
-  "A backup passphrase of 1 to 1024 bytes is required.": "عبارت عبور پشتیبان باید بین ۱ تا ۱۰۲۴ بایت باشد."
+  "A backup passphrase of 1 to 1024 bytes is required.": "عبارت عبور پشتیبان باید بین ۱ تا ۱۰۲۴ بایت باشد.",
+  "Import mail": "وارد کردن ایمیل",
+  "Import into this account’s local mail cache. Each file can be up to 50 MiB.": "به حافظه پنهان ایمیل محلی این حساب وارد کنید. حجم هر فایل می‌تواند تا 50 MiB باشد.",
+  "Export from Thunderbird or Apple Mail": "صادر کردن از Thunderbird یا Apple Mail",
+  "Thunderbird — In ImportExportTools NG, right-click a folder and choose Export Folder to save an MBOX. For an EML, select a message and choose File → Save As → File.": "Thunderbird — در ImportExportTools NG، روی یک پوشه کلیک راست کنید و برای ذخیره یک فایل MBOX، گزینه Export Folder را انتخاب کنید. برای EML، یک پیام را انتخاب کنید و File → Save As → File را برگزینید.",
+  "Apple Mail — Select a mailbox and choose Mailbox → Export Mailbox. In Finder, open the exported package and select the file named {{file}} inside it.": "Apple Mail — یک صندوق پستی را انتخاب کنید و Mailbox → Export Mailbox را برگزینید. در Finder، بسته صادرشده را باز کنید و فایلی با نام {{file}} را در آن انتخاب کنید.",
+  "Mail file (.mbox or .eml)": "فایل ایمیل (‎.mbox یا ‎.eml)",
+  "Importing mail…": "در حال وارد کردن ایمیل…",
+  "Folder {{folder}}: {{imported}} imported, {{duplicates}} duplicates skipped, {{failed}} failed.": "پوشه {{folder}}: {{imported}} وارد شد، {{duplicates}} تکراری نادیده گرفته شد، {{failed}} ناموفق بود.",
+  "Record errors": "خطاهای رکوردها",
+  "Record {{record}}: {{message}}": "رکورد {{record}}: {{message}}",
+  "Showing the first {{count}} errors.": "{{count}} خطای اول نمایش داده می‌شود.",
+  "Choose an MBOX archive or an EML message.": "یک بایگانی MBOX یا یک پیام EML انتخاب کنید.",
+  "The mail file is empty.": "فایل ایمیل خالی است.",
+  "The mail file exceeds 50 MiB.": "حجم فایل ایمیل بیش از 50 MiB است."
 }

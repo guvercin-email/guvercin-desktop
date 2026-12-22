@@ -547,12 +547,12 @@ export default function ContactsSection({ accountId, toolbarStyle = 'icon_text_s
   const selectAll = () => { setShowFavorites(false); setActiveList(null); setBookSelection(null) }
   const selectFavorites = () => { setShowFavorites(true); setActiveList(null); setBookSelection(null) }
   const selectList = (id) => { setShowFavorites(false); setActiveList(id); setBookSelection(null) }
+  // Lists and counts belong to the account, not the address book, and are not
+  // reloaded on a book switch, so only the contact view is reset here.
   const selectBook = (href) => {
     setBookSelection({ accountId, href })
     setShowFavorites(false)
     setContacts([])
-    setLists([])
-    setCounts({ total: 0, favorites: 0 })
     setActiveList(null)
     setSelectedId(null)
   }

@@ -1758,5 +1758,19 @@
   "The backup operation failed.": "Не удалось выполнить резервное копирование.",
   "Could not load the automatic backup settings.": "Не удалось загрузить настройки автоматического резервного копирования.",
   "Certificate trust could not be established.": "Не удалось подтвердить доверие к сертификату.",
-  "A backup passphrase of 1 to 1024 bytes is required.": "Для резервной копии требуется парольная фраза длиной от 1 до 1024 байт."
+  "A backup passphrase of 1 to 1024 bytes is required.": "Для резервной копии требуется парольная фраза длиной от 1 до 1024 байт.",
+  "Import mail": "Импорт почты",
+  "Import into this account’s local mail cache. Each file can be up to 50 MiB.": "Импорт в локальный кэш почты этой учётной записи. Размер каждого файла — до 50 MiB.",
+  "Export from Thunderbird or Apple Mail": "Экспорт из Thunderbird или Apple Mail",
+  "Thunderbird — In ImportExportTools NG, right-click a folder and choose Export Folder to save an MBOX. For an EML, select a message and choose File → Save As → File.": "Thunderbird — в ImportExportTools NG щёлкните папку правой кнопкой мыши и выберите Export Folder, чтобы сохранить MBOX. Для EML выделите письмо и выберите File → Save As → File.",
+  "Apple Mail — Select a mailbox and choose Mailbox → Export Mailbox. In Finder, open the exported package and select the file named {{file}} inside it.": "Apple Mail — выберите почтовый ящик и выберите Mailbox → Export Mailbox. В Finder откройте экспортированный пакет и выберите внутри него файл с именем {{file}}.",
+  "Mail file (.mbox or .eml)": "Файл почты (.mbox или .eml)",
+  "Importing mail…": "Импорт почты…",
+  "Folder {{folder}}: {{imported}} imported, {{duplicates}} duplicates skipped, {{failed}} failed.": "Папка {{folder}}: импортировано {{imported}}, пропущено дубликатов {{duplicates}}, с ошибкой {{failed}}.",
+  "Record errors": "Ошибки записей",
+  "Record {{record}}: {{message}}": "Запись {{record}}: {{message}}",
+  "Showing the first {{count}} errors.": "Показаны первые ошибки: {{count}}.",
+  "Choose an MBOX archive or an EML message.": "Выберите архив MBOX или письмо EML.",
+  "The mail file is empty.": "Файл почты пуст.",
+  "The mail file exceeds 50 MiB.": "Размер файла почты превышает 50 MiB."
 }

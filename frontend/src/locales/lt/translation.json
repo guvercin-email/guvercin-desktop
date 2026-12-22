@@ -1758,5 +1758,19 @@
   "The backup operation failed.": "Atsarginės kopijos kūrimas nepavyko.",
   "Could not load the automatic backup settings.": "Nepavyko įkelti automatinių atsarginių kopijų nuostatų.",
   "Certificate trust could not be established.": "Nepavyko nustatyti, ar sertifikatas patikimas.",
-  "A backup passphrase of 1 to 1024 bytes is required.": "Atsarginei kopijai reikalinga 1–1024 baitų slaptafrazė."
+  "A backup passphrase of 1 to 1024 bytes is required.": "Atsarginei kopijai reikalinga 1–1024 baitų slaptafrazė.",
+  "Import mail": "Importuoti paštą",
+  "Import into this account’s local mail cache. Each file can be up to 50 MiB.": "Importuokite į šios paskyros vietinę pašto talpyklą. Kiekvienas failas gali būti iki 50 MiB.",
+  "Export from Thunderbird or Apple Mail": "Eksportavimas iš Thunderbird arba Apple Mail",
+  "Thunderbird — In ImportExportTools NG, right-click a folder and choose Export Folder to save an MBOX. For an EML, select a message and choose File → Save As → File.": "Thunderbird — ImportExportTools NG dešiniuoju pelės mygtuku spustelėkite aplanką ir pasirinkite Export Folder, kad įrašytumėte MBOX. EML atveju pažymėkite laišką ir pasirinkite File → Save As → File.",
+  "Apple Mail — Select a mailbox and choose Mailbox → Export Mailbox. In Finder, open the exported package and select the file named {{file}} inside it.": "Apple Mail — Pažymėkite pašto dėžutę ir pasirinkite Mailbox → Export Mailbox. Finder programoje atidarykite eksportuotą paketą ir pažymėkite jame esantį failą, pavadintą {{file}}.",
+  "Mail file (.mbox or .eml)": "Pašto failas (.mbox arba .eml)",
+  "Importing mail…": "Importuojamas paštas…",
+  "Folder {{folder}}: {{imported}} imported, {{duplicates}} duplicates skipped, {{failed}} failed.": "Aplankas {{folder}}: importuota {{imported}}, praleista dublikatų {{duplicates}}, nepavyko {{failed}}.",
+  "Record errors": "Įrašų klaidos",
+  "Record {{record}}: {{message}}": "Įrašas {{record}}: {{message}}",
+  "Showing the first {{count}} errors.": "Rodomos pirmosios {{count}} klaidos.",
+  "Choose an MBOX archive or an EML message.": "Pasirinkite MBOX archyvą arba EML laišką.",
+  "The mail file is empty.": "Pašto failas tuščias.",
+  "The mail file exceeds 50 MiB.": "Pašto failas viršija 50 MiB."
 }

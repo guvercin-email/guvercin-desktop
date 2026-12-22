@@ -1758,5 +1758,19 @@
   "The backup operation failed.": "ການສຳຮອງຂໍ້ມູນລົ້ມເຫຼວ.",
   "Could not load the automatic backup settings.": "ບໍ່ສາມາດໂຫຼດການຕັ້ງຄ່າການສຳຮອງອັດຕະໂນມັດໄດ້.",
   "Certificate trust could not be established.": "ບໍ່ສາມາດຢືນຢັນຄວາມໜ້າເຊື່ອຖືຂອງໃບຮັບຮອງໄດ້.",
-  "A backup passphrase of 1 to 1024 bytes is required.": "ຕ້ອງໃຊ້ວະລີລະຫັດຜ່ານຂະໜາດ 1 ຫາ 1024 ໄບຕ໌ສຳລັບການສຳຮອງ."
+  "A backup passphrase of 1 to 1024 bytes is required.": "ຕ້ອງໃຊ້ວະລີລະຫັດຜ່ານຂະໜາດ 1 ຫາ 1024 ໄບຕ໌ສຳລັບການສຳຮອງ.",
+  "Import mail": "ນຳເຂົ້າເມລ",
+  "Import into this account’s local mail cache. Each file can be up to 50 MiB.": "ນຳເຂົ້າໄປໃນແຄດເມລທ້ອງຖິ່ນຂອງບັນຊີນີ້. ແຕ່ລະໄຟລ໌ມີຂະໜາດໄດ້ສູງສຸດ 50 MiB.",
+  "Export from Thunderbird or Apple Mail": "ສົ່ງອອກຈາກ Thunderbird ຫຼື Apple Mail",
+  "Thunderbird — In ImportExportTools NG, right-click a folder and choose Export Folder to save an MBOX. For an EML, select a message and choose File → Save As → File.": "Thunderbird — ໃນ ImportExportTools NG, ຄລິກຂວາໃສ່ໂຟນເດີ ແລ້ວເລືອກ Export Folder ເພື່ອບັນທຶກ MBOX. ສຳລັບ EML, ເລືອກຂໍ້ຄວາມ ແລ້ວເລືອກ File → Save As → File.",
+  "Apple Mail — Select a mailbox and choose Mailbox → Export Mailbox. In Finder, open the exported package and select the file named {{file}} inside it.": "Apple Mail — ເລືອກກ່ອງເມລ ແລ້ວເລືອກ Mailbox → Export Mailbox. ໃນ Finder, ເປີດແພັກເກດທີ່ສົ່ງອອກ ແລ້ວເລືອກໄຟລ໌ຊື່ {{file}} ທີ່ຢູ່ຂ້າງໃນ.",
+  "Mail file (.mbox or .eml)": "ໄຟລ໌ເມລ (.mbox ຫຼື .eml)",
+  "Importing mail…": "ກຳລັງນຳເຂົ້າເມລ…",
+  "Folder {{folder}}: {{imported}} imported, {{duplicates}} duplicates skipped, {{failed}} failed.": "ໂຟນເດີ {{folder}}: ນຳເຂົ້າ {{imported}}, ຂ້າມລາຍການຊ້ຳ {{duplicates}}, ລົ້ມເຫຼວ {{failed}}.",
+  "Record errors": "ຂໍ້ຜິດພາດຂອງບັນທຶກ",
+  "Record {{record}}: {{message}}": "ບັນທຶກ {{record}}: {{message}}",
+  "Showing the first {{count}} errors.": "ກຳລັງສະແດງ {{count}} ຂໍ້ຜິດພາດທຳອິດ.",
+  "Choose an MBOX archive or an EML message.": "ເລືອກໄຟລ໌ເກັບຖາວອນ MBOX ຫຼື ຂໍ້ຄວາມ EML.",
+  "The mail file is empty.": "ໄຟລ໌ເມລຫວ່າງເປົ່າ.",
+  "The mail file exceeds 50 MiB.": "ໄຟລ໌ເມລມີຂະໜາດເກີນ 50 MiB."
 }

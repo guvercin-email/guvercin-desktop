@@ -121,3 +121,41 @@ export function nextMailRowHeight(current, measured) {
     }
     return height
 }
+
+/**
+ * Narrowest width (px) the mail list toolbar needs to show all its buttons:
+ * the span from the leftmost to the rightmost visible child plus the
+ * toolbar's own padding. Measuring the span, not the distance from the
+ * toolbar's left edge, keeps it right when the buttons are packed against the
+ * right edge (RTL or the mirrored toolbar); otherwise the "needed" width
+ * always equals the current width and the list grows on every resize.
+ */
+export function toolbarContentWidth(childRects, paddingLeft = 0, paddingRight = 0) {
+    let left = Infinity
+    let right = -Infinity
+    for (const rect of childRects || []) {
+        if (!rect || !(rect.width > 0 || rect.height > 0)) continue
+        left = Math.min(left, rect.left)
+        right = Math.max(right, rect.right)
+    }
+    if (!Number.isFinite(left) || !Number.isFinite(right)) return 0
+    return Math.ceil(right - left + (Number(paddingLeft) || 0) + (Number(paddingRight) || 0) + 2)
+}
+
+/**
+ * +1 when dragging a resize handle to the right widens the panel (the panel
+ * lies left of the handle), -1 when it lies to the right (RTL, or a panel
+ * placed in the right layout region).
+ */
+export function panelResizeDirection(panelRect, handleRect) {
+    if (!panelRect || !handleRect) return 1
+    const panelCenter = panelRect.left + panelRect.width / 2
+    const handleCenter = handleRect.left + handleRect.width / 2
+    return panelCenter > handleCenter ? -1 : 1
+}
+
+/** Panel width while dragging, from where the drag started. */
+export function resizedPanelWidth(drag, clientX, min, max) {
+    const width = drag.startWidth + drag.direction * (clientX - drag.startX)
+    return Math.max(min, Math.min(max, Math.round(width)))
+}

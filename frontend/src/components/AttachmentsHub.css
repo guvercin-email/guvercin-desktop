@@ -8,11 +8,6 @@
   color: var(--c-text-1);
 }
 
-.attachments-hub h2 {
-  margin: 0;
-  font-size: 1.3rem;
-}
-
 .attachments-hub__toolbar,
 .attachments-hub__toolbar form,
 .attachments-hub__actions {

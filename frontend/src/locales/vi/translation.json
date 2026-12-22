@@ -1758,5 +1758,19 @@
   "The backup operation failed.": "Thao tác sao lưu thất bại.",
   "Could not load the automatic backup settings.": "Không thể tải cài đặt sao lưu tự động.",
   "Certificate trust could not be established.": "Không thể xác định chứng chỉ có đáng tin cậy hay không.",
-  "A backup passphrase of 1 to 1024 bytes is required.": "Bản sao lưu yêu cầu cụm mật khẩu dài từ 1 đến 1024 byte."
+  "A backup passphrase of 1 to 1024 bytes is required.": "Bản sao lưu yêu cầu cụm mật khẩu dài từ 1 đến 1024 byte.",
+  "Import mail": "Nhập thư",
+  "Import into this account’s local mail cache. Each file can be up to 50 MiB.": "Nhập vào bộ đệm thư cục bộ của tài khoản này. Mỗi tệp có thể có dung lượng tối đa 50 MiB.",
+  "Export from Thunderbird or Apple Mail": "Xuất từ Thunderbird hoặc Apple Mail",
+  "Thunderbird — In ImportExportTools NG, right-click a folder and choose Export Folder to save an MBOX. For an EML, select a message and choose File → Save As → File.": "Thunderbird — Trong ImportExportTools NG, nhấp chuột phải vào một thư mục và chọn Export Folder để lưu tệp MBOX. Với EML, hãy chọn một thư rồi chọn File → Save As → File.",
+  "Apple Mail — Select a mailbox and choose Mailbox → Export Mailbox. In Finder, open the exported package and select the file named {{file}} inside it.": "Apple Mail — Chọn một hộp thư rồi chọn Mailbox → Export Mailbox. Trong Finder, mở gói đã xuất và chọn tệp có tên {{file}} bên trong.",
+  "Mail file (.mbox or .eml)": "Tệp thư (.mbox hoặc .eml)",
+  "Importing mail…": "Đang nhập thư…",
+  "Folder {{folder}}: {{imported}} imported, {{duplicates}} duplicates skipped, {{failed}} failed.": "Thư mục {{folder}}: đã nhập {{imported}}, bỏ qua {{duplicates}} bản trùng lặp, thất bại {{failed}}.",
+  "Record errors": "Lỗi bản ghi",
+  "Record {{record}}: {{message}}": "Bản ghi {{record}}: {{message}}",
+  "Showing the first {{count}} errors.": "Đang hiển thị {{count}} lỗi đầu tiên.",
+  "Choose an MBOX archive or an EML message.": "Chọn một kho lưu trữ MBOX hoặc một thư EML.",
+  "The mail file is empty.": "Tệp thư trống.",
+  "The mail file exceeds 50 MiB.": "Tệp thư vượt quá 50 MiB."
 }
