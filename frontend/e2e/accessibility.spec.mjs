@@ -63,6 +63,13 @@ test('Outbox dialog has no serious or critical violations', async ({ page }) => 
   await expectAccessible(new AxeBuilder({ page }))
 })
 
+test('Waiting for reply dialog has no serious or critical violations', async ({ page }) => {
+  await page.getByRole('button', { name: /^Waiting for reply( \d+)?$/ }).click()
+  const dialog = page.getByRole('dialog', { name: 'Waiting for reply', exact: true })
+  await expect(dialog.getByRole('region', { name: 'Waiting for reply' })).toBeVisible()
+  await expectAccessible(new AxeBuilder({ page }))
+})
+
 test('Subscriptions dialog has no serious or critical violations', async ({ page }) => {
   const trigger = page.getByRole('button', { name: 'Subscriptions', exact: true })
   await expect(trigger).toHaveAttribute('aria-haspopup', 'dialog')

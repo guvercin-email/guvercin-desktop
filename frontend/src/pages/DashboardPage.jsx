@@ -1,6 +1,6 @@
 // Renders nothing in the desktop build; the browser demo's "Demo" pill otherwise.
 import DemoBadge from 'guvercin:demo-badge'
-import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { Suspense, lazy, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { useOfflineSync } from '../context/OfflineSyncContext.jsx'
@@ -11,6 +11,7 @@ import { buildDraftSavePayload, closeLinkedDraftEditors, normalizeComposeDraft, 
 import { getUIPreferences } from '../utils/uiPreferences.js'
 import { copyTextToClipboard, getLinkClickBehavior, getUrlDomain, openExternalUrl, setDomainLinkBehavior, setLinkClickBehavior } from '../utils/externalLinks.js'
 import { dedupeMailboxes, mailKey, mailQuery, mailboxIdentity, queueMailActions, sameMail } from '../utils/mailIdentity.js'
+import { refreshAfterMailMutation } from '../utils/mailMutationRefresh.js'
 import { markAuthenticationComplete, saveWindowPreferences, shouldUseFullscreen } from '../utils/windowPreferences.js'
 import { formatCombo, getActiveComboMap, isMac, matchShortcut } from '../utils/keyboardShortcuts.js'
 import { subscribeNavigate } from '../utils/crossLinks.js'
@@ -153,6 +154,8 @@ const DashboardPage = () => {
     const [listMode, setListMode] = useState('mailbox')
     const [activeSearch, setActiveSearch] = useState(null)
     const [isAdvancedSearchOpen, setIsAdvancedSearchOpen] = useState(false)
+    const advancedSearchFieldId = useId()
+    const advancedField = (name) => `${advancedSearchFieldId}-${name}`
     const [advancedSearchDraft, setAdvancedSearchDraft] = useState(() => createDefaultAdvancedSearchDraft())
     const [mails, setMails] = useState([])
     const [selectedMail, updateSelectedMail] = useState(null)
@@ -285,6 +288,9 @@ const DashboardPage = () => {
         }
     }, [externalLinkPromptUrl])
     const autoRefreshInFlightRef = useRef(false)
+    // Queue flushes started by queueAction that have not settled yet. A move
+    // or delete only reaches its destination folder's cache once they do.
+    const pendingFlushesRef = useRef(new Set())
     // New-mail notification tracking: the INBOX mail ids seen on the previous
     // poll, and whether we've completed the first (baseline) poll yet.
     const knownInboxIdsRef = useRef(null)
@@ -1578,6 +1584,20 @@ const DashboardPage = () => {
 
 
 
+    // The header search box: a query runs a keyword search. An empty box
+    // opens Advanced search, unless results are on screen, in which case it
+    // returns to the folder the search started from.
+    const runHeaderSearch = () => {
+        const trimmed = searchText.trim()
+        if (trimmed) {
+            void executeAdvancedSearch({ draft: { ...createDefaultAdvancedSearchDraft(), keywords: trimmed } })
+        } else if (listModeRef.current === 'search') {
+            clearAdvancedSearch()
+        } else {
+            setIsAdvancedSearchOpen(true)
+        }
+    }
+
     const searchBySender = (address) => {
         const from = address?.trim()
         if (!from || !backendReachable) return
@@ -1658,7 +1678,11 @@ const DashboardPage = () => {
         const responseBody = await response.json().catch(() => null)
         refreshStatus(accountId)
         if (networkOnline) {
-            flushQueue(accountId)
+            const flushes = pendingFlushesRef.current
+            const flush = Promise.resolve(flushQueue(accountId))
+                .catch(() => {})
+                .finally(() => flushes.delete(flush))
+            flushes.add(flush)
         }
         return responseBody
     }, [accountId, backendReachable, flushQueue, networkOnline, refreshStatus, selectedFolder])
@@ -1667,7 +1691,7 @@ const DashboardPage = () => {
         setActionNotices((prev) => prev.filter((notice) => notice.id !== noticeId))
     }, [])
 
-    const enqueueUndoableAction = useCallback(({ label, apply, undo, commit, variant = 'default', commitLabel = 'Apply now', undoLabel = 'Undo', durationMs = 10_000 }) => {
+    const enqueueUndoableAction = useCallback(({ label, apply, undo, commit, variant = 'default', commitLabel = '', undoLabel = '', durationMs = 10_000 }) => {
         nextNoticeIdRef.current += 1
         const id = nextNoticeIdRef.current
 
@@ -1708,6 +1732,19 @@ const DashboardPage = () => {
             dismissActionNotice(noticeId)
         }
     }, [dismissActionNotice])
+
+    // Called once mail actions are queued, so the sidebar counts and an open
+    // source or destination folder update now instead of on the next tick.
+    const refreshMailState = useCallback((mailboxes = []) => refreshAfterMailMutation({
+        accountId,
+        currentAccountId: () => accountIdRef.current,
+        mailboxes,
+        pendingFlushes: pendingFlushesRef.current,
+        fetchCounts: fetchMailboxCounts,
+        selectedFolder: () => selectedFolderRef.current,
+        isSearching: () => listModeRef.current === 'search',
+        reloadFolder: loadMailsFromCache,
+    }), [accountId, fetchMailboxCounts, loadMailsFromCache])
 
     // `destination` moves to that folder. Without one, the action is a
     // permanent (targeted UID EXPUNGE) delete and requires `permanent: true`,
@@ -1755,6 +1792,9 @@ const DashboardPage = () => {
                 if (failed.length > 0) {
                     restoreRows(failed)
                     notify.error(t('Could not queue {{count}} message actions.', { count: failed.length }))
+                }
+                if (failed.length < affected.size) {
+                    void refreshMailState([...[...affected].map((key) => JSON.parse(key)[0]), destination])
                 }
             },
         })
@@ -1804,7 +1844,8 @@ const DashboardPage = () => {
             }
         }
         if (failed.length > 0) notify.error(t('Could not queue {{count}} message actions.', { count: failed.length }))
-    }, [accountId, queueAction, selectedFolder, setSelectedMail, t])
+        if (successful.size > 0) void refreshMailState([...successful].map((key) => JSON.parse(key)[0]))
+    }, [accountId, queueAction, refreshMailState, selectedFolder, setSelectedMail, t])
 
     const setMailStar = useCallback(async (mail, flagged) => {
         const key = mailKey(mail, selectedFolder)
@@ -2291,16 +2332,26 @@ const DashboardPage = () => {
                         <input
                             type="text"
                             placeholder={t('Search...')}
+                            aria-label={t('Search mail')}
                             value={searchText}
-                            onChange={(e) => setSearchText(e.target.value)}
+                            onChange={(e) => {
+                                const value = e.target.value
+                                setSearchText(value)
+                                // Emptying the box while results are shown returns to the folder.
+                                if (!value.trim() && listModeRef.current === 'search') clearAdvancedSearch()
+                            }}
                             onKeyDown={(e) => {
-                                if (e.key !== 'Enter') return
-                                const trimmed = searchText.trim()
-                                if (!trimmed) {
-                                    setIsAdvancedSearchOpen(true)
+                                if (e.key === 'Escape') {
+                                    if (listModeRef.current === 'search') {
+                                        e.preventDefault()
+                                        clearAdvancedSearch()
+                                    } else if (searchText) {
+                                        e.preventDefault()
+                                        setSearchText('')
+                                    }
                                     return
                                 }
-                                executeAdvancedSearch({ draft: { ...createDefaultAdvancedSearchDraft(), keywords: trimmed } })
+                                if (e.key === 'Enter') runHeaderSearch()
                             }}
                         />
                         <button
@@ -2314,14 +2365,7 @@ const DashboardPage = () => {
                         <button
                             type="button"
                             className="db-search-btn"
-                            onClick={() => {
-                                const trimmed = searchText.trim()
-                                if (!trimmed) {
-                                    setIsAdvancedSearchOpen(true)
-                                    return
-                                }
-                                executeAdvancedSearch({ draft: { ...createDefaultAdvancedSearchDraft(), keywords: trimmed } })
-                            }}
+                            onClick={runHeaderSearch}
                             aria-label={t('Search')}
                             title={t('Search')}
                         >
@@ -2723,6 +2767,7 @@ const DashboardPage = () => {
                                 deleteMailsOptimistic={deleteMailsOptimistic}
                                 moveMailsOptimistic={moveMailsOptimistic}
                                 setMailsSeenState={setMailsSeenState}
+                                onMailMutated={refreshMailState}
                                 setMailStar={setMailStar}
                                 markAsReadDelaySeconds={markAsReadDelaySeconds}
                                 queueAction={queueAction}
@@ -2756,7 +2801,8 @@ const DashboardPage = () => {
                         <div className="db-section-area">
                             <Suspense fallback={null}>
                                 {activeSection === 'unified' && <UnifiedInbox onOpen={openUnifiedMessage}
-                                    online={networkOnline && backendReachable} searchQuery={sectionSearch} />}
+                                    online={networkOnline && backendReachable} searchQuery={sectionSearch}
+                                    onChanged={() => void fetchMailboxCounts()} />}
                                 {activeSection === 'calendar' && <CalendarSection key={accountId} accountId={accountId} toolbarStyle={toolbarStyle} searchQuery={sectionSearch} />}
                                 {activeSection === 'contacts' && <ContactsSection key={accountId} accountId={accountId} toolbarStyle={toolbarStyle} searchQuery={sectionSearch} />}
                                 {activeSection === 'todo' && <TodoSection key={accountId} accountId={accountId} toolbarStyle={toolbarStyle} searchQuery={sectionSearch} />}
@@ -2890,8 +2936,8 @@ const DashboardPage = () => {
                                         type="button"
                                         className="db-action-notice__icon-btn db-action-notice__icon-btn--confirm"
                                         onClick={() => commitActionNotice(notice.id)}
-                                        aria-label={notice.commitLabel || 'Apply now'}
-                                        title={notice.commitLabel || 'Apply now'}
+                                        aria-label={notice.commitLabel || t('Apply now')}
+                                        title={notice.commitLabel || t('Apply now')}
                                     >
                                         ✓
                                     </button>
@@ -2899,8 +2945,8 @@ const DashboardPage = () => {
                                         type="button"
                                         className="db-action-notice__icon-btn db-action-notice__icon-btn--cancel"
                                         onClick={() => undoActionNotice(notice.id)}
-                                        aria-label={notice.undoLabel || 'Cancel'}
-                                        title={notice.undoLabel || 'Cancel'}
+                                        aria-label={notice.undoLabel || t('Undo')}
+                                        title={notice.undoLabel || t('Undo')}
                                     >
                                         <img alt="" src="/img/icons/close.svg" className="svg-icon-inline" />
                                     </button>
@@ -2940,6 +2986,7 @@ const DashboardPage = () => {
                                 <input
                                     type="text"
                                     placeholder={t('Search...')}
+                                    aria-label={t('Search mail')}
                                     value={searchText}
                                     onChange={(e) => setSearchText(e.target.value)}
                                     onKeyDown={(e) => {
@@ -2975,8 +3022,8 @@ const DashboardPage = () => {
 
                         <div className="db-advanced-search-form">
                             <div className="db-advanced-search-grid">
-                                <div className="db-advanced-search-label">{t('Search in')}</div>
-                                <div className="db-advanced-search-mailboxes">
+                                <div className="db-advanced-search-label" id={advancedField('scope')}>{t('Search in')}</div>
+                                <div className="db-advanced-search-mailboxes" role="group" aria-labelledby={advancedField('scope')}>
                                     <label className="db-advanced-search-mailbox-item">
                                         <input
                                             type="checkbox"
@@ -3031,53 +3078,58 @@ const DashboardPage = () => {
                                     </div>
                                 </div>
 
-                                <div className="db-advanced-search-label">{t('From')}</div>
+                                <label className="db-advanced-search-label" htmlFor={advancedField('from')}>{t('From')}</label>
                                 <input
+                                    id={advancedField('from')}
                                     className="db-advanced-search-input"
                                     type="text"
                                     value={advancedSearchDraft.from}
                                     onChange={(e) => setAdvancedSearchDraft((prev) => ({ ...prev, from: e.target.value }))}
                                 />
 
-                                <div className="db-advanced-search-label">{t('To')}</div>
+                                <label className="db-advanced-search-label" htmlFor={advancedField('to')}>{t('To')}</label>
                                 <input
+                                    id={advancedField('to')}
                                     className="db-advanced-search-input"
                                     type="text"
                                     value={advancedSearchDraft.to}
                                     onChange={(e) => setAdvancedSearchDraft((prev) => ({ ...prev, to: e.target.value }))}
                                 />
 
-                                <div className="db-advanced-search-label">{t('Cc')}</div>
+                                <label className="db-advanced-search-label" htmlFor={advancedField('cc')}>{t('Cc')}</label>
                                 <input
+                                    id={advancedField('cc')}
                                     className="db-advanced-search-input"
                                     type="text"
                                     value={advancedSearchDraft.cc}
                                     onChange={(e) => setAdvancedSearchDraft((prev) => ({ ...prev, cc: e.target.value }))}
                                 />
 
-                                <div className="db-advanced-search-label">{t('Subject')}</div>
+                                <label className="db-advanced-search-label" htmlFor={advancedField('subject')}>{t('Subject')}</label>
                                 <input
+                                    id={advancedField('subject')}
                                     className="db-advanced-search-input"
                                     type="text"
                                     value={advancedSearchDraft.subject}
                                     onChange={(e) => setAdvancedSearchDraft((prev) => ({ ...prev, subject: e.target.value }))}
                                 />
 
-                                <div className="db-advanced-search-label">{t('Keywords')}</div>
+                                <label className="db-advanced-search-label" htmlFor={advancedField('keywords')}>{t('Keywords')}</label>
                                 <input
+                                    id={advancedField('keywords')}
                                     className="db-advanced-search-input"
                                     type="text"
-                                    aria-label={t('Keywords')}
                                     placeholder={t('from:alice AND text:"weekly report"')}
                                     value={advancedSearchDraft.keywords}
                                     onChange={(e) => setAdvancedSearchDraft((prev) => ({ ...prev, keywords: e.target.value }))}
                                 />
 
-                                <div className="db-advanced-search-label">{t('Date')}</div>
-                                <div className="db-advanced-search-date-row">
+                                <div className="db-advanced-search-label" id={advancedField('date')}>{t('Date')}</div>
+                                <div className="db-advanced-search-date-row" role="group" aria-labelledby={advancedField('date')}>
                                     <div className="db-advanced-search-date-field">
-                                        <span className="db-advanced-search-date-caption">{t('Start')}</span>
+                                        <label className="db-advanced-search-date-caption" htmlFor={advancedField('date-start')}>{t('Start')}</label>
                                         <input
+                                            id={advancedField('date-start')}
                                             className="db-advanced-search-input"
                                             type="date"
                                             value={advancedSearchDraft.dateStart}
@@ -3085,8 +3137,9 @@ const DashboardPage = () => {
                                         />
                                     </div>
                                     <div className="db-advanced-search-date-field">
-                                        <span className="db-advanced-search-date-caption">{t('End')}</span>
+                                        <label className="db-advanced-search-date-caption" htmlFor={advancedField('date-end')}>{t('End')}</label>
                                         <input
+                                            id={advancedField('date-end')}
                                             className="db-advanced-search-input"
                                             type="date"
                                             value={advancedSearchDraft.dateEnd}
@@ -3095,8 +3148,9 @@ const DashboardPage = () => {
                                     </div>
                                 </div>
 
-                                <div className="db-advanced-search-label">{t('Read status')}</div>
+                                <label className="db-advanced-search-label" htmlFor={advancedField('read-status')}>{t('Read status')}</label>
                                 <select
+                                    id={advancedField('read-status')}
                                     className="db-advanced-search-select"
                                     value={advancedSearchDraft.readStatus}
                                     onChange={(e) => setAdvancedSearchDraft((prev) => ({ ...prev, readStatus: e.target.value }))}
@@ -3106,7 +3160,7 @@ const DashboardPage = () => {
                                     <option value="unread">{t('Unread')}</option>
                                 </select>
 
-                                <div className="db-advanced-search-label">{t('Has attachments')}</div>
+                                <div className="db-advanced-search-label" aria-hidden="true">{t('Has attachments')}</div>
                                 <label className="db-advanced-search-checkbox">
                                     <input
                                         type="checkbox"

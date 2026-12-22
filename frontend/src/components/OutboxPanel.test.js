@@ -70,3 +70,23 @@ test('OutboxPanel drops late-resolving items from previous account after account
   assert.match(rootEl.textContent, /Account 2 Outbox Msg/)
   assert.doesNotMatch(rootEl.textContent, /Stale Account 1 Msg/)
 })
+
+test('OutboxPanel shows the next retry as local time, not a raw UTC database value', async (t) => {
+  const { root, rootEl } = setupDom(t)
+  const nextRetry = '2026-12-22 10:30:00'
+  await act(async () => {
+    root.render(createElement(OutboxPanel, {
+      accountId: 1,
+      items: [{ id: 5, subject: 'Report', status: 'failed', attempt_count: 2, last_error: 'timeout', next_retry_at: nextRetry }],
+    }))
+  })
+  const text = rootEl.textContent
+  const expected = new Date(Date.UTC(2026, 11, 22, 10, 30)).toLocaleString()
+  assert.ok(text.includes(`Next retry: ${expected}`), text)
+  assert.doesNotMatch(text, /2026-12-22 10:30:00|UTC/)
+
+  // aria-label is ignored on a plain <span>; the count is named with text instead.
+  const badge = rootEl.querySelector('.outbox-panel__total-badge')
+  assert.equal(badge.hasAttribute('aria-label'), false)
+  assert.equal(badge.textContent, 'Total messages: 1')
+})

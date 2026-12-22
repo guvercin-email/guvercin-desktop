@@ -85,7 +85,7 @@ export function MailSection({
 	    openMail, detachMailToWindow, detachMailToWindowFromList, getShortTime,
     currentPage, setCurrentPage, maxPage: _maxPage, perPage, setPerPage,
     isMailFullscreen, toggleMailFullscreen,
-    deleteMailsOptimistic, moveMailsOptimistic, setMailsSeenState, setMailStar, queueAction, createMailbox,
+    deleteMailsOptimistic, moveMailsOptimistic, setMailsSeenState, onMailMutated, setMailStar, queueAction, createMailbox,
     canUseRemoteMail, remoteMailAvailable, inlineComposeSession, setInlineComposeSession, sendComposedMail, saveComposeDraft, enqueueUndoableAction,
     tabs, setTabs, activeTabId, setActiveTabId, tabContents, setTabContents, nextTabId,
     accountForm,
@@ -1613,8 +1613,10 @@ export function MailSection({
             setSelectedMailIds((prev) => new Set([...prev].filter((key) => !successful.has(key))))
         }
         if (failed.length > 0) notify.error(t('Could not queue {{count}} message actions.', { count: failed.length }))
+        // A label change can move a message between label mailboxes.
+        if (successful.size > 0) void onMailMutated?.([...successful].map((key) => JSON.parse(key)[0]))
         return failed.length === 0
-    }, [listMode, queueAction, selectedFolder, setMails, setSelectedMail, setTabs, t])
+    }, [listMode, onMailMutated, queueAction, selectedFolder, setMails, setSelectedMail, setTabs, t])
 
     const createAndApplyLabel = useCallback(async (mailIds) => {
         const labelKey = await promptForNewLabelKey()
@@ -4018,7 +4020,7 @@ export function MailSection({
                                         <li className="db-submenu-menu-wrap" ref={moveMenuRef}>
                                             <button
                                                 disabled={!activeTabMail}
-                                                title={activeTabMail ? undefined : 'Open a mail first'}
+                                                title={activeTabMail ? undefined : t('Open a mail first')}
                                                 className={`db-submenu-main-btn ${isMoveMenuOpen ? 'submenu-open' : ''}`.trim()}
                                                 onClick={() => {
                                                     setIsLabelMenuOpen(false)
@@ -4053,7 +4055,7 @@ export function MailSection({
                                         <li className="db-submenu-menu-wrap" ref={labelMenuRef}>
                                             <button
                                                 disabled={!activeTabMail}
-                                                title={activeTabMail ? undefined : 'Open a mail first'}
+                                                title={activeTabMail ? undefined : t('Open a mail first')}
                                                 className={`db-submenu-main-btn ${isLabelMenuOpen ? 'submenu-open' : ''}`.trim()}
                                                 onClick={() => {
                                                     setIsMoveMenuOpen(false)
@@ -4684,7 +4686,7 @@ export function MailSection({
                                         type="button"
                                         className="db-mail-toolbar-btn"
                                         onClick={handleManualRefresh}
-                                        title={isSyncing ? 'Syncing...' : (canUseRemoteMail ? 'Refresh from server' : 'Load from cache')}
+                                        title={isSyncing ? t('Syncing...') : (canUseRemoteMail ? t('Refresh from server') : t('Load from cache'))}
                                         disabled={isSyncing}
                                     >
                                         {isSyncing ? <img alt="" src="/img/icons/reload.svg" className="svg-icon-inline spinning" /> : <img alt="" src="/img/icons/reload.svg" className="svg-icon-inline" />}
@@ -4915,7 +4917,7 @@ export function MailSection({
                                     <button
                                         className={`db-mail-toolbar-btn ${isMailFullscreen ? 'active' : ''}`}
                                         onClick={toggleMailFullscreen}
-                                        title={isMailFullscreen ? 'Exit mails fullscreen' : 'Mails fullscreen'}
+                                        title={isMailFullscreen ? t('Exit mails fullscreen') : t('Mails fullscreen')}
                                     >
                                         {isMailFullscreen ? <img alt="" src="/img/icons/mails-fullscreen.svg" className="svg-icon-inline" /> : <img alt="" src="/img/icons/mails-fullscreen.svg" className="svg-icon-inline" />}
                                     </button>
@@ -5094,9 +5096,9 @@ export function MailSection({
                                                                                 return next
                                                                             })
                                                                         }}
-                                                                        aria-label={isExpanded ? 'Collapse thread' : 'Expand thread'}
+                                                                        aria-label={isExpanded ? t('Collapse thread') : t('Expand thread')}
                                                                         aria-pressed={isExpanded}
-                                                                        title={isExpanded ? 'Collapse thread' : 'Expand thread'}
+                                                                        title={isExpanded ? t('Collapse thread') : t('Expand thread')}
                                                                     >
                                                                         <img alt="" src="/img/icons/arrow-no-tail.svg" className="svg-icon-inline" />
                                                                     </button>
@@ -5114,8 +5116,8 @@ export function MailSection({
                                                                         className={`db-mail-avatar-toggle ${selectMode ? 'visible' : ''} ${allSelected ? 'checked' : ''} ${anySelected && !allSelected ? 'partial' : ''}`}
                                                                         onClick={toggleThreadSelection}
                                                                         aria-pressed={allSelected}
-                                                                        aria-label={allSelected ? 'Unselect conversation' : 'Select conversation'}
-                                                                        title={selectMode ? 'Select conversation' : 'Enter selection mode'}
+                                                                        aria-label={allSelected ? t('Unselect conversation') : t('Select conversation')}
+                                                                        title={selectMode ? t('Select conversation') : t('Enter selection mode')}
                                                                     >
                                                                         <img alt="" src="/img/icons/choice-choosen.svg" className="svg-icon-inline db-mail-avatar-toggle__icon" />
                                                                     </button>
@@ -5183,8 +5185,8 @@ export function MailSection({
                                                                                 className={`db-mail-avatar-toggle ${selectMode ? 'visible' : ''} ${isChecked ? 'checked' : ''}`}
                                                                                 onClick={(event) => handleMailSelectionToggle(event, mailKey(mail, selectedFolder))}
                                                                                 aria-pressed={isChecked}
-                                                                                aria-label={isChecked ? 'Unselect mail' : 'Select mail'}
-                                                                                title={selectMode ? 'Select mail' : 'Enter selection mode'}
+                                                                                aria-label={isChecked ? t('Unselect mail') : t('Select mail')}
+                                                                                title={selectMode ? t('Select mail') : t('Enter selection mode')}
                                                                             >
                                                                                 <img alt="" src="/img/icons/choice-choosen.svg" className="svg-icon-inline db-mail-avatar-toggle__icon" />
                                                                             </button>
@@ -5250,8 +5252,8 @@ export function MailSection({
                                                                     className={`db-mail-avatar-toggle ${selectMode ? 'visible' : ''} ${isChecked ? 'checked' : ''}`}
                                                                     onClick={(event) => handleMailSelectionToggle(event, mailKey(mail, selectedFolder))}
                                                                     aria-pressed={isChecked}
-                                                                    aria-label={isChecked ? 'Unselect mail' : 'Select mail'}
-                                                                    title={selectMode ? 'Select mail' : 'Enter selection mode'}
+                                                                    aria-label={isChecked ? t('Unselect mail') : t('Select mail')}
+                                                                    title={selectMode ? t('Select mail') : t('Enter selection mode')}
                                                                 >
                                                                     <img alt="" src="/img/icons/choice-choosen.svg" className="svg-icon-inline db-mail-avatar-toggle__icon" />
                                                                 </button>

@@ -106,7 +106,10 @@ function registerRules(add, { json, notFound, mailsIn, applyAction }) {
             payload: { destination: folder, label } })
         }
         activity.unshift({ id: newId(), rule_id: rule.id, rule_name: rule.name, subject: mail.preview.subject,
-          action_summary: (rule.actions || []).map((action) => action.type.replaceAll('_', ' ')).join(', '),
+          // Same format as the backend's rule_activity_log.
+          action_summary: (rule.actions || []).map(({ type, folder, label }) => (
+            type === 'move_to_folder' ? `${type}:${folder}` : type === 'add_label' ? `${type}:${label}` : type
+          )).join(', '),
           source: 'manual', applied_at: nowIso() })
       }
     }

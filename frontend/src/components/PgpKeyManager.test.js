@@ -54,11 +54,12 @@ async function mount(t, element) {
         window.close()
         Object.assign(globalThis, oldGlobals)
     })
-    await act(async () => {
-        root.render(createElement(I18nextProvider, { i18n }, element))
+    const render = (next) => act(async () => {
+        root.render(createElement(I18nextProvider, { i18n }, next))
         await new Promise((resolve) => setTimeout(resolve, 0))
     })
-    return { rootEl: window.document.querySelector('#root'), window }
+    await render(element)
+    return { rootEl: window.document.querySelector('#root'), window, render }
 }
 
 function setInputValue(window, input, value) {
@@ -233,4 +234,44 @@ test('PgpMessageBanner verifies clearsigned messages', async (t) => {
     })
     assert.match(sig.rootEl.textContent, /Valid OpenPGP signature/)
     assert.match(sig.rootEl.textContent, /Ada Lovelace/)
+})
+
+test('PgpMessageBanner drops a decryption that finishes after the message changed', async (t) => {
+    let finish
+    t.mock.method(globalThis, 'fetch', () => new Promise((resolve) => { finish = resolve }))
+    const otherMessage = ENCRYPTED_MSG.replace('hQEMA1234567890', 'hQEMA0987654321')
+    const banner = await mount(t, createElement(PgpMessageBanner, { accountId: 1, plainBody: ENCRYPTED_MSG }))
+    const decrypt = () => [...banner.rootEl.querySelectorAll('button')]
+        .find((b) => /^(Decrypt with GPG|Decrypting…)$/.test(b.textContent))
+    await act(async () => { decrypt().click() })
+    assert.equal(decrypt().textContent, 'Decrypting…')
+
+    await banner.render(createElement(PgpMessageBanner, { accountId: 1, plainBody: otherMessage }))
+    assert.equal(decrypt().textContent, 'Decrypt with GPG')
+    await act(async () => {
+        finish(Response.json({ decrypted: true, plaintext: 'Secret of the first message' }))
+        await new Promise((resolve) => setTimeout(resolve, 0))
+    })
+    assert.doesNotMatch(banner.rootEl.textContent, /Secret of the first message|Decrypted with GnuPG/)
+    assert.equal(decrypt().disabled, false)
+})
+
+test('PgpKeyManager names fingerprints with text that screen readers read', async (t) => {
+    t.mock.method(globalThis, 'fetch', async (url, options) => {
+        const pathname = new URL(url).pathname
+        if (pathname.endsWith('/status')) return Response.json({ gpg_available: false, key_count: 1 })
+        if (pathname.endsWith('/keys') && options.method === 'GET') {
+            return Response.json({ keys: [{
+                fingerprint: FINGERPRINT, key_id: '2AD72CCA2C39F415', email: 'ada@example.test',
+                display_name: 'Ada Lovelace', algorithm: 'EdDSA (Ed25519)', created_at: '2026-12-17T16:01:23Z',
+            }] })
+        }
+        return Response.json({})
+    })
+    const { rootEl } = await mount(t, createElement(PgpKeyManager, { accountId: 1 }))
+    const code = rootEl.querySelector('.pgp-keys__fingerprint')
+    assert.ok(code)
+    // aria-label is not allowed on <code>, so screen readers would skip it.
+    assert.equal(code.hasAttribute('aria-label'), false)
+    assert.match(code.textContent, /^Fingerprint: 51E8 4FBF/)
 })

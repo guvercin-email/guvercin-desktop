@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { apiFetch } from '../utils/api.js'
 import { confirmDialog } from '../utils/dialog.js'
+import { formatServerTimestamp } from '../utils/serverTime.js'
 import './RulesEditor.css'
 
 const ACTIONS = [
@@ -13,6 +14,21 @@ const ACTIONS = [
 ]
 const ACTIVITY_LIMIT = 20
 const actionInfo = (type) => ACTIONS.find((action) => action.type === type)
+
+// The activity log stores what a rule did as "move_to_folder:Archive,
+// mark_read". Turns that back into actions, so it can be shown translated.
+// Folder and label names may contain ", ", so only a known action starts a
+// new entry. Unknown text is kept as it is.
+const SUMMARY_SPLIT = new RegExp(`, (?=(?:${ACTIONS.map(({ type }) => type).join('|')})(?::|,|$))`)
+export function parseActionSummary(summary) {
+  return String(summary || '').split(SUMMARY_SPLIT).filter(Boolean).map((part) => {
+    const separator = part.indexOf(':')
+    const type = separator < 0 ? part : part.slice(0, separator)
+    const info = actionInfo(type)
+    if (!info || Boolean(info.field) !== separator >= 0) return { raw: part }
+    return info.field ? { type, [info.field]: part.slice(separator + 1) } : { type }
+  })
+}
 
 const emptyDraft = () => ({ name: '', expression: '', actions: [{ type: 'mark_read' }], stop_processing: false })
 
@@ -37,7 +53,8 @@ export default function RulesEditor({ accountId }) {
 }
 
 function AccountRules({ accountId }) {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
+  const locale = i18n.resolvedLanguage || i18n.language
   const base = `/api/rules/${accountId}`
   const offlineBase = `/api/offline/${accountId}/rules`
   const [rules, setRules] = useState(null)
@@ -167,6 +184,7 @@ function AccountRules({ accountId }) {
     editDraft({ actions: draft.actions.map((old, at) => (at === index ? action : old)) })
 
   const describe = (action) => {
+    if (action.raw !== undefined) return action.raw
     const info = actionInfo(action.type)
     if (!info) return action.type
     return info.field ? `${t(info.label)}: ${action[info.field]}` : t(info.label)
@@ -271,7 +289,9 @@ function AccountRules({ accountId }) {
                   <strong>{entry.rule_name}</strong> · {entry.subject || t('(no subject)')}
                 </span>
                 <small>
-                  {entry.action_summary} · {entry.source === 'manual' ? t('Applied by hand') : t('Automatic')} · {entry.applied_at}
+                  {parseActionSummary(entry.action_summary).map(describe).join(', ')}
+                  {' · '}{entry.source === 'manual' ? t('Applied by hand') : t('Automatic')}
+                  {' · '}<time dateTime={entry.applied_at}>{formatServerTimestamp(entry.applied_at, locale)}</time>
                 </small>
               </li>
             ))}
