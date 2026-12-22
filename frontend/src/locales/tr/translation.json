@@ -1758,5 +1758,19 @@
   "The backup operation failed.": "Yedekleme işlemi başarısız oldu.",
   "Could not load the automatic backup settings.": "Otomatik yedekleme ayarları yüklenemedi.",
   "Certificate trust could not be established.": "Sertifikanın güvenilirliği doğrulanamadı.",
-  "A backup passphrase of 1 to 1024 bytes is required.": "Yedekleme için 1 ile 1024 bayt arasında bir parola ifadesi gerekir."
+  "A backup passphrase of 1 to 1024 bytes is required.": "Yedekleme için 1 ile 1024 bayt arasında bir parola ifadesi gerekir.",
+  "Import mail": "Postaları içe aktar",
+  "Import into this account’s local mail cache. Each file can be up to 50 MiB.": "Bu hesabın yerel e-posta önbelleğine aktarın. Her dosya en fazla 50 MiB olabilir.",
+  "Export from Thunderbird or Apple Mail": "Thunderbird veya Apple Mail’den dışa aktarma",
+  "Thunderbird — In ImportExportTools NG, right-click a folder and choose Export Folder to save an MBOX. For an EML, select a message and choose File → Save As → File.": "Thunderbird — ImportExportTools NG’de bir klasöre sağ tıklayın ve MBOX olarak kaydetmek için Export Folder’ı seçin. EML için bir ileti seçin ve File → Save As → File’ı seçin.",
+  "Apple Mail — Select a mailbox and choose Mailbox → Export Mailbox. In Finder, open the exported package and select the file named {{file}} inside it.": "Apple Mail — Bir posta kutusu seçin ve Mailbox → Export Mailbox’ı seçin. Finder’da dışa aktarılan paketi açın ve içindeki {{file}} adlı dosyayı seçin.",
+  "Mail file (.mbox or .eml)": "Posta dosyası (.mbox veya .eml)",
+  "Importing mail…": "Postalar içe aktarılıyor…",
+  "Folder {{folder}}: {{imported}} imported, {{duplicates}} duplicates skipped, {{failed}} failed.": "{{folder}} klasörü: {{imported}} içe aktarıldı, {{duplicates}} yinelenen atlandı, {{failed}} başarısız oldu.",
+  "Record errors": "Kayıt hataları",
+  "Record {{record}}: {{message}}": "Kayıt {{record}}: {{message}}",
+  "Showing the first {{count}} errors.": "İlk {{count}} hata gösteriliyor.",
+  "Choose an MBOX archive or an EML message.": "Bir MBOX arşivi veya EML iletisi seçin.",
+  "The mail file is empty.": "Posta dosyası boş.",
+  "The mail file exceeds 50 MiB.": "Posta dosyası 50 MiB sınırını aşıyor."
 }

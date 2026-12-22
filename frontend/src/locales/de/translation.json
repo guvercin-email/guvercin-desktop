@@ -1758,5 +1758,19 @@
   "The backup operation failed.": "Der Backup-Vorgang ist fehlgeschlagen.",
   "Could not load the automatic backup settings.": "Die Einstellungen für automatische Backups konnten nicht geladen werden.",
   "Certificate trust could not be established.": "Die Vertrauenswürdigkeit des Zertifikats konnte nicht bestätigt werden.",
-  "A backup passphrase of 1 to 1024 bytes is required.": "Eine Passphrase für die Sicherung mit 1 bis 1024 Byte ist erforderlich."
+  "A backup passphrase of 1 to 1024 bytes is required.": "Eine Passphrase für die Sicherung mit 1 bis 1024 Byte ist erforderlich.",
+  "Import mail": "E-Mails importieren",
+  "Import into this account’s local mail cache. Each file can be up to 50 MiB.": "In den lokalen E-Mail-Cache dieses Kontos importieren. Jede Datei darf bis zu 50 MiB groß sein.",
+  "Export from Thunderbird or Apple Mail": "Aus Thunderbird oder Apple Mail exportieren",
+  "Thunderbird — In ImportExportTools NG, right-click a folder and choose Export Folder to save an MBOX. For an EML, select a message and choose File → Save As → File.": "Thunderbird — Klicken Sie in ImportExportTools NG mit der rechten Maustaste auf einen Ordner und wählen Sie Export Folder, um eine MBOX-Datei zu speichern. Für eine EML-Datei wählen Sie eine Nachricht aus und dann File → Save As → File.",
+  "Apple Mail — Select a mailbox and choose Mailbox → Export Mailbox. In Finder, open the exported package and select the file named {{file}} inside it.": "Apple Mail — Wählen Sie ein Postfach aus und dann Mailbox → Export Mailbox. Öffnen Sie im Finder das exportierte Paket und wählen Sie darin die Datei namens {{file}} aus.",
+  "Mail file (.mbox or .eml)": "E-Mail-Datei (.mbox oder .eml)",
+  "Importing mail…": "E-Mails werden importiert…",
+  "Folder {{folder}}: {{imported}} imported, {{duplicates}} duplicates skipped, {{failed}} failed.": "Ordner {{folder}}: {{imported}} importiert, {{duplicates}} Duplikate übersprungen, {{failed}} fehlgeschlagen.",
+  "Record errors": "Fehler in Datensätzen",
+  "Record {{record}}: {{message}}": "Datensatz {{record}}: {{message}}",
+  "Showing the first {{count}} errors.": "Die ersten {{count}} Fehler werden angezeigt.",
+  "Choose an MBOX archive or an EML message.": "Wählen Sie ein MBOX-Archiv oder eine EML-Nachricht.",
+  "The mail file is empty.": "Die E-Mail-Datei ist leer.",
+  "The mail file exceeds 50 MiB.": "Die E-Mail-Datei überschreitet 50 MiB."
 }

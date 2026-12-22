@@ -1758,5 +1758,19 @@
   "The backup operation failed.": "ਬੈਕਅੱਪ ਪ੍ਰਕਿਰਿਆ ਅਸਫਲ ਰਹੀ।",
   "Could not load the automatic backup settings.": "ਸਵੈਚਲਿਤ ਬੈਕਅੱਪ ਸੈਟਿੰਗਾਂ ਲੋਡ ਨਹੀਂ ਹੋ ਸਕੀਆਂ।",
   "Certificate trust could not be established.": "ਸਰਟੀਫਿਕੇਟ ਦੀ ਭਰੋਸੇਯੋਗਤਾ ਦੀ ਪੁਸ਼ਟੀ ਨਹੀਂ ਹੋ ਸਕੀ।",
-  "A backup passphrase of 1 to 1024 bytes is required.": "ਬੈਕਅੱਪ ਲਈ 1 ਤੋਂ 1024 ਬਾਈਟ ਦਾ ਪਾਸਫਰੇਜ਼ ਲੋੜੀਂਦਾ ਹੈ।"
+  "A backup passphrase of 1 to 1024 bytes is required.": "ਬੈਕਅੱਪ ਲਈ 1 ਤੋਂ 1024 ਬਾਈਟ ਦਾ ਪਾਸਫਰੇਜ਼ ਲੋੜੀਂਦਾ ਹੈ।",
+  "Import mail": "ਮੇਲ ਆਯਾਤ ਕਰੋ",
+  "Import into this account’s local mail cache. Each file can be up to 50 MiB.": "ਇਸ ਖਾਤੇ ਦੇ ਸਥਾਨਕ ਮੇਲ ਕੈਸ਼ ਵਿੱਚ ਆਯਾਤ ਕਰੋ। ਹਰ ਫਾਈਲ 50 MiB ਤੱਕ ਹੋ ਸਕਦੀ ਹੈ।",
+  "Export from Thunderbird or Apple Mail": "Thunderbird ਜਾਂ Apple Mail ਤੋਂ ਨਿਰਯਾਤ ਕਰੋ",
+  "Thunderbird — In ImportExportTools NG, right-click a folder and choose Export Folder to save an MBOX. For an EML, select a message and choose File → Save As → File.": "Thunderbird — ImportExportTools NG ਵਿੱਚ ਕਿਸੇ ਫੋਲਡਰ 'ਤੇ ਸੱਜਾ-ਕਲਿੱਕ ਕਰੋ ਅਤੇ MBOX ਸੁਰੱਖਿਅਤ ਕਰਨ ਲਈ Export Folder ਚੁਣੋ। EML ਲਈ ਕੋਈ ਸੁਨੇਹਾ ਚੁਣੋ ਅਤੇ File → Save As → File ਚੁਣੋ।",
+  "Apple Mail — Select a mailbox and choose Mailbox → Export Mailbox. In Finder, open the exported package and select the file named {{file}} inside it.": "Apple Mail — ਕੋਈ ਮੇਲਬਾਕਸ ਚੁਣੋ ਅਤੇ Mailbox → Export Mailbox ਚੁਣੋ। Finder ਵਿੱਚ ਨਿਰਯਾਤ ਕੀਤਾ ਪੈਕੇਜ ਖੋਲ੍ਹੋ ਅਤੇ ਉਸਦੇ ਅੰਦਰ {{file}} ਨਾਮ ਵਾਲੀ ਫਾਈਲ ਚੁਣੋ।",
+  "Mail file (.mbox or .eml)": "ਮੇਲ ਫਾਈਲ (.mbox ਜਾਂ .eml)",
+  "Importing mail…": "ਮੇਲ ਆਯਾਤ ਹੋ ਰਹੀ ਹੈ…",
+  "Folder {{folder}}: {{imported}} imported, {{duplicates}} duplicates skipped, {{failed}} failed.": "ਫੋਲਡਰ {{folder}}: {{imported}} ਆਯਾਤ ਹੋਏ, {{duplicates}} ਡੁਪਲੀਕੇਟ ਛੱਡੇ ਗਏ, {{failed}} ਅਸਫਲ ਰਹੇ।",
+  "Record errors": "ਰਿਕਾਰਡ ਗਲਤੀਆਂ",
+  "Record {{record}}: {{message}}": "ਰਿਕਾਰਡ {{record}}: {{message}}",
+  "Showing the first {{count}} errors.": "ਪਹਿਲੀਆਂ {{count}} ਗਲਤੀਆਂ ਦਿਖਾਈਆਂ ਜਾ ਰਹੀਆਂ ਹਨ।",
+  "Choose an MBOX archive or an EML message.": "ਕੋਈ MBOX ਆਰਕਾਈਵ ਜਾਂ EML ਸੁਨੇਹਾ ਚੁਣੋ।",
+  "The mail file is empty.": "ਮੇਲ ਫਾਈਲ ਖਾਲੀ ਹੈ।",
+  "The mail file exceeds 50 MiB.": "ਮੇਲ ਫਾਈਲ 50 MiB ਤੋਂ ਵੱਧ ਹੈ।"
 }

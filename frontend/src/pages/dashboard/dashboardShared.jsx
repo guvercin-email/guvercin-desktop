@@ -3,7 +3,7 @@ import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 're
 import { useTranslation } from 'react-i18next'
 import { installIframeLinkInterceptor, sanitizeMailHtml } from '../../utils/externalLinks.js'
 import { getMailSanitizeOptions } from '../../utils/mailRenderOptions.js'
-import { apiUrl, apiFetch } from '../../utils/api'
+import { apiUrl, apiFetch } from '../../utils/api.js'
 import { dedupeMailboxes, mailQuery } from '../../utils/mailIdentity.js'
 import { attachmentPath, downloadAuthorizedFile } from '../../utils/mailSafety.js'
 import { readSnoozedMail } from '../../utils/snoozedMail.js'
@@ -311,6 +311,15 @@ export const ROLE_SIDEBAR_PRIORITY = {
 export function folderDisplayName(t, name, role) {
     const info = folderInfo(name || '', role)
     return info.builtin ? t(info.label, { context: 'folder' }) : info.label
+}
+
+// Label for a mailbox where its place in the tree is not shown, such as the
+// folder visibility list: standard mailboxes get their translated name, and
+// user folders keep their full path so nested folders stay distinguishable.
+export function mailboxPathLabel(t, name, role) {
+    const info = folderInfo(name || '', role)
+    if (info.builtin) return t(info.label, { context: 'folder' })
+    return String(name || '').replace(/^Folders\//i, '') || String(name || '')
 }
 
 export function folderInfo(name, role) {

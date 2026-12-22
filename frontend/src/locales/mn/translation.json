@@ -1758,5 +1758,19 @@
   "The backup operation failed.": "Нөөцлөх үйлдэл амжилтгүй боллоо.",
   "Could not load the automatic backup settings.": "Автомат нөөцлөлтийн тохиргоог ачаалж чадсангүй.",
   "Certificate trust could not be established.": "Гэрчилгээ найдвартай эсэхийг тогтоож чадсангүй.",
-  "A backup passphrase of 1 to 1024 bytes is required.": "Нөөц хуулбарт 1–1024 байтын нууц үг хэллэг шаардлагатай."
+  "A backup passphrase of 1 to 1024 bytes is required.": "Нөөц хуулбарт 1–1024 байтын нууц үг хэллэг шаардлагатай.",
+  "Import mail": "Шуудан импортлох",
+  "Import into this account’s local mail cache. Each file can be up to 50 MiB.": "Энэ бүртгэлийн локал шуудангийн кэш рүү импортлоно. Файл бүр 50 MiB хүртэл байж болно.",
+  "Export from Thunderbird or Apple Mail": "Thunderbird эсвэл Apple Mail-с экспортлох",
+  "Thunderbird — In ImportExportTools NG, right-click a folder and choose Export Folder to save an MBOX. For an EML, select a message and choose File → Save As → File.": "Thunderbird — ImportExportTools NG дотор хавтас дээр баруун товшиж, MBOX хадгалахын тулд Export Folder-г сонгоно уу. EML-ийн хувьд мессеж сонгоод File → Save As → File-г сонгоно уу.",
+  "Apple Mail — Select a mailbox and choose Mailbox → Export Mailbox. In Finder, open the exported package and select the file named {{file}} inside it.": "Apple Mail — Шуудангийн хайрцаг сонгоод Mailbox → Export Mailbox-г сонгоно уу. Finder дотор экспортолсон багцыг нээж, доторх {{file}} нэртэй файлыг сонгоно уу.",
+  "Mail file (.mbox or .eml)": "Шуудангийн файл (.mbox эсвэл .eml)",
+  "Importing mail…": "Шуудан импортлож байна…",
+  "Folder {{folder}}: {{imported}} imported, {{duplicates}} duplicates skipped, {{failed}} failed.": "Хавтас {{folder}}: {{imported}} импортлосон, {{duplicates}} давхардлыг алгассан, {{failed}} амжилтгүй.",
+  "Record errors": "Бичлэгийн алдаа",
+  "Record {{record}}: {{message}}": "Бичлэг {{record}}: {{message}}",
+  "Showing the first {{count}} errors.": "Эхний {{count}} алдааг харуулж байна.",
+  "Choose an MBOX archive or an EML message.": "MBOX архив эсвэл EML мессеж сонгоно уу.",
+  "The mail file is empty.": "Шуудангийн файл хоосон байна.",
+  "The mail file exceeds 50 MiB.": "Шуудангийн файл 50 MiB-аас хэтэрсэн байна."
 }

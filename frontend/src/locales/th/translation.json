@@ -1758,5 +1758,19 @@
   "The backup operation failed.": "การสำรองข้อมูลล้มเหลว",
   "Could not load the automatic backup settings.": "ไม่สามารถโหลดการตั้งค่าการสำรองข้อมูลอัตโนมัติ",
   "Certificate trust could not be established.": "ไม่สามารถยืนยันความน่าเชื่อถือของใบรับรองได้",
-  "A backup passphrase of 1 to 1024 bytes is required.": "ต้องใช้วลีรหัสผ่านสำหรับข้อมูลสำรองที่มีความยาว 1 ถึง 1024 ไบต์"
+  "A backup passphrase of 1 to 1024 bytes is required.": "ต้องใช้วลีรหัสผ่านสำหรับข้อมูลสำรองที่มีความยาว 1 ถึง 1024 ไบต์",
+  "Import mail": "นำเข้าเมล",
+  "Import into this account’s local mail cache. Each file can be up to 50 MiB.": "นำเข้าไปยังแคชเมลในเครื่องของบัญชีนี้ แต่ละไฟล์มีขนาดได้สูงสุด 50 MiB",
+  "Export from Thunderbird or Apple Mail": "ส่งออกจาก Thunderbird หรือ Apple Mail",
+  "Thunderbird — In ImportExportTools NG, right-click a folder and choose Export Folder to save an MBOX. For an EML, select a message and choose File → Save As → File.": "Thunderbird — ใน ImportExportTools NG ให้คลิกขวาที่โฟลเดอร์แล้วเลือก Export Folder เพื่อบันทึก MBOX สำหรับ EML ให้เลือกข้อความแล้วเลือก File → Save As → File",
+  "Apple Mail — Select a mailbox and choose Mailbox → Export Mailbox. In Finder, open the exported package and select the file named {{file}} inside it.": "Apple Mail — เลือกกล่องจดหมายแล้วเลือก Mailbox → Export Mailbox ใน Finder ให้เปิดแพ็กเกจที่ส่งออกแล้วเลือกไฟล์ชื่อ {{file}} ที่อยู่ภายใน",
+  "Mail file (.mbox or .eml)": "ไฟล์เมล (.mbox หรือ .eml)",
+  "Importing mail…": "กำลังนำเข้าเมล…",
+  "Folder {{folder}}: {{imported}} imported, {{duplicates}} duplicates skipped, {{failed}} failed.": "โฟลเดอร์ {{folder}}: นำเข้า {{imported}} รายการ ข้ามรายการซ้ำ {{duplicates}} รายการ ล้มเหลว {{failed}} รายการ",
+  "Record errors": "ข้อผิดพลาดของระเบียน",
+  "Record {{record}}: {{message}}": "ระเบียน {{record}}: {{message}}",
+  "Showing the first {{count}} errors.": "กำลังแสดงข้อผิดพลาด {{count}} รายการแรก",
+  "Choose an MBOX archive or an EML message.": "เลือกไฟล์เก็บถาวร MBOX หรือข้อความ EML",
+  "The mail file is empty.": "ไฟล์เมลว่างเปล่า",
+  "The mail file exceeds 50 MiB.": "ไฟล์เมลมีขนาดเกิน 50 MiB"
 }

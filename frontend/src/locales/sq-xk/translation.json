@@ -1758,5 +1758,19 @@
   "The backup operation failed.": "Rezervimi dështoi.",
   "Could not load the automatic backup settings.": "Cilësimet e rezervimeve automatike nuk u ngarkuan.",
   "Certificate trust could not be established.": "Nuk u përcaktua dot nëse certifikata është e besueshme.",
-  "A backup passphrase of 1 to 1024 bytes is required.": "Për kopjen rezervë kërkohet një frazëkalim prej 1 deri në 1024 bajte."
+  "A backup passphrase of 1 to 1024 bytes is required.": "Për kopjen rezervë kërkohet një frazëkalim prej 1 deri në 1024 bajte.",
+  "Import mail": "Importo postën",
+  "Import into this account’s local mail cache. Each file can be up to 50 MiB.": "Importoni në memorien e postës lokale të kësaj llogarie. Çdo skedar mund të jetë deri në 50 MiB.",
+  "Export from Thunderbird or Apple Mail": "Eksportimi nga Thunderbird ose Apple Mail",
+  "Thunderbird — In ImportExportTools NG, right-click a folder and choose Export Folder to save an MBOX. For an EML, select a message and choose File → Save As → File.": "Thunderbird — Në ImportExportTools NG, klikoni me të djathtën mbi një dosje dhe zgjidhni Export Folder për të ruajtur një MBOX. Për një EML, përzgjidhni një mesazh dhe zgjidhni File → Save As → File.",
+  "Apple Mail — Select a mailbox and choose Mailbox → Export Mailbox. In Finder, open the exported package and select the file named {{file}} inside it.": "Apple Mail — Përzgjidhni një kuti postare dhe zgjidhni Mailbox → Export Mailbox. Në Finder, hapni paketën e eksportuar dhe përzgjidhni skedarin me emrin {{file}} brenda saj.",
+  "Mail file (.mbox or .eml)": "Skedar poste (.mbox ose .eml)",
+  "Importing mail…": "Po importohet posta…",
+  "Folder {{folder}}: {{imported}} imported, {{duplicates}} duplicates skipped, {{failed}} failed.": "Dosja {{folder}}: {{imported}} u importuan, {{duplicates}} dublikata u anashkaluan, {{failed}} dështuan.",
+  "Record errors": "Gabime të regjistrimeve",
+  "Record {{record}}: {{message}}": "Regjistrimi {{record}}: {{message}}",
+  "Showing the first {{count}} errors.": "Po shfaqen {{count}} gabimet e para.",
+  "Choose an MBOX archive or an EML message.": "Zgjidhni një arkiv MBOX ose një mesazh EML.",
+  "The mail file is empty.": "Skedari i postës është bosh.",
+  "The mail file exceeds 50 MiB.": "Skedari i postës tejkalon 50 MiB."
 }

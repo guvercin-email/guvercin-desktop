@@ -1758,5 +1758,19 @@
   "The backup operation failed.": "Säkerhetskopieringen misslyckades.",
   "Could not load the automatic backup settings.": "Det gick inte att läsa in inställningarna för automatiska säkerhetskopior.",
   "Certificate trust could not be established.": "Det gick inte att fastställa om certifikatet är betrott.",
-  "A backup passphrase of 1 to 1024 bytes is required.": "En lösenfras på 1 till 1024 byte krävs för säkerhetskopian."
+  "A backup passphrase of 1 to 1024 bytes is required.": "En lösenfras på 1 till 1024 byte krävs för säkerhetskopian.",
+  "Import mail": "Importera e-post",
+  "Import into this account’s local mail cache. Each file can be up to 50 MiB.": "Importera till kontots lokala e-postcache. Varje fil kan vara upp till 50 MiB.",
+  "Export from Thunderbird or Apple Mail": "Exportera från Thunderbird eller Apple Mail",
+  "Thunderbird — In ImportExportTools NG, right-click a folder and choose Export Folder to save an MBOX. For an EML, select a message and choose File → Save As → File.": "Thunderbird — Högerklicka på en mapp i ImportExportTools NG och välj Export Folder för att spara en MBOX. För en EML markerar du ett meddelande och väljer File → Save As → File.",
+  "Apple Mail — Select a mailbox and choose Mailbox → Export Mailbox. In Finder, open the exported package and select the file named {{file}} inside it.": "Apple Mail — Markera en brevlåda och välj Mailbox → Export Mailbox. Öppna det exporterade paketet i Finder och markera filen som heter {{file}} inuti det.",
+  "Mail file (.mbox or .eml)": "E-postfil (.mbox eller .eml)",
+  "Importing mail…": "Importerar e-post…",
+  "Folder {{folder}}: {{imported}} imported, {{duplicates}} duplicates skipped, {{failed}} failed.": "Mapp {{folder}}: {{imported}} importerade, {{duplicates}} dubbletter hoppades över, {{failed}} misslyckades.",
+  "Record errors": "Fel i poster",
+  "Record {{record}}: {{message}}": "Post {{record}}: {{message}}",
+  "Showing the first {{count}} errors.": "Visar de första {{count}} felen.",
+  "Choose an MBOX archive or an EML message.": "Välj ett MBOX-arkiv eller ett EML-meddelande.",
+  "The mail file is empty.": "E-postfilen är tom.",
+  "The mail file exceeds 50 MiB.": "E-postfilen överskrider 50 MiB."
 }

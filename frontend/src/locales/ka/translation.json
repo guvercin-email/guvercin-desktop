@@ -1758,5 +1758,19 @@
   "The backup operation failed.": "დარეზერვება ვერ მოხერხდა.",
   "Could not load the automatic backup settings.": "ავტომატური სარეზერვო ასლების პარამეტრების ჩატვირთვა ვერ მოხერხდა.",
   "Certificate trust could not be established.": "სერტიფიკატის სანდოობის დადგენა ვერ მოხერხდა.",
-  "A backup passphrase of 1 to 1024 bytes is required.": "სარეზერვო ასლისთვის საჭიროა 1-დან 1024 ბაიტამდე ზომის საიდუმლო ფრაზა."
+  "A backup passphrase of 1 to 1024 bytes is required.": "სარეზერვო ასლისთვის საჭიროა 1-დან 1024 ბაიტამდე ზომის საიდუმლო ფრაზა.",
+  "Import mail": "ფოსტის იმპორტი",
+  "Import into this account’s local mail cache. Each file can be up to 50 MiB.": "იმპორტი ამ ანგარიშის ლოკალურ ფოსტის ქეშში. თითოეული ფაილი შეიძლება იყოს 50 MiB-მდე.",
+  "Export from Thunderbird or Apple Mail": "ექსპორტი Thunderbird-იდან ან Apple Mail-იდან",
+  "Thunderbird — In ImportExportTools NG, right-click a folder and choose Export Folder to save an MBOX. For an EML, select a message and choose File → Save As → File.": "Thunderbird — ImportExportTools NG-ში დააწკაპუნეთ მარჯვენა ღილაკით საქაღალდეზე და აირჩიეთ Export Folder MBOX-ის შესანახად. EML-ისთვის აირჩიეთ შეტყობინება და შემდეგ File → Save As → File.",
+  "Apple Mail — Select a mailbox and choose Mailbox → Export Mailbox. In Finder, open the exported package and select the file named {{file}} inside it.": "Apple Mail — აირჩიეთ საფოსტო ყუთი და შემდეგ Mailbox → Export Mailbox. Finder-ში გახსენით ექსპორტირებული პაკეტი და აირჩიეთ მასში არსებული ფაილი სახელით {{file}}.",
+  "Mail file (.mbox or .eml)": "ფოსტის ფაილი (.mbox ან .eml)",
+  "Importing mail…": "მიმდინარეობს ფოსტის იმპორტი…",
+  "Folder {{folder}}: {{imported}} imported, {{duplicates}} duplicates skipped, {{failed}} failed.": "საქაღალდე {{folder}}: იმპორტირებულია {{imported}}, გამოტოვებულია {{duplicates}} დუბლიკატი, ვერ მოხერხდა {{failed}}.",
+  "Record errors": "ჩანაწერების შეცდომები",
+  "Record {{record}}: {{message}}": "ჩანაწერი {{record}}: {{message}}",
+  "Showing the first {{count}} errors.": "ნაჩვენებია პირველი {{count}} შეცდომა.",
+  "Choose an MBOX archive or an EML message.": "აირჩიეთ MBOX არქივი ან EML შეტყობინება.",
+  "The mail file is empty.": "ფოსტის ფაილი ცარიელია.",
+  "The mail file exceeds 50 MiB.": "ფოსტის ფაილი აღემატება 50 MiB-ს."
 }

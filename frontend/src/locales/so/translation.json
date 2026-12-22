@@ -1758,5 +1758,19 @@
   "The backup operation failed.": "Hawlgalka kaydintu wuu fashilmay.",
   "Could not load the automatic backup settings.": "Lama soo dejin karin dejinta kaydka tooska ah.",
   "Certificate trust could not be established.": "Lama xaqiijin in shahaadadu tahay mid lagu kalsoonaan karo.",
-  "A backup passphrase of 1 to 1024 bytes is required.": "Kaydka waxaa loo baahan yahay weedh sir ah oo u dhexaysa 1 iyo 1024 bayt."
+  "A backup passphrase of 1 to 1024 bytes is required.": "Kaydka waxaa loo baahan yahay weedh sir ah oo u dhexaysa 1 iyo 1024 bayt.",
+  "Import mail": "Soo deji boostada",
+  "Import into this account’s local mail cache. Each file can be up to 50 MiB.": "Ku soo deji kaydiyaha boostada ee maxalliga ah ee koontadan. Fayl kastaa wuxuu noqon karaa ilaa 50 MiB.",
+  "Export from Thunderbird or Apple Mail": "Ka dhoofi Thunderbird ama Apple Mail",
+  "Thunderbird — In ImportExportTools NG, right-click a folder and choose Export Folder to save an MBOX. For an EML, select a message and choose File → Save As → File.": "Thunderbird — Gudaha ImportExportTools NG, midig-guji gal oo dooro Export Folder si aad u kaydiso MBOX. Haddii aad rabto EML, dooro fariin oo dooro File → Save As → File.",
+  "Apple Mail — Select a mailbox and choose Mailbox → Export Mailbox. In Finder, open the exported package and select the file named {{file}} inside it.": "Apple Mail — Dooro sanduuqa boostada oo dooro Mailbox → Export Mailbox. Gudaha Finder, fur xirmada la dhoofiyay oo dooro faylka la yiraahdo {{file}} ee ku jira.",
+  "Mail file (.mbox or .eml)": "Faylka boostada (.mbox ama .eml)",
+  "Importing mail…": "Boostada waa la soo dejinayaa…",
+  "Folder {{folder}}: {{imported}} imported, {{duplicates}} duplicates skipped, {{failed}} failed.": "Galka {{folder}}: {{imported}} waa la soo dejiyay, {{duplicates}} nuqul waa laga booday, {{failed}} way fashilmeen.",
+  "Record errors": "Khaladaadka diiwaannada",
+  "Record {{record}}: {{message}}": "Diiwaanka {{record}}: {{message}}",
+  "Showing the first {{count}} errors.": "Waxaa la muujinayaa {{count}}-ka khalad ee ugu horreeya.",
+  "Choose an MBOX archive or an EML message.": "Dooro kayd MBOX ama fariin EML.",
+  "The mail file is empty.": "Faylka boostadu waa madhan yahay.",
+  "The mail file exceeds 50 MiB.": "Faylka boostadu wuxuu ka badan yahay 50 MiB."
 }

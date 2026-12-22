@@ -13,9 +13,11 @@ const {
   normalizeComposeDraft,
   normalizeComposeRecipients,
   parseComposeBody,
+  shouldCommitRecipientDraft,
+  splitRecipientList,
 } = await import('./compose.js')
 
-const { queueComposeSend } = await import('./composeSend.js')
+const { bulkSendConfirmMessage, queueComposeSend } = await import('./composeSend.js')
 
 test('scheduled sending and receipts are retained as draft changes', () => {
   const baseline = { plainBody: 'Message' }
@@ -268,4 +270,62 @@ test('normalizeComposeDraft preserves multiple forward targets', () => {
   assert.equal(draft.forwardTargets.length, 2)
   assert.equal(draft.forwardTargets[0].uid, '1')
   assert.equal(draft.forwardTargets[0].mailbox, 'INBOX')
+})
+
+test('recipient lists keep commas inside quoted display names and angle addresses', () => {
+  assert.deepEqual(
+    splitRecipientList('"Doe, Jr." <john@example.com>, jane@example.com; "Smith; Ann" <ann@example.com>'),
+    ['"Doe, Jr." <john@example.com>', 'jane@example.com', '"Smith; Ann" <ann@example.com>'],
+  )
+  assert.deepEqual(splitRecipientList('"Esc \\"aped, name" <e@example.com>'), ['"Esc \\"aped, name" <e@example.com>'])
+  // Unbalanced quotes must not swallow the rest of the list.
+  assert.deepEqual(splitRecipientList('"Broken a@example.com, b@example.com'), ['"Broken a@example.com', 'b@example.com'])
+  assert.deepEqual(
+    normalizeComposeRecipients('"Doe, John" <john@example.com>, other@example.com, "DOE, JOHN" <John@Example.com>'),
+    ['john@example.com', 'other@example.com'],
+  )
+})
+
+test('reply-all to a header with a comma in a display name yields valid recipients', () => {
+  const draft = normalizeComposeDraft({ to: '"Doe, John" <john@example.com>', cc: '"Roe, Rick" <rick@example.com>' })
+  const payload = parseComposeBody({ ...draft, format: 'plain', plainBody: 'Hi', subject: 'Re: x' }, 'me@example.com')
+  assert.deepEqual(payload.to, ['john@example.com'])
+  assert.deepEqual(payload.cc, ['rick@example.com'])
+})
+
+test('recipient input waits for the address after a quoted display name', () => {
+  assert.equal(shouldCommitRecipientDraft('a@example.com '), true)
+  assert.equal(shouldCommitRecipientDraft('a@example.com,'), true)
+  assert.equal(shouldCommitRecipientDraft('"Doe,'), false)
+  assert.equal(shouldCommitRecipientDraft('"Doe, Jr." '), false)
+  assert.equal(shouldCommitRecipientDraft('"Doe, Jr." <john@'), false)
+  assert.equal(shouldCommitRecipientDraft('"Doe, Jr." <john@example.com> '), true)
+  assert.equal(shouldCommitRecipientDraft('"Doe, Jr." <john@example.com>,'), true)
+  assert.equal(shouldCommitRecipientDraft('a@example.com'), false)
+})
+
+test('bulk send confirmations are translated and preview the targets', async () => {
+  const { createInstance } = await import('i18next')
+  const { readFile } = await import('node:fs/promises')
+  const tr = JSON.parse(await readFile(new URL('../locales/tr/translation.json', import.meta.url), 'utf8'))
+  const i18n = createInstance()
+  await i18n.init({ lng: 'tr', resources: { tr: { translation: tr } }, interpolation: { escapeValue: false } })
+  const t = i18n.t.bind(i18n)
+
+  const replies = Array.from({ length: 10 }, (_, index) => ({ address: index ? `p${index}@example.com` : '', subject: index === 1 ? '' : `S${index}` }))
+  const reply = bulkSendConfirmMessage(t, { bulkReplyTargets: replies })
+  const lines = reply.split('\n')
+  assert.equal(lines[0], t('Send {{count}} separate replies?', { count: 10 }))
+  assert.notEqual(lines[0], 'Send 10 separate replies?')
+  assert.equal(lines[2], `- ${tr['Unknown sender']} :: S0`)
+  assert.equal(lines[3], `- p1@example.com :: ${tr['(No Subject)']}`)
+  assert.equal(lines.at(-1), t('…and {{count}} more', { count: 2 }))
+  assert.equal(lines.length, 2 + 8 + 1)
+
+  const forward = bulkSendConfirmMessage(t, { forwardTargets: [{ from: 'a@example.com', subject: 'A' }] }, { type: 'forward_many', count: 3 })
+  assert.match(forward, new RegExp(`^${t('Send {{count}} separate forwards?', { count: 3 }).replace(/[?]/g, '\\?')}`))
+  assert.match(forward, /- a@example\.com :: A$/)
+
+  assert.equal(bulkSendConfirmMessage(t, {}, { type: 'forward_many', count: 1 }), '')
+  assert.equal(bulkSendConfirmMessage(t, { bulkReplyTargets: [] }), '')
 })

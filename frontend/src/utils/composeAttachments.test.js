@@ -5,6 +5,7 @@ import {
   attachmentBytes,
   attachmentSize,
   checkAttachmentTotal,
+  createAttachmentReservations,
   dragHasFiles,
   formatAttachmentSize,
   isComposeSendShortcut,
@@ -82,4 +83,23 @@ test('isComposeSendShortcut accepts Cmd+Enter and Ctrl+Enter only', () => {
   assert.equal(isComposeSendShortcut({ key: 'Enter', ctrlKey: true, repeat: true }), false)
   assert.equal(isComposeSendShortcut({ key: 'a', ctrlKey: true }), false)
   assert.equal(isComposeSendShortcut(null), false)
+})
+
+test('files still being read count against the attachment limit', () => {
+  const MiB = 1024 * 1024
+  const reservations = createAttachmentReservations()
+  // Two quick picks of 12 MiB each: each fits on its own, not together.
+  const first = reservations.reserve(0, 12 * MiB)
+  assert.equal(typeof first, 'function')
+  assert.equal(reservations.pendingBytes, 12 * MiB)
+  assert.equal(reservations.reserve(0, 12 * MiB), null)
+  assert.equal(typeof reservations.reserve(0, 8 * MiB), 'function')
+  assert.equal(reservations.pendingBytes, 20 * MiB)
+
+  first()
+  first()
+  assert.equal(reservations.pendingBytes, 8 * MiB)
+  // Once the first file is in the draft its bytes are counted there instead.
+  assert.equal(reservations.reserve(12 * MiB, 1), null)
+  assert.equal(typeof reservations.reserve(4 * MiB, 8 * MiB), 'function')
 })

@@ -1758,5 +1758,19 @@
   "The backup operation failed.": "De back-upbewerking is mislukt.",
   "Could not load the automatic backup settings.": "Kan de instellingen voor automatische back-ups niet laden.",
   "Certificate trust could not be established.": "De betrouwbaarheid van het certificaat kon niet worden vastgesteld.",
-  "A backup passphrase of 1 to 1024 bytes is required.": "Voor de back-up is een wachtwoordzin van 1 tot 1024 bytes vereist."
+  "A backup passphrase of 1 to 1024 bytes is required.": "Voor de back-up is een wachtwoordzin van 1 tot 1024 bytes vereist.",
+  "Import mail": "E-mail importeren",
+  "Import into this account’s local mail cache. Each file can be up to 50 MiB.": "Importeer naar de lokale e-mailcache van dit account. Elk bestand mag maximaal 50 MiB zijn.",
+  "Export from Thunderbird or Apple Mail": "Exporteren uit Thunderbird of Apple Mail",
+  "Thunderbird — In ImportExportTools NG, right-click a folder and choose Export Folder to save an MBOX. For an EML, select a message and choose File → Save As → File.": "Thunderbird — Klik in ImportExportTools NG met de rechtermuisknop op een map en kies Export Folder om een MBOX op te slaan. Voor een EML selecteert u een bericht en kiest u File → Save As → File.",
+  "Apple Mail — Select a mailbox and choose Mailbox → Export Mailbox. In Finder, open the exported package and select the file named {{file}} inside it.": "Apple Mail — Selecteer een mailbox en kies Mailbox → Export Mailbox. Open in de Finder het geëxporteerde pakket en selecteer daarin het bestand met de naam {{file}}.",
+  "Mail file (.mbox or .eml)": "Mailbestand (.mbox of .eml)",
+  "Importing mail…": "E-mail importeren…",
+  "Folder {{folder}}: {{imported}} imported, {{duplicates}} duplicates skipped, {{failed}} failed.": "Map {{folder}}: {{imported}} geïmporteerd, {{duplicates}} duplicaten overgeslagen, {{failed}} mislukt.",
+  "Record errors": "Fouten in berichten",
+  "Record {{record}}: {{message}}": "Bericht {{record}}: {{message}}",
+  "Showing the first {{count}} errors.": "De eerste {{count}} fouten worden weergegeven.",
+  "Choose an MBOX archive or an EML message.": "Kies een MBOX-archief of een EML-bericht.",
+  "The mail file is empty.": "Het mailbestand is leeg.",
+  "The mail file exceeds 50 MiB.": "Het mailbestand is groter dan 50 MiB."
 }

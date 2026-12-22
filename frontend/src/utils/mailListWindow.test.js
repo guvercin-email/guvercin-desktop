@@ -4,8 +4,11 @@ import {
     MAIL_LIST_WINDOW_THRESHOLD,
     computeMailListWindow,
     nextMailRowHeight,
+    panelResizeDirection,
+    resizedPanelWidth,
     scrollTopForMailIndex,
     shouldWindowMailList,
+    toolbarContentWidth,
 } from './mailListWindow.js'
 
 const ROWS = 60_000
@@ -155,5 +158,54 @@ describe('nextMailRowHeight', () => {
         assert.equal(nextMailRowHeight(90, [70, 74]), 90)
         assert.equal(nextMailRowHeight(74, []), 74)
         assert.equal(nextMailRowHeight(null, [Number.NaN, -3]), 0)
+    })
+})
+
+describe('mail list panel sizing', () => {
+    const rect = (left, width, height = 30) => ({ left, right: left + width, width, height })
+
+    test('toolbar width is the same whichever edge the buttons are packed against', () => {
+        // LTR: buttons start at the toolbar's left edge (6px padding).
+        const ltr = toolbarContentWidth([rect(106, 30), rect(142, 30), rect(178, 60)], 6, 10)
+        // RTL in a 400px toolbar at x=100: the same buttons hug the right edge.
+        const rtl = toolbarContentWidth([rect(484, 30), rect(448, 30), rect(382, 60)], 10, 6)
+        assert.equal(ltr, 150)
+        assert.equal(rtl, ltr)
+    })
+
+    test('a list wider than its toolbar does not ask for more width (RTL growth loop)', () => {
+        // Toolbar is 400px wide at x=100, buttons packed right: the old
+        // "rightmost child minus toolbar left" measure returned 400 + padding,
+        // so every resize grew the list again.
+        let width = 400
+        for (let frame = 0; frame < 50; frame++) {
+            const right = 100 + width - 10
+            const needed = toolbarContentWidth([rect(right - 30, 30), rect(right - 140, 100)], 10, 6)
+            width = Math.max(width, needed)
+        }
+        assert.equal(width, 400)
+    })
+
+    test('hidden toolbar children are ignored', () => {
+        assert.equal(toolbarContentWidth([{ left: 0, right: 0, width: 0, height: 0 }, rect(200, 40)], 0, 0), 42)
+        assert.equal(toolbarContentWidth([], 6, 10), 0)
+        assert.equal(toolbarContentWidth(null), 0)
+    })
+
+    test('dragging a handle widens a panel on either side of it', () => {
+        const handle = rect(300, 4)
+        assert.equal(panelResizeDirection(rect(60, 240), handle), 1)
+        assert.equal(panelResizeDirection(rect(304, 240), handle), -1)
+        assert.equal(panelResizeDirection(null, handle), 1)
+
+        const leftPanel = { startX: 300, startWidth: 240, direction: 1 }
+        assert.equal(resizedPanelWidth(leftPanel, 330, 160, 500), 270)
+        const rightPanel = { startX: 300, startWidth: 240, direction: -1 }
+        assert.equal(resizedPanelWidth(rightPanel, 330, 160, 500), 210)
+        assert.equal(resizedPanelWidth(rightPanel, 240, 160, 500), 300)
+        // Grabbing the handle without moving keeps the width (no jump to max).
+        assert.equal(resizedPanelWidth(rightPanel, 300, 160, 500), 240)
+        assert.equal(resizedPanelWidth(rightPanel, 0, 160, 500), 500)
+        assert.equal(resizedPanelWidth(rightPanel, 900, 160, 500), 160)
     })
 })

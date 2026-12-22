@@ -1758,5 +1758,19 @@
   "The backup operation failed.": "Zálohovanie zlyhalo.",
   "Could not load the automatic backup settings.": "Nastavenia automatických záloh sa nepodarilo načítať.",
   "Certificate trust could not be established.": "Dôveryhodnosť certifikátu sa nepodarilo overiť.",
-  "A backup passphrase of 1 to 1024 bytes is required.": "Pre zálohu sa vyžaduje heslo s dĺžkou 1 až 1024 bajtov."
+  "A backup passphrase of 1 to 1024 bytes is required.": "Pre zálohu sa vyžaduje heslo s dĺžkou 1 až 1024 bajtov.",
+  "Import mail": "Importovať poštu",
+  "Import into this account’s local mail cache. Each file can be up to 50 MiB.": "Importujte do lokálnej vyrovnávacej pamäte pošty tohto účtu. Každý súbor môže mať až 50 MiB.",
+  "Export from Thunderbird or Apple Mail": "Export z Thunderbirdu alebo Apple Mail",
+  "Thunderbird — In ImportExportTools NG, right-click a folder and choose Export Folder to save an MBOX. For an EML, select a message and choose File → Save As → File.": "Thunderbird — V ImportExportTools NG kliknite pravým tlačidlom na priečinok a zvoľte Export Folder na uloženie súboru MBOX. Pre EML vyberte správu a zvoľte File → Save As → File.",
+  "Apple Mail — Select a mailbox and choose Mailbox → Export Mailbox. In Finder, open the exported package and select the file named {{file}} inside it.": "Apple Mail — Vyberte poštovú schránku a zvoľte Mailbox → Export Mailbox. Vo Finderi otvorte exportovaný balík a vyberte v ňom súbor s názvom {{file}}.",
+  "Mail file (.mbox or .eml)": "Súbor pošty (.mbox alebo .eml)",
+  "Importing mail…": "Importuje sa pošta…",
+  "Folder {{folder}}: {{imported}} imported, {{duplicates}} duplicates skipped, {{failed}} failed.": "Priečinok {{folder}}: importované {{imported}}, preskočené duplikáty {{duplicates}}, zlyhané {{failed}}.",
+  "Record errors": "Chyby záznamov",
+  "Record {{record}}: {{message}}": "Záznam {{record}}: {{message}}",
+  "Showing the first {{count}} errors.": "Zobrazuje sa prvých {{count}} chýb.",
+  "Choose an MBOX archive or an EML message.": "Vyberte archív MBOX alebo správu EML.",
+  "The mail file is empty.": "Súbor pošty je prázdny.",
+  "The mail file exceeds 50 MiB.": "Súbor pošty presahuje 50 MiB."
 }

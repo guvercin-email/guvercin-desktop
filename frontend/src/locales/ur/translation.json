@@ -1758,5 +1758,19 @@
   "The backup operation failed.": "بیک اپ کا عمل ناکام رہا۔",
   "Could not load the automatic backup settings.": "خودکار بیک اپ کی ترتیبات لوڈ نہیں ہو سکیں۔",
   "Certificate trust could not be established.": "سرٹیفکیٹ کے قابلِ اعتماد ہونے کی تصدیق نہیں ہو سکی۔",
-  "A backup passphrase of 1 to 1024 bytes is required.": "بیک اپ کے لیے ۱ سے ۱۰۲۴ بائٹ تک کا پاس فریز ضروری ہے۔"
+  "A backup passphrase of 1 to 1024 bytes is required.": "بیک اپ کے لیے ۱ سے ۱۰۲۴ بائٹ تک کا پاس فریز ضروری ہے۔",
+  "Import mail": "میل درآمد کریں",
+  "Import into this account’s local mail cache. Each file can be up to 50 MiB.": "اس اکاؤنٹ کے مقامی میل کیش میں درآمد کریں۔ ہر فائل 50 MiB تک ہو سکتی ہے۔",
+  "Export from Thunderbird or Apple Mail": "Thunderbird یا Apple Mail سے برآمد کریں",
+  "Thunderbird — In ImportExportTools NG, right-click a folder and choose Export Folder to save an MBOX. For an EML, select a message and choose File → Save As → File.": "Thunderbird — ImportExportTools NG میں کسی فولڈر پر دائیں کلک کریں اور MBOX محفوظ کرنے کے لیے Export Folder منتخب کریں۔ EML کے لیے کوئی پیغام منتخب کریں اور File → Save As → File منتخب کریں۔",
+  "Apple Mail — Select a mailbox and choose Mailbox → Export Mailbox. In Finder, open the exported package and select the file named {{file}} inside it.": "Apple Mail — کوئی میل باکس منتخب کریں اور Mailbox → Export Mailbox منتخب کریں۔ Finder میں برآمد شدہ پیکیج کھولیں اور اس کے اندر {{file}} نامی فائل منتخب کریں۔",
+  "Mail file (.mbox or .eml)": "میل فائل (‎.mbox یا ‎.eml)",
+  "Importing mail…": "میل درآمد ہو رہی ہے…",
+  "Folder {{folder}}: {{imported}} imported, {{duplicates}} duplicates skipped, {{failed}} failed.": "فولڈر {{folder}}: {{imported}} درآمد ہوئے، {{duplicates}} ڈپلیکیٹ چھوڑے گئے، {{failed}} ناکام رہے۔",
+  "Record errors": "ریکارڈ کی خرابیاں",
+  "Record {{record}}: {{message}}": "ریکارڈ {{record}}: {{message}}",
+  "Showing the first {{count}} errors.": "پہلی {{count}} خرابیاں دکھائی جا رہی ہیں۔",
+  "Choose an MBOX archive or an EML message.": "کوئی MBOX آرکائیو یا EML پیغام منتخب کریں۔",
+  "The mail file is empty.": "میل فائل خالی ہے۔",
+  "The mail file exceeds 50 MiB.": "میل فائل 50 MiB سے زیادہ ہے۔"
 }

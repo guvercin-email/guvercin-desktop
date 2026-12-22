@@ -1758,5 +1758,19 @@
   "The backup operation failed.": "Сақтық көшірме жасау сәтсіз аяқталды.",
   "Could not load the automatic backup settings.": "Автоматты сақтық көшірме параметрлерін жүктеу мүмкін болмады.",
   "Certificate trust could not be established.": "Сертификаттың сенімділігі расталмады.",
-  "A backup passphrase of 1 to 1024 bytes is required.": "Сақтық көшірмеге 1–1024 байттық құпия сөз тіркесі қажет."
+  "A backup passphrase of 1 to 1024 bytes is required.": "Сақтық көшірмеге 1–1024 байттық құпия сөз тіркесі қажет.",
+  "Import mail": "Поштаны импорттау",
+  "Import into this account’s local mail cache. Each file can be up to 50 MiB.": "Осы тіркелгінің жергілікті пошта кэшіне импорттаңыз. Әр файл 50 MiB-қа дейін болуы мүмкін.",
+  "Export from Thunderbird or Apple Mail": "Thunderbird немесе Apple Mail-ден экспорттау",
+  "Thunderbird — In ImportExportTools NG, right-click a folder and choose Export Folder to save an MBOX. For an EML, select a message and choose File → Save As → File.": "Thunderbird — ImportExportTools NG ішінде қалтаны тінтуірдің оң жақ батырмасымен басып, MBOX сақтау үшін Export Folder таңдаңыз. EML үшін хабарды таңдап, File → Save As → File таңдаңыз.",
+  "Apple Mail — Select a mailbox and choose Mailbox → Export Mailbox. In Finder, open the exported package and select the file named {{file}} inside it.": "Apple Mail — Пошта жәшігін таңдап, Mailbox → Export Mailbox таңдаңыз. Finder ішінде экспортталған буманы ашып, ішіндегі {{file}} деп аталатын файлды таңдаңыз.",
+  "Mail file (.mbox or .eml)": "Пошта файлы (.mbox немесе .eml)",
+  "Importing mail…": "Пошта импортталуда…",
+  "Folder {{folder}}: {{imported}} imported, {{duplicates}} duplicates skipped, {{failed}} failed.": "Қалта {{folder}}: {{imported}} импортталды, {{duplicates}} көшірме өткізілді, {{failed}} сәтсіз.",
+  "Record errors": "Жазба қателері",
+  "Record {{record}}: {{message}}": "Жазба {{record}}: {{message}}",
+  "Showing the first {{count}} errors.": "Алғашқы {{count}} қате көрсетілуде.",
+  "Choose an MBOX archive or an EML message.": "MBOX мұрағатын немесе EML хабарын таңдаңыз.",
+  "The mail file is empty.": "Пошта файлы бос.",
+  "The mail file exceeds 50 MiB.": "Пошта файлы 50 MiB-тан асады."
 }

@@ -1758,5 +1758,19 @@
   "The backup operation failed.": "උපස්ථ ක්‍රියාවලිය අසාර්ථක විය.",
   "Could not load the automatic backup settings.": "ස්වයංක්‍රීය උපස්ථ සැකසුම් පූරණය කළ නොහැකි විය.",
   "Certificate trust could not be established.": "සහතිකය විශ්වාස කළ හැකි බව තහවුරු කළ නොහැකි විය.",
-  "A backup passphrase of 1 to 1024 bytes is required.": "උපස්ථය සඳහා බයිට් 1 සිට 1024 දක්වා මුරවැකියක් අවශ්‍ය වේ."
+  "A backup passphrase of 1 to 1024 bytes is required.": "උපස්ථය සඳහා බයිට් 1 සිට 1024 දක්වා මුරවැකියක් අවශ්‍ය වේ.",
+  "Import mail": "තැපැල් ආයාත කරන්න",
+  "Import into this account’s local mail cache. Each file can be up to 50 MiB.": "මෙම ගිණුමේ දේශීය තැපැල් හැඹිලියට ආයාත කරන්න. සෑම ගොනුවක්ම 50 MiB දක්වා විය හැක.",
+  "Export from Thunderbird or Apple Mail": "Thunderbird හෝ Apple Mail වෙතින් අපනයනය කරන්න",
+  "Thunderbird — In ImportExportTools NG, right-click a folder and choose Export Folder to save an MBOX. For an EML, select a message and choose File → Save As → File.": "Thunderbird — ImportExportTools NG හි ෆෝල්ඩරයක් මත දකුණු-ක්ලික් කර MBOX එකක් සුරැකීමට Export Folder තෝරන්න. EML සඳහා පණිවිඩයක් තෝරා File → Save As → File තෝරන්න.",
+  "Apple Mail — Select a mailbox and choose Mailbox → Export Mailbox. In Finder, open the exported package and select the file named {{file}} inside it.": "Apple Mail — තැපැල් පෙට්ටියක් තෝරා Mailbox → Export Mailbox තෝරන්න. Finder හි අපනයනය කළ පැකේජය විවෘත කර එහි ඇතුළත ඇති {{file}} නම් ගොනුව තෝරන්න.",
+  "Mail file (.mbox or .eml)": "තැපැල් ගොනුව (.mbox හෝ .eml)",
+  "Importing mail…": "තැපැල් ආයාත කරමින්…",
+  "Folder {{folder}}: {{imported}} imported, {{duplicates}} duplicates skipped, {{failed}} failed.": "ෆෝල්ඩරය {{folder}}: {{imported}} ආයාත කළා, අනුපිටපත් {{duplicates}} මඟ හැරියා, {{failed}} අසාර්ථක විය.",
+  "Record errors": "වාර්තා දෝෂ",
+  "Record {{record}}: {{message}}": "වාර්තාව {{record}}: {{message}}",
+  "Showing the first {{count}} errors.": "පළමු දෝෂ {{count}} පෙන්වයි.",
+  "Choose an MBOX archive or an EML message.": "MBOX සංරක්ෂණයක් හෝ EML පණිවිඩයක් තෝරන්න.",
+  "The mail file is empty.": "තැපැල් ගොනුව හිස් ය.",
+  "The mail file exceeds 50 MiB.": "තැපැල් ගොනුව 50 MiB ඉක්මවයි."
 }
