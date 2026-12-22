@@ -2349,6 +2349,7 @@ dependencies = [
  "md5",
  "native-tls",
  "once_cell",
+ "openssl",
  "rand 0.8.8",
  "reqwest",
  "scraper",

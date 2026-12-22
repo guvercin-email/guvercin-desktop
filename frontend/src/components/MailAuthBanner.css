@@ -59,6 +59,21 @@ details.mail-smime > .mail-smime__summary:focus-visible {
   white-space: nowrap;
 }
 
+.mail-smime__badge--valid {
+  background: var(--c-success-bg);
+  color: var(--c-success-text);
+}
+
+.mail-smime__badge--invalid {
+  background: var(--c-danger-bg);
+  color: var(--c-danger-text);
+}
+
+.mail-smime__status {
+  color: var(--c-text-2);
+  font-weight: 500;
+}
+
 .mail-smime__signer {
   color: var(--c-text-1);
   font-weight: 500;
