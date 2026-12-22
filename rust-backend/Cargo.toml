@@ -33,6 +33,9 @@ hkdf = "0.12"
 # linked from the system: Windows runners ship no OpenSSL, so bundled-sqlcipher
 # alone panics with "Missing environment variable OPENSSL_DIR" there.
 libsqlite3-sys = { version = "0.30.1", features = ["bundled-sqlcipher-vendored-openssl"] }
+# S/MIME signature verification. Uses the OpenSSL vendored for SQLCipher above
+# (openssl-sys/vendored is unified across the build), so no system OpenSSL.
+openssl = "0.10"
 rand = "0.8"
 zeroize = "1.7"
 lettre = { version = "0.11.19", features = ["tokio1-rustls-tls", "smtp-transport", "builder"], default-features = false }

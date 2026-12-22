@@ -1,16 +1,30 @@
-//! S/MIME detection and signer certificate inspection.
+//! S/MIME detection, signer certificate inspection and signature verification.
 //!
-//! This reads the CMS (RFC 5652) structure of an S/MIME message only to
-//! *describe* it: whether the message is signed or encrypted, and what the
-//! certificate attached to the signature says about its holder. It does not
-//! verify the signature, the certificate chain, or revocation, so the result
-//! is information about the message and never proof of who sent it.
+//! Two independent things happen here:
 //!
-//! The parser is a small, bounded BER/DER reader. BER matters because
-//! streaming encoders, OpenSSL among them, write the outer CMS layers with
-//! indefinite lengths. Certificates themselves are always DER.
+//! * A small, bounded BER/DER reader *describes* the CMS (RFC 5652) structure:
+//!   whether the message is signed or encrypted, and what the certificate
+//!   attached to the signature says about its holder. BER matters because
+//!   streaming encoders, OpenSSL among them, write the outer CMS layers with
+//!   indefinite lengths. Certificates themselves are always DER.
+//! * OpenSSL's CMS code *verifies* the signature cryptographically, over the
+//!   exact signed MIME entity of `multipart/signed` or the content embedded in
+//!   `application/pkcs7-mime; smime-type=signed-data`, and then separately
+//!   checks whether the signer certificate chains to a root this device trusts.
+//!
+//! Verification is local and offline: no OCSP, CRL or AIA fetches, so
+//! revocation is not checked. A valid signature proves the content is what the
+//! certificate holder signed; it says who that holder is only as far as the
+//! chain check vouches for the certificate.
+
+use std::borrow::Cow;
 
 use mailparse::ParsedMail;
+use once_cell::sync::Lazy;
+use openssl::cms::{CMSOptions, CmsContentInfo};
+use openssl::error::ErrorStack;
+use openssl::x509::store::{X509Store, X509StoreBuilder, X509StoreRef};
+use openssl::x509::X509;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 
@@ -22,6 +36,25 @@ const MAX_MIME_DEPTH: usize = 8;
 const MAX_CMS_BYTES: usize = 16 * 1024 * 1024;
 const MAX_CERTIFICATES: usize = 32;
 const MAX_TEXT_CHARS: usize = 256;
+/// A detached signed entity larger than this is not hashed.
+const MAX_SIGNED_CONTENT_BYTES: usize = 64 * 1024 * 1024;
+/// Diagnostics come from OpenSSL and are kept short.
+const MAX_ERROR_CHARS: usize = 120;
+/// A trust bundle larger than this is not read.
+const MAX_TRUST_BUNDLE_BYTES: u64 = 8 * 1024 * 1024;
+
+/// Where operating systems keep their PEM bundle of trusted roots. The
+/// OpenSSL linked here is vendored, so its compiled-in default directory is
+/// not the system one; these are the paths the system's own OpenSSL uses.
+const TRUST_BUNDLES: &[&str] = &[
+    "/etc/ssl/certs/ca-certificates.crt", // Debian, Ubuntu, Arch, Gentoo
+    "/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem", // Fedora, RHEL
+    "/etc/pki/tls/certs/ca-bundle.crt",   // older RHEL
+    "/etc/ssl/ca-bundle.pem",             // openSUSE
+    "/etc/ssl/cert.pem",                  // macOS, Alpine, OpenBSD
+    "/usr/local/share/certs/ca-root-nss.crt", // FreeBSD
+    "/etc/pki/tls/cacert.pem",
+];
 
 const OID_SIGNED_DATA: &[u8] = &[0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x07, 0x02];
 const OID_ENVELOPED_DATA: &[u8] = &[0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x07, 0x03];
@@ -67,6 +100,21 @@ pub struct SmimeStatus {
     /// there is no certificate or no address to compare.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub matches_sender: Option<bool>,
+    /// `true`: the signature over the signed content checks out against the
+    /// attached signer certificate. `false`: it does not, so the content was
+    /// altered after signing or the signature is damaged. Absent when it could
+    /// not be checked (no signer certificate, content missing, too large).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub signature_verified: Option<bool>,
+    /// Whether the signer certificate chains to a root this device trusts and
+    /// is valid now for S/MIME signing. Only evaluated for a valid signature,
+    /// and absent when the device has no trust list to check against.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub chain_trusted: Option<bool>,
+    /// A short reason when the signature or chain did not verify or could not
+    /// be checked.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub verification_error: Option<String>,
 }
 
 #[derive(Debug, PartialEq, Eq, Serialize)]
@@ -88,11 +136,20 @@ pub struct SmimeCertificate {
     pub fingerprint_sha256: String,
 }
 
-/// Find the S/MIME layer of a parsed message. Only the parts that carry the
-/// message body are searched, so an attached `.p7s` file or a forwarded
-/// signed message does not mark this message as signed.
+/// Find the S/MIME layer of a parsed message and verify its signature. Only
+/// the parts that carry the message body are searched, so an attached `.p7s`
+/// file or a forwarded signed message does not mark this message as signed.
 pub fn detect(parsed: &ParsedMail, from_address: Option<&str>) -> Option<SmimeStatus> {
-    let mut status = find(parsed, 0)?;
+    detect_with_trust(parsed, from_address, system_trust())
+}
+
+/// [`detect`] against the given trusted roots instead of the system's.
+fn detect_with_trust(
+    parsed: &ParsedMail,
+    from_address: Option<&str>,
+    trust: Option<&X509StoreRef>,
+) -> Option<SmimeStatus> {
+    let mut status = find(parsed, 0, trust)?;
     if let (Some(signer), Some(from)) = (&status.signer, from_address) {
         status.matches_sender = signer
             .email
@@ -102,7 +159,7 @@ pub fn detect(parsed: &ParsedMail, from_address: Option<&str>) -> Option<SmimeSt
     Some(status)
 }
 
-fn find(part: &ParsedMail, depth: usize) -> Option<SmimeStatus> {
+fn find(part: &ParsedMail, depth: usize, trust: Option<&X509StoreRef>) -> Option<SmimeStatus> {
     if depth > MAX_MIME_DEPTH {
         return None;
     }
@@ -115,16 +172,30 @@ fn find(part: &ParsedMail, depth: usize) -> Option<SmimeStatus> {
             .map(|value| value.to_ascii_lowercase());
         if protocol.as_deref().is_some_and(is_signature_type) {
             let signature = part.subparts.get(1).and_then(|p| p.get_body_raw().ok());
-            return Some(inspect(signature.as_deref(), SmimeKind::Signed));
+            let content = match part.subparts.first() {
+                Some(entity) => Content::Detached(signed_entity(entity.raw_bytes)),
+                None => Content::Unavailable,
+            };
+            return Some(inspect(signature.as_deref(), content, trust));
         }
         // Another protocol (PGP/MIME, say): the signed content is the first part.
-        return part.subparts.first().and_then(|p| find(p, depth + 1));
+        return part.subparts.first().and_then(|p| find(p, depth + 1, trust));
     }
-    if let Some(status) = leaf(part, &mimetype) {
+    if let Some(status) = leaf(part, &mimetype, trust) {
         return Some(status);
     }
     // The body of multipart/mixed, /alternative and /related comes first.
-    part.subparts.first().and_then(|p| find(p, depth + 1))
+    part.subparts.first().and_then(|p| find(p, depth + 1, trust))
+}
+
+/// The signed entity of `multipart/signed`: the first body part exactly as
+/// transmitted, headers included. mailparse ends the part where the next
+/// boundary line starts, so the line break before it, which RFC 2046 makes
+/// part of the delimiter, is removed here.
+fn signed_entity(raw: &[u8]) -> &[u8] {
+    raw.strip_suffix(b"\r\n")
+        .or_else(|| raw.strip_suffix(b"\n"))
+        .unwrap_or(raw)
 }
 
 fn is_signature_type(mimetype: &str) -> bool {
@@ -134,7 +205,7 @@ fn is_signature_type(mimetype: &str) -> bool {
     )
 }
 
-fn leaf(part: &ParsedMail, mimetype: &str) -> Option<SmimeStatus> {
+fn leaf(part: &ParsedMail, mimetype: &str, trust: Option<&X509StoreRef>) -> Option<SmimeStatus> {
     if !part.subparts.is_empty() {
         return None;
     }
@@ -146,9 +217,11 @@ fn leaf(part: &ParsedMail, mimetype: &str) -> Option<SmimeStatus> {
         .unwrap_or_default();
     let octets = mimetype == "application/octet-stream";
     if is_signature_type(mimetype) || (octets && name.ends_with(".p7s")) {
+        // A detached signature with nothing it is known to sign.
         return Some(inspect(
             part.get_body_raw().ok().as_deref(),
-            SmimeKind::Signed,
+            Content::Unavailable,
+            trust,
         ));
     }
     let enveloped = matches!(
@@ -166,13 +239,13 @@ fn leaf(part: &ParsedMail, mimetype: &str) -> Option<SmimeStatus> {
         .map(|value| value.to_ascii_lowercase())
         .as_deref()
     {
-        Some("signed-data") => Some(inspect(body.as_deref(), SmimeKind::Signed)),
+        Some("signed-data") => Some(inspect(body.as_deref(), Content::Embedded, trust)),
         Some("enveloped-data" | "authenveloped-data") => Some(encrypted()),
         // certs-only and compressed-data carry no signature to describe.
         Some(_) => None,
         None => match body.as_deref().and_then(content_type) {
             Some(oid) if oid == OID_SIGNED_DATA => {
-                Some(inspect(body.as_deref(), SmimeKind::Signed))
+                Some(inspect(body.as_deref(), Content::Embedded, trust))
             }
             Some(oid) if oid == OID_ENVELOPED_DATA || oid == OID_AUTH_ENVELOPED_DATA => {
                 Some(encrypted())
@@ -188,20 +261,228 @@ fn encrypted() -> SmimeStatus {
         signer: None,
         signed_at: None,
         matches_sender: None,
+        signature_verified: None,
+        chain_trusted: None,
+        verification_error: None,
     }
 }
 
-fn inspect(cms: Option<&[u8]>, kind: SmimeKind) -> SmimeStatus {
-    let details = cms
-        .filter(|bytes| bytes.len() <= MAX_CMS_BYTES)
-        .and_then(signed_data);
+fn inspect(cms: Option<&[u8]>, content: Content, trust: Option<&X509StoreRef>) -> SmimeStatus {
+    let (verification, details) = match cms {
+        None => (Verification::unchecked("signature not found"), None),
+        Some(bytes) if bytes.len() > MAX_CMS_BYTES => {
+            (Verification::unchecked("signature too large to verify"), None)
+        }
+        Some(bytes) => {
+            let details = signed_data(bytes);
+            let has_signer = details.as_ref().is_some_and(|(signer, _)| signer.is_some());
+            (verify(bytes, content, has_signer, trust), details)
+        }
+    };
     let (signer, signed_at) = details.unwrap_or_default();
     SmimeStatus {
-        kind,
+        kind: SmimeKind::Signed,
         signer,
         signed_at,
         matches_sender: None,
+        signature_verified: verification.signature_verified,
+        chain_trusted: verification.chain_trusted,
+        verification_error: verification.error,
     }
+}
+
+// ---------------------------------------------------------------------------
+// Cryptographic verification
+// ---------------------------------------------------------------------------
+
+/// What a signature covers.
+#[derive(Clone, Copy)]
+enum Content<'a> {
+    /// `multipart/signed`: the signed MIME entity, as transmitted.
+    Detached(&'a [u8]),
+    /// `application/pkcs7-mime`: the content is inside the CMS structure.
+    Embedded,
+    /// A bare signature whose content is not known.
+    Unavailable,
+}
+
+#[derive(Debug, Default, PartialEq, Eq)]
+struct Verification {
+    signature_verified: Option<bool>,
+    chain_trusted: Option<bool>,
+    error: Option<String>,
+}
+
+impl Verification {
+    fn unchecked(reason: &str) -> Self {
+        Self {
+            error: Some(reason.to_owned()),
+            ..Self::default()
+        }
+    }
+
+    fn invalid(reason: String) -> Self {
+        Self {
+            signature_verified: Some(false),
+            error: Some(reason),
+            ..Self::default()
+        }
+    }
+}
+
+/// Check the signature in the CMS `der`, then the signer's certificate chain.
+///
+/// The signature check uses only the certificates in the message, so a
+/// self-signed or unknown certificate still yields a verdict on whether the
+/// content was altered. The chain check is a second pass against `trust`.
+fn verify(
+    der: &[u8],
+    content: Content,
+    has_signer_cert: bool,
+    trust: Option<&X509StoreRef>,
+) -> Verification {
+    let candidates: Vec<Option<Cow<[u8]>>> = match content {
+        Content::Unavailable => return Verification::unchecked("signed content not available"),
+        Content::Detached(entity) if entity.len() > MAX_SIGNED_CONTENT_BYTES => {
+            return Verification::unchecked("signed content too large to verify")
+        }
+        // Signers hash the canonical CRLF form (RFC 5751 3.1.1), but a message
+        // read back from a store may have had its line endings rewritten to LF.
+        Content::Detached(entity) => std::iter::once(Some(Cow::Borrowed(entity)))
+            .chain(canonical_crlf(entity).map(|crlf| Some(Cow::Owned(crlf))))
+            .collect(),
+        Content::Embedded => vec![None],
+    };
+    let Ok(mut cms) = CmsContentInfo::from_der(der) else {
+        return Verification::invalid("malformed signature".to_owned());
+    };
+
+    // BINARY: never translate line endings; the bytes are checked as given.
+    let mut failure = None;
+    let mut signed = None;
+    for data in &candidates {
+        let flags = CMSOptions::NO_SIGNER_CERT_VERIFY | CMSOptions::BINARY;
+        match cms.verify(None, None, data.as_deref(), None, flags) {
+            Ok(()) => {
+                signed = Some(data.as_deref());
+                break;
+            }
+            Err(error) => failure = Some(error),
+        }
+    }
+    let Some(data) = signed else {
+        if !has_signer_cert {
+            return Verification::unchecked("signer certificate not attached");
+        }
+        return Verification::invalid(
+            failure.map_or_else(|| "verification failed".to_owned(), |e| describe(&e)),
+        );
+    };
+
+    let Some(trust) = trust else {
+        return Verification {
+            signature_verified: Some(true),
+            chain_trusted: None,
+            error: Some("no trusted root certificates available".to_owned()),
+        };
+    };
+    // CMS_verify builds the chain from the message's certificates up to a
+    // root in `trust`, for the S/MIME signing purpose, at the current time.
+    match cms.verify(None, Some(trust), data, None, CMSOptions::BINARY) {
+        Ok(()) => Verification {
+            signature_verified: Some(true),
+            chain_trusted: Some(true),
+            error: None,
+        },
+        Err(error) => Verification {
+            signature_verified: Some(true),
+            chain_trusted: Some(false),
+            error: Some(describe(&error)),
+        },
+    }
+}
+
+/// `bytes` with every bare LF turned into CRLF, if it has any.
+fn canonical_crlf(bytes: &[u8]) -> Option<Vec<u8>> {
+    let bare = bytes
+        .iter()
+        .enumerate()
+        .any(|(i, &byte)| byte == b'\n' && (i == 0 || bytes[i - 1] != b'\r'));
+    if !bare {
+        return None;
+    }
+    let mut out = Vec::with_capacity(bytes.len() + bytes.len() / 32);
+    let mut previous = 0u8;
+    for &byte in bytes {
+        if byte == b'\n' && previous != b'\r' {
+            out.push(b'\r');
+        }
+        out.push(byte);
+        previous = byte;
+    }
+    Some(out)
+}
+
+/// The most specific reason in an OpenSSL error stack. Chain failures carry
+/// the X.509 verify result ("self-signed certificate", "certificate has
+/// expired") as error data; other failures only a reason string.
+fn describe(errors: &ErrorStack) -> String {
+    let errors = errors.errors();
+    let chain = errors.iter().find_map(|error| {
+        error
+            .data()
+            .and_then(|data| data.strip_prefix("Verify error:"))
+    });
+    let reason = || errors.iter().find_map(|error| error.reason());
+    chain
+        .or_else(reason)
+        .and_then(clean_text)
+        .map(|text| text.chars().take(MAX_ERROR_CHARS).collect())
+        .unwrap_or_else(|| "verification failed".to_owned())
+}
+
+static SYSTEM_TRUST: Lazy<Option<X509Store>> = Lazy::new(load_system_trust);
+
+fn system_trust() -> Option<&'static X509StoreRef> {
+    SYSTEM_TRUST.as_deref()
+}
+
+/// The operating system's trusted roots, read once. `None` when none can be
+/// found (Windows keeps its roots in the registry, not a file), so the chain
+/// is reported as unchecked rather than untrusted.
+fn load_system_trust() -> Option<X509Store> {
+    let mut builder = X509StoreBuilder::new().ok()?;
+    let explicit = std::env::var_os("SSL_CERT_FILE").map(std::path::PathBuf::from);
+    let mut loaded = 0usize;
+    for path in explicit
+        .into_iter()
+        .chain(TRUST_BUNDLES.iter().map(std::path::PathBuf::from))
+    {
+        let readable = std::fs::metadata(&path)
+            .is_ok_and(|meta| meta.is_file() && meta.len() <= MAX_TRUST_BUNDLE_BYTES);
+        let Some(certs) = readable
+            .then(|| std::fs::read(&path).ok())
+            .flatten()
+            .and_then(|pem| X509::stack_from_pem(&pem).ok())
+        else {
+            continue;
+        };
+        for cert in certs {
+            // Duplicates are refused by older OpenSSL; that is harmless.
+            if builder.add_cert(cert).is_ok() {
+                loaded += 1;
+            }
+        }
+        if loaded > 0 {
+            break;
+        }
+    }
+    if loaded == 0 {
+        return None;
+    }
+    // Also honour SSL_CERT_DIR and OpenSSL's own default locations.
+    let _ = builder.set_default_paths();
+    Some(builder.build())
 }
 
 // ---------------------------------------------------------------------------
@@ -717,5 +998,41 @@ mod tests {
         assert_eq!(utc(b"500101000000+0100"), None);
         assert_eq!(trim_sign_byte(&[0x00, 0x80]), [0x80]);
         assert_eq!(trim_sign_byte(&[0x00]), [0x00]);
+    }
+
+    #[test]
+    fn cryptographically_verifies_valid_and_rejects_tampered_detached_signatures() {
+        let valid = status(
+            include_bytes!("testdata/smime/detached.eml"),
+            Some("alice@example.test"),
+        )
+        .unwrap();
+        assert_eq!(valid.signature_verified, Some(true));
+        // Fixture is signed by a local test CA not in the OS trust store.
+        assert_eq!(valid.chain_trusted, Some(false));
+
+        let mut tampered = include_bytes!("testdata/smime/detached.eml").to_vec();
+        let needle = b"Hello signed world";
+        let pos = tampered
+            .windows(needle.len())
+            .position(|w| w == needle)
+            .expect("detached fixture body text");
+        tampered[pos] = b'X';
+        let bad = status(&tampered, Some("alice@example.test")).unwrap();
+        assert_eq!(bad.kind, SmimeKind::Signed);
+        assert_eq!(bad.signature_verified, Some(false));
+        assert_eq!(bad.chain_trusted, None);
+        assert!(bad.verification_error.is_some());
+    }
+
+    #[test]
+    fn cryptographically_verifies_opaque_signed_data() {
+        let valid = status(
+            include_bytes!("testdata/smime/opaque.eml"),
+            Some("alice@example.test"),
+        )
+        .unwrap();
+        assert_eq!(valid.signature_verified, Some(true));
+        assert_eq!(valid.chain_trusted, Some(false));
     }
 }

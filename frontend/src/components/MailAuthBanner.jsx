@@ -9,8 +9,8 @@ function isOutsideValidity(signer, now = Date.now()) {
   return (Number.isFinite(from) && now < from) || (Number.isFinite(until) && now > until)
 }
 
-// S/MIME details come from the certificate attached to the message. The
-// backend does not verify the signature or the chain, and the UI says so.
+// S/MIME details come from the certificate attached to the message, paired with
+// offline cryptographic CMS verification from the backend when available.
 function SmimeDetails({ smime }) {
   const { t, i18n } = useTranslation()
   const formatDate = (value) => {
@@ -30,6 +30,17 @@ function SmimeDetails({ smime }) {
   }
 
   const signer = smime.signer
+  const sigVerified = smime.signature_verified
+  const badgeClass = sigVerified === true
+    ? 'mail-smime__badge mail-smime__badge--valid'
+    : sigVerified === false
+      ? 'mail-smime__badge mail-smime__badge--invalid'
+      : 'mail-smime__badge'
+  const statusLabel = sigVerified === true
+    ? t('Valid signature')
+    : sigVerified === false
+      ? t('Signature could not be verified')
+      : null
   const rows = signer ? [
     [t('Signer'), signer.common_name],
     [t('Email'), signer.email],
@@ -45,13 +56,20 @@ function SmimeDetails({ smime }) {
   return (
     <details className="mail-smime">
       <summary className="mail-smime__summary">
-        <span className="mail-smime__badge">{t('S/MIME signed')}</span>
+        <span className={badgeClass}>{t('S/MIME signed')}</span>
+        {statusLabel && <span className="mail-smime__status">{statusLabel}</span>}
         {signer && (signer.common_name || signer.email) && (
           <span className="mail-smime__signer">{signer.common_name || signer.email}</span>
         )}
         <span className="mail-smime__toggle">{t('Certificate details')}</span>
       </summary>
       <div className="mail-smime__body">
+        {sigVerified === false && (
+          <p className="mail-smime__warning">
+            {t('Signature could not be verified')}
+            {smime.verification_error ? <> (<code>{smime.verification_error}</code>)</> : null}
+          </p>
+        )}
         {signer && isOutsideValidity(signer) && (
           <p className="mail-smime__warning">{t('The certificate is outside its validity period.')}</p>
         )}
@@ -67,9 +85,18 @@ function SmimeDetails({ smime }) {
         ) : (
           <p>{t('The certificate for this signature is not attached to the message.')}</p>
         )}
-        <p className="mail-smime__note">
-          {t('The certificate details are shown as sent. The signature and certificate chain are not verified.')}
-        </p>
+        {sigVerified === true ? (
+          smime.chain_trusted === false && (
+            <p className="mail-smime__note">
+              {t('Valid signature')}
+              {smime.verification_error ? <> · <code>{smime.verification_error}</code></> : null}
+            </p>
+          )
+        ) : sigVerified === undefined && (
+          <p className="mail-smime__note">
+            {t('The certificate details are shown as sent. The signature and certificate chain are not verified.')}
+          </p>
+        )}
       </div>
     </details>
   )
@@ -100,6 +127,9 @@ export default function MailAuthBanner({ authStatus }) {
   const smime = authStatus.smime?.kind === 'signed' || authStatus.smime?.kind === 'encrypted'
     ? authStatus.smime
     : null
+  if (smime?.signature_verified === false) {
+    reasons.push(t('Signature could not be verified'))
+  }
   if (smime?.matches_sender === false) {
     reasons.push(t('The signer certificate does not match the sender address.'))
   }

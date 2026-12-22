@@ -207,6 +207,8 @@ export const MAILS = [
         kind: 'signed',
         signed_at: iso(2 * HOUR),
         matches_sender: true,
+        signature_verified: true,
+        chain_trusted: true,
         signer: {
           common_name: 'Maya Osei',
           email: 'maya@studioquarter.co',

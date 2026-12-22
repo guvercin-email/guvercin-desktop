@@ -85,3 +85,26 @@ test('reports a missing certificate and encrypted messages', () => {
   assert.doesNotMatch(encrypted, /<details/)
   assert.equal(render({ smime: { kind: 'unknown' } }), '')
 })
+
+test('displays cryptographic S/MIME verification status for valid and tampered signatures', () => {
+  const valid = render({
+    smime: { kind: 'signed', signer, matches_sender: true, signature_verified: true, chain_trusted: true },
+  })
+  assert.match(valid, /mail-smime__badge--valid/)
+  assert.match(valid, /Valid signature/)
+  assert.doesNotMatch(valid, /not verified|role="alert"/)
+
+  const invalid = render({
+    smime: {
+      kind: 'signed',
+      signer,
+      matches_sender: true,
+      signature_verified: false,
+      verification_error: 'digest failure',
+    },
+  })
+  assert.match(invalid, /role="alert"/)
+  assert.match(invalid, /mail-smime__badge--invalid/)
+  assert.match(invalid, /Signature could not be verified/)
+  assert.match(invalid, /digest failure/)
+})
