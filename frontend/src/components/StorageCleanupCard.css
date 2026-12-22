@@ -1,11 +1,16 @@
+/* Settings → Storage. Theme tokens only; matches the Settings card language
+   (12px cards, 1px hairlines, gold reserved for the single primary action). */
+
 .storage-cleanup {
   display: grid;
-  gap: 0.75rem;
-  padding: 1rem;
+  gap: 14px;
+  padding: 18px 20px;
   border: 1px solid var(--c-border-1);
-  border-radius: 0.75rem;
-  background: var(--c-surface-2);
+  border-radius: 12px;
+  background: var(--c-surface-1);
   color: var(--c-text-1);
+  font-size: 13.5px;
+  line-height: 1.5;
   overflow-wrap: anywhere;
 }
 
@@ -17,71 +22,132 @@
 }
 
 .storage-cleanup h2 {
-  font-size: 1.125rem;
+  font-family: var(--font-display, var(--font-sans));
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  color: var(--c-text-1);
 }
 
 .storage-cleanup__totals {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(9rem, 100%), 1fr));
-  gap: 0.75rem;
+  gap: 10px;
+}
+
+.storage-cleanup__totals > div {
+  display: grid;
+  gap: 2px;
+  padding: 12px 14px;
+  border: 1px solid var(--c-border-1);
+  border-radius: 10px;
+  background: var(--c-surface-2);
 }
 
 .storage-cleanup__totals dt,
 .storage-cleanup__metadata {
-  color: var(--c-text-2);
-  font-size: 0.875rem;
+  color: var(--c-text-3);
+  font-size: 12.5px;
 }
 
 .storage-cleanup__totals dd {
+  font-family: var(--font-display, var(--font-sans));
+  font-size: 17px;
   font-weight: 600;
+  letter-spacing: -0.01em;
+  font-variant-numeric: tabular-nums;
+  color: var(--c-text-1);
+}
+
+.storage-cleanup details {
+  border-top: 1px solid var(--c-border-1);
+  padding-top: 10px;
 }
 
 .storage-cleanup summary {
   cursor: pointer;
+  width: fit-content;
+  padding: 2px 6px;
+  margin-inline-start: -6px;
+  border-radius: 6px;
+  font-weight: 600;
+  color: var(--c-text-2);
+  transition: background-color 0.12s ease, color 0.12s ease;
+}
+
+.storage-cleanup summary:hover {
+  background: var(--overlay-hover-1);
+  color: var(--c-text-1);
+}
+
+.storage-cleanup summary::marker {
+  color: var(--c-text-3);
 }
 
 .storage-cleanup__list {
-  margin: 0.5rem 0 0;
+  margin: 8px 0 0;
   padding: 0;
   list-style: none;
+  border: 1px solid var(--c-border-1);
+  border-radius: 10px;
+  background: var(--c-surface-2);
+  overflow: hidden;
 }
 
 .storage-cleanup__list li {
   display: flex;
   flex-wrap: wrap;
   justify-content: space-between;
-  gap: 0.25rem 1rem;
-  padding-block: 0.375rem;
+  gap: 4px 16px;
+  padding: 8px 14px;
   border-block-end: 1px solid var(--c-border-1);
+  font-variant-numeric: tabular-nums;
+}
+
+.storage-cleanup__list li:last-child {
+  border-block-end: none;
 }
 
 .storage-cleanup fieldset {
   display: grid;
-  gap: 0.5rem;
+  gap: 10px;
   min-inline-size: 0;
   margin: 0;
-  padding: 0.75rem;
+  padding: 14px 16px;
   border: 1px solid var(--c-border-1);
-  border-radius: 0.5rem;
+  border-radius: 10px;
+  background: var(--c-surface-2);
+}
+
+.storage-cleanup legend {
+  padding: 0 6px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--c-text-2);
 }
 
 .storage-cleanup fieldset + div,
 .storage-cleanup [role='alert'] {
-  margin-block-start: 0.5rem;
+  margin-block-start: 4px;
 }
 
 .storage-cleanup label {
   display: flex;
   align-items: baseline;
-  gap: 0.5rem;
+  gap: 8px;
+}
+
+.storage-cleanup input[type='checkbox'] {
+  accent-color: var(--c-accent-2);
 }
 
 .storage-cleanup button,
 .storage-cleanup input[type='number'] {
-  padding: 0.375rem 0.625rem;
-  border: 1px solid var(--c-border-1);
-  border-radius: 0.375rem;
-  background: var(--c-surface-1);
+  min-height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--c-border-2);
+  border-radius: 8px;
+  background: var(--c-surface-2);
   color: inherit;
   font: inherit;
 }
@@ -89,23 +155,54 @@
 .storage-cleanup input[type='number'] {
   inline-size: 7rem;
   max-inline-size: 100%;
+  font-variant-numeric: tabular-nums;
+  outline: none;
+  transition: border-color 0.12s ease, box-shadow 0.12s ease;
+}
+
+.storage-cleanup input[type='number']:focus {
+  border-color: var(--c-accent-2);
+  box-shadow: 0 0 0 3px var(--c-primary-soft);
 }
 
 .storage-cleanup button {
   justify-self: start;
+  min-height: 34px;
+  padding: 0 16px;
   border-color: var(--c-primary);
   background: var(--c-primary);
   color: var(--c-primary-contrast);
+  font-weight: 600;
   cursor: pointer;
+  transition: background-color 0.12s ease, border-color 0.12s ease;
+}
+
+.storage-cleanup button:hover:not(:disabled) {
+  border-color: var(--c-primary-hover);
+  background: var(--c-primary-hover);
 }
 
 .storage-cleanup button:disabled,
 .storage-cleanup fieldset:disabled button {
-  opacity: 0.6;
-  cursor: default;
+  border-color: transparent;
+  background: var(--c-disabled-bg);
+  color: var(--c-disabled-text);
+  cursor: not-allowed;
 }
 
 .storage-cleanup :focus-visible {
-  outline: 2px solid var(--c-primary);
-  outline-offset: 2px;
+  outline: none;
+  box-shadow: 0 0 0 2px var(--c-surface-1), 0 0 0 4px var(--c-accent-2);
+}
+
+.storage-cleanup input[type='number']:focus-visible {
+  box-shadow: 0 0 0 3px var(--c-primary-soft);
+}
+
+.storage-cleanup [role='alert'] {
+  padding: 10px 14px;
+  border: 1px solid color-mix(in srgb, var(--c-danger) 40%, transparent);
+  border-radius: 8px;
+  background: var(--c-danger-bg);
+  color: var(--c-danger-text);
 }

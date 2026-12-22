@@ -9,12 +9,14 @@
   box-sizing: border-box;
   width: 100%;
   display: grid;
-  gap: 10px;
-  padding: 12px;
-  border: 1px solid var(--c-border-2);
-  border-radius: 10px;
-  background: var(--c-surface-2);
+  gap: 12px;
+  padding: 14px 16px;
+  border: 1px solid var(--c-border-1);
+  border-radius: 12px;
+  background: var(--c-surface-1);
   color: var(--c-text-1);
+  font-size: 13.5px;
+  line-height: 1.5;
 }
 
 .local-ai-panel p {
@@ -28,23 +30,49 @@
   gap: 8px;
 }
 
+.local-ai-panel label {
+  font-size: 12.5px;
+  color: var(--c-text-3);
+}
+
 .local-ai-panel button,
 .local-ai-panel select {
+  min-height: 30px;
   font: inherit;
+  font-size: 13px;
+  font-weight: 500;
   color: var(--c-text-1);
-  background: var(--c-surface-3);
+  background: var(--c-surface-2);
   border: 1px solid var(--c-border-2);
-  border-radius: 6px;
-  padding: 5px 9px;
+  border-radius: 8px;
+  padding: 0 12px;
   justify-self: start;
+  outline: none;
+  transition: background-color 0.12s ease, border-color 0.12s ease, box-shadow 0.12s ease;
+}
+
+.local-ai-panel button {
+  cursor: pointer;
+}
+
+.local-ai-panel select {
+  padding-inline-end: 8px;
 }
 
 .local-ai-panel button:not(:disabled):hover {
-  background: var(--c-primary-soft-hover);
+  border-color: var(--c-border-strong);
+  background: var(--overlay-hover-1);
+}
+
+.local-ai-panel button:focus-visible,
+.local-ai-panel select:focus-visible {
+  border-color: var(--c-accent-2);
+  box-shadow: 0 0 0 3px var(--c-primary-soft);
 }
 
 .local-ai-panel :is(button, select):disabled {
-  opacity: 0.6;
+  opacity: 0.5;
+  cursor: not-allowed;
 }
 
 .local-ai-result {
@@ -52,10 +80,17 @@
   overflow: auto;
   overflow-wrap: anywhere;
   white-space: pre-wrap;
-  padding-block-start: 8px;
-  border-top: 1px solid var(--c-border-1);
+  padding: 12px 14px;
+  border: 1px solid var(--c-border-1);
+  border-radius: 10px;
+  background: var(--c-surface-2);
+  line-height: 1.6;
 }
 
 .local-ai-error {
+  padding: 8px 12px;
+  border: 1px solid color-mix(in srgb, var(--c-danger) 40%, transparent);
+  border-radius: 8px;
+  background: var(--c-danger-bg);
   color: var(--c-danger-text);
 }

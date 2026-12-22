@@ -5,6 +5,12 @@
     justify-content: center;
     padding: 40px 20px;
     color: var(--c-text-1);
+    animation: asp-page-in 0.2s ease-out;
+}
+
+@keyframes asp-page-in {
+    from { opacity: 0; }
+    to { opacity: 1; }
 }
 
 :root .account-settings-page::before {
@@ -14,23 +20,24 @@
 :root .account-settings-page > .asp-container {
     background: var(--c-surface-2);
     border: 1px solid var(--c-border-1);
-    border-radius: 10px;
-    box-shadow: none;
+    border-radius: 12px;
+    box-shadow: var(--shadow-2);
     backdrop-filter: none;
     width: 100%;
     max-width: 600px;
+    align-self: flex-start;
     display: flex;
     flex-direction: column;
-    padding: 30px;
+    padding: 28px 32px 32px;
 }
 
 .asp-header {
     display: flex;
     align-items: center;
-    margin-bottom: 30px;
-    gap: 15px;
+    margin-bottom: 28px;
+    gap: 14px;
     border-bottom: 1px solid var(--c-border-1);
-    padding-bottom: 20px;
+    padding-bottom: 18px;
 }
 
 .asp-back-btn {
@@ -41,20 +48,27 @@
     border: none;
     color: var(--c-text-2);
     cursor: pointer;
-    font-size: 14px;
-    font-weight: 500;
-    transition: color 0.2s;
-    padding: 0;
+    font-family: inherit;
+    font-size: 13.5px;
+    font-weight: 600;
+    min-height: 32px;
+    padding: 0 10px;
+    margin-inline-start: -10px;
+    border-radius: 8px;
+    transition: color 0.12s ease, background-color 0.12s ease;
 }
 
 .asp-back-btn:hover {
     color: var(--c-text-1);
+    background: var(--overlay-hover-1);
 }
 
 .asp-header h2 {
     margin: 0;
-    font-size: 24px;
+    font-family: var(--font-display, var(--font-sans));
+    font-size: 22px;
     font-weight: 600;
+    letter-spacing: -0.02em;
     flex: 1;
 }
 
@@ -62,7 +76,7 @@
     flex: 1;
     display: flex;
     flex-direction: column;
-    gap: 40px;
+    gap: 36px;
 }
 
 .asp-section {
@@ -73,10 +87,12 @@
 
 .asp-section-title {
     margin: 0;
-    font-size: 18px;
+    font-family: var(--font-display, var(--font-sans));
+    font-size: 16px;
     font-weight: 600;
+    letter-spacing: -0.01em;
     color: var(--c-text-1);
-    padding-bottom: 12px;
+    padding-bottom: 10px;
     border-bottom: 1px solid var(--c-border-1);
 }
 
@@ -93,10 +109,10 @@
 }
 
 .asp-spinner {
-    width: 32px;
-    height: 32px;
-    border: 3px solid var(--c-border-1);
-    border-top-color: var(--c-primary);
+    width: 28px;
+    height: 28px;
+    border: 3px solid var(--spinner-track);
+    border-top-color: var(--c-accent-2);
     border-radius: 50%;
     animation: asp-spin 1s linear infinite;
     margin-bottom: 15px;
@@ -107,18 +123,22 @@
 }
 
 .asp-error-state button {
-    margin-top: 15px;
-    padding: 8px 16px;
-    background: var(--c-surface-2);
-    border: 1px solid var(--c-border-1);
+    margin-top: 14px;
+    min-height: 34px;
+    padding: 0 14px;
+    background: transparent;
+    border: 1px solid var(--c-border-2);
     color: var(--c-text-1);
-    border-radius: 6px;
+    border-radius: 8px;
+    font-family: inherit;
+    font-weight: 600;
     cursor: pointer;
-    transition: background 0.2s;
+    transition: background-color 0.12s ease, border-color 0.12s ease;
 }
 
 .asp-error-state button:hover {
-    background: var(--c-surface-3);
+    background: var(--overlay-hover-1);
+    border-color: var(--c-border-strong);
 }
 
 .asp-account-list {
@@ -127,23 +147,24 @@
     margin: 0;
     display: flex;
     flex-direction: column;
-    gap: 12px;
+    gap: 8px;
 }
 
 .asp-account-item {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    padding: 16px;
+    gap: 12px;
+    padding: 14px 16px;
     background: var(--c-surface-1);
     border: 1px solid var(--c-border-1);
-    border-radius: 8px;
-    transition: border-color 0.2s, background 0.2s;
+    border-radius: 10px;
+    transition: border-color 0.12s ease, background-color 0.12s ease;
 }
 
 .asp-account-item:hover {
-    background: var(--c-surface-2);
-    border-color: var(--c-primary);
+    background: var(--overlay-hover-0);
+    border-color: var(--c-border-2);
 }
 
 .asp-account-info {
@@ -154,8 +175,8 @@
 
 .asp-account-name {
     font-weight: 600;
-    font-size: 16px;
-    margin-bottom: 4px;
+    font-size: 14.5px;
+    margin-bottom: 2px;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -174,9 +195,9 @@
     border: none;
     color: var(--c-text-2);
     cursor: pointer;
-    padding: 10px;
-    border-radius: 6px;
-    transition: color 0.2s, background 0.2s;
+    padding: 8px;
+    border-radius: 8px;
+    transition: color 0.12s ease, background-color 0.12s ease;
     display: flex;
     align-items: center;
     justify-content: center;
@@ -205,23 +226,25 @@
 .asp-modal {
     background: var(--c-surface-2);
     border: 1px solid var(--c-border-1);
-    border-radius: 10px;
+    border-radius: 12px;
     width: 100%;
-    max-width: 400px;
+    max-width: 420px;
     padding: 24px;
-    box-shadow: var(--shadow-2);
-    animation: asp-modal-in 0.2s ease-out;
+    box-shadow: var(--shadow-3);
+    animation: asp-modal-in 0.15s ease-out;
 }
 
 @keyframes asp-modal-in {
-    from { opacity: 0; transform: scale(0.95); }
-    to { opacity: 1; transform: scale(1); }
+    from { opacity: 0; }
+    to { opacity: 1; }
 }
 
 .asp-modal-title {
-    margin: 0 0 16px 0;
-    font-size: 20px;
+    margin: 0 0 12px 0;
+    font-family: var(--font-display, var(--font-sans));
+    font-size: 18px;
     font-weight: 600;
+    letter-spacing: -0.015em;
 }
 
 .asp-modal-warning {
@@ -243,8 +266,8 @@
 }
 
 .asp-input-group label {
-    font-size: 13px;
-    font-weight: 500;
+    font-size: 12.5px;
+    font-weight: 600;
     color: var(--c-text-2);
 }
 
@@ -252,16 +275,18 @@
     background: var(--c-surface-2);
     border: 1px solid var(--c-border-2);
     color: var(--c-text-1);
-    padding: 10px 12px;
-    border-radius: 6px;
+    min-height: 36px;
+    padding: 6px 12px;
+    border-radius: 8px;
     font-family: inherit;
     font-size: 14px;
-    transition: border-color 0.2s;
+    transition: border-color 0.12s ease, box-shadow 0.12s ease;
 }
 
 .asp-input-group input:focus {
     outline: none;
-    border-color: var(--c-primary);
+    border-color: var(--c-accent-2);
+    box-shadow: 0 0 0 3px var(--c-primary-soft);
 }
 
 .asp-modal-error {
@@ -271,34 +296,37 @@
     border-radius: 6px;
     font-size: 13px;
     margin-bottom: 20px;
-    border: 1px solid var(--c-danger);
+    border: 1px solid color-mix(in srgb, var(--c-danger) 40%, transparent);
 }
 
 .asp-modal-actions {
     display: flex;
     justify-content: flex-end;
-    gap: 12px;
+    gap: 8px;
 }
 
 .asp-btn-cancel,
 .asp-btn-danger {
-    min-height: 32px;
-    padding: 0 12px;
-    border-radius: 6px;
-    font-weight: 500;
-    font-size: 14px;
+    min-height: 34px;
+    padding: 0 14px;
+    border-radius: 8px;
+    font-family: inherit;
+    font-weight: 600;
+    font-size: 13.5px;
     cursor: pointer;
-    transition: all 0.2s;
-    border: none;
+    transition: background-color 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+    border: 1px solid transparent;
 }
 
 .asp-btn-cancel {
     background: transparent;
-    color: var(--c-text-2);
+    border-color: var(--c-border-2);
+    color: var(--c-text-1);
 }
 
 .asp-btn-cancel:hover:not(:disabled) {
-    background: var(--c-surface-3);
+    background: var(--overlay-hover-1);
+    border-color: var(--c-border-strong);
     color: var(--c-text-1);
 }
 
@@ -330,51 +358,62 @@
 
 .asp-advanced-title {
     margin: 0;
-    font-size: 16px;
-    font-weight: 500;
-    color: var(--c-danger-text);
+    font-size: 14.5px;
+    font-weight: 600;
+    color: var(--c-text-1);
 }
 
 .asp-advanced-description {
-    margin: 0 0 16px 0;
+    margin: 0 0 4px 0;
     font-size: 14px;
     line-height: 1.5;
     color: var(--c-text-2);
 }
 
 .asp-btn {
-    min-height: 32px;
-    padding: 0 12px;
+    min-height: 34px;
+    padding: 0 16px;
     background: var(--c-primary);
     color: var(--c-primary-contrast);
     border: none;
-    border-radius: 6px;
-    font-weight: 500;
-    font-size: 14px;
+    border-radius: 8px;
+    font-family: inherit;
+    font-weight: 600;
+    font-size: 13.5px;
     cursor: pointer;
-    transition: all 0.2s;
+    transition: background-color 0.12s ease;
 }
 
 .asp-btn:hover:not(:disabled) {
-    filter: brightness(0.92);
+    background: var(--c-primary-hover);
 }
 
 .asp-btn:disabled {
-    opacity: 0.6;
+    background: var(--c-disabled-bg);
+    color: var(--c-disabled-text);
     cursor: not-allowed;
 }
 
+.asp-advanced-group + .asp-advanced-group {
+    margin-top: 16px;
+}
+
+.asp-advanced-group > :is(.asp-btn, .asp-btn-uninstall) {
+    align-self: flex-start;
+}
+
 .asp-btn-uninstall {
-    min-height: 32px;
-    padding: 0 12px;
+    min-height: 34px;
+    padding: 0 16px;
     background: var(--c-danger-bg);
     color: var(--c-danger-text);
-    border: none;
-    border-radius: 6px;
-    font-weight: 500;
-    font-size: 14px;
+    border: 1px solid color-mix(in srgb, var(--c-danger) 35%, transparent);
+    border-radius: 8px;
+    font-family: inherit;
+    font-weight: 600;
+    font-size: 13.5px;
     cursor: pointer;
-    transition: all 0.2s;
+    transition: background-color 0.12s ease;
 }
 
 .asp-btn-uninstall:hover:not(:disabled) {
@@ -384,4 +423,14 @@
 .asp-btn-uninstall:disabled {
     opacity: 0.6;
     cursor: not-allowed;
+}
+
+.account-settings-page :is(.asp-back-btn, .asp-delete-btn, .asp-btn, .asp-btn-uninstall, .asp-btn-cancel, .asp-btn-danger, .asp-error-state button):focus-visible {
+    outline: none;
+    box-shadow: 0 0 0 2px var(--c-surface-2), 0 0 0 4px var(--c-accent-2);
+}
+
+@media (prefers-reduced-motion: reduce) {
+    :root .account-settings-page,
+    .asp-modal { animation: none; }
 }

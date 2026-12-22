@@ -29,6 +29,70 @@ const PRIORITIES = ['none', 'low', 'medium', 'high']
 const PRIORITY_COLOR = { none: 'transparent', low: '#2e7d32', medium: '#e08600', high: '#e53935' }
 const icon = (name) => <img src={`/img/icons/${name}.svg`} className="svg-icon-inline" alt="" />
 
+// Minimal 16px line glyphs drawn with currentColor, so they follow the theme
+// (and the gold accent) instead of rendering as platform emoji.
+const GLYPHS = {
+  inbox: (
+    <>
+      <path d="M2.5 9h3l1 2h3l1-2h3" />
+      <path d="M4.4 3.5h7.2l1.9 5.5v3.5a1 1 0 0 1-1 1h-9a1 1 0 0 1-1-1V9l1.9-5.5Z" />
+    </>
+  ),
+  today: (
+    <>
+      <rect x="2.5" y="3.5" width="11" height="10" rx="2" />
+      <path d="M2.5 6.5h11M5.5 2v2.5M10.5 2v2.5" />
+      <circle cx="8" cy="10" r="1.25" fill="currentColor" stroke="none" />
+    </>
+  ),
+  star: <path d="m8 2 1.8 3.7 4 .6-2.9 2.8.7 4L8 11.2l-3.6 1.9.7-4-2.9-2.8 4-.6L8 2Z" />,
+  check: <path d="m4 8.4 2.6 2.6L12 5.3" />,
+  checkCircle: (
+    <>
+      <circle cx="8" cy="8" r="6" />
+      <path d="m5.4 8.2 1.8 1.8 3.5-3.7" />
+    </>
+  ),
+  note: (
+    <>
+      <path d="M4.5 2.5h5l2.5 2.5v8a.5.5 0 0 1-.5.5h-7a.5.5 0 0 1-.5-.5v-10a.5.5 0 0 1 .5-.5Z" />
+      <path d="M6 8h4M6 10.5h3" />
+    </>
+  ),
+  subtasks: (
+    <>
+      <path d="m2.5 4.5 1.2 1.2 2-2.2M8 4.5h5.5M8 11.5h5.5" />
+      <rect x="2.5" y="9.5" width="3.5" height="3.5" rx="1" />
+    </>
+  ),
+  chevron: <path d="m6 3.5 4.5 4.5L6 12.5" />,
+  pencil: <path d="m10.5 3 2.5 2.5-7.5 7.5H3v-2.5L10.5 3Z" />,
+  close: <path d="m4.5 4.5 7 7m0-7-7 7" />,
+  plus: <path d="M8 3.5v9M3.5 8h9" />,
+  up: <path d="M8 12.5v-9M4.5 7 8 3.5 11.5 7" />,
+  down: <path d="M8 3.5v9M4.5 9 8 12.5 11.5 9" />,
+}
+
+function Glyph({ name, size = 16, filled = false, className = '' }) {
+  return (
+    <svg
+      className={`td-glyph ${className}`.trim()}
+      width={size}
+      height={size}
+      viewBox="0 0 16 16"
+      fill={filled ? 'currentColor' : 'none'}
+      stroke="currentColor"
+      strokeWidth="1.5"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      focusable="false"
+    >
+      {GLYPHS[name]}
+    </svg>
+  )
+}
+
 const startOfDay = (d) => { const x = new Date(d); x.setHours(0, 0, 0, 0); return x }
 const addDays = (d, n) => { const x = new Date(d); x.setDate(x.getDate() + n); return x }
 const sameDay = (a, b) => a && b && a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate()
@@ -80,7 +144,7 @@ function writeStorage(key, value) {
 export default function TodoSection({ accountId, toolbarStyle = 'icon_text_small', searchQuery }) {
   const { t, i18n } = useTranslation()
   const locale = i18n.language || 'en'
-  const collapsedGlyph = isRtlLanguage(locale) ? '◂' : '▸'
+  const rtl = isRtlLanguage(locale)
   const { networkOnline } = useOfflineSync()
 
   const [lists, setLists] = useState([])
@@ -574,17 +638,17 @@ export default function TodoSection({ accountId, toolbarStyle = 'icon_text_small
         {/* Sidebar */}
         <nav className="td-lists-pane">
           <button className={`td-nav-item ${view.kind === 'all' ? 'active' : ''}`} onClick={() => setView({ kind: 'all', listId: null })}>
-            <span className="td-nav-ic">{icon('all-mails')}</span>
+            <span className="td-nav-ic"><Glyph name="inbox" /></span>
             <span className="td-nav-label">{t('All tasks')}</span>
             <span className="td-nav-count">{counts.total}</span>
           </button>
           <button className={`td-nav-item ${view.kind === 'today' ? 'active' : ''}`} onClick={() => setView({ kind: 'today', listId: null })}>
-            <span className="td-nav-ic">📅</span>
+            <span className="td-nav-ic td-nav-today"><Glyph name="today" /></span>
             <span className="td-nav-label">{t('Today')}</span>
             <span className="td-nav-count">{counts.today}</span>
           </button>
           <button className={`td-nav-item ${view.kind === 'important' ? 'active' : ''}`} onClick={() => setView({ kind: 'important', listId: null })}>
-            <span className="td-nav-ic td-nav-star">★</span>
+            <span className="td-nav-ic td-nav-star"><Glyph name="star" filled /></span>
             <span className="td-nav-label">{t('Important')}</span>
             <span className="td-nav-count">{counts.starred}</span>
           </button>
@@ -592,7 +656,7 @@ export default function TodoSection({ accountId, toolbarStyle = 'icon_text_small
           <div className="td-nav-divider" />
           <div className="td-lists-head">
             <span>{t('Lists')}</span>
-            <button className="td-icon-plus" title={t('New list')} aria-label={t('New list')} onClick={() => setCreatingList(true)}>＋</button>
+            <button className="td-icon-plus" title={t('New list')} aria-label={t('New list')} onClick={() => setCreatingList(true)}><Glyph name="plus" size={14} /></button>
           </div>
 
           {creatingList && <InlineNameInput placeholder={t('List name')} onSubmit={submitCreateList} onCancel={() => setCreatingList(false)} />}
@@ -608,8 +672,8 @@ export default function TodoSection({ accountId, toolbarStyle = 'icon_text_small
                   <span className="td-nav-count">{l.count}</span>
                 </button>
                 <span className="td-list-row-actions">
-                  <button title={t('Rename')} aria-label={t('Rename')} onClick={() => setRenamingId(l.listId)}>✎</button>
-                  {!l.isDefault && <button title={t('Delete list')} aria-label={t('Delete list')} onClick={() => handleDeleteList(l)}>✕</button>}
+                  <button title={t('Rename')} aria-label={t('Rename')} onClick={() => setRenamingId(l.listId)}><Glyph name="pencil" size={12} /></button>
+                  {!l.isDefault && <button title={t('Delete list')} aria-label={t('Delete list')} onClick={() => handleDeleteList(l)}><Glyph name="close" size={12} /></button>}
                 </span>
               </div>
             )
@@ -621,8 +685,8 @@ export default function TodoSection({ accountId, toolbarStyle = 'icon_text_small
           <div className="td-main-head">
             <h2 className="td-main-title"><span className="td-main-title-text">{headerTitle}</span>{loading && <span className="td-loading">•••</span>}</h2>
             {search && (
-              <button type="button" className="td-btn" aria-label={t('Clear search')} title={t('Clear search')}
-                onClick={() => setSearchState({ query: searchQuery, cleared: true })}>×</button>
+              <button type="button" className="td-btn td-btn--icon" aria-label={t('Clear search')} title={t('Clear search')}
+                onClick={() => setSearchState({ query: searchQuery, cleared: true })}><Glyph name="close" size={14} /></button>
             )}
             <select className="td-select td-sort-select" aria-label={t('Sort tasks')}
               value={canReorder ? 'manual' : effectiveSort}
@@ -639,7 +703,7 @@ export default function TodoSection({ accountId, toolbarStyle = 'icon_text_small
 
           <div className="td-scroll">
             {!loading && active.length === 0 && completed.length === 0 && (
-              <EmptyState icon="✅" title={search || view.kind === 'today' || view.kind === 'important'
+              <EmptyState icon={<Glyph name="checkCircle" size={28} />} title={search || view.kind === 'today' || view.kind === 'important'
                 ? t('No matching tasks.')
                 : t('Nothing here yet. Use “New task” to add one.')} />
             )}
@@ -680,7 +744,8 @@ export default function TodoSection({ accountId, toolbarStyle = 'icon_text_small
               <div className="td-bucket td-completed">
                 <div className="td-bucket-head">
                   <button type="button" className="td-completed-head" aria-expanded={showCompleted} onClick={() => setShowCompleted((s) => !s)}>
-                    <span>{showCompleted ? '▾' : collapsedGlyph} {t('Completed')}</span>
+                    <Glyph name="chevron" size={12} className={`td-disclosure${showCompleted ? ' is-open' : ''}${rtl ? ' is-rtl' : ''}`} />
+                    <span>{t('Completed')}</span>
                     <span className="td-bucket-count">{completed.length}</span>
                   </button>
                   <button type="button" className="td-clear-btn" onClick={handleClearCompleted}>{t('Clear')}</button>
@@ -758,7 +823,7 @@ export default function TodoSection({ accountId, toolbarStyle = 'icon_text_small
         {toasts.map((toast) => (
           <div key={toast.id} className={`td-toast td-toast--${toast.type}`}>
             <span className="td-toast-text">{toast.text}</span>
-            <button className="td-toast-close" onClick={() => dismissToast(toast.id)} title={t('Dismiss')} aria-label={t('Dismiss')}>✕</button>
+            <button className="td-toast-close" onClick={() => dismissToast(toast.id)} title={t('Dismiss')} aria-label={t('Dismiss')}><Glyph name="close" size={14} /></button>
           </div>
         ))}
       </div>
@@ -780,10 +845,10 @@ function TaskRow({ rec, locale, t, showList, lists, onToggle, onStar, onOpen, dr
 
   return (
     <div className={`td-task ${card.completed ? 'done' : ''}`} {...dragProps}>
-      {onMoveUp && <button type="button" className="td-icon-btn" aria-label={t('Move task up')} onClick={onMoveUp}>↑</button>}
-      {onMoveDown && <button type="button" className="td-icon-btn" aria-label={t('Move task down')} onClick={onMoveDown}>↓</button>}
+      {onMoveUp && <button type="button" className="td-icon-btn" aria-label={t('Move task up')} onClick={onMoveUp}><Glyph name="up" size={14} /></button>}
+      {onMoveDown && <button type="button" className="td-icon-btn" aria-label={t('Move task down')} onClick={onMoveDown}><Glyph name="down" size={14} /></button>}
       <button className={`td-check ${card.completed ? 'on' : ''}`} onClick={onToggle} title={t('Toggle complete')} aria-label={t('Toggle complete')} aria-pressed={card.completed}>
-        {card.completed ? '✓' : ''}
+        {card.completed && <Glyph name="check" size={12} />}
       </button>
       {card.priority !== 'none'
         ? <span className="td-prio" style={{ background: PRIORITY_COLOR[card.priority] }} title={`${t('Priority')}: ${t(card.priority.charAt(0).toUpperCase() + card.priority.slice(1))}`} />
@@ -792,12 +857,12 @@ function TaskRow({ rec, locale, t, showList, lists, onToggle, onStar, onOpen, dr
         <span className="td-task-title">{card.title || t('(untitled task)')}</span>
         <span className="td-task-meta">
           {due && <span className={`td-due ${overdue ? 'overdue' : ''}`}>{overdue ? `${t('Overdue')} · ${due}` : due}</span>}
-          {subTotal > 0 && <span className="td-sub">☑ {subDone}/{subTotal}</span>}
+          {subTotal > 0 && <span className="td-sub"><Glyph name="subtasks" size={12} />{subDone}/{subTotal}</span>}
           {showList && list && <span className="td-task-list"><span className="td-task-list-dot" style={{ background: list.color }} />{list.name}</span>}
-          {card.notes && <span className="td-note-ic" title={t('Has notes')}>📝</span>}
+          {card.notes && <span className="td-note-ic" title={t('Has notes')}><Glyph name="note" size={12} /></span>}
         </span>
       </button>
-      <button className={`td-star ${card.starred ? 'on' : ''}`} onClick={onStar} title={t('Toggle important')} aria-label={t('Toggle important')} aria-pressed={card.starred}>{card.starred ? '★' : '☆'}</button>
+      <button className={`td-star ${card.starred ? 'on' : ''}`} onClick={onStar} title={t('Toggle important')} aria-label={t('Toggle important')} aria-pressed={card.starred}><Glyph name="star" filled={card.starred} /></button>
     </div>
   )
 }
@@ -824,9 +889,9 @@ function SubtaskTree({ entries, onChange, t, depth = 0 }) {
         <input className="td-input" value={entry.title} aria-label={t('Subtask title')}
           onChange={(event) => patch(index, { title: event.target.value })} />
         {depth < 4 && <button type="button" className="td-icon-btn" aria-label={t('Add a nested subtask')}
-          onClick={() => patch(index, { children: [...(entry.children || []), { title: '', done: false }] })}>＋</button>}
+          onClick={() => patch(index, { children: [...(entry.children || []), { title: '', done: false }] })}><Glyph name="plus" size={14} /></button>}
         <button type="button" className="td-icon-btn" aria-label={t('Delete subtask')}
-          onClick={() => onChange(entries.filter((_, position) => position !== index))}>✕</button>
+          onClick={() => onChange(entries.filter((_, position) => position !== index))}><Glyph name="close" size={14} /></button>
       </div>
       {!!entry.children?.length && <SubtaskTree entries={entry.children} depth={depth + 1} t={t}
         onChange={(children) => patch(index, { children })} />}
@@ -873,7 +938,7 @@ function TaskEditor({ t, draft, setDraft, saving, isNew, lists, onCancel, onSave
             onClick={() => set({ starred: !draft.starred })}
             aria-pressed={draft.starred}
           >
-            <span className="td-important-star">{draft.starred ? '★' : '☆'}</span>
+            <span className="td-important-star"><Glyph name="star" size={18} filled={draft.starred} /></span>
             <span className="td-important-label">{draft.starred ? t('Marked as important') : t('Mark as important')}</span>
           </button>
 
@@ -921,7 +986,7 @@ function TaskEditor({ t, draft, setDraft, saving, isNew, lists, onCancel, onSave
               <span className="td-check td-check--sm td-check--ghost" />
               <input className="td-input" placeholder={t('Add a subtask')} value={newSub} onChange={(e) => setNewSub(e.target.value)}
                 onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); addSub() } }} />
-              <button className="td-add-btn" onClick={addSub} disabled={!newSub.trim()}>＋</button>
+              <button className="td-add-btn" onClick={addSub} disabled={!newSub.trim()} aria-label={t('Add a subtask')}><Glyph name="plus" size={14} /></button>
             </div>
           </div>
         </div>
