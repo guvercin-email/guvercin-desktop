@@ -367,6 +367,42 @@ pub async fn sync_write_contact(
     etag: Option<&str>,
     remote_ms: i64,
 ) -> Result<i64, AppError> {
+    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
+    let id = write_remote_contact(&mut tx, id, card, remote_id, etag, remote_ms).await?;
+    tx.commit().await?;
+    Ok(id)
+}
+
+pub(crate) async fn receive_dav_contact(
+    pool: &SqlitePool,
+    id: i64,
+    card: &ContactCard,
+    remote_id: &str,
+    etag: Option<&str>,
+) -> Result<bool, AppError> {
+    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
+    let clean: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM contacts WHERE contact_id = ? AND dirty = 0 AND deleted = 0)",
+    )
+    .bind(id)
+    .fetch_one(&mut *tx)
+    .await?;
+    if !clean {
+        return Ok(false);
+    }
+    write_remote_contact(&mut tx, Some(id), card, remote_id, etag, 0).await?;
+    tx.commit().await?;
+    Ok(true)
+}
+
+async fn write_remote_contact(
+    conn: &mut sqlx::SqliteConnection,
+    id: Option<i64>,
+    card: &ContactCard,
+    remote_id: &str,
+    etag: Option<&str>,
+    remote_ms: i64,
+) -> Result<i64, AppError> {
     let card_json = serde_json::to_string(card).unwrap_or_else(|_| "{}".to_string());
     let categories_json =
         serde_json::to_string(&card.categories).unwrap_or_else(|_| "[]".to_string());
@@ -386,7 +422,6 @@ pub async fn sync_write_contact(
         .find(|v| !v.is_empty())
         .unwrap_or("")
         .to_string();
-    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
     let reconcile_categories = if card.address_book.is_none() {
         false
     } else if !card.categories.is_empty() {
@@ -396,7 +431,7 @@ pub async fn sync_write_contact(
             "SELECT EXISTS(SELECT 1 FROM contacts WHERE contact_id = ? AND categories NOT IN ('', '[]'))",
         )
         .bind(id)
-        .fetch_one(&mut *tx)
+        .fetch_one(&mut *conn)
         .await?
     } else {
         false
@@ -431,7 +466,7 @@ pub async fn sync_write_contact(
         .bind(remote_ms)
         .bind(remote_ms)
         .bind(id)
-        .execute(&mut *tx)
+        .execute(&mut *conn)
         .await?;
         id
     } else {
@@ -448,15 +483,14 @@ pub async fn sync_write_contact(
         .bind(&card.uid).bind(&card.name.first).bind(&card.name.last).bind(&card.organization.company)
         .bind(&card.organization.job_title).bind(card.is_favorite as i64).bind(&categories_json).bind(&card_json)
         .bind(remote_id).bind(etag).bind(remote_ms).bind(remote_ms)
-        .execute(&mut *tx).await?;
+        .execute(&mut *conn).await?;
         res.last_insert_rowid()
     };
     // CardDAV supplies vCard categories. Google People records don't carry our
     // local list memberships, which should survive a Google refresh.
     if reconcile_categories {
-        reconcile_membership(&mut tx, id, &card.categories).await?;
+        reconcile_membership(conn, id, &card.categories).await?;
     }
-    tx.commit().await?;
     Ok(id)
 }
 
@@ -1323,14 +1357,18 @@ pub fn parse_vcards(input: &str) -> Vec<ContactCard> {
 
     for line in &lines {
         let upper = line.trim().to_ascii_uppercase();
-        if upper.starts_with("BEGIN:VCARD") {
+        if upper == "BEGIN:VCARD" {
+            if current.is_some() {
+                return Vec::new();
+            }
             current = Some(ContactCard::default());
             continue;
         }
-        if upper.starts_with("END:VCARD") {
-            if let Some(card) = current.take() {
-                cards.push(card);
-            }
+        if upper == "END:VCARD" {
+            let Some(card) = current.take() else {
+                return Vec::new();
+            };
+            cards.push(card);
             continue;
         }
         let Some(card) = current.as_mut() else {
@@ -1340,6 +1378,9 @@ pub fn parse_vcards(input: &str) -> Vec<ContactCard> {
             continue;
         };
         apply_prop(card, &prop);
+    }
+    if current.is_some() {
+        return Vec::new();
     }
     cards
 }
@@ -2095,6 +2136,12 @@ mod tests {
         let parsed = parse_vcards(&encoded).remove(0);
         assert_eq!(parsed.uid, "uid\nFN:another name");
         assert_eq!(parsed.display_name, "Original");
+    }
+
+    #[test]
+    fn vcard_requires_a_complete_component() {
+        assert!(parse_vcards("BEGIN:VCARD\nUID:x\nEND:VCARD-extra").is_empty());
+        assert!(parse_vcards("BEGIN:VCARD\nBEGIN:VCARD\nUID:x\nEND:VCARD").is_empty());
     }
 
     #[test]

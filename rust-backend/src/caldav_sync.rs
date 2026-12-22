@@ -306,7 +306,7 @@ fn parse_state(row: &sqlx::sqlite::SqliteRow) -> LocalState {
 struct SeriesResource<'a> {
     href: &'a str,
     etag: Option<&'a str>,
-    original: Option<&'a str>,
+    original: Option<(&'a str, &'a cal::EventCard)>,
 }
 
 async fn push_series(
@@ -323,8 +323,14 @@ async fn push_series(
         etag,
         original,
     } = resource;
-    let payload = if let Some(original) = original {
-        cal::patch_ics_occurrences(original, card, changes).ok_or_else(|| {
+    let payload = if let Some((original, remote_card)) = original {
+        cal::patch_ics_occurrences(
+            original,
+            card,
+            changes,
+            local.state.dirty.then_some(remote_card),
+        )
+        .ok_or_else(|| {
             AppError::BadRequest("Could not locate the event series in the CalDAV resource".into())
         })?
     } else {
@@ -392,10 +398,7 @@ pub(crate) async fn run_sync(
     let mut col_by_local: HashMap<i64, Url> = HashMap::new();
     let mut remote = Vec::new();
     for col in &collections {
-        let local_cal =
-            cal::ensure_named_calendar(pool, &format!("{} (CalDAV)", col.display_name), &col.color)
-                .await?;
-        set_remote_id(pool, local_cal, col.url.as_str()).await;
+        let local_cal = ensure_collection_calendar(pool, col).await?;
         col_by_local.insert(local_cal, col.url.clone());
         let report = fetch_events(http, cfg, &col.url, &time_start, &time_end).await?;
         if report.complete {
@@ -460,9 +463,14 @@ pub(crate) async fn run_sync(
     // 3. Reconcile each remote event against local (ETag drives change detection).
     for (local_cal, collection, ev) in &remote {
         let cards = cal::parse_ics(&ev.ics);
-        let Some(mut card) = cards
-            .iter()
-            .find(|c| c.recurrence_id.is_none() && !c.start.trim().is_empty() && !c.uid.is_empty())
+        let mut masters = cards.iter().filter(|card| card.recurrence_id.is_none());
+        let Some(mut card) = masters
+            .next()
+            .filter(|card| {
+                cal::parse_iso_ms(&card.start).is_some()
+                    && !card.uid.trim().is_empty()
+                    && masters.next().is_none()
+            })
             .cloned()
         else {
             verified_collections.remove(&(*local_cal, *collection));
@@ -474,12 +482,16 @@ pub(crate) async fn run_sync(
 
         let idx = by_remote
             .get(&ev.href)
-            .or_else(|| by_uid.get(&(*local_cal, card.uid.as_str())))
+            .or_else(|| {
+                by_uid
+                    .get(&(*local_cal, card.uid.as_str()))
+                    .filter(|i| !seen.contains(*i))
+            })
             .copied();
         match idx {
             None => {
-                let id = cal::sync_write_event(pool, None, &card, &ev.href, remote_etag, 0).await?;
-                cal::receive_occurrences(pool, id, &remote_changes, true).await?;
+                cal::receive_dav_series(pool, None, &card, &ev.href, &ev.etag, &remote_changes)
+                    .await?;
                 pulled += 1;
             }
             Some(i) => {
@@ -488,23 +500,33 @@ pub(crate) async fn run_sync(
                 if local.state.deleted {
                     let etag = dav::matching_etag(cfg.kind, local.etag.as_deref(), remote_etag)?;
                     dav::delete_resource(http, cfg, &ev.href, etag).await?;
-                    cal::sync_hard_delete(pool, "events", "event_id", local.id).await?;
+                    cal::dav_delete_if_unchanged(
+                        pool,
+                        "events",
+                        (
+                            local.id,
+                            local.state.local_updated_ms,
+                            &local.card_json,
+                            local.remote_id.as_deref(),
+                        ),
+                        local.state.deleted,
+                    )
+                    .await?;
                     deleted_remote += 1;
                 } else {
                     let master = if local.state.dirty {
-                        serde_json::from_str::<cal::EventCard>(&local.card_json)
-                            .unwrap_or_else(|_| card.clone())
+                        serde_json::from_str::<cal::EventCard>(&local.card_json).map_err(|_| {
+                            AppError::BadRequest(
+                                "Could not read a pending local calendar edit.".into(),
+                            )
+                        })?
                     } else {
                         card.clone()
                     };
                     let edits = cal::occurrence_changes(pool, local.id, &master).await?;
                     if local.state.dirty || edits.iter().any(|change| change.revision != 0) {
-                        let base_etag = if local.state.dirty {
-                            local.etag.as_deref()
-                        } else {
-                            remote_etag
-                        };
-                        let etag = dav::matching_etag(cfg.kind, base_etag, remote_etag)?;
+                        let etag =
+                            dav::matching_etag(cfg.kind, local.etag.as_deref(), remote_etag)?;
                         let mut merged: std::collections::BTreeMap<_, _> = remote_changes
                             .into_iter()
                             .map(|change| (change.occurrence_start, change))
@@ -513,18 +535,6 @@ pub(crate) async fn run_sync(
                             merged.insert(change.occurrence_start, change);
                         }
                         let changes: Vec<_> = merged.into_values().collect();
-                        if !local.state.dirty && local.etag.as_deref() != remote_etag {
-                            cal::sync_write_event(
-                                pool,
-                                Some(local.id),
-                                &card,
-                                &ev.href,
-                                remote_etag,
-                                0,
-                            )
-                            .await?;
-                        }
-                        cal::receive_occurrences(pool, local.id, &changes, true).await?;
                         push_series(
                             http,
                             cfg,
@@ -535,22 +545,23 @@ pub(crate) async fn run_sync(
                             SeriesResource {
                                 href: &ev.href,
                                 etag: Some(etag),
-                                original: (!local.state.dirty).then_some(ev.ics.as_str()),
+                                original: Some((&ev.ics, &card)),
                             },
                         )
                         .await?;
                         pushed += 1;
-                    } else if local.etag.as_deref() != remote_etag || local.etag.is_none() {
-                        cal::sync_write_event(
+                    } else if (local.etag.as_deref() != remote_etag
+                        || local.calendar_id != *local_cal)
+                        && cal::receive_dav_series(
                             pool,
                             Some(local.id),
                             &card,
                             &ev.href,
-                            remote_etag,
-                            0,
+                            &ev.etag,
+                            &remote_changes,
                         )
-                        .await?;
-                        cal::receive_occurrences(pool, local.id, &remote_changes, true).await?;
+                        .await?
+                    {
                         pulled += 1;
                     }
                 }
@@ -574,19 +585,45 @@ pub(crate) async fn run_sync(
                     *id == local.calendar_id && dav::calendar_member(collection, &href)
                 })
             });
-        let in_scope =
-            is_caldav && !local.recurs && local.start_ms >= win_from && local.start_ms < win_to;
+        // A timed event may be expressed in a different timezone from the REPORT
+        // bounds. Keep boundary rows unless their start is safely inside the window.
+        let in_scope = is_caldav
+            && !local.recurs
+            && local.start_ms >= win_from + DAY_MS
+            && local.start_ms < win_to - DAY_MS;
         match reconcile_orphan(local.state, in_scope) {
             OrphanAction::Noop => {}
             OrphanAction::DropLocal => {
                 // A tombstone we never pushed (or belongs to us): safe to drop.
                 if !local.state.has_remote_id || is_caldav {
-                    cal::sync_hard_delete(pool, "events", "event_id", local.id).await?;
+                    cal::dav_delete_if_unchanged(
+                        pool,
+                        "events",
+                        (
+                            local.id,
+                            local.state.local_updated_ms,
+                            &local.card_json,
+                            local.remote_id.as_deref(),
+                        ),
+                        local.state.deleted,
+                    )
+                    .await?;
                 }
             }
             OrphanAction::DeleteLocal => {
                 if is_caldav {
-                    cal::sync_hard_delete(pool, "events", "event_id", local.id).await?;
+                    cal::dav_delete_if_unchanged(
+                        pool,
+                        "events",
+                        (
+                            local.id,
+                            local.state.local_updated_ms,
+                            &local.card_json,
+                            local.remote_id.as_deref(),
+                        ),
+                        local.state.deleted,
+                    )
+                    .await?;
                 }
             }
             OrphanAction::CreateRemote | OrphanAction::RecreateRemote => {
@@ -636,10 +673,95 @@ pub(crate) async fn run_sync(
     Ok(json!({ "pulled": pulled, "pushed": pushed, "deletedRemote": deleted_remote }))
 }
 
-async fn set_remote_id(pool: &SqlitePool, calendar_id: i64, remote_id: &str) {
-    let _ = sqlx::query("UPDATE calendars SET remote_id = ? WHERE calendar_id = ?")
-        .bind(remote_id)
-        .bind(calendar_id)
-        .execute(pool)
-        .await;
+async fn ensure_collection_calendar(
+    pool: &SqlitePool,
+    collection: &dav::Collection,
+) -> Result<i64, AppError> {
+    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
+    let href = collection.url.as_str();
+    let color = &collection.color;
+    let existing = sqlx::query_scalar::<_, i64>(
+        "SELECT calendar_id FROM calendars WHERE remote_id IN (?, ?) ORDER BY calendar_id LIMIT 1",
+    )
+    .bind(href)
+    .bind(href.trim_end_matches('/'))
+    .fetch_optional(&mut *tx)
+    .await?;
+    if let Some(id) = existing {
+        sqlx::query("UPDATE calendars SET remote_id = ?, color = ? WHERE calendar_id = ?")
+            .bind(href)
+            .bind(color)
+            .bind(id)
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await?;
+        return Ok(id);
+    }
+
+    let names: HashSet<String> = sqlx::query_scalar("SELECT name FROM calendars")
+        .fetch_all(&mut *tx)
+        .await?
+        .into_iter()
+        .collect();
+    let label = &collection.display_name;
+    let mut name = format!("{label} (CalDAV)");
+    for suffix in 2..=names.len() + 1 {
+        if !names.contains(&name) {
+            break;
+        }
+        name = format!("{label} (CalDAV {suffix})");
+    }
+    let id = sqlx::query(
+        "INSERT INTO calendars (name, color, is_visible, is_default, sort_order, remote_id)
+         VALUES (?, ?, 1, 0, (SELECT COALESCE(MAX(sort_order), 0) + 1 FROM calendars), ?)",
+    )
+    .bind(name)
+    .bind(color)
+    .bind(href)
+    .execute(&mut *tx)
+    .await?
+    .last_insert_rowid();
+    tx.commit().await?;
+    Ok(id)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn caldav_collection_identity_survives_duplicate_names_and_renames() {
+        let pool = SqlitePool::connect("sqlite::memory:").await.unwrap();
+        sqlx::query(
+            "CREATE TABLE calendars (calendar_id INTEGER PRIMARY KEY, name TEXT, color TEXT,
+            is_visible INTEGER, is_default INTEGER, sort_order INTEGER, remote_id TEXT)",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        let collection = |path: &str, name: &str| dav::Collection {
+            url: Url::parse(&format!("https://example.test/{path}/")).unwrap(),
+            display_name: name.into(),
+            color: "#246bce".into(),
+        };
+        let first = ensure_collection_calendar(&pool, &collection("a", "Work"))
+            .await
+            .unwrap();
+        let second = ensure_collection_calendar(&pool, &collection("b", "Work"))
+            .await
+            .unwrap();
+        assert_ne!(first, second);
+        assert_eq!(
+            ensure_collection_calendar(&pool, &collection("a", "Renamed"))
+                .await
+                .unwrap(),
+            first
+        );
+        assert_eq!(
+            ensure_collection_calendar(&pool, &collection("b", "Work"))
+                .await
+                .unwrap(),
+            second
+        );
+    }
 }

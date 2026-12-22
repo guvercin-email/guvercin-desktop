@@ -58,7 +58,7 @@ pub fn reconcile_matched(local: LocalState, remote_ms: i64) -> MatchAction {
     }
     if local.dirty {
         // Both sides may have changed since the last sync → last write wins.
-        if remote_ms > local.local_updated_ms {
+        if remote_ms > local.remote_updated_ms && remote_ms > local.local_updated_ms {
             MatchAction::PullOverwrite
         } else {
             MatchAction::UpdateRemote
@@ -117,6 +117,14 @@ mod tests {
             remote_updated_ms: remote_ms,
             local_updated_ms: local_ms,
         }
+    }
+
+    #[test]
+    fn clock_skew_does_not_discard_an_edit_when_remote_is_unchanged() {
+        assert_eq!(
+            reconcile_matched(st(true, false, true, 200, 100), 200),
+            MatchAction::UpdateRemote
+        );
     }
 
     #[test]

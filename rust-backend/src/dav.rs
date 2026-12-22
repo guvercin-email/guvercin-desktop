@@ -67,6 +67,7 @@ pub const ICAL_CT: &str = "text/calendar; charset=utf-8";
 pub const VCARD_CT: &str = "text/vcard; charset=utf-8";
 
 const MAX_REDIRECTS: usize = 5;
+const MAX_DAV_BODY_BYTES: usize = 64 * 1024 * 1024;
 
 pub fn propfind() -> Method {
     Method::from_bytes(b"PROPFIND").expect("valid method")
@@ -81,6 +82,7 @@ pub fn report() -> Method {
 pub fn dav_client() -> Result<reqwest::Client, AppError> {
     reqwest::Client::builder()
         .redirect(reqwest::redirect::Policy::none())
+        .timeout(std::time::Duration::from_secs(30))
         .build()
         .map_err(|e| AppError::BadRequest(format!("Could not initialize the DAV client: {e}")))
 }
@@ -121,6 +123,7 @@ fn validate_dav_target(configured: &Url, target: &Url) -> Result<(), AppError> {
 
 pub struct DavResp {
     pub status: StatusCode,
+    pub url: Url,
     pub etag: Option<String>,
     pub body: String,
 }
@@ -150,7 +153,11 @@ pub async fn dav_request(
     let bases = base_candidates(&cfg.url, cfg.kind)?;
     let configured = &bases[0];
 
+    let mut visited = std::collections::HashSet::new();
     for _ in 0..=MAX_REDIRECTS {
+        if !visited.insert(target.clone()) {
+            break;
+        }
         validate_dav_target(configured, &target)?;
         let mut req = http
             .request(method.clone(), target.clone())
@@ -167,8 +174,12 @@ pub async fn dav_request(
         if let Some(b) = &body {
             req = req.body(b.clone());
         }
-        let resp = req.send().await.map_err(|e| {
-            AppError::BadRequest(format!("{} request failed: {e}", cfg.kind.label()))
+        let mut resp = req.send().await.map_err(|e| {
+            AppError::BadRequest(format!(
+                "{} request failed: {}",
+                cfg.kind.label(),
+                e.without_url()
+            ))
         })?;
         let status = resp.status();
 
@@ -180,6 +191,12 @@ pub async fn dav_request(
                 .map(|s| s.to_string());
             if let Some(next) = location.and_then(|loc| target.join(&loc).ok()) {
                 if next != target {
+                    if method == Method::PUT || method == Method::DELETE {
+                        return Err(AppError::BadRequest(format!(
+                            "{} redirected a resource write.",
+                            cfg.kind.label()
+                        )));
+                    }
                     target = next;
                     continue;
                 }
@@ -191,11 +208,21 @@ pub async fn dav_request(
             .get(header::ETAG)
             .and_then(|v| v.to_str().ok())
             .map(|s| s.to_string());
-        let text = resp.text().await.map_err(|e| {
-            AppError::BadRequest(format!("Could not read {} response: {e}", cfg.kind.label()))
-        })?;
+        let read_error =
+            || AppError::BadRequest(format!("Could not read {} response.", cfg.kind.label()));
+        let mut bytes = Vec::new();
+        if status.is_success() && method != Method::PUT && method != Method::DELETE {
+            while let Some(chunk) = resp.chunk().await.map_err(|_| read_error())? {
+                if chunk.len() > MAX_DAV_BODY_BYTES - bytes.len() {
+                    return Err(read_error());
+                }
+                bytes.extend_from_slice(&chunk);
+            }
+        }
+        let text = String::from_utf8(bytes).map_err(|_| read_error())?;
         return Ok(DavResp {
             status,
+            url: target,
             etag,
             body: text,
         });
@@ -215,98 +242,10 @@ pub fn is_auth_status(status: StatusCode) -> bool {
     status == StatusCode::UNAUTHORIZED || status == StatusCode::FORBIDDEN
 }
 
-// ─────────────────────────── tiny XML reader ───────────────────────────
-//
-// Every element we extract is a leaf, or a container that never nests another
-// element of the same local name — which is what makes "first matching close
-// tag" correct here.
+// ─────────────────────────── DAV XML reader ───────────────────────────
 
-pub fn local_name(tag: &str) -> &str {
-    let tag = tag.trim();
-    let end = tag
-        .find(|c: char| c.is_whitespace() || c == '/')
-        .unwrap_or(tag.len());
-    let name = &tag[..end];
-    match name.rfind(':') {
-        Some(i) => &name[i + 1..],
-        None => name,
-    }
-}
-
-/// Inner content of the first element with local name `local` at/after `from`, plus
-/// the byte index just past its close tag. Self-closing elements yield `""`.
-pub fn elem_inner_from<'a>(xml: &'a str, local: &str, from: usize) -> Option<(&'a str, usize)> {
-    let mut i = from;
-    while let Some(rel) = xml[i..].find('<') {
-        let lt = i + rel;
-        let rel_gt = xml[lt..].find('>')?;
-        let gt = lt + rel_gt;
-        let tag = &xml[lt + 1..gt];
-        if tag.starts_with('/') || tag.starts_with('?') || tag.starts_with('!') {
-            i = gt + 1;
-            continue;
-        }
-        if local_name(tag).eq_ignore_ascii_case(local) {
-            if tag.ends_with('/') {
-                return Some(("", gt + 1));
-            }
-            let inner_start = gt + 1;
-            let mut j = inner_start;
-            while let Some(crel) = xml[j..].find("</") {
-                let clt = j + crel;
-                let crel_gt = xml[clt..].find('>')?;
-                let cgt = clt + crel_gt;
-                if local_name(&xml[clt + 2..cgt]).eq_ignore_ascii_case(local) {
-                    return Some((&xml[inner_start..clt], cgt + 1));
-                }
-                j = cgt + 1;
-            }
-            return None;
-        }
-        i = gt + 1;
-    }
-    None
-}
-
-pub fn elem_inner<'a>(xml: &'a str, local: &str) -> Option<&'a str> {
-    elem_inner_from(xml, local, 0).map(|(s, _)| s)
-}
-
-pub fn elem_text(xml: &str, local: &str) -> Option<String> {
-    elem_inner(xml, local).map(|s| xml_unescape(s.trim()))
-}
-
-/// Whether any element with local name `local` appears in `xml` (open or self-closing).
-pub fn has_elem(xml: &str, local: &str) -> bool {
-    let mut i = 0;
-    while let Some(rel) = xml[i..].find('<') {
-        let lt = i + rel;
-        let Some(rel_gt) = xml[lt..].find('>') else {
-            break;
-        };
-        let gt = lt + rel_gt;
-        let tag = &xml[lt + 1..gt];
-        if !tag.starts_with('/')
-            && !tag.starts_with('?')
-            && !tag.starts_with('!')
-            && local_name(tag).eq_ignore_ascii_case(local)
-        {
-            return true;
-        }
-        i = gt + 1;
-    }
-    false
-}
-
-/// Iterate the `<response>` blocks of a multistatus body (inner content of each).
-pub fn responses(xml: &str) -> Vec<&str> {
-    let mut out = Vec::new();
-    let mut i = 0;
-    while let Some((inner, end)) = elem_inner_from(xml, "response", i) {
-        out.push(inner);
-        i = end;
-    }
-    out
+fn local_name(tag: &str) -> &str {
+    tag.rsplit(':').next().unwrap_or(tag)
 }
 
 pub(crate) struct CalendarResource {
@@ -321,10 +260,11 @@ pub(crate) struct CalendarReport {
 }
 
 /// Check the XML envelope and property statuses before relying on a REPORT.
-struct ReportElement<'a> {
-    name: &'a str,
+pub(crate) struct ReportElement<'a> {
+    pub(crate) name: &'a str,
+    attributes: Vec<(&'a str, String)>,
     text: String,
-    children: Vec<Self>,
+    pub(crate) children: Vec<Self>,
 }
 
 impl<'a> ReportElement<'a> {
@@ -332,7 +272,23 @@ impl<'a> ReportElement<'a> {
         if depth == 8 {
             return None;
         }
-        let (tag, rest) = input.strip_prefix('<')?.split_once('>')?;
+        let (tag, rest) = {
+            let inside = input.strip_prefix('<')?;
+            let mut quote = None;
+            let end = inside.find(|ch| match (quote, ch) {
+                (Some(open), ch) if open == ch => {
+                    quote = None;
+                    false
+                }
+                (None, '\'' | '"') => {
+                    quote = Some(ch);
+                    false
+                }
+                (None, '>') => true,
+                _ => false,
+            })?;
+            (&inside[..end], &inside[end + 1..])
+        };
         let name = tag.split(|c: char| c.is_whitespace() || c == '/').next()?;
         if name.is_empty()
             || !name
@@ -343,8 +299,10 @@ impl<'a> ReportElement<'a> {
             return None;
         }
         *input = rest;
+        let attrs = tag.strip_suffix('/').unwrap_or(tag)[name.len()..].trim();
         let mut node = Self {
             name: local_name(name),
+            attributes: xml_attributes(attrs)?,
             text: String::new(),
             children: Vec::new(),
         };
@@ -370,31 +328,80 @@ impl<'a> ReportElement<'a> {
                 node.children.push(Self::parse(input, depth + 1)?);
             } else {
                 let end = input.find('<')?;
-                node.text.push_str(&xml_unescape(&input[..end]));
+                node.text.push_str(&xml_unescape(&input[..end])?);
                 *input = &input[end..];
             }
         }
     }
 
-    fn child(&self, name: &str) -> Option<&Self> {
+    pub(crate) fn contains(&self, name: &str) -> bool {
+        self.name == name || self.children.iter().any(|child| child.contains(name))
+    }
+
+    pub(crate) fn child(&self, name: &str) -> Option<&Self> {
         let mut matches = self.children.iter().filter(|child| child.name == name);
         let child = matches.next()?;
         matches.next().is_none().then_some(child)
     }
 
-    fn leaf(&self, name: &str) -> Option<&str> {
-        let child = self.child(name)?;
-        let text = child.text.trim();
-        (child.children.is_empty() && !text.is_empty()).then_some(text)
+    fn leaf_text(&self) -> Option<&str> {
+        let text = self.text.trim();
+        (self.children.is_empty() && !text.is_empty()).then_some(text)
     }
 
-    fn successful_status(&self) -> bool {
+    pub(crate) fn leaf(&self, name: &str) -> Option<&str> {
+        self.child(name)?.leaf_text()
+    }
+
+    fn property(&self, name: &str) -> Option<&Self> {
+        if self.contains("error") || (self.child("status").is_some() && !self.successful_status()) {
+            return None;
+        }
+        let mut properties = self
+            .children
+            .iter()
+            .filter(|child| child.name == "propstat")
+            .filter(|stat| stat.child("status").is_none() || stat.successful_status())
+            .filter_map(|stat| stat.child("prop")?.child(name));
+        let property = properties.next()?;
+        properties.next().is_none().then_some(property)
+    }
+
+    pub(crate) fn successful_status(&self) -> bool {
         self.leaf("status").and_then(|status| {
             let mut parts = status.split_whitespace();
             parts.next()?.strip_prefix("HTTP/")?;
             StatusCode::from_bytes(parts.next()?.as_bytes()).ok()
         }) == Some(StatusCode::OK)
     }
+}
+
+pub(crate) fn multistatus(body: &str) -> Option<ReportElement<'_>> {
+    fn skip_comments(mut xml: &str) -> Option<&str> {
+        while let Some(comment) = xml.trim_start().strip_prefix("<!--") {
+            xml = comment.split_once("-->")?.1;
+        }
+        Some(xml.trim_start())
+    }
+
+    let mut xml = body.trim_start_matches('\u{feff}').trim_start();
+    if xml.starts_with("<?xml ") {
+        xml = xml.split_once("?>")?.1;
+    }
+    xml = skip_comments(xml)?;
+    let root = ReportElement::parse(&mut xml, 0)?;
+    (root.name == "multistatus" && root.text.trim().is_empty() && skip_comments(xml)?.is_empty())
+        .then_some(root)
+}
+
+pub(crate) fn collection_url(mut url: Url) -> Url {
+    if !url.path().ends_with('/') {
+        if let Ok(mut segments) = url.path_segments_mut() {
+            segments.push("");
+        }
+    }
+    url.set_fragment(None);
+    url
 }
 
 pub(crate) fn calendar_member(collection: &Url, href: &Url) -> bool {
@@ -428,10 +435,16 @@ fn calendar_resource(response: &ReportElement<'_>, collection: &Url) -> Option<C
         .iter()
         .filter(|child| child.name == "propstat")
     {
-        if !stat.successful_status() || stat.children.iter().any(|child| child.name == "error") {
-            return None;
-        }
         let properties = stat.child("prop")?;
+        if !stat.successful_status() {
+            if properties.contains("getetag")
+                || properties.contains("calendar-data")
+                || stat.contains("error")
+            {
+                return None;
+            }
+            continue;
+        }
         if let Some(data) = properties.leaf("calendar-data") {
             if ics.replace(data).is_some() {
                 return None;
@@ -460,21 +473,14 @@ pub(crate) fn calendar_report(
             response.status.as_u16()
         ))
     };
-    if response.status != StatusCode::MULTI_STATUS {
+    let collection = &collection_url(collection.clone());
+    if response.status != StatusCode::MULTI_STATUS || collection_url(response.url) != *collection {
         return Err(invalid());
     }
-    let mut xml = response.body.trim_start_matches('\u{feff}').trim_start();
-    if xml.starts_with("<?xml ") {
-        xml = xml.split_once("?>").ok_or_else(invalid)?.1.trim_start();
-    }
-    let root = ReportElement::parse(&mut xml, 0)
-        .filter(|root| {
-            root.name == "multistatus" && root.text.trim().is_empty() && xml.trim().is_empty()
-        })
-        .ok_or_else(invalid)?;
+    let root = multistatus(&response.body).ok_or_else(invalid)?;
     let mut items = Vec::new();
     let mut hrefs = std::collections::HashSet::new();
-    let mut complete = true;
+    let mut complete = !root.contains("number-of-matches-within-limits");
     for child in root.children {
         match child.name {
             "response" => match calendar_resource(&child, collection) {
@@ -490,42 +496,60 @@ pub(crate) fn calendar_report(
     Ok(CalendarReport { items, complete })
 }
 
-pub fn xml_unescape(s: &str) -> String {
-    if !s.contains('&') {
-        return s.to_string();
-    }
-    let mut out = String::with_capacity(s.len());
-    let mut rest = s;
-    while let Some(amp) = rest.find('&') {
-        out.push_str(&rest[..amp]);
-        let after = &rest[amp..];
-        if let Some(semi) = after.find(';') {
-            let ent = &after[1..semi];
-            let repl = match ent {
-                "amp" => Some('&'),
-                "lt" => Some('<'),
-                "gt" => Some('>'),
-                "quot" => Some('"'),
-                "apos" => Some('\''),
-                _ if ent.starts_with("#x") || ent.starts_with("#X") => {
-                    u32::from_str_radix(&ent[2..], 16)
-                        .ok()
-                        .and_then(char::from_u32)
-                }
-                _ if ent.starts_with('#') => ent[1..].parse::<u32>().ok().and_then(char::from_u32),
-                _ => None,
-            };
-            if let Some(c) = repl {
-                out.push(c);
-                rest = &after[semi + 1..];
-                continue;
-            }
+fn xml_attributes(mut attrs: &str) -> Option<Vec<(&str, String)>> {
+    let mut attributes = Vec::new();
+    while !attrs.is_empty() {
+        let (name, value) = attrs.split_once('=')?;
+        let name = name.trim_end();
+        if name.is_empty()
+            || name.chars().any(char::is_whitespace)
+            || attributes.iter().any(|(key, _)| *key == name)
+        {
+            return None;
         }
-        out.push('&');
-        rest = &after[1..];
+        let value = value.trim_start();
+        let quote = value.chars().next().filter(|ch| matches!(ch, '\'' | '"'))?;
+        let (value, rest) = value[1..].split_once(quote)?;
+        attributes.push((name, xml_unescape(value)?));
+        if !rest.is_empty() && !rest.starts_with(char::is_whitespace) {
+            return None;
+        }
+        attrs = rest.trim_start();
     }
-    out.push_str(rest);
-    out
+    Some(attributes)
+}
+
+fn xml_unescape(mut text: &str) -> Option<String> {
+    let mut out = String::with_capacity(text.len());
+    while let Some((literal, tail)) = text.split_once('&') {
+        out.push_str(literal);
+        let (entity, rest) = tail.split_once(';')?;
+        let value = match entity {
+            "amp" => '&',
+            "lt" => '<',
+            "gt" => '>',
+            "quot" => '"',
+            "apos" => '\'',
+            _ => {
+                let number = entity.strip_prefix('#')?;
+                let value = if let Some(hex) = number.strip_prefix('x') {
+                    u32::from_str_radix(hex, 16).ok()?
+                } else {
+                    number.parse::<u32>().ok()?
+                };
+                match value {
+                    0x9 | 0xa | 0xd | 0x20..=0xd7ff | 0xe000..=0xfffd | 0x10000..=0x10ffff => {
+                        char::from_u32(value)?
+                    }
+                    _ => return None,
+                }
+            }
+        };
+        out.push(value);
+        text = rest;
+    }
+    out.push_str(text);
+    Some(out)
 }
 
 // ─────────────────────────── discovery ───────────────────────────
@@ -620,6 +644,7 @@ pub fn base_candidates(raw: &str, kind: DavKind) -> Result<Vec<Url>, AppError> {
     let lower = input.to_ascii_lowercase();
     if lower.starts_with("http://") || lower.starts_with("https://") {
         let url = Url::parse(input).map_err(|_| invalid())?;
+        validate_dav_target(&url, &url)?;
         let bare_root = url.path() == "/" || url.path().is_empty();
         if !bare_root {
             push(url.clone(), &mut out);
@@ -680,7 +705,7 @@ async fn propfind_href(
     at: &Url,
     body: &str,
     container: &str,
-) -> Result<Option<String>, AppError> {
+) -> Result<(Url, Option<Url>), AppError> {
     let resp = dav_request(
         http,
         cfg,
@@ -696,12 +721,14 @@ async fn propfind_href(
         return Err(cfg.kind.auth_error());
     }
     if !is_dav_success(resp.status) {
-        return Ok(None);
+        return Ok((resp.url, None));
     }
-    let Some(inner) = elem_inner(&resp.body, container) else {
-        return Ok(None);
-    };
-    Ok(elem_text(inner, "href").filter(|s| !s.trim().is_empty()))
+    let root = multistatus(&resp.body);
+    let href = root
+        .as_ref()
+        .and_then(|root| root.child("response")?.property(container)?.leaf("href"))
+        .and_then(|href| resp.url.join(href).ok());
+    Ok((resp.url, href))
 }
 
 fn normalize_color(raw: Option<String>) -> String {
@@ -721,7 +748,11 @@ fn normalize_color(raw: Option<String>) -> String {
 fn name_from_href(url: &Url, fallback: &str) -> String {
     url.path_segments()
         .and_then(|mut segs| segs.rfind(|s| !s.is_empty()))
-        .map(xml_unescape)
+        .map(|part| {
+            percent_encoding::percent_decode_str(part)
+                .decode_utf8_lossy()
+                .into_owned()
+        })
         .filter(|s| !s.is_empty())
         .unwrap_or_else(|| fallback.to_string())
 }
@@ -729,16 +760,26 @@ fn name_from_href(url: &Url, fallback: &str) -> String {
 /// Whether a listed collection matches the spec (right resourcetype, and — for
 /// calendars — advertises the component we want). An absent component set means
 /// "everything allowed", which is what RFC 4791 says.
-fn matches_spec(response_xml: &str, spec: &CollectionSpec) -> bool {
-    let rtype = elem_inner(response_xml, "resourcetype").unwrap_or("");
-    if !has_elem(rtype, spec.resource_type) {
+fn matches_spec(response: &ReportElement<'_>, spec: &CollectionSpec) -> bool {
+    if response
+        .property("resourcetype")
+        .and_then(|kind| kind.child(spec.resource_type))
+        .is_none()
+    {
         return false;
     }
     match spec.component {
         None => true,
-        Some(component) => elem_inner(response_xml, "supported-calendar-component-set")
-            .map(|s| s.to_uppercase().contains(component))
-            .unwrap_or(true),
+        Some(component) => response
+            .property("supported-calendar-component-set")
+            .is_none_or(|set| {
+                set.children.iter().any(|entry| {
+                    entry.name == "comp"
+                        && entry.attributes.iter().any(|(key, value)| {
+                            *key == "name" && value.eq_ignore_ascii_case(component)
+                        })
+                })
+            }),
     }
 }
 
@@ -775,21 +816,41 @@ async fn list_collections(
         return Ok(Vec::new());
     }
     let mut out = Vec::new();
-    for r in responses(&resp.body) {
-        let Some(href) = elem_text(r, "href").filter(|s| !s.trim().is_empty()) else {
+    let mut seen = std::collections::HashSet::new();
+    let Some(root) = multistatus(&resp.body) else {
+        return Ok(out);
+    };
+    for r in root
+        .children
+        .iter()
+        .filter(|child| child.name == "response")
+    {
+        let Some(href) = r.leaf("href") else {
             continue;
         };
         if !matches_spec(r, spec) {
             continue; // the home collection itself, the wrong component, …
         }
-        let Ok(abs) = home.join(&href) else { continue };
+        let Ok(abs) = resp.url.join(href) else {
+            continue;
+        };
         validate_dav_target(home, &abs)?;
-        let display_name = elem_text(r, "displayname")
-            .filter(|s| !s.trim().is_empty())
+        let abs = collection_url(abs);
+        if !seen.insert(abs.clone()) {
+            continue;
+        }
+        let display_name = r
+            .property("displayname")
+            .and_then(ReportElement::leaf_text)
+            .map(str::to_owned)
             .unwrap_or_else(|| name_from_href(&abs, fallback_name(spec)));
         out.push(Collection {
             display_name,
-            color: normalize_color(elem_text(r, "calendar-color")),
+            color: normalize_color(
+                r.property("calendar-color")
+                    .and_then(ReportElement::leaf_text)
+                    .map(str::to_owned),
+            ),
             url: abs,
         });
     }
@@ -819,20 +880,24 @@ async fn self_collection(
     if !is_dav_success(resp.status) {
         return None;
     }
-    let r = responses(&resp.body)
-        .into_iter()
-        .next()
-        .unwrap_or(&resp.body);
+    let root = multistatus(&resp.body)?;
+    let r = root.child("response")?;
     if !matches_spec(r, spec) {
         return None;
     }
-    let display_name = elem_text(r, "displayname")
-        .filter(|s| !s.trim().is_empty())
-        .unwrap_or_else(|| name_from_href(at, fallback_name(spec)));
+    let display_name = r
+        .property("displayname")
+        .and_then(ReportElement::leaf_text)
+        .map(str::to_owned)
+        .unwrap_or_else(|| name_from_href(&resp.url, fallback_name(spec)));
     Some(Collection {
         display_name,
-        color: normalize_color(elem_text(r, "calendar-color")),
-        url: at.clone(),
+        color: normalize_color(
+            r.property("calendar-color")
+                .and_then(ReportElement::leaf_text)
+                .map(str::to_owned),
+        ),
+        url: collection_url(resp.url),
     })
 }
 
@@ -844,21 +909,18 @@ async fn discover_at(
     spec: &CollectionSpec,
     base: &Url,
 ) -> Result<Vec<Collection>, AppError> {
-    let principal_url = propfind_href(http, cfg, base, PRINCIPAL_BODY, "current-user-principal")
-        .await?
-        .and_then(|h| base.join(&h).ok())
-        .unwrap_or_else(|| base.clone());
-
-    let home_url = propfind_href(
+    let (base_url, principal) =
+        propfind_href(http, cfg, base, PRINCIPAL_BODY, "current-user-principal").await?;
+    let principal_url = principal.unwrap_or(base_url);
+    let (principal_url, home) = propfind_href(
         http,
         cfg,
         &principal_url,
         spec.home_body,
         spec.home_container,
     )
-    .await?
-    .and_then(|h| principal_url.join(&h).ok())
-    .unwrap_or_else(|| principal_url.clone());
+    .await?;
+    let home_url = home.unwrap_or(principal_url);
 
     let mut cols = list_collections(http, cfg, &home_url, spec).await?;
     if cols.is_empty() {
@@ -932,7 +994,10 @@ pub async fn put_resource(
     if is_auth_status(resp.status) {
         return Err(cfg.kind.auth_error());
     }
-    if is_dav_success(resp.status) {
+    if matches!(
+        resp.status,
+        StatusCode::OK | StatusCode::CREATED | StatusCode::NO_CONTENT
+    ) {
         return Ok(resp.etag);
     }
     if resp.status == StatusCode::PRECONDITION_FAILED {
@@ -959,7 +1024,17 @@ pub(crate) fn matching_etag<'a>(
     remote: Option<&str>,
 ) -> Result<&'a str, AppError> {
     local
-        .filter(|tag| *tag != "*" && !tag.is_empty() && Some(*tag) == remote)
+        .filter(|tag| {
+            Some(*tag) == remote
+                && tag
+                    .strip_prefix('"')
+                    .and_then(|tag| tag.strip_suffix('"'))
+                    .is_some_and(|opaque| {
+                        opaque.bytes().all(|byte| {
+                            byte == 0x21 || (0x23..=0x7e).contains(&byte) || byte >= 0x80
+                        })
+                    })
+        })
         .ok_or_else(|| write_conflict(kind))
 }
 
@@ -973,7 +1048,7 @@ pub async fn delete_resource(
     let extra = [("If-Match", if_match)];
     let resp = dav_request(http, cfg, Method::DELETE, href, None, None, &extra, None).await?;
     let gone = |s: StatusCode| s == StatusCode::NOT_FOUND || s == StatusCode::GONE;
-    if is_dav_success(resp.status) || gone(resp.status) {
+    if matches!(resp.status, StatusCode::OK | StatusCode::NO_CONTENT) || gone(resp.status) {
         return Ok(());
     }
     if is_auth_status(resp.status) {
@@ -1014,71 +1089,60 @@ mod tests {
     use super::*;
 
     #[test]
-    fn local_name_strips_prefix_and_attrs() {
-        assert_eq!(local_name("D:href"), "href");
-        assert_eq!(local_name("href"), "href");
-        assert_eq!(local_name("cal:calendar-data xmlns=\"x\""), "calendar-data");
-        assert_eq!(local_name("collection/"), "collection");
+    fn xml_text_decodes_entities_and_preserves_cdata() {
+        let xml = r#"<d:multistatus xmlns:d="DAV:" xmlns:c="cal>dav">
+            <!-- ignored --> <d:response><d:href>/cal/1.ics?a=1&amp;b=2</d:href>
+            <c:calendar-data>BEGIN:VEVENT&#13;<![CDATA[SUMMARY:A & B <tag>]]>&#13;
+            END:VEVENT</c:calendar-data></d:response></d:multistatus>"#;
+        let root = multistatus(xml).unwrap();
+        let response = root.child("response").unwrap();
+        assert_eq!(response.leaf("href"), Some("/cal/1.ics?a=1&b=2"));
+        assert!(response
+            .leaf("calendar-data")
+            .unwrap()
+            .contains("SUMMARY:A & B <tag>"));
+        assert!(multistatus(&xml.replace("&amp;", "&undefined;")).is_none());
     }
 
     #[test]
-    fn elem_text_reads_first_leaf() {
-        let xml =
-            r#"<d:response><d:href>/cal/1.ics</d:href><d:getetag>"abc"</d:getetag></d:response>"#;
-        assert_eq!(elem_text(xml, "href").as_deref(), Some("/cal/1.ics"));
-        assert_eq!(elem_text(xml, "getetag").as_deref(), Some("\"abc\""));
-    }
-
-    #[test]
-    fn calendar_data_is_unescaped() {
-        let xml = r#"<c:calendar-data>BEGIN:VEVENT&#13;
-SUMMARY:A &amp; B&#13;
-END:VEVENT</c:calendar-data>"#;
-        let got = elem_text(xml, "calendar-data").unwrap();
-        assert!(got.contains("SUMMARY:A & B"));
-    }
-
-    #[test]
-    fn resourcetype_detects_collection_kinds() {
-        let cal = r#"<d:response><d:resourcetype><d:collection/><c:calendar/></d:resourcetype></d:response>"#;
-        assert!(matches_spec(cal, &EVENT_CALENDARS));
-        assert!(!matches_spec(cal, &ADDRESS_BOOKS));
-        let book = r#"<d:response><d:resourcetype><d:collection/><card:addressbook/></d:resourcetype></d:response>"#;
-        assert!(matches_spec(book, &ADDRESS_BOOKS));
-        assert!(!matches_spec(book, &EVENT_CALENDARS));
-        let plain = r#"<d:response><d:resourcetype><d:collection/></d:resourcetype></d:response>"#;
-        assert!(!matches_spec(plain, &EVENT_CALENDARS));
-    }
-
-    #[test]
-    fn component_set_filters_calendars() {
-        let events_only = r#"<d:response><d:resourcetype><d:collection/><c:calendar/></d:resourcetype>
-            <c:supported-calendar-component-set><c:comp name="VEVENT"/></c:supported-calendar-component-set></d:response>"#;
-        assert!(matches_spec(events_only, &EVENT_CALENDARS));
-        assert!(!matches_spec(events_only, &TASK_CALENDARS));
-        let both = r#"<d:response><d:resourcetype><d:collection/><c:calendar/></d:resourcetype>
-            <c:supported-calendar-component-set><c:comp name="VEVENT"/><c:comp name="VTODO"/></c:supported-calendar-component-set></d:response>"#;
-        assert!(matches_spec(both, &EVENT_CALENDARS));
-        assert!(matches_spec(both, &TASK_CALENDARS));
-        // Absent set ⇒ everything allowed.
-        let unstated = r#"<d:response><d:resourcetype><d:collection/><c:calendar/></d:resourcetype></d:response>"#;
-        assert!(matches_spec(unstated, &TASK_CALENDARS));
+    fn discovery_uses_successful_properties_and_exact_component_names() {
+        let root = multistatus(r#"<multistatus><response>
+            <propstat><prop><displayname>Wrong name</displayname></prop><status>HTTP/1.1 404 Not Found</status></propstat>
+            <propstat><prop><resourcetype><calendar/></resourcetype>
+                <supported-calendar-component-set><comp name='NotVEVENT'/><comp name='VTODO'/></supported-calendar-component-set>
+                <displayname><![CDATA[Work & life]]></displayname></prop><status>HTTP/1.1 200 OK</status></propstat>
+            </response></multistatus>"#).unwrap();
+        let response = root.child("response").unwrap();
+        assert!(matches_spec(response, &TASK_CALENDARS));
+        assert!(!matches_spec(response, &EVENT_CALENDARS));
+        assert!(!matches_spec(response, &ADDRESS_BOOKS));
+        assert_eq!(
+            response
+                .property("displayname")
+                .and_then(ReportElement::leaf_text),
+            Some("Work & life")
+        );
     }
 
     #[test]
     fn responses_are_split() {
         let xml = r#"<d:multistatus><d:response><d:href>/a/</d:href></d:response><d:response><d:href>/b/</d:href></d:response></d:multistatus>"#;
-        let rs = responses(xml);
-        assert_eq!(rs.len(), 2);
-        assert_eq!(elem_text(rs[0], "href").as_deref(), Some("/a/"));
-        assert_eq!(elem_text(rs[1], "href").as_deref(), Some("/b/"));
+        let root = multistatus(xml).unwrap();
+        assert_eq!(root.children.len(), 2);
+        assert_eq!(root.children[0].leaf("href"), Some("/a/"));
+        assert_eq!(root.children[1].leaf("href"), Some("/b/"));
     }
 
     #[test]
     fn principal_href_is_nested() {
         let body = r#"<d:multistatus><d:response><d:href>/</d:href><d:propstat><d:prop><d:current-user-principal><d:href>/principals/u/</d:href></d:current-user-principal></d:prop></d:propstat></d:response></d:multistatus>"#;
-        let inner = elem_inner(body, "current-user-principal").unwrap();
-        assert_eq!(elem_text(inner, "href").as_deref(), Some("/principals/u/"));
+        let root = multistatus(body).unwrap();
+        let inner = root
+            .child("response")
+            .unwrap()
+            .property("current-user-principal")
+            .unwrap();
+        assert_eq!(inner.leaf("href"), Some("/principals/u/"));
     }
 
     #[test]
@@ -1181,7 +1245,7 @@ END:VEVENT</c:calendar-data>"#;
                 );
                 xml_response(
                     r#"<d:multistatus xmlns:d="DAV:"><d:response><d:href>/dav/</d:href><d:propstat><d:prop>
-                       <d:current-user-principal><d:href>/dav/principals/me/</d:href></d:current-user-principal>
+                       <d:current-user-principal><d:href>principals/me/</d:href></d:current-user-principal>
                        </d:prop></d:propstat></d:response></d:multistatus>"#,
                 )
             }
@@ -1360,6 +1424,17 @@ END:VEVENT</c:calendar-data>"#;
         ] {
             let target = Url::parse(url).unwrap();
             assert!(validate_dav_target(&configured, &target).is_err(), "{url}");
+        }
+    }
+
+    #[test]
+    fn conditional_writes_require_one_strong_entity_tag() {
+        assert_eq!(
+            matching_etag(DavKind::CalDav, Some("\"one\""), Some("\"one\"")).unwrap(),
+            "\"one\""
+        );
+        for tag in ["*", "W/\"one\"", "\"one\", \"two\"", "\"space here\""] {
+            assert!(matching_etag(DavKind::CalDav, Some(tag), Some(tag)).is_err());
         }
     }
 
