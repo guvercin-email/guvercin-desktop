@@ -1714,5 +1714,12 @@
   "Updates": "Шинэчлэлтүүд",
   "Check for new versions of guvercin and install them. Every update is verified against guvercin’s signing key before it is installed.": "guvercin-ийн шинэ хувилбаруудыг шалгаж суулгана уу. Шинэчлэлт бүр суулгахаас өмнө guvercin-ийн гарын үсгийн түлхүүрээр баталгааждаг.",
   "Select an account to manage its mail storage.": "Захидлын санг удирдах бүртгэлээ сонгоно уу.",
-  "Could not discover an OpenPGP public key.": "OpenPGP нийтийн түлхүүр олж чадсангүй."
+  "Could not discover an OpenPGP public key.": "OpenPGP нийтийн түлхүүр олж чадсангүй.",
+  "Subscriptions": "Захиалгууд",
+  "Unsubscribed": "Захиалга цуцлагдсан",
+  "Archive all": "Бүгдийг архивлах",
+  "Subscriptions: {{count}}": "Захиалгууд: {{count}}",
+  "Move all messages from {{sender}} to Trash?": "{{sender}}-с ирсэн бүх захидлыг хогийн сав руу зөөх үү?",
+  "No subscriptions found": "Захиалга олдсонгүй",
+  "Newsletters and mailing lists in your downloaded mail appear here.": "Таны татаж авсан шуудан дахь мэдээллийн товхимол болон захидлын жагсаалтууд энд харагдана."
 }

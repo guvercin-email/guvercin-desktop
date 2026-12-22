@@ -10,13 +10,18 @@ pub struct ListUnsubscribe {
     pub one_click: bool,
 }
 
-pub(crate) fn parse(headers: &[mailparse::MailHeader<'_>]) -> Option<ListUnsubscribe> {
-    let header = headers.get_first_value("List-Unsubscribe")?;
-    let mut urls = header
+/// Every safe `<…>` target in a `List-Unsubscribe` value, in header order.
+pub(crate) fn candidates(header: &str) -> impl Iterator<Item = Url> + '_ {
+    header
         .split_inclusive('>')
         .filter_map(|part| part.strip_suffix('>'))
         .filter_map(|part| part.split_once('<'))
-        .filter_map(|(_, candidate)| parse_url(candidate));
+        .filter_map(|(_, candidate)| parse_url(candidate))
+}
+
+pub(crate) fn parse(headers: &[mailparse::MailHeader<'_>]) -> Option<ListUnsubscribe> {
+    let header = headers.get_first_value("List-Unsubscribe")?;
+    let mut urls = candidates(&header);
     let first = urls.next()?;
 
     let post = headers.get_all_values("List-Unsubscribe-Post");

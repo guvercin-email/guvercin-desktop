@@ -1714,5 +1714,12 @@
   "Updates": "Aktualizácie",
   "Check for new versions of guvercin and install them. Every update is verified against guvercin’s signing key before it is installed.": "Skontrolujte nové verzie guvercin a nainštalujte ich. Každá aktualizácia je pred inštaláciou overená podpisovým kľúčom guvercin.",
   "Select an account to manage its mail storage.": "Vyberte účet na správu jeho úložiska pošty.",
-  "Could not discover an OpenPGP public key.": "Nepodarilo sa vyhľadať verejný kľúč OpenPGP."
+  "Could not discover an OpenPGP public key.": "Nepodarilo sa vyhľadať verejný kľúč OpenPGP.",
+  "Subscriptions": "Odbery",
+  "Unsubscribed": "Odber zrušený",
+  "Archive all": "Archivovať všetko",
+  "Subscriptions: {{count}}": "Odbery: {{count}}",
+  "Move all messages from {{sender}} to Trash?": "Presunúť všetky správy od {{sender}} do koša?",
+  "No subscriptions found": "Nenašli sa žiadne odbery",
+  "Newsletters and mailing lists in your downloaded mail appear here.": "Tu sa zobrazujú bulletiny a zoznamy adresátov zo stiahnutej pošty."
 }

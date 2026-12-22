@@ -1714,5 +1714,12 @@
   "Updates": "Actualizări",
   "Check for new versions of guvercin and install them. Every update is verified against guvercin’s signing key before it is installed.": "Verificați versiunile noi ale guvercin și instalați-le. Fiecare actualizare este verificată cu cheia de semnare guvercin înainte de instalare.",
   "Select an account to manage its mail storage.": "Selectați un cont pentru a gestiona stocarea sa de e-mail.",
-  "Could not discover an OpenPGP public key.": "Nu s-a putut descoperi o cheie publică OpenPGP."
+  "Could not discover an OpenPGP public key.": "Nu s-a putut descoperi o cheie publică OpenPGP.",
+  "Subscriptions": "Abonamente",
+  "Unsubscribed": "Dezabonat",
+  "Archive all": "Arhivează tot",
+  "Subscriptions: {{count}}": "Abonamente: {{count}}",
+  "Move all messages from {{sender}} to Trash?": "Muți toate mesajele de la {{sender}} în coșul de gunoi?",
+  "No subscriptions found": "Nu s-au găsit abonamente",
+  "Newsletters and mailing lists in your downloaded mail appear here.": "Aici apar buletinele informative și listele de corespondență din e-mailurile descărcate."
 }

@@ -63,6 +63,19 @@ test('Outbox dialog has no serious or critical violations', async ({ page }) => 
   await expectAccessible(new AxeBuilder({ page }))
 })
 
+test('Subscriptions dialog has no serious or critical violations', async ({ page }) => {
+  await page.getByRole('button', { name: 'Subscriptions', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: 'Subscriptions', exact: true })
+  const lumen = dialog.getByRole('listitem').filter({ hasText: 'digest@lumen.design' })
+  await expect(lumen).toBeVisible()
+  await test.step('List', () => expectAccessible(new AxeBuilder({ page })))
+  await lumen.getByRole('button', { name: 'Move to Trash', exact: true }).click()
+  await expect(lumen.getByRole('group')).toContainText('Move all messages from Lumen Design Digest to Trash?')
+  await test.step('Trash confirmation', () => expectAccessible(new AxeBuilder({ page })))
+  await page.keyboard.press('Escape')
+  await expect(dialog).toBeHidden()
+})
+
 test('Light and Dark modes have no serious or critical violations', async ({ page }) => {
   const settings = await openSettings(page)
   await settings.getByRole('button', { name: 'Appearance', exact: true }).click()

@@ -1714,5 +1714,12 @@
   "Updates": "アップデート",
   "Check for new versions of guvercin and install them. Every update is verified against guvercin’s signing key before it is installed.": "guvercin の新しいバージョンを確認してインストールします。すべてのアップデートはインストール前に guvercin の署名鍵で検証されます。",
   "Select an account to manage its mail storage.": "メールストレージを管理するアカウントを選択してください。",
-  "Could not discover an OpenPGP public key.": "OpenPGP 公開鍵を見つけられませんでした。"
+  "Could not discover an OpenPGP public key.": "OpenPGP 公開鍵を見つけられませんでした。",
+  "Subscriptions": "購読",
+  "Unsubscribed": "配信停止済み",
+  "Archive all": "すべてアーカイブ",
+  "Subscriptions: {{count}}": "購読: {{count}}",
+  "Move all messages from {{sender}} to Trash?": "{{sender}} からのすべてのメッセージをゴミ箱に移動しますか？",
+  "No subscriptions found": "購読が見つかりません",
+  "Newsletters and mailing lists in your downloaded mail appear here.": "ダウンロード済みのメールに含まれるニュースレターやメーリングリストがここに表示されます。"
 }

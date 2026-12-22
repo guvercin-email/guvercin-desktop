@@ -1714,5 +1714,12 @@
   "Updates": "Päivitykset",
   "Check for new versions of guvercin and install them. Every update is verified against guvercin’s signing key before it is installed.": "Tarkista uudet guvercin-versiot ja asenna ne. Jokainen päivitys vahvistetaan guvercinin allekirjoitusavaimella ennen asennusta.",
   "Select an account to manage its mail storage.": "Valitse tili hallitaksesi sen sähköpostin tallennustilaa.",
-  "Could not discover an OpenPGP public key.": "Julkista OpenPGP-avainta ei löytynyt."
+  "Could not discover an OpenPGP public key.": "Julkista OpenPGP-avainta ei löytynyt.",
+  "Subscriptions": "Tilaukset",
+  "Unsubscribed": "Tilaus peruttu",
+  "Archive all": "Arkistoi kaikki",
+  "Subscriptions: {{count}}": "Tilaukset: {{count}}",
+  "Move all messages from {{sender}} to Trash?": "Siirretäänkö kaikki lähettäjän {{sender}} viestit roskakoriin?",
+  "No subscriptions found": "Tilauksia ei löytynyt",
+  "Newsletters and mailing lists in your downloaded mail appear here.": "Ladattujen viestiesi uutiskirjeet ja postituslistat näkyvät tässä."
 }

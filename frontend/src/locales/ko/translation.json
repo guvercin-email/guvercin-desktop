@@ -1714,5 +1714,12 @@
   "Updates": "업데이트",
   "Check for new versions of guvercin and install them. Every update is verified against guvercin’s signing key before it is installed.": "guvercin의 새 버전을 확인하고 설치합니다. 모든 업데이트는 설치되기 전에 guvercin의 서명 키로 검증됩니다.",
   "Select an account to manage its mail storage.": "메일 저장 공간을 관리할 계정을 선택하세요.",
-  "Could not discover an OpenPGP public key.": "OpenPGP 공개 키를 찾을 수 없습니다."
+  "Could not discover an OpenPGP public key.": "OpenPGP 공개 키를 찾을 수 없습니다.",
+  "Subscriptions": "구독",
+  "Unsubscribed": "구독 취소됨",
+  "Archive all": "모두 보관",
+  "Subscriptions: {{count}}": "구독: {{count}}",
+  "Move all messages from {{sender}} to Trash?": "{{sender}}의 모든 메시지를 휴지통으로 이동할까요?",
+  "No subscriptions found": "구독을 찾을 수 없음",
+  "Newsletters and mailing lists in your downloaded mail appear here.": "다운로드한 메일의 뉴스레터와 메일링 리스트가 여기에 표시됩니다."
 }

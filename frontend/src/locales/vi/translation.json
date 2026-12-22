@@ -1714,5 +1714,12 @@
   "Updates": "Cập nhật",
   "Check for new versions of guvercin and install them. Every update is verified against guvercin’s signing key before it is installed.": "Kiểm tra các phiên bản mới của guvercin và cài đặt chúng. Mọi bản cập nhật đều được xác minh bằng khóa ký của guvercin trước khi cài đặt.",
   "Select an account to manage its mail storage.": "Chọn một tài khoản để quản lý bộ nhớ thư của tài khoản đó.",
-  "Could not discover an OpenPGP public key.": "Không thể tìm thấy khóa công khai OpenPGP."
+  "Could not discover an OpenPGP public key.": "Không thể tìm thấy khóa công khai OpenPGP.",
+  "Subscriptions": "Đăng ký nhận tin",
+  "Unsubscribed": "Đã hủy đăng ký",
+  "Archive all": "Lưu trữ tất cả",
+  "Subscriptions: {{count}}": "Đăng ký nhận tin: {{count}}",
+  "Move all messages from {{sender}} to Trash?": "Chuyển tất cả thư từ {{sender}} vào thùng rác?",
+  "No subscriptions found": "Không tìm thấy đăng ký nhận tin nào",
+  "Newsletters and mailing lists in your downloaded mail appear here.": "Bản tin và danh sách gửi thư trong thư bạn đã tải xuống sẽ hiển thị ở đây."
 }

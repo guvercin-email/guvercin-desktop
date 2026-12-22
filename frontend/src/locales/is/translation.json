@@ -1714,5 +1714,12 @@
   "Updates": "Uppfærslur",
   "Check for new versions of guvercin and install them. Every update is verified against guvercin’s signing key before it is installed.": "Athugaðu með nýjar útgáfur af guvercin og settu þær upp. Sérhver uppfærsla er staðfest gegn undirritunarlykli guvercin áður en hún er sett upp.",
   "Select an account to manage its mail storage.": "Veldu reikning til að stjórna póstgeymslu hans.",
-  "Could not discover an OpenPGP public key.": "Ekki tókst að finna OpenPGP-dreifilykil."
+  "Could not discover an OpenPGP public key.": "Ekki tókst að finna OpenPGP-dreifilykil.",
+  "Subscriptions": "Áskriftir",
+  "Unsubscribed": "Áskrift sagt upp",
+  "Archive all": "Setja allt í safn",
+  "Subscriptions: {{count}}": "Áskriftir: {{count}}",
+  "Move all messages from {{sender}} to Trash?": "Færa öll skilaboð frá {{sender}} í ruslið?",
+  "No subscriptions found": "Engar áskriftir fundust",
+  "Newsletters and mailing lists in your downloaded mail appear here.": "Fréttabréf og póstlistar úr niðurhöluðum pósti þínum birtast hér."
 }

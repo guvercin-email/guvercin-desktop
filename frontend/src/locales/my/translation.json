@@ -1714,5 +1714,12 @@
   "Updates": "အပ်ဒိတ်များ",
   "Check for new versions of guvercin and install them. Every update is verified against guvercin’s signing key before it is installed.": "guvercin ၏ ဗားရှင်းအသစ်များကို စစ်ဆေးပြီး ထည့်သွင်းပါ။ အပ်ဒိတ်တိုင်းကို မထည့်သွင်းမီ guvercin ၏ လက်မှတ်ထိုးကီးဖြင့် အတည်ပြုပါသည်။",
   "Select an account to manage its mail storage.": "မေးလ် သိုလှောင်မှုကို စီမံခန့်ခွဲရန် အကောင့်တစ်ခုကို ရွေးချယ်ပါ။",
-  "Could not discover an OpenPGP public key.": "OpenPGP အများသုံးကီးကို ရှာဖွေ၍မရပါ။"
+  "Could not discover an OpenPGP public key.": "OpenPGP အများသုံးကီးကို ရှာဖွေ၍မရပါ။",
+  "Subscriptions": "စာရင်းသွင်းမှုများ",
+  "Unsubscribed": "စာရင်းမှ ဖြုတ်ပြီး",
+  "Archive all": "အားလုံး မော်ကွန်းတင်ရန်",
+  "Subscriptions: {{count}}": "စာရင်းသွင်းမှုများ: {{count}}",
+  "Move all messages from {{sender}} to Trash?": "{{sender}} ထံမှ မက်ဆေ့ချ်အားလုံးကို အမှိုက်ပုံးသို့ ရွှေ့မလား။",
+  "No subscriptions found": "စာရင်းသွင်းမှု မတွေ့ပါ",
+  "Newsletters and mailing lists in your downloaded mail appear here.": "ဒေါင်းလုဒ်လုပ်ထားသော မေးလ်ထဲရှိ သတင်းလွှာများနှင့် စာပို့စာရင်းများကို ဤနေရာတွင် ပြသည်။"
 }

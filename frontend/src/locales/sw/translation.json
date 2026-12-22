@@ -1714,5 +1714,12 @@
   "Updates": "Masasisho",
   "Check for new versions of guvercin and install them. Every update is verified against guvercin’s signing key before it is installed.": "Angalia matoleo mapya ya guvercin na uyasakinishe. Kila sasisho huthibitishwa dhidi ya ufunguo wa kusaini wa guvercin kabla ya kusakinishwa.",
   "Select an account to manage its mail storage.": "Chagua akaunti ili kudhibiti hifadhi yake ya barua pepe.",
-  "Could not discover an OpenPGP public key.": "Imeshindwa kugundua ufunguo wa umma wa OpenPGP."
+  "Could not discover an OpenPGP public key.": "Imeshindwa kugundua ufunguo wa umma wa OpenPGP.",
+  "Subscriptions": "Usajili",
+  "Unsubscribed": "Umejiondoa",
+  "Archive all": "Hifadhi zote",
+  "Subscriptions: {{count}}": "Usajili: {{count}}",
+  "Move all messages from {{sender}} to Trash?": "Uhamishe ujumbe wote kutoka kwa {{sender}} kwenye tupio?",
+  "No subscriptions found": "Hakuna usajili uliopatikana",
+  "Newsletters and mailing lists in your downloaded mail appear here.": "Vijarida na orodha za barua kutoka kwenye barua pepe ulizopakua huonekana hapa."
 }

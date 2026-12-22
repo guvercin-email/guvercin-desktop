@@ -4936,17 +4936,19 @@ fn blocked_sender_destination<'a>(
     .then_some(destination)
 }
 
-async fn queue_blocked_sender_move(
+/// Queues one move unless the same move is already pending. Returns whether a
+/// row was added; messages without a UIDVALIDITY are skipped.
+pub(crate) async fn queue_blocked_sender_move(
     db: &mut sqlx::SqliteConnection,
     uid: &str,
     mailbox: &str,
     uid_validity: Option<u32>,
     destination: &str,
-) -> Result<(), sqlx::Error> {
+) -> Result<bool, sqlx::Error> {
     let Some(uid_validity) = uid_validity.filter(|value| *value > 0) else {
-        return Ok(());
+        return Ok(false);
     };
-    sqlx::query(
+    let result = sqlx::query(
         "INSERT INTO offline_sync_queue (action_type, target_uid, target_folder, payload_json, uid_validity)
          SELECT 'move', ?1, ?2, ?3, ?4
          WHERE NOT EXISTS (
@@ -4961,7 +4963,7 @@ async fn queue_blocked_sender_move(
     .bind(uid_validity)
     .execute(db)
     .await?;
-    Ok(())
+    Ok(result.rows_affected() > 0)
 }
 
 pub async fn add_blocked_sender(

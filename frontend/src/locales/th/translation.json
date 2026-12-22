@@ -1714,5 +1714,12 @@
   "Updates": "การอัปเดต",
   "Check for new versions of guvercin and install them. Every update is verified against guvercin’s signing key before it is installed.": "ตรวจสอบเวอร์ชันใหม่ของ guvercin และติดตั้ง การอัปเดตทุกครั้งจะได้รับการยืนยันกับกุญแจลงนามของ guvercin ก่อนติดตั้ง",
   "Select an account to manage its mail storage.": "เลือกบัญชีเพื่อจัดการพื้นที่จัดเก็บอีเมล",
-  "Could not discover an OpenPGP public key.": "ไม่สามารถค้นหากุญแจสาธารณะ OpenPGP ได้"
+  "Could not discover an OpenPGP public key.": "ไม่สามารถค้นหากุญแจสาธารณะ OpenPGP ได้",
+  "Subscriptions": "การสมัครรับ",
+  "Unsubscribed": "ยกเลิกการสมัครแล้ว",
+  "Archive all": "เก็บถาวรทั้งหมด",
+  "Subscriptions: {{count}}": "การสมัครรับ: {{count}}",
+  "Move all messages from {{sender}} to Trash?": "ย้ายข้อความทั้งหมดจาก {{sender}} ไปถังขยะหรือไม่",
+  "No subscriptions found": "ไม่พบการสมัครรับ",
+  "Newsletters and mailing lists in your downloaded mail appear here.": "จดหมายข่าวและรายชื่อผู้รับจดหมายจากอีเมลที่คุณดาวน์โหลดไว้จะแสดงที่นี่"
 }

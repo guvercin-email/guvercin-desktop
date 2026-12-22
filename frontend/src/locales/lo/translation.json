@@ -1714,5 +1714,12 @@
   "Updates": "ການອັບເດດ",
   "Check for new versions of guvercin and install them. Every update is verified against guvercin’s signing key before it is installed.": "ກວດສອບເວີຊັນໃໝ່ຂອງ guvercin ແລະ ຕິດຕັ້ງ. ທຸກການອັບເດດຈະຖືກຢືນຢັນດ້ວຍກະແຈເຊັນຊື່ຂອງ guvercin ກ່ອນຕິດຕັ້ງ.",
   "Select an account to manage its mail storage.": "ເລືອກບັນຊີເພື່ອຈັດການພື້ນທີ່ຈັດເກັບອີເມວຂອງມັນ.",
-  "Could not discover an OpenPGP public key.": "ບໍ່ສາມາດຄົ້ນຫາກະແຈສາທາລະນະ OpenPGP ໄດ້."
+  "Could not discover an OpenPGP public key.": "ບໍ່ສາມາດຄົ້ນຫາກະແຈສາທາລະນະ OpenPGP ໄດ້.",
+  "Subscriptions": "ການຕິດຕາມ",
+  "Unsubscribed": "ເຊົາຕິດຕາມແລ້ວ",
+  "Archive all": "ເກັບທັງໝົດ",
+  "Subscriptions: {{count}}": "ການຕິດຕາມ: {{count}}",
+  "Move all messages from {{sender}} to Trash?": "ຍ້າຍຂໍ້ຄວາມທັງໝົດຈາກ {{sender}} ໄປຖັງຂີ້ເຫຍື້ອບໍ?",
+  "No subscriptions found": "ບໍ່ພົບການຕິດຕາມ",
+  "Newsletters and mailing lists in your downloaded mail appear here.": "ຈົດໝາຍຂ່າວ ແລະ ລາຍຊື່ທາງໄປສະນີໃນອີເມວທີ່ທ່ານດາວໂຫລດຈະສະແດງຢູ່ບ່ອນນີ້."
 }

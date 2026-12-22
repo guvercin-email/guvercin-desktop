@@ -1714,5 +1714,12 @@
   "Updates": "Atnaujinimai",
   "Check for new versions of guvercin and install them. Every update is verified against guvercin’s signing key before it is installed.": "Tikrinkite, ar yra naujų guvercin versijų, ir jas įdiekite. Kiekvienas atnaujinimas prieš įdiegiant patikrinamas naudojant guvercin pasirašymo raktą.",
   "Select an account to manage its mail storage.": "Pasirinkite paskyrą, kad tvarkytumėte jos pašto saugyklą.",
-  "Could not discover an OpenPGP public key.": "Nepavyko rasti OpenPGP viešojo rakto."
+  "Could not discover an OpenPGP public key.": "Nepavyko rasti OpenPGP viešojo rakto.",
+  "Subscriptions": "Prenumeratos",
+  "Unsubscribed": "Prenumerata atšaukta",
+  "Archive all": "Archyvuoti viską",
+  "Subscriptions: {{count}}": "Prenumeratos: {{count}}",
+  "Move all messages from {{sender}} to Trash?": "Perkelti visus {{sender}} laiškus į šiukšlinę?",
+  "No subscriptions found": "Prenumeratų nerasta",
+  "Newsletters and mailing lists in your downloaded mail appear here.": "Čia rodomi atsisiųstuose laiškuose esantys naujienlaiškiai ir adresų sąrašai."
 }

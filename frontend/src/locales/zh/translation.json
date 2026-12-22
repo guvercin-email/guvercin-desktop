@@ -1714,5 +1714,12 @@
   "Updates": "更新",
   "Check for new versions of guvercin and install them. Every update is verified against guvercin’s signing key before it is installed.": "检查 guvercin 的新版本并安装。每次更新在安装前都会使用 guvercin 的签名密钥进行验证。",
   "Select an account to manage its mail storage.": "选择一个账户以管理其邮件存储。",
-  "Could not discover an OpenPGP public key.": "无法发现 OpenPGP 公钥。"
+  "Could not discover an OpenPGP public key.": "无法发现 OpenPGP 公钥。",
+  "Subscriptions": "订阅",
+  "Unsubscribed": "已退订",
+  "Archive all": "全部存档",
+  "Subscriptions: {{count}}": "订阅：{{count}}",
+  "Move all messages from {{sender}} to Trash?": "将来自 {{sender}} 的所有邮件移到回收站？",
+  "No subscriptions found": "未找到订阅",
+  "Newsletters and mailing lists in your downloaded mail appear here.": "已下载邮件中的新闻通讯和邮件列表会显示在这里。"
 }

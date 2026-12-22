@@ -1714,5 +1714,12 @@
   "Updates": "Aggiornamenti",
   "Check for new versions of guvercin and install them. Every update is verified against guvercin’s signing key before it is installed.": "Verifica la presenza di nuove versioni di guvercin e installale. Ogni aggiornamento viene verificato con la chiave di firma di guvercin prima dell'installazione.",
   "Select an account to manage its mail storage.": "Seleziona un account per gestirne l'archiviazione posta.",
-  "Could not discover an OpenPGP public key.": "Impossibile trovare una chiave pubblica OpenPGP."
+  "Could not discover an OpenPGP public key.": "Impossibile trovare una chiave pubblica OpenPGP.",
+  "Subscriptions": "Iscrizioni",
+  "Unsubscribed": "Iscrizione annullata",
+  "Archive all": "Archivia tutto",
+  "Subscriptions: {{count}}": "Iscrizioni: {{count}}",
+  "Move all messages from {{sender}} to Trash?": "Spostare nel cestino tutti i messaggi di {{sender}}?",
+  "No subscriptions found": "Nessuna iscrizione trovata",
+  "Newsletters and mailing lists in your downloaded mail appear here.": "Qui compaiono le newsletter e le mailing list della posta scaricata."
 }

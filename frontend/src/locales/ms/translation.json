@@ -1714,5 +1714,12 @@
   "Updates": "Kemas kini",
   "Check for new versions of guvercin and install them. Every update is verified against guvercin’s signing key before it is installed.": "Semak versi baharu guvercin dan pasangkannya. Setiap kemas kini disahkan menggunakan kunci tandatangan guvercin sebelum dipasang.",
   "Select an account to manage its mail storage.": "Pilih akaun untuk mengurus storan melnya.",
-  "Could not discover an OpenPGP public key.": "Tidak dapat mencari kunci awam OpenPGP."
+  "Could not discover an OpenPGP public key.": "Tidak dapat mencari kunci awam OpenPGP.",
+  "Subscriptions": "Langganan",
+  "Unsubscribed": "Telah dinyahlanggan",
+  "Archive all": "Arkibkan semua",
+  "Subscriptions: {{count}}": "Langganan: {{count}}",
+  "Move all messages from {{sender}} to Trash?": "Pindahkan semua mesej daripada {{sender}} ke tong sampah?",
+  "No subscriptions found": "Tiada langganan ditemui",
+  "Newsletters and mailing lists in your downloaded mail appear here.": "Surat berita dan senarai mel daripada mel yang anda muat turun dipaparkan di sini."
 }

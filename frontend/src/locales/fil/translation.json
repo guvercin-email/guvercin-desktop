@@ -1714,5 +1714,12 @@
   "Updates": "Mga Update",
   "Check for new versions of guvercin and install them. Every update is verified against guvercin’s signing key before it is installed.": "Suriin kung may mga bagong bersyon ng guvercin at i-install ang mga ito. Bineberipika ang bawat update gamit ang susi sa paglagda ng guvercin bago ito i-install.",
   "Select an account to manage its mail storage.": "Pumili ng account upang pamahalaan ang imbakan ng mail nito.",
-  "Could not discover an OpenPGP public key.": "Hindi matuklasan ang pampublikong susi ng OpenPGP."
+  "Could not discover an OpenPGP public key.": "Hindi matuklasan ang pampublikong susi ng OpenPGP.",
+  "Subscriptions": "Mga subscription",
+  "Unsubscribed": "Naka-unsubscribe na",
+  "Archive all": "I-archive lahat",
+  "Subscriptions: {{count}}": "Mga subscription: {{count}}",
+  "Move all messages from {{sender}} to Trash?": "Ilipat sa basurahan ang lahat ng mensahe mula kay {{sender}}?",
+  "No subscriptions found": "Walang nahanap na subscription",
+  "Newsletters and mailing lists in your downloaded mail appear here.": "Lumalabas dito ang mga newsletter at mailing list mula sa na-download mong mail."
 }

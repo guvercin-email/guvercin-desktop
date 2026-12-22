@@ -39,7 +39,7 @@ export function OutboxSidebarItem({ outboxCounts, onOpenOutbox }) {
     )
 }
 
-// Attachments hub and Waiting For entries, shown under the Outbox.
+// Attachments hub, Waiting For and Subscriptions entries, shown under the Outbox.
 const renderSidebarToolItem = ({ key, className = '', icon, label, title, onActivate, badge = null }) => (
     <li key={key} className={`db-folder-item ${className}`.trim()}>
         <div
@@ -65,7 +65,7 @@ const renderSidebarToolItem = ({ key, className = '', icon, label, title, onActi
     </li>
 )
 
-export function MailToolsSidebarItems({ onImportMail, onOpenAttachments, onOpenWaiting, waitingCounts }) {
+export function MailToolsSidebarItems({ onImportMail, onOpenAttachments, onOpenWaiting, onOpenSubscriptions, waitingCounts }) {
     const { t } = useTranslation()
     const waitingOverdue = Number(waitingCounts?.overdue) || 0
     const waitingTotal = waitingOverdue + (Number(waitingCounts?.waiting) || 0)
@@ -100,6 +100,13 @@ export function MailToolsSidebarItems({ onImportMail, onOpenAttachments, onOpenW
                         </span>
                     </span>
                 ) : null,
+            })}
+            {onOpenSubscriptions && renderSidebarToolItem({
+                key: 'subscriptions',
+                className: 'db-folder-item--subscriptions',
+                icon: '/img/icons/mail.svg',
+                label: t('Subscriptions'),
+                onActivate: onOpenSubscriptions,
             })}
         </>
     )

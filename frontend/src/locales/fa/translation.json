@@ -1714,5 +1714,12 @@
   "Updates": "به‌روزرسانی‌ها",
   "Check for new versions of guvercin and install them. Every update is verified against guvercin’s signing key before it is installed.": "نسخه‌های جدید guvercin را بررسی و نصب کنید. هر به‌روزرسانی پیش از نصب با کلید امضای guvercin تأیید می‌شود.",
   "Select an account to manage its mail storage.": "برای مدیریت فضای ذخیره‌سازی ایمیل، یک حساب انتخاب کنید.",
-  "Could not discover an OpenPGP public key.": "یافتن کلید عمومی OpenPGP امکان‌پذیر نبود."
+  "Could not discover an OpenPGP public key.": "یافتن کلید عمومی OpenPGP امکان‌پذیر نبود.",
+  "Subscriptions": "اشتراک‌ها",
+  "Unsubscribed": "اشتراک لغو شد",
+  "Archive all": "بایگانی همه",
+  "Subscriptions: {{count}}": "اشتراک‌ها: {{count}}",
+  "Move all messages from {{sender}} to Trash?": "همه پیام‌های {{sender}} به زباله‌دان منتقل شود؟",
+  "No subscriptions found": "هیچ اشتراکی پیدا نشد",
+  "Newsletters and mailing lists in your downloaded mail appear here.": "خبرنامه‌ها و لیست‌های پستی موجود در ایمیل‌های دانلودشده شما اینجا نمایش داده می‌شوند."
 }

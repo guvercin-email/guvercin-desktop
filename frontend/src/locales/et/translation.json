@@ -1714,5 +1714,12 @@
   "Updates": "Uuendused",
   "Check for new versions of guvercin and install them. Every update is verified against guvercin’s signing key before it is installed.": "Kontrollige guvercini uusi versioone ja paigaldage need. Iga uuendus kinnitatakse enne paigaldamist guvercini allkirjastamisvõtmega.",
   "Select an account to manage its mail storage.": "Valige konto selle kirjade salvestusruumi haldamiseks.",
-  "Could not discover an OpenPGP public key.": "OpenPGP avalikku võtit ei õnnestunud leida."
+  "Could not discover an OpenPGP public key.": "OpenPGP avalikku võtit ei õnnestunud leida.",
+  "Subscriptions": "Tellimused",
+  "Unsubscribed": "Tellimusest loobutud",
+  "Archive all": "Arhiveeri kõik",
+  "Subscriptions: {{count}}": "Tellimused: {{count}}",
+  "Move all messages from {{sender}} to Trash?": "Kas teisaldada kõik saatja {{sender}} kirjad prügikasti?",
+  "No subscriptions found": "Tellimusi ei leitud",
+  "Newsletters and mailing lists in your downloaded mail appear here.": "Siin kuvatakse allalaaditud kirjades olevad infolehed ja leviloendid."
 }

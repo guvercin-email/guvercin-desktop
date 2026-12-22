@@ -1714,5 +1714,12 @@
   "Updates": "Cusboonaysiinta",
   "Check for new versions of guvercin and install them. Every update is verified against guvercin’s signing key before it is installed.": "Hubi noocyada cusub ee guvercin oo ku rakib. Cusboonaysiin kasta waxaa lagu xaqiijiyaa furaha saxiixa ee guvercin ka hor inta aan la rakibin.",
   "Select an account to manage its mail storage.": "Dooro akoon si aad u maamusho kaydkiisa iimaylka.",
-  "Could not discover an OpenPGP public key.": "Lama heli karin fure guud oo OpenPGP ah."
+  "Could not discover an OpenPGP public key.": "Lama heli karin fure guud oo OpenPGP ah.",
+  "Subscriptions": "Isdiiwaangelinta",
+  "Unsubscribed": "Waa laga baxay",
+  "Archive all": "Kaydi dhammaan",
+  "Subscriptions: {{count}}": "Isdiiwaangelinta: {{count}}",
+  "Move all messages from {{sender}} to Trash?": "Ma u wareejinaysaa dhammaan fariimaha {{sender}} qashinka?",
+  "No subscriptions found": "Lama helin wax isdiiwaangelin ah",
+  "Newsletters and mailing lists in your downloaded mail appear here.": "Wargeysyada iyo liisaska boostada ee ku jira emailka aad soo dejisay halkan ayay ka muuqdaan."
 }

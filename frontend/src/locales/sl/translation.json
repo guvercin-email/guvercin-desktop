@@ -1714,5 +1714,12 @@
   "Updates": "Posodobitve",
   "Check for new versions of guvercin and install them. Every update is verified against guvercin’s signing key before it is installed.": "Preverite nove različice aplikacije guvercin in jih namestite. Vsaka posodobitev je pred namestitvijo preverjena s podpisnim ključem aplikacije guvercin.",
   "Select an account to manage its mail storage.": "Izberite račun za upravljanje njegove shrambe pošte.",
-  "Could not discover an OpenPGP public key.": "Javnega ključa OpenPGP ni bilo mogoče najti."
+  "Could not discover an OpenPGP public key.": "Javnega ključa OpenPGP ni bilo mogoče najti.",
+  "Subscriptions": "Naročnine",
+  "Unsubscribed": "Naročnina odjavljena",
+  "Archive all": "Arhiviraj vse",
+  "Subscriptions: {{count}}": "Naročnine: {{count}}",
+  "Move all messages from {{sender}} to Trash?": "Želite premakniti vsa sporočila pošiljatelja {{sender}} v smetnjak?",
+  "No subscriptions found": "Ni najdenih naročnin",
+  "Newsletters and mailing lists in your downloaded mail appear here.": "Tukaj so prikazana glasila in poštni seznami iz prenesene pošte."
 }

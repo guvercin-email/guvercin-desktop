@@ -104,6 +104,7 @@ export function MailSection({
     onOpenAttachments,
     waitingCounts = null,
     onOpenWaiting,
+    onOpenSubscriptions,
     onWaitingChanged,
     followUpRequest = null,
     onFollowUpHandled,
@@ -2836,6 +2837,7 @@ export function MailSection({
             onImportMail={onImportMail}
             onOpenAttachments={onOpenAttachments}
             onOpenWaiting={onOpenWaiting}
+            onOpenSubscriptions={onOpenSubscriptions}
             waitingCounts={waitingCounts}
         />
     )
