@@ -12,7 +12,7 @@
     "--c-surface-3": "#2a2d31",
     "--c-text-1": "#f2f3f5",
     "--c-text-2": "#b4b8c0",
-    "--c-text-3": "#878d96",
+    "--c-text-3": "#949aa3",
     "--c-text-inverse": "#141517",
     "--c-text-inverse-soft": "#f2f3f5",
     "--c-border-1": "rgba(255, 255, 255, 0.075)",
@@ -42,7 +42,7 @@
     "--c-warning-text": "#d6be8f",
 
     "--c-disabled-bg": "#2a2d31",
-    "--c-disabled-text": "#878d96",
+    "--c-disabled-text": "#949aa3",
 
     "--c-accent-1": "#fde068",
     "--c-accent-2": "#f5c518",
@@ -53,9 +53,9 @@
     "--c-info-surface": "rgba(245, 197, 24, 0.12)",
     "--c-info-outline": "rgba(245, 197, 24, 0.40)",
 
-    "--c-status-neutral": "#878d96",
+    "--c-status-neutral": "#949aa3",
     "--c-status-live": "#4ade80",
-    "--c-status-offline": "#878d96",
+    "--c-status-offline": "#949aa3",
     "--c-status-warning": "#c9a96e",
 
     "--c-button-inverse-bg": "#ffffff",
@@ -136,6 +136,7 @@
     "--overlay-surface-2": "rgba(32, 34, 37, 0.82)",
     "--overlay-surface-3": "rgba(42, 45, 49, 0.92)",
 
+    "--c-focus-ring": "#f5c518",
     "--focus-ring-primary": "0 0 0 2px #f5c518",
     "--focus-ring-primary-strong": "0 0 0 2px #ffd133",
 

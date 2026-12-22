@@ -1,5 +1,7 @@
-/* Bottom start: the compose Send button and the reader actions sit at the end. */
+/* Bottom start: the compose Send button and the reader actions sit at the end.
+   Keep z-index below Settings modal (8000) so toasts never float over settings dialogs. */
 .notify-host {
+  z-index: 7500 !important;
   bottom: 16px;
   inset-inline-start: 16px;
   max-width: min(300px, calc(100vw - 32px)) !important;

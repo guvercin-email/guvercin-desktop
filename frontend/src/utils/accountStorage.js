@@ -1,5 +1,5 @@
 const DEFAULT_LANGUAGE = 'en'
-const DEFAULT_FONT = 'Arial'
+const DEFAULT_FONT = ''
 
 const ACTIVE_ACCOUNT_SESSION_KEY = 'guvercin_active_account_id'
 const ACCOUNT_SESSION_EVENT = 'guvercin-account-session-changed'

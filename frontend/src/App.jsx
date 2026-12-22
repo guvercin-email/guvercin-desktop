@@ -104,9 +104,11 @@ function App() {
     const tempFont = localStorage.getItem('temp_font')
     const savedFont = localStorage.getItem('font')
 
-    const defaultFontStack = '-apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", system-ui, sans-serif'
-    const chosenFont = tempFont || savedFont
-    let fontToUse = chosenFont ? `"${chosenFont}", ${defaultFontStack}` : defaultFontStack
+    const defaultFontStack = '"Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif'
+    const chosenFont = (tempFont || savedFont || '').trim()
+    const normalizedFont = chosenFont.toLowerCase()
+    const useDefaultFont = !chosenFont || normalizedFont === 'inter' || normalizedFont === 'default'
+    const fontToUse = useDefaultFont ? '' : `"${chosenFont}", ${defaultFontStack}`
 
     if (
       path.startsWith('/dashboard')
@@ -114,7 +116,6 @@ function App() {
       || isComposeWindow
       || isDetachedWindow
     ) {
-      
       document.body.style.padding = '0'
       document.body.style.margin = '0'
       document.body.style.overflow = 'hidden'
