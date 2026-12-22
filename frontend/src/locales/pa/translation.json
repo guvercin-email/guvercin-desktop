@@ -1714,5 +1714,12 @@
   "Updates": "ਅੱਪਡੇਟ",
   "Check for new versions of guvercin and install them. Every update is verified against guvercin’s signing key before it is installed.": "guvercin ਦੇ ਨਵੇਂ ਵਰਜ਼ਨਾਂ ਦੀ ਜਾਂਚ ਕਰੋ ਅਤੇ ਉਹਨਾਂ ਨੂੰ ਇੰਸਟਾਲ ਕਰੋ। ਹਰ ਅੱਪਡੇਟ ਇੰਸਟਾਲ ਹੋਣ ਤੋਂ ਪਹਿਲਾਂ guvercin ਦੀ ਦਸਤਖਤ ਕੁੰਜੀ ਨਾਲ ਤਸਦੀਕ ਕੀਤਾ ਜਾਂਦਾ ਹੈ।",
   "Select an account to manage its mail storage.": "ਇਸਦੀ ਮੇਲ ਸਟੋਰੇਜ ਦਾ ਪ੍ਰਬੰਧਨ ਕਰਨ ਲਈ ਇੱਕ ਖਾਤਾ ਚੁਣੋ।",
-  "Could not discover an OpenPGP public key.": "OpenPGP ਜਨਤਕ ਕੁੰਜੀ ਨਹੀਂ ਲੱਭੀ ਜਾ ਸਕੀ।"
+  "Could not discover an OpenPGP public key.": "OpenPGP ਜਨਤਕ ਕੁੰਜੀ ਨਹੀਂ ਲੱਭੀ ਜਾ ਸਕੀ।",
+  "Subscriptions": "ਗਾਹਕੀਆਂ",
+  "Unsubscribed": "ਗਾਹਕੀ ਰੱਦ ਕੀਤੀ",
+  "Archive all": "ਸਭ ਪੁਰਾਲੇਖ ਕਰੋ",
+  "Subscriptions: {{count}}": "ਗਾਹਕੀਆਂ: {{count}}",
+  "Move all messages from {{sender}} to Trash?": "ਕੀ {{sender}} ਦੇ ਸਾਰੇ ਸੁਨੇਹੇ ਰੱਦੀ ਵਿੱਚ ਭੇਜਣੇ ਹਨ?",
+  "No subscriptions found": "ਕੋਈ ਗਾਹਕੀ ਨਹੀਂ ਮਿਲੀ",
+  "Newsletters and mailing lists in your downloaded mail appear here.": "ਤੁਹਾਡੀ ਡਾਊਨਲੋਡ ਕੀਤੀ ਮੇਲ ਦੇ ਨਿਊਜ਼ਲੈਟਰ ਅਤੇ ਮੇਲਿੰਗ ਸੂਚੀਆਂ ਇੱਥੇ ਦਿਖਾਈ ਦਿੰਦੀਆਂ ਹਨ।"
 }

@@ -1,0 +1,70 @@
+// Client for the newsletter & subscription hub
+// (see rust-backend/src/subscriptions_routes.rs).
+
+import { apiFetch } from './api.js'
+
+export const BULK_ACTIONS = Object.freeze(['archive', 'trash'])
+
+async function request(path, { method = 'GET', body, signal } = {}) {
+    const response = await apiFetch(path, {
+        method,
+        cache: 'no-store',
+        signal,
+        ...(body && { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }),
+    })
+    if (!response.ok) {
+        const error = await response.json().catch(() => null)
+        throw new Error(error?.message || `Request failed (${response.status})`)
+    }
+    return response.json()
+}
+
+const base = (accountId) => `/api/subscriptions/${encodeURIComponent(accountId)}`
+
+export async function listSubscriptions(accountId, { signal } = {}) {
+    const result = await request(base(accountId), { signal })
+    return Array.isArray(result?.subscriptions) ? result.subscriptions : []
+}
+
+// Resolves to { status: 'unsubscribed', method, unsubscribed_at } after a
+// one-click unsubscribe, or { status: 'confirm', method, url } when the user
+// has to open a link or mailto first. Pass `confirmed` once they have.
+export function unsubscribeSender(accountId, senderAddress, { confirmed = false, signal } = {}) {
+    return request(`${base(accountId)}/unsubscribe`, {
+        method: 'POST',
+        body: { sender_address: senderAddress, ...(confirmed && { confirmed: true }) },
+        signal,
+    })
+}
+
+// Resolves to { status: 'queued', action, destination, queued }.
+export function bulkSenderAction(accountId, senderAddress, action, { signal } = {}) {
+    if (!BULK_ACTIONS.includes(action)) return Promise.reject(new Error(`Unknown action: ${action}`))
+    return request(`${base(accountId)}/bulk-action`, {
+        method: 'POST',
+        body: { sender_address: senderAddress, action },
+        signal,
+    })
+}
+
+const fold = (value) => String(value ?? '').normalize('NFD').replace(/\p{M}/gu, '').toLocaleLowerCase()
+
+// Case- and accent-insensitive match on name, address, domain and list id.
+export function filterSubscriptions(items, query) {
+    const list = Array.isArray(items) ? items : []
+    const needle = fold(query).trim()
+    if (!needle) return list
+    return list.filter((item) => [item.sender_name, item.sender_address, item.domain, item.list_id]
+        .some((value) => fold(value).includes(needle)))
+}
+
+// Only https: and mailto: targets without credentials may be opened.
+export function safeUnsubscribeUrl(value) {
+    try {
+        const url = new URL(value)
+        if (!['https:', 'mailto:'].includes(url.protocol) || url.username || url.password) return null
+        return url
+    } catch {
+        return null
+    }
+}

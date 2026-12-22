@@ -1714,5 +1714,12 @@
   "Updates": "Обновления",
   "Check for new versions of guvercin and install them. Every update is verified against guvercin’s signing key before it is installed.": "Проверяйте наличие новых версий guvercin и устанавливайте их. Каждое обновление проверяется ключом подписи guvercin перед установкой.",
   "Select an account to manage its mail storage.": "Выберите аккаунт для управления его почтовым хранилищем.",
-  "Could not discover an OpenPGP public key.": "Не удалось найти открытый ключ OpenPGP."
+  "Could not discover an OpenPGP public key.": "Не удалось найти открытый ключ OpenPGP.",
+  "Subscriptions": "Подписки",
+  "Unsubscribed": "Отписка выполнена",
+  "Archive all": "Архивировать все",
+  "Subscriptions: {{count}}": "Подписок: {{count}}",
+  "Move all messages from {{sender}} to Trash?": "Переместить все письма от {{sender}} в корзину?",
+  "No subscriptions found": "Подписки не найдены",
+  "Newsletters and mailing lists in your downloaded mail appear here.": "Здесь отображаются рассылки и списки рассылки из загруженной почты."
 }

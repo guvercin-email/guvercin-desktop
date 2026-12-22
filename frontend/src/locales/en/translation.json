@@ -1714,5 +1714,12 @@
   "Updates": "Updates",
   "Check for new versions of guvercin and install them. Every update is verified against guvercin’s signing key before it is installed.": "Check for new versions of guvercin and install them. Every update is verified against guvercin’s signing key before it is installed.",
   "Select an account to manage its mail storage.": "Select an account to manage its mail storage.",
-  "Could not discover an OpenPGP public key.": "Could not discover an OpenPGP public key."
+  "Could not discover an OpenPGP public key.": "Could not discover an OpenPGP public key.",
+  "Subscriptions": "Subscriptions",
+  "Unsubscribed": "Unsubscribed",
+  "Archive all": "Archive all",
+  "Subscriptions: {{count}}": "Subscriptions: {{count}}",
+  "Move all messages from {{sender}} to Trash?": "Move all messages from {{sender}} to Trash?",
+  "No subscriptions found": "No subscriptions found",
+  "Newsletters and mailing lists in your downloaded mail appear here.": "Newsletters and mailing lists in your downloaded mail appear here."
 }

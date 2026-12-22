@@ -1714,5 +1714,12 @@
   "Updates": "განახლებები",
   "Check for new versions of guvercin and install them. Every update is verified against guvercin’s signing key before it is installed.": "შეამოწმეთ guvercin-ის ახალი ვერსიები და დააინსტალირეთ ისინი. თითოეული განახლება დაინსტალირებამდე მოწმდება guvercin-ის ხელმოწერის გასაღებით.",
   "Select an account to manage its mail storage.": "აირჩიეთ ანგარიში მისი ფოსტის საცავის სამართავად.",
-  "Could not discover an OpenPGP public key.": "OpenPGP საჯარო გასაღების პოვნა ვერ მოხერხდა."
+  "Could not discover an OpenPGP public key.": "OpenPGP საჯარო გასაღების პოვნა ვერ მოხერხდა.",
+  "Subscriptions": "გამოწერები",
+  "Unsubscribed": "გამოწერა გაუქმებულია",
+  "Archive all": "ყველას დაარქივება",
+  "Subscriptions: {{count}}": "გამოწერები: {{count}}",
+  "Move all messages from {{sender}} to Trash?": "გადავიტანოთ {{sender}}-ის ყველა წერილი სანაგვეში?",
+  "No subscriptions found": "გამოწერები ვერ მოიძებნა",
+  "Newsletters and mailing lists in your downloaded mail appear here.": "აქ ჩანს თქვენს ჩამოტვირთულ ფოსტაში არსებული საინფორმაციო ბიულეტენები და საფოსტო სიები."
 }

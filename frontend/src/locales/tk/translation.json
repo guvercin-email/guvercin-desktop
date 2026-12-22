@@ -1714,5 +1714,12 @@
   "Updates": "Täzelenmeler",
   "Check for new versions of guvercin and install them. Every update is verified against guvercin’s signing key before it is installed.": "guvercin-iň täze wersiýalaryny barlaň we gurnaň. Her bir täzelenme gurnalmazyndan öň guvercin-iň gol çekiş açary bilen tassyklanýar.",
   "Select an account to manage its mail storage.": "Poçta ammaryny dolandyrmak üçin hasap saýlaň.",
-  "Could not discover an OpenPGP public key.": "OpenPGP açyk açaryny tapyp bolmady."
+  "Could not discover an OpenPGP public key.": "OpenPGP açyk açaryny tapyp bolmady.",
+  "Subscriptions": "Abunalyklar",
+  "Unsubscribed": "Abunalyk aýryldy",
+  "Archive all": "Hemmesini arhiwle",
+  "Subscriptions: {{count}}": "Abunalyklar: {{count}}",
+  "Move all messages from {{sender}} to Trash?": "{{sender}} iberen ähli hatlary sebede geçirmelimi?",
+  "No subscriptions found": "Abunalyk tapylmady",
+  "Newsletters and mailing lists in your downloaded mail appear here.": "Ýüklenen poçtaňyzdaky habar býulletenleri we e-poçta sanawlary şu ýerde görkezilýär."
 }

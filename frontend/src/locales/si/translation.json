@@ -1714,5 +1714,12 @@
   "Updates": "යාවත්කාලීන කිරීම්",
   "Check for new versions of guvercin and install them. Every update is verified against guvercin’s signing key before it is installed.": "guvercin හි නව අනුවාද පරීක්ෂා කර ස්ථාපනය කරන්න. සෑම යාවත්කාලීනයක්ම ස්ථාපනය කිරීමට පෙර guvercin හි අත්සන් කිරීමේ යතුර සමඟ තහවුරු කෙරේ.",
   "Select an account to manage its mail storage.": "එහි තැපැල් ආචයනය කළමනාකරණය කිරීමට ගිණුමක් තෝරන්න.",
-  "Could not discover an OpenPGP public key.": "OpenPGP පොදු යතුරක් සොයා ගත නොහැකි විය."
+  "Could not discover an OpenPGP public key.": "OpenPGP පොදු යතුරක් සොයා ගත නොහැකි විය.",
+  "Subscriptions": "දායකත්ව",
+  "Unsubscribed": "දායකත්වය ඉවත් කළා",
+  "Archive all": "සියල්ල සංරක්ෂණය කරන්න",
+  "Subscriptions: {{count}}": "දායකත්ව: {{count}}",
+  "Move all messages from {{sender}} to Trash?": "{{sender}} වෙතින් ලැබුණු සියලු පණිවිඩ කුණු කූඩයට ගෙන යන්නද?",
+  "No subscriptions found": "දායකත්ව හමු නොවීය",
+  "Newsletters and mailing lists in your downloaded mail appear here.": "ඔබ බාගත කළ තැපෑලේ පුවත් පත්‍රිකා සහ තැපැල් ලැයිස්තු මෙහි පෙන්වයි."
 }

@@ -1714,5 +1714,12 @@
   "Updates": "Oppdateringer",
   "Check for new versions of guvercin and install them. Every update is verified against guvercin’s signing key before it is installed.": "Se etter nye versjoner av guvercin og installer dem. Hver oppdatering bekreftes mot guvercins signeringsnøkkel før den installeres.",
   "Select an account to manage its mail storage.": "Velg en konto for å administrere e-postlagringen.",
-  "Could not discover an OpenPGP public key.": "Kunne ikke finne en offentlig OpenPGP-nøkkel."
+  "Could not discover an OpenPGP public key.": "Kunne ikke finne en offentlig OpenPGP-nøkkel.",
+  "Subscriptions": "Abonnementer",
+  "Unsubscribed": "Avmeldt",
+  "Archive all": "Arkiver alle",
+  "Subscriptions: {{count}}": "Abonnementer: {{count}}",
+  "Move all messages from {{sender}} to Trash?": "Flytte alle meldinger fra {{sender}} til papirkurven?",
+  "No subscriptions found": "Fant ingen abonnementer",
+  "Newsletters and mailing lists in your downloaded mail appear here.": "Nyhetsbrev og e-postlister fra den nedlastede e-posten din vises her."
 }

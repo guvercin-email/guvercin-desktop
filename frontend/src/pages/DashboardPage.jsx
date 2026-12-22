@@ -35,6 +35,7 @@ import { intersectVisibleSelection, partitionDeleteKeys } from '../utils/mailSaf
 import OutboxPanel from '../components/OutboxPanel.jsx'
 import AttachmentsHub from '../components/AttachmentsHub.jsx'
 import WaitingForPanel from '../components/WaitingForPanel.jsx'
+import SubscriptionsModal from '../components/SubscriptionsModal.jsx'
 import MailImportModal from '../components/MailImportModal.jsx'
 import { createFocusTrap } from '../utils/focusTrap.js'
 import { groupWaiting, listWaiting } from '../utils/waitingApi.js'
@@ -128,6 +129,7 @@ const DashboardPage = () => {
     const [attachmentsOpen, setAttachmentsOpen] = useState(false)
     const attachmentsDialogRef = useRef(null)
     const [waitingOpen, setWaitingOpen] = useState(false)
+    const [subscriptionsOpen, setSubscriptionsOpen] = useState(false)
     const [waitingCounts, setWaitingCounts] = useState(null)
     const [waitingRefreshKey, setWaitingRefreshKey] = useState(0)
     const [followUpRequest, setFollowUpRequest] = useState(null)
@@ -494,7 +496,7 @@ const DashboardPage = () => {
 
     useEffect(() => {
         const onKeyDown = (event) => {
-            if (event.defaultPrevented || commandPaletteOpen || settingsPageOpen || isAdvancedSearchOpen || externalLinkPromptUrl || shortcutHelpOpen || outboxOpen || attachmentsOpen || waitingOpen
+            if (event.defaultPrevented || commandPaletteOpen || settingsPageOpen || isAdvancedSearchOpen || externalLinkPromptUrl || shortcutHelpOpen || outboxOpen || attachmentsOpen || waitingOpen || subscriptionsOpen
                 || document.querySelector('dialog[open]')) return
             const actionId = matchShortcut(event, globalShortcutComboMap)
             if (!actionId) return
@@ -505,7 +507,7 @@ const DashboardPage = () => {
         }
         window.addEventListener('keydown', onKeyDown)
         return () => window.removeEventListener('keydown', onKeyDown)
-    }, [globalShortcutComboMap, commandPaletteOpen, settingsPageOpen, isAdvancedSearchOpen, externalLinkPromptUrl, shortcutHelpOpen, outboxOpen, attachmentsOpen, waitingOpen])
+    }, [globalShortcutComboMap, commandPaletteOpen, settingsPageOpen, isAdvancedSearchOpen, externalLinkPromptUrl, shortcutHelpOpen, outboxOpen, attachmentsOpen, waitingOpen, subscriptionsOpen])
 
     useEffect(() => {
         const syncToolbarStyle = () => {
@@ -1421,6 +1423,7 @@ const DashboardPage = () => {
                 setImportMailOpen(false)
                 setOutboxOpen(false)
                 setAttachmentsOpen(false)
+                setSubscriptionsOpen(false)
                 setSectionSearch('')
                 setTabs([])
                 setActiveTabId(null)
@@ -2635,6 +2638,15 @@ const DashboardPage = () => {
                 handleSelectFolder(folder)
             },
         })),
+        ...(accountId ? [{
+            id: 'subscriptions',
+            label: t('Subscriptions'),
+            keywords: [t('Newsletters'), t('Unsubscribe'), t('Mailing list')],
+            onSelect: () => {
+                setActiveSection('mail')
+                setSubscriptionsOpen(true)
+            },
+        }] : []),
         { id: 'theme', label: t('Toggle theme'), onSelect: toggleTheme },
         ...(activeSection === 'mail' ? [{
             id: 'refresh',
@@ -2652,13 +2664,14 @@ const DashboardPage = () => {
                                 injectedAppsBar={appsBarNode}
                                 appLayout={appLayout}
                                 onExternalLink={handleExternalLink}
-                                shortcutsBlocked={commandPaletteOpen || settingsPageOpen || isAdvancedSearchOpen || !!externalLinkPromptUrl || shortcutHelpOpen || outboxOpen || attachmentsOpen || waitingOpen}
+                                shortcutsBlocked={commandPaletteOpen || settingsPageOpen || isAdvancedSearchOpen || !!externalLinkPromptUrl || shortcutHelpOpen || outboxOpen || attachmentsOpen || waitingOpen || subscriptionsOpen}
                                 outboxCounts={activeOutboxCounts}
                                 onOpenOutbox={() => setOutboxOpen(true)}
                                 onImportMail={accountId && backendReachable ? () => setImportMailOpen(true) : undefined}
                                 onOpenAttachments={() => setAttachmentsOpen(true)}
                                 waitingCounts={activeWaitingCounts}
                                 onOpenWaiting={() => setWaitingOpen(true)}
+                                onOpenSubscriptions={accountId ? () => setSubscriptionsOpen(true) : undefined}
                                 onWaitingChanged={handleWaitingChanged}
                                 followUpRequest={followUpRequest}
                                 onFollowUpHandled={() => setFollowUpRequest(null)}
@@ -2859,6 +2872,20 @@ const DashboardPage = () => {
                     </div>
                 </dialog>
             )}
+            <SubscriptionsModal
+                open={subscriptionsOpen}
+                accountId={accountId}
+                onClose={() => setSubscriptionsOpen(false)}
+                onOpenMessage={(message) => {
+                    setSubscriptionsOpen(false)
+                    openMessageAt(message)
+                }}
+                onChanged={() => {
+                    void loadMailsFromCache(selectedFolderRef.current)
+                    void fetchMailboxCounts()
+                    if (accountId) void refreshStatus(accountId)
+                }}
+            />
             {shortcutHelpOpen && <ShortcutHelpModal onClose={() => setShortcutHelpOpen(false)} />}
             {actionNotices.length > 0 && (
                 <div className="db-action-notices" aria-live="polite">

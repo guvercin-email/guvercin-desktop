@@ -1714,5 +1714,12 @@
   "Updates": "Թարմացումներ",
   "Check for new versions of guvercin and install them. Every update is verified against guvercin’s signing key before it is installed.": "Ստուգեք guvercin-ի նոր տարբերակները և տեղադրեք դրանք։ Յուրաքանչյուր թարմացում ստուգվում է guvercin-ի ստորագրման բանալիով՝ նախքան տեղադրվելը։",
   "Select an account to manage its mail storage.": "Ընտրեք հաշիվ՝ դրա փոստի պահեստը կառավարելու համար։",
-  "Could not discover an OpenPGP public key.": "Չհաջողվեց գտնել OpenPGP հանրային բանալի։"
+  "Could not discover an OpenPGP public key.": "Չհաջողվեց գտնել OpenPGP հանրային բանալի։",
+  "Subscriptions": "Բաժանորդագրություններ",
+  "Unsubscribed": "Բաժանորդագրությունը չեղարկված է",
+  "Archive all": "Արխիվացնել բոլորը",
+  "Subscriptions: {{count}}": "Բաժանորդագրություններ՝ {{count}}",
+  "Move all messages from {{sender}} to Trash?": "Տեղափոխե՞լ {{sender}}-ի բոլոր նամակները աղբարկղ",
+  "No subscriptions found": "Բաժանորդագրություններ չեն գտնվել",
+  "Newsletters and mailing lists in your downloaded mail appear here.": "Ձեր ներբեռնված փոստի տեղեկագրերն ու փոստային ցուցակները ցուցադրվում են այստեղ։"
 }

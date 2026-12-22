@@ -57,6 +57,38 @@ test('demo previews rules without changing mail and keeps workflow mutations in 
   await api(`waiting/1/${tracked.id}`, 'DELETE')
   assert.deepEqual((await api('waiting/1')).items, [])
 
+  await t.test('serves the subscription hub and moves a sender\'s mail in memory', async () => {
+    const { subscriptions } = await api('subscriptions/1')
+    const bySender = Object.fromEntries(subscriptions.map((item) => [item.sender_address, item]))
+    assert.ok(!bySender['priya.raman@northwind.io'], 'people are not subscriptions')
+    const lumen = bySender['digest@lumen.design']
+    assert.equal(lumen.message_count, 2)
+    assert.equal(lumen.unread_count, 2)
+    assert.equal(lumen.has_one_click_unsubscribe, true)
+    const kernel = bySender['hello@weeklykernel.dev']
+    assert.equal(kernel.message_count, 3)
+
+    const oneClick = await api('subscriptions/1/unsubscribe', 'POST', { sender_address: 'digest@lumen.design' })
+    assert.equal(oneClick.status, 'unsubscribed')
+    const manual = await api('subscriptions/1/unsubscribe', 'POST', { sender_address: 'news@cartographymonthly.example' })
+    assert.deepEqual([manual.status, manual.method], ['confirm', 'link'])
+    assert.match(manual.url, /^https:\/\/cartographymonthly\.example\//)
+    const confirmed = await api('subscriptions/1/unsubscribe', 'POST', {
+      sender_address: 'news@cartographymonthly.example', confirmed: true,
+    })
+    assert.equal(confirmed.status, 'unsubscribed')
+    const after = (await api('subscriptions/1')).subscriptions
+    assert.deepEqual(after.slice(-2).map((item) => Boolean(item.unsubscribed_at)), [true, true])
+
+    assert.equal((await api('v2/offline/1/messages?mailbox=INBOX&search=Weekly+Kernel')).rows.length, 2)
+    const archived = await api('subscriptions/1/bulk-action', 'POST', { sender_address: 'hello@weeklykernel.dev', action: 'archive' })
+    assert.deepEqual([archived.destination, archived.queued], ['Archive', 2])
+    assert.equal((await api('v2/offline/1/messages?mailbox=INBOX&search=Weekly+Kernel')).rows.length, 0)
+    const trashed = await api('subscriptions/1/bulk-action', 'POST', { sender_address: 'hello@weeklykernel.dev', action: 'trash' })
+    assert.deepEqual([trashed.destination, trashed.queued], ['Trash', 3])
+    assert.ok(!(await api('subscriptions/1')).subscriptions.some((item) => item.sender_address === 'hello@weeklykernel.dev'))
+  })
+
   await t.test('keeps the demo PGP key collection in memory and reports unavailable GnuPG', async () => {
     const { keys: [key] } = await api('pgp/1/keys')
     assert.equal((await api('pgp/1/status')).key_count, 1)

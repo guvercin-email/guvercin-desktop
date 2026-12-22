@@ -1714,5 +1714,12 @@
   "Updates": "Жаңыртуулар",
   "Check for new versions of guvercin and install them. Every update is verified against guvercin’s signing key before it is installed.": "guvercin'дин жаңы версияларын текшерип, орнотуңуз. Ар бир жаңыртуу орнотулардан мурун guvercin'дин кол коюу ачкычы менен текшерилет.",
   "Select an account to manage its mail storage.": "Почта сактагычын башкаруу үчүн аккаунтту тандаңыз.",
-  "Could not discover an OpenPGP public key.": "OpenPGP ачык ачкычын табуу мүмкүн болгон жок."
+  "Could not discover an OpenPGP public key.": "OpenPGP ачык ачкычын табуу мүмкүн болгон жок.",
+  "Subscriptions": "Жазылуулар",
+  "Unsubscribed": "Жазылуу токтотулду",
+  "Archive all": "Баарын архивдөө",
+  "Subscriptions: {{count}}": "Жазылуулар: {{count}}",
+  "Move all messages from {{sender}} to Trash?": "{{sender}} жөнөткөн бардык каттарды себетке жылдырасызбы?",
+  "No subscriptions found": "Жазылуулар табылган жок",
+  "Newsletters and mailing lists in your downloaded mail appear here.": "Жүктөлгөн почтаңыздагы маалымат бюллетендери жана почта тизмелери ушул жерде көрүнөт."
 }

@@ -1714,5 +1714,12 @@
   "Updates": "Frissítések",
   "Check for new versions of guvercin and install them. Every update is verified against guvercin’s signing key before it is installed.": "Keressen új guvercin verziókat és telepítse őket. Minden frissítést a telepítés előtt ellenőrzünk a guvercin aláíró kulcsával.",
   "Select an account to manage its mail storage.": "Válasszon egy fiókot a levelezési tárhelyének kezeléséhez.",
-  "Could not discover an OpenPGP public key.": "Nem sikerült OpenPGP nyilvános kulcsot találni."
+  "Could not discover an OpenPGP public key.": "Nem sikerült OpenPGP nyilvános kulcsot találni.",
+  "Subscriptions": "Feliratkozások",
+  "Unsubscribed": "Leiratkozva",
+  "Archive all": "Összes archiválása",
+  "Subscriptions: {{count}}": "Feliratkozások: {{count}}",
+  "Move all messages from {{sender}} to Trash?": "Áthelyezed a kukába {{sender}} összes üzenetét?",
+  "No subscriptions found": "Nem található feliratkozás",
+  "Newsletters and mailing lists in your downloaded mail appear here.": "A letöltött levelekben található hírlevelek és levelezőlisták itt jelennek meg."
 }

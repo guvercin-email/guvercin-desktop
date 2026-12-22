@@ -1714,5 +1714,12 @@
   "Updates": "تازه کارۍ",
   "Check for new versions of guvercin and install them. Every update is verified against guvercin’s signing key before it is installed.": "د guvercin نوې نسخې وګورئ او نصب یې کړئ. هره تازه کاري د نصبولو دمخه د guvercin د لاسلیک کیلي سره تایید کیږي.",
   "Select an account to manage its mail storage.": "د برېښنالیک زېرمې اداره کولو لپاره یو حساب وټاکئ.",
-  "Could not discover an OpenPGP public key.": "د OpenPGP عامه کیلي ونه موندل شوه."
+  "Could not discover an OpenPGP public key.": "د OpenPGP عامه کیلي ونه موندل شوه.",
+  "Subscriptions": "ګډونونه",
+  "Unsubscribed": "ګډون لغوه شو",
+  "Archive all": "ټول آرشیف کړئ",
+  "Subscriptions: {{count}}": "ګډونونه: {{count}}",
+  "Move all messages from {{sender}} to Trash?": "ایا د {{sender}} ټول پیغامونه کثافتدانې ته ولېږدول شي؟",
+  "No subscriptions found": "هیڅ ګډون ونه موندل شو",
+  "Newsletters and mailing lists in your downloaded mail appear here.": "ستاسو په ډاونلوډ شوي بریښنالیک کې خبرپاڼې او بریښنالیک لیستونه دلته ښکاري."
 }

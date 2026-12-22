@@ -1714,5 +1714,12 @@
   "Updates": "Përditësimet",
   "Check for new versions of guvercin and install them. Every update is verified against guvercin’s signing key before it is installed.": "Kontrolloni për versione të reja të guvercin dhe instaloni ato. Çdo përditësim verifikohet me çelësin e nënshkrimit të guvercin para se të instalohet.",
   "Select an account to manage its mail storage.": "Zgjidhni një llogari për të menaxhuar hapësirën e saj të postës.",
-  "Could not discover an OpenPGP public key.": "Nuk u mund të zbulohet një çelës publik OpenPGP."
+  "Could not discover an OpenPGP public key.": "Nuk u mund të zbulohet një çelës publik OpenPGP.",
+  "Subscriptions": "Abonimet",
+  "Unsubscribed": "Çregjistruar",
+  "Archive all": "Arkivo të gjitha",
+  "Subscriptions: {{count}}": "Abonimet: {{count}}",
+  "Move all messages from {{sender}} to Trash?": "Të zhvendosen të gjitha mesazhet nga {{sender}} në kosh?",
+  "No subscriptions found": "Nuk u gjet asnjë abonim",
+  "Newsletters and mailing lists in your downloaded mail appear here.": "Buletinet dhe listat e postimeve nga posta juaj e shkarkuar shfaqen këtu."
 }

@@ -1714,5 +1714,12 @@
   "Updates": "التحديثات",
   "Check for new versions of guvercin and install them. Every update is verified against guvercin’s signing key before it is installed.": "تحقق من وجود إصدارات جديدة من guvercin وقم بتثبيتها. يتم التحقق من كل تحديث باستخدام مفتاح توقيع guvercin قبل تثبيته.",
   "Select an account to manage its mail storage.": "حدد حسابًا لإدارة تخزين البريد الخاص به.",
-  "Could not discover an OpenPGP public key.": "تعذر اكتشاف مفتاح OpenPGP عام."
+  "Could not discover an OpenPGP public key.": "تعذر اكتشاف مفتاح OpenPGP عام.",
+  "Subscriptions": "الاشتراكات",
+  "Unsubscribed": "تم إلغاء الاشتراك",
+  "Archive all": "أرشفة الكل",
+  "Subscriptions: {{count}}": "الاشتراكات: {{count}}",
+  "Move all messages from {{sender}} to Trash?": "هل تريد نقل كل الرسائل من {{sender}} إلى المهملات؟",
+  "No subscriptions found": "لم يتم العثور على اشتراكات",
+  "Newsletters and mailing lists in your downloaded mail appear here.": "تظهر هنا النشرات الإخبارية والقوائم البريدية الموجودة في بريدك الذي تم تنزيله."
 }

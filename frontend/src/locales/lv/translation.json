@@ -1714,5 +1714,12 @@
   "Updates": "Atjauninājumi",
   "Check for new versions of guvercin and install them. Every update is verified against guvercin’s signing key before it is installed.": "Pārbaudiet, vai ir pieejamas jaunas guvercin versijas, un instalējiet tās. Katrs atjauninājums pirms instalēšanas tiek verificēts ar guvercin parakstīšanas atslēgu.",
   "Select an account to manage its mail storage.": "Atlasiet kontu, lai pārvaldītu tā pasta krātuvi.",
-  "Could not discover an OpenPGP public key.": "Neizdevās atrast OpenPGP publisko atslēgu."
+  "Could not discover an OpenPGP public key.": "Neizdevās atrast OpenPGP publisko atslēgu.",
+  "Subscriptions": "Abonementi",
+  "Unsubscribed": "Abonements anulēts",
+  "Archive all": "Arhivēt visu",
+  "Subscriptions: {{count}}": "Abonementi: {{count}}",
+  "Move all messages from {{sender}} to Trash?": "Vai pārvietot visus sūtītāja {{sender}} ziņojumus uz miskasti?",
+  "No subscriptions found": "Abonementi netika atrasti",
+  "Newsletters and mailing lists in your downloaded mail appear here.": "Šeit tiek rādīti lejupielādētajā pastā esošie biļeteni un adresātu saraksti."
 }

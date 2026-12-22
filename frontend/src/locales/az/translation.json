@@ -1714,5 +1714,12 @@
   "Updates": "Yeniləmələr",
   "Check for new versions of guvercin and install them. Every update is verified against guvercin’s signing key before it is installed.": "guvercin-in yeni versiyalarını yoxlayın və quraşdırın. Hər bir yeniləmə quraşdırılmazdan əvvəl guvercin-in imzalama açarı ilə doğrulanır.",
   "Select an account to manage its mail storage.": "Poçt yaddaşını idarə etmək üçün hesab seçin.",
-  "Could not discover an OpenPGP public key.": "OpenPGP açıq açarını aşkar etmək mümkün olmadı."
+  "Could not discover an OpenPGP public key.": "OpenPGP açıq açarını aşkar etmək mümkün olmadı.",
+  "Subscriptions": "Abunəliklər",
+  "Unsubscribed": "Abunəlik dayandırılıb",
+  "Archive all": "Hamısını arxivləşdir",
+  "Subscriptions: {{count}}": "Abunəliklər: {{count}}",
+  "Move all messages from {{sender}} to Trash?": "{{sender}} göndərənin bütün məktubları səbətə köçürülsün?",
+  "No subscriptions found": "Abunəlik tapılmadı",
+  "Newsletters and mailing lists in your downloaded mail appear here.": "Endirilmiş poçtunuzdakı xəbər bülletenləri və poçt siyahıları burada görünür."
 }

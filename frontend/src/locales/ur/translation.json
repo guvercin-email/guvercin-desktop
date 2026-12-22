@@ -1714,5 +1714,12 @@
   "Updates": "اپ ڈیٹس",
   "Check for new versions of guvercin and install them. Every update is verified against guvercin’s signing key before it is installed.": "guvercin کے نئے ورژن چیک کریں اور انہیں انسٹال کریں۔ ہر اپ ڈیٹ کو انسٹال کرنے سے پہلے guvercin کی دستخطی کلید سے تصدیق کیا جاتا ہے۔",
   "Select an account to manage its mail storage.": "اس کے میل اسٹوریج کا انتظام کرنے کے لیے ایک اکاؤنٹ منتخب کریں۔",
-  "Could not discover an OpenPGP public key.": "کوئی OpenPGP پبلک کلید تلاش نہیں کی جا سکی۔"
+  "Could not discover an OpenPGP public key.": "کوئی OpenPGP پبلک کلید تلاش نہیں کی جا سکی۔",
+  "Subscriptions": "سبسکرپشنز",
+  "Unsubscribed": "ان سبسکرائب ہو گیا",
+  "Archive all": "سب آرکائیو کریں",
+  "Subscriptions: {{count}}": "سبسکرپشنز: {{count}}",
+  "Move all messages from {{sender}} to Trash?": "کیا {{sender}} کے تمام پیغامات ردی میں منتقل کیے جائیں؟",
+  "No subscriptions found": "کوئی سبسکرپشن نہیں ملی",
+  "Newsletters and mailing lists in your downloaded mail appear here.": "آپ کی ڈاؤن لوڈ کردہ میل کے نیوز لیٹر اور میلنگ لسٹس یہاں نظر آتی ہیں۔"
 }

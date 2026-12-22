@@ -1714,5 +1714,12 @@
   "Updates": "Ενημερώσεις",
   "Check for new versions of guvercin and install them. Every update is verified against guvercin’s signing key before it is installed.": "Ελέγξτε για νέες εκδόσεις του guvercin και εγκαταστήστε τες. Κάθε ενημέρωση επαληθεύεται με το κλειδί υπογραφής του guvercin πριν εγκατασταθεί.",
   "Select an account to manage its mail storage.": "Επιλέξτε έναν λογαριασμό για να διαχειριστείτε τον αποθηκευτικό του χώρο αλληλογραφίας.",
-  "Could not discover an OpenPGP public key.": "Δεν ήταν δυνατή η εύρεση δημόσιου κλειδιού OpenPGP."
+  "Could not discover an OpenPGP public key.": "Δεν ήταν δυνατή η εύρεση δημόσιου κλειδιού OpenPGP.",
+  "Subscriptions": "Συνδρομές",
+  "Unsubscribed": "Καταργήθηκε η εγγραφή",
+  "Archive all": "Αρχειοθέτηση όλων",
+  "Subscriptions: {{count}}": "Συνδρομές: {{count}}",
+  "Move all messages from {{sender}} to Trash?": "Μετακίνηση όλων των μηνυμάτων από {{sender}} στα απορρίμματα;",
+  "No subscriptions found": "Δεν βρέθηκαν συνδρομές",
+  "Newsletters and mailing lists in your downloaded mail appear here.": "Τα ενημερωτικά δελτία και οι λίστες αλληλογραφίας από τα ληφθέντα μηνύματά σας εμφανίζονται εδώ."
 }

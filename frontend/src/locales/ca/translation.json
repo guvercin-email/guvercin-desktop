@@ -1714,5 +1714,12 @@
   "Updates": "Actualitzacions",
   "Check for new versions of guvercin and install them. Every update is verified against guvercin’s signing key before it is installed.": "Cerca versions noves de guvercin i instal·la-les. Cada actualització es verifica amb la clau de signatura de guvercin abans d'instal·lar-la.",
   "Select an account to manage its mail storage.": "Seleccioneu un compte per gestionar el seu emmagatzematge de correu.",
-  "Could not discover an OpenPGP public key.": "No s'ha pogut descobrir una clau pública OpenPGP."
+  "Could not discover an OpenPGP public key.": "No s'ha pogut descobrir una clau pública OpenPGP.",
+  "Subscriptions": "Subscripcions",
+  "Unsubscribed": "Subscripció cancel·lada",
+  "Archive all": "Arxiva-ho tot",
+  "Subscriptions: {{count}}": "Subscripcions: {{count}}",
+  "Move all messages from {{sender}} to Trash?": "Vols moure tots els missatges de {{sender}} a la paperera?",
+  "No subscriptions found": "No s'han trobat subscripcions",
+  "Newsletters and mailing lists in your downloaded mail appear here.": "Aquí apareixen els butlletins i les llistes de correu del correu que has baixat."
 }

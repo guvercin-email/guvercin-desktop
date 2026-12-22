@@ -1714,5 +1714,12 @@
   "Updates": "Yangilanishlar",
   "Check for new versions of guvercin and install them. Every update is verified against guvercin’s signing key before it is installed.": "guvercin’ning yangi versiyalarini tekshiring va o‘rnating. Har bir yangilanish o‘rnatilishidan oldin guvercin’ning imzolash kaliti bilan tasdiqlanadi.",
   "Select an account to manage its mail storage.": "Pochta xotirasini boshqarish uchun hisobni tanlang.",
-  "Could not discover an OpenPGP public key.": "OpenPGP ochiq kalitini topib bo‘lmadi."
+  "Could not discover an OpenPGP public key.": "OpenPGP ochiq kalitini topib bo‘lmadi.",
+  "Subscriptions": "Obunalar",
+  "Unsubscribed": "Obuna bekor qilindi",
+  "Archive all": "Hammasini arxivlash",
+  "Subscriptions: {{count}}": "Obunalar: {{count}}",
+  "Move all messages from {{sender}} to Trash?": "{{sender}} yuborgan barcha xatlar savatga ko'chirilsinmi?",
+  "No subscriptions found": "Obunalar topilmadi",
+  "Newsletters and mailing lists in your downloaded mail appear here.": "Yuklab olingan pochtangizdagi axborot byulletenlari va pochta ro'yxatlari shu yerda ko'rinadi."
 }

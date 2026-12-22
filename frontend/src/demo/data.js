@@ -382,6 +382,66 @@ export const MAILS = [
     ],
   }),
 
+  // ── Newsletters (see demo/subscriptions.js for their list headers) ──
+  mail({
+    name: 'Lumen Design Digest',
+    address: 'digest@lumen.design',
+    subject: 'Five type pairings that survive dark mode',
+    ageMs: 4 * DAY + 2 * HOUR,
+    seen: false,
+    labels: ['Newsletters'],
+    category: 'Newsletters',
+    paragraphs: [
+      'This week we tested twenty-two font pairings against dark backgrounds. Five held up; the rest went muddy below 14px.',
+      'Plus: a tiny contrast checker you can paste into any design file.',
+    ],
+  }),
+  mail({
+    name: 'Lumen Design Digest',
+    address: 'digest@lumen.design',
+    subject: 'Spacing scales, explained without the maths',
+    ageMs: 11 * DAY,
+    seen: false,
+    labels: ['Newsletters'],
+    category: 'Newsletters',
+    paragraphs: ['Why 4, 8, 12, 16 works, when it stops working, and what to do instead.'],
+  }),
+  mail({
+    name: 'Cartography Monthly',
+    address: 'news@cartographymonthly.example',
+    subject: 'December issue — mapping the Bosphorus currents',
+    ageMs: 9 * DAY,
+    labels: ['Newsletters'],
+    category: 'Newsletters',
+    paragraphs: [
+      'Our cover story follows a team charting the two-layer currents of the Bosphorus with nothing but drifters and patience.',
+    ],
+  }),
+  mail({
+    name: 'Northwind Store',
+    address: 'offers@northwind-store.example',
+    subject: 'Your winter picks are 20% off this weekend',
+    ageMs: 5 * DAY,
+    seen: false,
+    paragraphs: ['Hand-picked from what you browsed last month. The offer ends Sunday at midnight.'],
+  }),
+  mail({
+    name: 'Northwind Store',
+    address: 'offers@northwind-store.example',
+    subject: 'New arrivals: desk lamps and cable trays',
+    ageMs: 13 * DAY,
+    paragraphs: ['Fresh stock for the home office, shipped free over 40 EUR.'],
+  }),
+  mail({
+    name: 'The Weekly Kernel',
+    address: 'hello@weeklykernel.dev',
+    subject: 'Issue #211 — Lock-free queues in practice',
+    ageMs: 10 * DAY,
+    labels: ['Newsletters'],
+    category: 'Newsletters',
+    paragraphs: ['Three production lock-free queues, the bugs each one shipped with, and how they were found.'],
+  }),
+
   // ── Sent ──
   mail({
     mailbox: 'Sent',
@@ -466,6 +526,16 @@ export const MAILS = [
     subject: 'Thanks for speaking at BuildConf',
     ageMs: 40 * DAY,
     paragraphs: ['Your talk had the highest satisfaction score of the afternoon track. We would love to have you back next year.'],
+  }),
+  mail({
+    mailbox: 'Archive',
+    name: 'The Weekly Kernel',
+    address: 'hello@weeklykernel.dev',
+    subject: 'Issue #210 — The case for boring infrastructure',
+    ageMs: 17 * DAY,
+    labels: ['Newsletters'],
+    category: 'Newsletters',
+    paragraphs: ['A defence of the dull: why the most reliable systems we surveyed changed the least.'],
   }),
 
   // ── Spam ──

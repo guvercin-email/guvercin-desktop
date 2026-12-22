@@ -1,0 +1,234 @@
+/* Newsletter & subscription hub. The dialog frame, header and close button
+   come from the shared .db-sidebar-dialog styles (MailSidebarExtras.css). */
+
+.subs-modal__body {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    font-size: 13px;
+}
+
+.subs-modal__toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+}
+
+.subs-modal__search {
+    flex: 1 1 240px;
+    min-inline-size: 0;
+    padding-block: 6px;
+    padding-inline: 10px;
+    border: 1px solid var(--c-border-1);
+    border-radius: 8px;
+    background: var(--c-surface-2);
+    color: var(--c-text-1);
+    font: inherit;
+}
+
+.subs-modal__search:focus-visible {
+    outline: none;
+    border-color: var(--c-primary);
+    box-shadow: var(--focus-ring-primary);
+}
+
+.subs-modal__summary {
+    color: var(--c-text-2);
+    font-size: 12px;
+    white-space: nowrap;
+}
+
+.subs-modal__notice {
+    font-size: 12px;
+    color: var(--c-success-text);
+}
+
+.subs-modal__notice:empty {
+    display: none;
+}
+
+.subs-modal__notice.is-error {
+    color: var(--c-danger-text);
+}
+
+.subs-modal__list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.subs-modal__item {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 6px 12px;
+    padding-block: 8px;
+    padding-inline: 10px;
+    border: 1px solid var(--c-border-1);
+    border-radius: 8px;
+    background: var(--c-surface-2);
+}
+
+.subs-modal__item.is-unsubscribed {
+    background: var(--c-bg-alt);
+}
+
+.subs-modal__sender {
+    display: flex;
+    flex-direction: column;
+    min-inline-size: 0;
+}
+
+.subs-modal__name {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    font-weight: 600;
+    text-align: start;
+}
+
+.subs-modal__name--link {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.subs-modal__name--link:hover {
+    color: var(--c-primary);
+    text-decoration: underline;
+}
+
+.subs-modal__address {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    font-size: 12px;
+    color: var(--c-text-2);
+}
+
+.subs-modal__stats {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 6px;
+    color: var(--c-text-2);
+    font-size: 12px;
+}
+
+.subs-modal__badge {
+    padding-block: 1px;
+    padding-inline: 7px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+.subs-modal__badge--unread {
+    background: var(--c-primary-soft);
+    color: var(--c-text-1);
+}
+
+.subs-modal__badge--done {
+    background: var(--c-success-bg);
+    color: var(--c-success-text);
+}
+
+.subs-modal__actions,
+.subs-modal__confirm {
+    grid-column: 1 / -1;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+}
+
+.subs-modal__confirm {
+    justify-content: space-between;
+    padding-block: 6px;
+    padding-inline: 8px;
+    border-radius: 6px;
+    background: var(--c-warning-bg);
+    color: var(--c-warning-text);
+}
+
+.subs-modal__confirm-text {
+    min-inline-size: 0;
+    overflow-wrap: anywhere;
+}
+
+.subs-modal__confirm-actions {
+    display: flex;
+    gap: 6px;
+}
+
+.subs-modal__btn {
+    padding-block: 4px;
+    padding-inline: 10px;
+    border: 1px solid var(--c-border-1);
+    border-radius: 6px;
+    background: var(--c-surface-1);
+    color: var(--c-text-1);
+    font: inherit;
+    font-size: 12px;
+    cursor: pointer;
+}
+
+.subs-modal__btn:hover:not(:disabled) {
+    background: var(--overlay-hover-1);
+}
+
+.subs-modal__btn:focus-visible,
+.subs-modal__name--link:focus-visible {
+    outline: none;
+    box-shadow: var(--focus-ring-primary);
+}
+
+.subs-modal__btn:disabled {
+    background: var(--c-disabled-bg);
+    color: var(--c-disabled-text);
+    cursor: default;
+}
+
+.subs-modal__btn--primary {
+    border-color: var(--c-primary);
+    background: var(--c-primary);
+    color: var(--c-primary-contrast);
+}
+
+.subs-modal__btn--primary:hover:not(:disabled) {
+    background: var(--c-primary-hover);
+}
+
+.subs-modal__btn--quiet-danger {
+    color: var(--c-danger-text);
+}
+
+.subs-modal__btn--danger {
+    border-color: var(--c-danger);
+    background: var(--c-danger);
+    color: var(--c-text-inverse);
+}
+
+.subs-modal__btn--danger:hover:not(:disabled) {
+    background: var(--c-danger-hover);
+}
+
+@media (max-width: 640px) {
+    .subs-modal__item {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .subs-modal__stats {
+        justify-content: flex-start;
+    }
+}
