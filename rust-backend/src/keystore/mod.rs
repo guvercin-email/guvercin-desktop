@@ -107,6 +107,112 @@ pub async fn store_master_key(key: &[u8]) -> Result<(), KeyStoreError> {
     .map_err(|error| KeyStoreError::Other(error.to_string()))?
 }
 
+/// Keychain account for the passphrase that encrypts scheduled backups. The
+/// profile directory is hashed into the name so two profiles on one machine
+/// (`DATABASE_DIR`) never share or overwrite each other's passphrase.
+fn backup_passphrase_account(profile_dir: &Path) -> String {
+    use sha2::{Digest, Sha256};
+    let digest = Sha256::digest(profile_dir.to_string_lossy().as_bytes());
+    format!("scheduled-backup-passphrase-{}", hex::encode(&digest[..8]))
+}
+
+#[cfg(not(test))]
+fn backup_passphrase_entry(profile_dir: &Path) -> Result<keyring::Entry, KeyStoreError> {
+    keyring::Entry::new("com.guvercin.app", &backup_passphrase_account(profile_dir))
+        .map_err(keyring_error)
+}
+
+/// Tests must not touch the real OS keychain, so they share one in-memory
+/// credential per profile directory instead.
+#[cfg(test)]
+fn backup_passphrase_entry(profile_dir: &Path) -> Result<keyring::Entry, KeyStoreError> {
+    use std::collections::HashMap;
+    use std::sync::{Arc, Mutex};
+
+    type Slot = Arc<Mutex<Option<Vec<u8>>>>;
+
+    #[derive(Debug)]
+    struct Shared(Slot);
+
+    impl keyring::credential::CredentialApi for Shared {
+        fn set_secret(&self, secret: &[u8]) -> keyring::Result<()> {
+            *self.0.lock().unwrap() = Some(secret.to_vec());
+            Ok(())
+        }
+        fn get_secret(&self) -> keyring::Result<Vec<u8>> {
+            self.0
+                .lock()
+                .unwrap()
+                .clone()
+                .ok_or(keyring::Error::NoEntry)
+        }
+        fn delete_credential(&self) -> keyring::Result<()> {
+            self.0
+                .lock()
+                .unwrap()
+                .take()
+                .map(drop)
+                .ok_or(keyring::Error::NoEntry)
+        }
+        fn as_any(&self) -> &dyn std::any::Any {
+            self
+        }
+    }
+
+    static STORE: Mutex<Option<HashMap<String, Slot>>> = Mutex::new(None);
+    let slot = STORE
+        .lock()
+        .unwrap()
+        .get_or_insert_with(HashMap::new)
+        .entry(backup_passphrase_account(profile_dir))
+        .or_default()
+        .clone();
+    Ok(keyring::Entry::new_with_credential(Box::new(Shared(slot))))
+}
+
+/// Read the scheduled-backup passphrase, or `None` if none is stored.
+pub async fn load_backup_passphrase(
+    profile_dir: &Path,
+) -> Result<Option<Zeroizing<String>>, KeyStoreError> {
+    let profile_dir = profile_dir.to_path_buf();
+    tokio::task::spawn_blocking(
+        move || match backup_passphrase_entry(&profile_dir)?.get_secret() {
+            Ok(bytes) => {
+                let bytes = Zeroizing::new(bytes);
+                std::str::from_utf8(&bytes)
+                    .map(|text| Some(Zeroizing::new(text.to_owned())))
+                    .map_err(|_| KeyStoreError::Other("The stored passphrase is invalid.".into()))
+            }
+            Err(keyring::Error::NoEntry) => Ok(None),
+            Err(error) => Err(keyring_error(error)),
+        },
+    )
+    .await
+    .map_err(|error| KeyStoreError::Other(error.to_string()))?
+}
+
+/// Store, replace, or (with `None`) delete the scheduled-backup passphrase.
+pub async fn store_backup_passphrase(
+    profile_dir: &Path,
+    passphrase: Option<Zeroizing<String>>,
+) -> Result<(), KeyStoreError> {
+    let profile_dir = profile_dir.to_path_buf();
+    tokio::task::spawn_blocking(move || {
+        let entry = backup_passphrase_entry(&profile_dir)?;
+        match passphrase {
+            Some(passphrase) => entry
+                .set_secret(passphrase.as_bytes())
+                .map_err(keyring_error),
+            None => match entry.delete_credential() {
+                Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
+                Err(error) => Err(keyring_error(error)),
+            },
+        }
+    })
+    .await
+    .map_err(|error| KeyStoreError::Other(error.to_string()))?
+}
+
 fn legacy_key_path() -> PathBuf {
     dirs::data_local_dir()
         .unwrap_or_else(|| PathBuf::from("."))

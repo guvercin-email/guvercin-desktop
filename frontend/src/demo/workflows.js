@@ -414,6 +414,59 @@ function registerBackup(add, { json, collections }) {
   }
 }
 
+// Automatic backups in demo mode: the schedule lives in this tab and a run
+// only records its outcome. Nothing is written to disk.
+function registerBackupSchedule(add, { json }) {
+  const defaultDir = '~/.guvercin/databases/backups'
+  const schedule = {
+    enabled: false, interval: 'daily', retention_count: 5, backup_dir: '', mode: 'lightweight',
+    last_run_at: null, last_status: null, last_error: null, last_file: null, has_passphrase: false,
+  }
+  const intervalMs = { daily: 864e5, weekly: 7 * 864e5, monthly: 30 * 864e5 }
+  const view = () => {
+    let next = null
+    if (schedule.enabled) {
+      next = schedule.last_run_at
+        ? new Date(Date.parse(schedule.last_run_at) + (schedule.last_status === 'failed' ? 36e5 : intervalMs[schedule.interval])).toISOString()
+        : nowIso()
+    }
+    return { ...schedule, backup_dir: schedule.backup_dir || defaultDir, default_backup_dir: defaultDir, next_run_at: next }
+  }
+  add('GET', '/api/backup/schedule', () => json(view()))
+  add('PUT', '/api/backup/schedule', (_m, _p, body) => {
+    const dir = String(body?.backup_dir ?? '').trim()
+    if (dir && !dir.startsWith('/') && !dir.startsWith('~') && !/^[a-z]:[\\/]/i.test(dir)) {
+      return json({ message: 'Choose an absolute folder path for automatic backups.' }, 400)
+    }
+    if (body?.enabled && !body.passphrase && !schedule.has_passphrase) {
+      return json({ message: 'Set a backup passphrase to turn on automatic backups.' }, 400)
+    }
+    Object.assign(schedule, {
+      enabled: Boolean(body?.enabled),
+      interval: ['daily', 'weekly', 'monthly'].includes(body?.interval) ? body.interval : 'daily',
+      retention_count: Math.min(30, Math.max(1, Math.round(Number(body?.retention_count) || 5))),
+      backup_dir: dir,
+      mode: body?.mode === 'full' ? 'full' : 'lightweight',
+      has_passphrase: Boolean(body?.enabled) && (schedule.has_passphrase || Boolean(body?.passphrase)),
+    })
+    return json(view())
+  })
+  add('POST', '/api/backup/schedule/run-now', () => {
+    const at = new Date()
+    schedule.last_run_at = at.toISOString()
+    if (!schedule.has_passphrase) {
+      Object.assign(schedule, { last_status: 'failed', last_error: 'Set a backup passphrase to turn on automatic backups.' })
+      return json({ message: schedule.last_error }, 400)
+    }
+    const stamp = at.toISOString().replace(/[-:]/g, '').replace('T', '-').slice(0, 15)
+    Object.assign(schedule, {
+      last_status: 'success', last_error: null,
+      last_file: `${schedule.backup_dir || defaultDir}/Guvercin-auto-${stamp}.guvercin-backup`,
+    })
+    return json(view())
+  })
+}
+
 async function backupDigest(token, passphrase) {
   const bytes = new TextEncoder().encode(JSON.stringify([token, passphrase]))
   return new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)).toString()
@@ -426,6 +479,7 @@ export function registerWorkflowRoutes(add, helpers) {
   registerMailViews(add, helpers)
   registerMailImport(add, helpers)
   registerBackup(add, helpers)
+  registerBackupSchedule(add, helpers)
   add('GET', '/api/security/diagnostics', () => helpers.json({
     schema_version: 1, generated_at: nowIso(), app_version: '0.5.0-demo',
     platform: { os: 'browser', arch: 'unknown' },

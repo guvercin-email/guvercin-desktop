@@ -84,3 +84,36 @@ test('reports backend errors and rejects oversized files before upload', async (
     assert.equal(calls.length, 2)
     assert.deepEqual(calls[1], ['/api/backup/export', { passphrase: 'phrase', mode: 'lightweight' }])
 })
+
+test('schedule helpers clamp retention and only send a passphrase when one is entered', async (t) => {
+    const { clampBackupRetention, getBackupSchedule, runScheduledBackupNow, saveBackupSchedule } = await import('./backupApi.js')
+    assert.equal(clampBackupRetention(0), 1)
+    assert.equal(clampBackupRetention('7'), 7)
+    assert.equal(clampBackupRetention(99), 30)
+    assert.equal(clampBackupRetention('abc'), 5)
+
+    const calls = []
+    t.mock.method(globalThis, 'fetch', async (url, options) => {
+        calls.push([options.method, new URL(url).pathname, options.body ? JSON.parse(options.body) : undefined])
+        assert.equal(options.cache, 'no-store')
+        if (options.method === 'POST') {
+            return Response.json({ message: 'A backup is already running.' }, { status: 409 })
+        }
+        return Response.json({ enabled: options.method === 'PUT' })
+    })
+    assert.deepEqual(await getBackupSchedule(), { enabled: false })
+    await saveBackupSchedule({ enabled: true, interval: 'weekly', retentionCount: 50, backupDir: '  ', mode: 'full', passphrase: 'secret' })
+    await saveBackupSchedule({ enabled: false, interval: 'daily', retentionCount: 3, backupDir: '/backups', mode: 'lightweight', passphrase: '', clientSettings: { theme: 'dark' } })
+    await assert.rejects(runScheduledBackupNow(), { message: 'A backup is already running.' })
+    assert.deepEqual(calls, [
+        ['GET', '/api/backup/schedule', undefined],
+        ['PUT', '/api/backup/schedule', {
+            enabled: true, interval: 'weekly', retention_count: 30, backup_dir: null, mode: 'full', passphrase: 'secret',
+        }],
+        ['PUT', '/api/backup/schedule', {
+            enabled: false, interval: 'daily', retention_count: 3, backup_dir: '/backups', mode: 'lightweight',
+            client_settings: { theme: 'dark' },
+        }],
+        ['POST', '/api/backup/schedule/run-now', undefined],
+    ])
+})

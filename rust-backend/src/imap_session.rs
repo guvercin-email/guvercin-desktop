@@ -2352,7 +2352,7 @@ fn build_mail_content_with_options(
         plain_body: plain.unwrap_or_default(),
         attachments: collect_attachment_infos(parsed, include_attachment_data),
         list_unsubscribe: crate::list_unsubscribe::parse(&parsed.headers),
-        auth_status: Some(crate::mail_auth::analyze_message_auth(&parsed.headers)),
+        auth_status: Some(crate::mail_auth::analyze_parsed_message(parsed)),
         draft_send_options: None,
     }
 }

@@ -84,3 +84,51 @@ export async function restoreBackup(passphrase, file) {
     }
     return result
 }
+
+async function scheduleRequest(path, method, body) {
+    const response = await apiFetch(`/api/backup/schedule${path}`, {
+        method,
+        cache: 'no-store',
+        ...(body === undefined ? {} : {
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(body),
+        }),
+    })
+    if (!response.ok) {
+        const error = await response.json().catch(() => null)
+        throw new Error(error?.message || `Backup request failed (${response.status})`)
+    }
+    return response.json()
+}
+
+export const BACKUP_INTERVALS = ['daily', 'weekly', 'monthly']
+export const BACKUP_RETENTION_MIN = 1
+export const BACKUP_RETENTION_MAX = 30
+
+export function clampBackupRetention(value) {
+    const number = Math.round(Number(value))
+    if (!Number.isFinite(number)) return 5
+    return Math.min(BACKUP_RETENTION_MAX, Math.max(BACKUP_RETENTION_MIN, number))
+}
+
+export function getBackupSchedule() {
+    return scheduleRequest('', 'GET')
+}
+
+// The passphrase is write-only: send it only to set or replace the stored
+// one. Turning the schedule off makes the backend forget it.
+export function saveBackupSchedule({ enabled, interval, retentionCount, backupDir, mode, passphrase, clientSettings }) {
+    return scheduleRequest('', 'PUT', {
+        enabled: Boolean(enabled),
+        interval,
+        retention_count: clampBackupRetention(retentionCount),
+        backup_dir: backupDir?.trim() || null,
+        mode,
+        ...(passphrase ? { passphrase } : {}),
+        ...(clientSettings ? { client_settings: clientSettings } : {}),
+    })
+}
+
+export function runScheduledBackupNow() {
+    return scheduleRequest('/run-now', 'POST')
+}
