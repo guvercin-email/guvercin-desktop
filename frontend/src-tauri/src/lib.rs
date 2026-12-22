@@ -212,6 +212,14 @@ impl PreferencesStore {
     }
 }
 
+/// Host names are case-insensitive and may carry a trailing root dot, so
+/// `Example.COM.` and `example.com` share one remembered choice.
+fn normalize_domain(domain: &str) -> Option<String> {
+    let domain = domain.trim().trim_end_matches('.').to_ascii_lowercase();
+    (!domain.is_empty() && !domain.chars().any(|c| c.is_whitespace() || c.is_control()))
+        .then_some(domain)
+}
+
 fn parse_behavior(input: &str) -> Option<LinkClickBehavior> {
     match input.trim().to_lowercase().as_str() {
         "ask" => Some(LinkClickBehavior::Ask),
@@ -219,6 +227,14 @@ fn parse_behavior(input: &str) -> Option<LinkClickBehavior> {
         "copy" => Some(LinkClickBehavior::Copy),
         _ => None,
     }
+}
+
+/// The URL to hand to the OS, or `None` when it may not be opened. Surrounding
+/// whitespace (common in hand-written `href`s) is dropped here, so the string
+/// that is opened is the one that was checked — `open " https://…"` would be
+/// read as a file path by the OS launcher.
+fn external_url(url: &str) -> Option<&str> {
+    is_allowed_external_url(url).then(|| url.trim())
 }
 
 fn is_allowed_external_url(url: &str) -> bool {
@@ -556,7 +572,14 @@ fn close_mail_window(handle: tauri::AppHandle, label: String) -> Result<(), Stri
     Ok(())
 }
 
+/// Top-level system directories (`/etc`, `/dev`, …). They are only refused at
+/// the root (or under macOS' `/private`): a folder the user named `dev` or
+/// `etc` inside their home is an ordinary place to save or attach files.
+const ROOT_SYSTEM_DIRS: [&str; 4] = ["etc", "proc", "sys", "dev"];
+
 fn validate_user_file_path(path: &Path) -> Result<(), String> {
+    let mut depth = 0usize;
+    let mut under_private = false;
     if !path.is_absolute()
         || path.components().any(|component| match component {
             Component::ParentDir | Component::CurDir => true,
@@ -571,22 +594,20 @@ fn validate_user_file_path(path: &Path) -> Result<(), String> {
             Component::Normal(name) => {
                 let name = name.to_string_lossy();
                 let name = name.trim_end_matches([' ', '.']).to_ascii_lowercase();
+                depth += 1;
+                let at_system_root = depth == 1 || (depth == 2 && under_private);
+                if depth == 1 {
+                    under_private = name == "private";
+                }
                 name.starts_with('.')
                     || name.contains(':')
                     || name.chars().any(char::is_control)
                     || name.is_empty()
                     || matches!(
                         name.as_str(),
-                        "launchagents"
-                            | "launchdaemons"
-                            | "keychains"
-                            | "appdata"
-                            | "system32"
-                            | "etc"
-                            | "proc"
-                            | "sys"
-                            | "dev"
+                        "launchagents" | "launchdaemons" | "keychains" | "appdata" | "system32"
                     )
+                    || (at_system_root && ROOT_SYSTEM_DIRS.contains(&name.as_str()))
             }
             _ => false,
         })
@@ -982,11 +1003,13 @@ fn set_link_click_behavior(
 
 #[tauri::command]
 fn get_domain_link_behavior(domain: String, store: State<'_, PreferencesStore>) -> Option<String> {
-    store.get_domain_behavior(&domain).map(|b| match b {
-        LinkClickBehavior::Ask => "ask".to_string(),
-        LinkClickBehavior::Open => "open".to_string(),
-        LinkClickBehavior::Copy => "copy".to_string(),
-    })
+    store
+        .get_domain_behavior(&normalize_domain(&domain)?)
+        .map(|b| match b {
+            LinkClickBehavior::Ask => "ask".to_string(),
+            LinkClickBehavior::Open => "open".to_string(),
+            LinkClickBehavior::Copy => "copy".to_string(),
+        })
 }
 
 #[tauri::command]
@@ -996,6 +1019,7 @@ fn set_domain_link_behavior(
     store: State<'_, PreferencesStore>,
 ) -> Result<(), String> {
     let parsed = parse_behavior(&behavior).ok_or_else(|| "Invalid behavior".to_string())?;
+    let domain = normalize_domain(&domain).ok_or_else(|| "Invalid domain".to_string())?;
     store.set_domain_behavior(domain, parsed)
 }
 
@@ -1004,7 +1028,10 @@ fn remove_domain_link_behavior(
     domain: String,
     store: State<'_, PreferencesStore>,
 ) -> Result<(), String> {
-    store.remove_domain_behavior(&domain)
+    match normalize_domain(&domain) {
+        Some(domain) => store.remove_domain_behavior(&domain),
+        None => Ok(()),
+    }
 }
 
 #[tauri::command]
@@ -1306,9 +1333,9 @@ fn restart_after_startup_failure(window: tauri::WebviewWindow) -> Result<(), Str
 
 #[tauri::command]
 fn open_external_url(url: String) -> Result<(), String> {
-    if !is_allowed_external_url(&url) {
+    let Some(url) = external_url(&url) else {
         return Err("URL scheme not allowed".to_string());
-    }
+    };
     // Detached: `xdg-open` on Linux keeps running for as long as the browser it
     // started, so waiting on the child would block this command.
     open::that_detached(url).map_err(|e| e.to_string())?;
@@ -1345,6 +1372,20 @@ fn unregister_file_context_menu(app: tauri::AppHandle) -> Result<(), String> {
 #[tauri::command]
 fn is_file_context_menu_registered(app: tauri::AppHandle) -> bool {
     platform::is_context_menu_registered(&app)
+}
+
+/// Whether guvercin starts at login (Settings → General).
+#[tauri::command]
+fn get_launch_at_login(app: tauri::AppHandle) -> bool {
+    platform::launch_at_login_enabled(&app)
+}
+
+#[tauri::command]
+fn set_launch_at_login(window: tauri::WebviewWindow, enabled: bool) -> Result<(), String> {
+    if window.label() != MAIN_WINDOW_LABEL {
+        return Err("This action is only available in the main window.".into());
+    }
+    platform::set_launch_at_login(window.app_handle(), enabled)
 }
 
 #[tauri::command]
@@ -1506,7 +1547,13 @@ fn validate_theme_json(raw: &str) -> Result<Value, String> {
 
 #[tauri::command]
 fn list_user_themes(handle: tauri::AppHandle) -> Result<Vec<String>, String> {
-    let dir = user_theme_dir(&handle)?;
+    theme_names_in(&user_theme_dir(&handle)?)
+}
+
+/// Theme names in `dir`. A file someone copied in by hand (`My Theme.json`)
+/// is skipped: `read_user_theme` sanitizes the name it is given, so listing it
+/// would offer a theme that then fails to load with "file not found".
+fn theme_names_in(dir: &Path) -> Result<Vec<String>, String> {
     let mut out: Vec<String> = vec![];
     for entry in fs::read_dir(dir).map_err(|e| e.to_string())? {
         let entry = entry.map_err(|e| e.to_string())?;
@@ -1517,7 +1564,7 @@ fn list_user_themes(handle: tauri::AppHandle) -> Result<Vec<String>, String> {
             continue;
         }
         if let Some(stem) = path.file_stem().and_then(|s| s.to_str()) {
-            if !stem.trim().is_empty() {
+            if !stem.is_empty() && sanitize_theme_name(stem) == stem {
                 out.push(stem.to_string());
             }
         }
@@ -1669,6 +1716,12 @@ fn uninstall_app(
     }
 
     let mut outcome = platform::remove_installed_app(&handle)?;
+    // A login item pointing at a removed app would fail on every login.
+    if outcome.removed {
+        if let Err(e) = platform::set_launch_at_login(&handle, false) {
+            log::warn!("uninstall: could not remove the launch-at-login entry: {e}");
+        }
+    }
     if let Some(e) = leftover_data {
         outcome.message = format!(
             "{} Some of your data could not be removed while guvercin was running: {e}",
@@ -2062,6 +2115,8 @@ pub fn run() {
       register_file_context_menu,
       unregister_file_context_menu,
       is_file_context_menu_registered,
+      get_launch_at_login,
+      set_launch_at_login,
       copy_to_clipboard,
       set_unread_badge,
       list_user_themes,
@@ -2290,6 +2345,158 @@ mod tests {
             assert!(validate_user_file_path(&path).is_err(), "{path:?}");
         }
         assert!(validate_user_file_path(&home.join("report.pdf")).is_ok());
+    }
+
+    #[test]
+    fn system_directory_names_are_only_restricted_at_the_root() {
+        #[cfg(windows)]
+        let (root, home) = (PathBuf::from(r"C:\"), PathBuf::from(r"C:\Users\guvercin"));
+        #[cfg(not(windows))]
+        let (root, home) = (PathBuf::from("/"), PathBuf::from("/home/guvercin"));
+        // Folders a user named like a system directory are ordinary places.
+        for path in [
+            home.join("dev").join("report.pdf"),
+            home.join("Projects").join("etc").join("notes.eml"),
+            home.join("sys").join("proc").join("a.png"),
+        ] {
+            assert!(validate_user_file_path(&path).is_ok(), "{path:?}");
+        }
+        for path in [
+            root.join("etc").join("passwd"),
+            root.join("dev").join("null"),
+            root.join("proc").join("self").join("environ"),
+            root.join("sys").join("kernel"),
+            // macOS canonicalizes /etc to /private/etc.
+            root.join("private").join("etc").join("hosts"),
+            home.join("AppData").join("Roaming").join("x.json"),
+        ] {
+            assert!(validate_user_file_path(&path).is_err(), "{path:?}");
+        }
+        assert!(validate_user_file_path(
+            &root.join("private").join("tmp").join("dev").join("a.eml")
+        )
+        .is_ok());
+    }
+
+    #[test]
+    fn external_urls_are_opened_exactly_as_validated() {
+        assert_eq!(
+            external_url("  https://example.com/a b  "),
+            Some("https://example.com/a b")
+        );
+        assert_eq!(
+            external_url(" mailto:a@example.com"),
+            Some("mailto:a@example.com")
+        );
+        assert_eq!(external_url(" file:///etc/passwd"), None);
+        assert_eq!(external_url("https://example.com\t"), None);
+    }
+
+    #[test]
+    fn listed_themes_can_all_be_read_back_by_name() {
+        let dir = tempfile::tempdir().unwrap();
+        for name in [
+            "ocean.json",
+            "My Theme.json",
+            "Dusk.json",
+            "notes.txt",
+            "-.json",
+        ] {
+            fs::write(dir.path().join(name), "{}").unwrap();
+        }
+        fs::create_dir(dir.path().join("folder.json")).unwrap();
+        let names = theme_names_in(dir.path()).unwrap();
+        assert_eq!(names, ["ocean"]);
+        for name in names {
+            let safe = sanitize_theme_name(&name);
+            assert!(read_theme_file(&dir.path().join(format!("{safe}.json"))).is_ok());
+        }
+    }
+
+    #[test]
+    fn remembered_link_domains_are_case_and_root_dot_insensitive() {
+        assert_eq!(
+            normalize_domain(" Example.COM. ").as_deref(),
+            Some("example.com")
+        );
+        assert_eq!(normalize_domain("").as_deref(), None);
+        assert_eq!(normalize_domain(" . ").as_deref(), None);
+        assert_eq!(normalize_domain("a b.com").as_deref(), None);
+
+        let dir = tempfile::tempdir().unwrap();
+        let store = PreferencesStore::load(dir.path().join("preferences.json"));
+        store
+            .set_domain_behavior(
+                normalize_domain("Docs.Example.com").unwrap(),
+                LinkClickBehavior::Open,
+            )
+            .unwrap();
+        assert!(matches!(
+            store.get_domain_behavior(&normalize_domain("docs.example.COM.").unwrap()),
+            Some(LinkClickBehavior::Open)
+        ));
+    }
+
+    /// Every command the frontend invokes must be registered with the invoke
+    /// handler — an unregistered one only fails at runtime, inside the desktop
+    /// app, which is how the "Launch at login" toggle silently did nothing.
+    #[test]
+    fn every_command_the_frontend_invokes_is_registered() {
+        let source = include_str!("lib.rs");
+        let handler_start = source
+            .find(concat!("generate_handler", "!["))
+            .expect("invoke handler");
+        let handler_end = handler_start + source[handler_start..].find(']').unwrap();
+        let registered: std::collections::HashSet<&str> = source[handler_start..handler_end]
+            .split(['[', ',', '\n'])
+            .map(str::trim)
+            .filter(|name| !name.is_empty() && !name.contains('!'))
+            .collect();
+
+        fn visit(dir: &Path, out: &mut Vec<PathBuf>) {
+            for entry in fs::read_dir(dir).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    // The web demo stubs `invoke` itself; it calls nothing.
+                    if path.file_name().is_some_and(|name| name != "demo") {
+                        visit(&path, out);
+                    }
+                } else if path
+                    .extension()
+                    .is_some_and(|ext| ext == "js" || ext == "jsx")
+                    && !path.to_string_lossy().ends_with(".test.js")
+                {
+                    out.push(path);
+                }
+            }
+        }
+        let mut files = vec![];
+        visit(
+            &Path::new(env!("CARGO_MANIFEST_DIR")).join("../src"),
+            &mut files,
+        );
+        assert!(!files.is_empty());
+
+        let mut invoked = vec![];
+        for file in files {
+            let text = fs::read_to_string(&file).unwrap();
+            for (index, _) in text.match_indices("nvoke(") {
+                let rest = text[index + "nvoke(".len()..].trim_start();
+                let Some(quote) = rest.chars().next().filter(|c| matches!(c, '\'' | '"')) else {
+                    continue;
+                };
+                let name: String = rest[1..].chars().take_while(|&c| c != quote).collect();
+                if name.chars().all(|c| c.is_ascii_lowercase() || c == '_') {
+                    invoked.push((name, file.clone()));
+                }
+            }
+        }
+        assert!(invoked.len() > 10, "found only {invoked:?}");
+        let missing: Vec<_> = invoked
+            .iter()
+            .filter(|(name, _)| !registered.contains(name.as_str()))
+            .collect();
+        assert!(missing.is_empty(), "unregistered commands: {missing:?}");
     }
 
     fn args(list: &[&str]) -> Vec<String> {

@@ -409,6 +409,68 @@ pub fn strip_mimeapps_entries(existing: &str, desktop_file: &str) -> String {
 }
 
 // ---------------------------------------------------------------------------
+// Launch at login
+// ---------------------------------------------------------------------------
+
+/// File name of the per-user autostart entry on Linux/BSD
+/// (`$XDG_CONFIG_HOME/autostart/<name>`) and of the value under Windows'
+/// `Run` key. Distinct from the main desktop entry so removing one never
+/// touches the other.
+pub const AUTOSTART_DESKTOP_FILE: &str = "guvercin-autostart.desktop";
+pub const WINDOWS_RUN_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
+pub const WINDOWS_RUN_VALUE: &str = "guvercin";
+
+/// The XDG autostart entry: a minimal desktop entry every session manager
+/// (GNOME, KDE, XFCE, Cinnamon, LXQt) starts at login. `exec` must be the
+/// durable entry point — the AppImage file rather than its temporary mount.
+pub fn linux_autostart_entry(exec: &str, product_name: &str) -> String {
+    let exec = desktop_exec_path(exec);
+    let product_name = desktop_value(product_name);
+    format!(
+        "[Desktop Entry]\n\
+     Type=Application\n\
+     Version=1.0\n\
+     Name={product_name}\n\
+     Exec={exec}\n\
+     Terminal=false\n\
+     NoDisplay=true\n\
+     X-GNOME-Autostart-enabled=true\n"
+    )
+}
+
+/// The `Run` value Windows executes at sign-in: the quoted executable path, so
+/// a path with spaces (`C:\Program Files\…`) is not split into arguments.
+pub fn windows_run_command(exe: &str) -> String {
+    format!("\"{exe}\"")
+}
+
+/// The per-user LaunchAgent that starts guvercin at login on macOS. `label`
+/// is the bundle identifier, which also names the plist file.
+pub fn macos_launch_agent_plist(label: &str, program: &str) -> String {
+    format!(
+        r#"<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>{label}</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>{program}</string>
+	</array>
+	<key>RunAtLoad</key>
+	<true/>
+	<key>ProcessType</key>
+	<string>Interactive</string>
+</dict>
+</plist>
+"#,
+        label = xml_escape(label),
+        program = xml_escape(program)
+    )
+}
+
+// ---------------------------------------------------------------------------
 // Windows: command lines
 // ---------------------------------------------------------------------------
 
@@ -759,6 +821,33 @@ pub fn badge_rgba(count: u32, size: u32) -> Option<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn launch_at_login_entries_quote_the_program() {
+        let entry = linux_autostart_entry("/opt/My Apps/guvercin.AppImage", "guvercin");
+        assert!(entry.starts_with("[Desktop Entry]\n"));
+        assert!(entry.contains("Exec=\"/opt/My Apps/guvercin.AppImage\"\n"));
+        assert!(entry.contains("X-GNOME-Autostart-enabled=true\n"));
+        // A `%` in the path must not turn into a field code.
+        assert!(linux_autostart_entry("/tmp/100%/g", "g").contains("100%%"));
+
+        assert_eq!(
+            windows_run_command(r"C:\Program Files\guvercin\guvercin.exe"),
+            r#""C:\Program Files\guvercin\guvercin.exe""#
+        );
+
+        let plist = macos_launch_agent_plist(
+            "com.guvercin.app",
+            "/Applications/A & B.app/Contents/MacOS/app",
+        );
+        assert!(plist.contains("<string>com.guvercin.app</string>"));
+        assert!(plist.contains("<string>/Applications/A &amp; B.app/Contents/MacOS/app</string>"));
+        assert!(plist.contains("<key>RunAtLoad</key>\n\t<true/>"));
+        assert_eq!(
+            plist.matches("<dict>").count(),
+            plist.matches("</dict>").count()
+        );
+    }
 
     #[test]
     fn xml_escape_covers_plist_metacharacters() {

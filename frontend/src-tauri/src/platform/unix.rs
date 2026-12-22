@@ -610,3 +610,38 @@ pub fn remove_installed_app(app: &tauri::AppHandle) -> Result<AppRemoval, String
         command,
     ))
 }
+
+/// `$XDG_CONFIG_HOME/autostart/guvercin-autostart.desktop`, which every
+/// freedesktop session manager starts at login.
+fn autostart_entry_path() -> Result<PathBuf, String> {
+    Ok(config_home()?
+        .join("autostart")
+        .join(shared::AUTOSTART_DESKTOP_FILE))
+}
+
+pub fn launch_at_login_enabled(_app: &tauri::AppHandle) -> bool {
+    autostart_entry_path().is_ok_and(|path| path.is_file())
+}
+
+pub fn set_launch_at_login(app: &tauri::AppHandle, enabled: bool) -> Result<(), String> {
+    let path = autostart_entry_path()?;
+    if !enabled {
+        return match fs::remove_file(&path) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.to_string()),
+            _ => Ok(()),
+        };
+    }
+    if let Some(dir) = path.parent() {
+        fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    }
+    let product_name = app
+        .config()
+        .product_name
+        .clone()
+        .unwrap_or_else(|| ICON_NAME.to_string());
+    fs::write(
+        &path,
+        shared::linux_autostart_entry(&exec_path()?, &product_name),
+    )
+    .map_err(|e| e.to_string())
+}
