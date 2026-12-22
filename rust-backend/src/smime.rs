@@ -951,14 +951,11 @@ fn directory_string(value: Tlv) -> Option<String> {
             .collect(),
         // BMPString
         0x1e => {
-            if !value.contents.len().is_multiple_of(2) {
+            let (pairs, remainder) = value.contents.as_chunks::<2>();
+            if !remainder.is_empty() {
                 return None;
             }
-            let units: Vec<u16> = value
-                .contents
-                .chunks_exact(2)
-                .map(|pair| u16::from_be_bytes([pair[0], pair[1]]))
-                .collect();
+            let units: Vec<u16> = pairs.iter().copied().map(u16::from_be_bytes).collect();
             String::from_utf16(&units).ok()?
         }
         _ => return None,
