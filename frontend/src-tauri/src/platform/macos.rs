@@ -2,7 +2,7 @@
 //! and removing the application bundle.
 
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use super::shared;
@@ -171,6 +171,30 @@ pub fn installed_app_path(_app: &tauri::AppHandle) -> Option<PathBuf> {
     None
 }
 
+const TRANSIENT_LOCATION: &str = "guvercin is running from a disk image or from a temporary copy \
+macOS made of it. Move guvercin to the Applications folder, open it from there and try again.";
+
+/// Whether `path` is on a read-only volume — a mounted `.dmg`, typically.
+fn on_read_only_volume(path: &Path) -> bool {
+    use std::os::unix::ffi::OsStrExt;
+    let Ok(c_path) = std::ffi::CString::new(path.as_os_str().as_bytes()) else {
+        return false;
+    };
+    // SAFETY: `c_path` is a valid NUL-terminated string and `stat` is a
+    // properly sized, writable `statfs` for the call to fill in.
+    unsafe {
+        let mut stat: libc::statfs = std::mem::zeroed();
+        libc::statfs(c_path.as_ptr(), &mut stat) == 0 && stat.f_flags & libc::MNT_RDONLY as u32 != 0
+    }
+}
+
+/// A location that will not be there next time: App Translocation's random
+/// mount, or the read-only disk image the app was opened from without being
+/// copied out. A login item or an uninstall aimed there points at nothing.
+fn is_transient_location(path: &Path) -> bool {
+    shared::macos_is_translocated(path) || on_read_only_volume(path)
+}
+
 /// Removes the `.app` bundle. macOS lets a running application delete its own
 /// bundle (the mapped pages stay valid until it exits), so this is the whole
 /// uninstall — there is no installer database to update.
@@ -182,6 +206,13 @@ pub fn remove_installed_app(app: &tauri::AppHandle) -> Result<AppRemoval, String
             None,
         ));
     };
+
+    if is_transient_location(&path) {
+        return Ok(AppRemoval::manual(
+            format!("{TRANSIENT_LOCATION} To uninstall, drag guvercin to the Trash from where you installed it."),
+            None,
+        ));
+    }
 
     fs::remove_dir_all(&path).map_err(|e| {
         format!(
@@ -214,6 +245,9 @@ pub fn set_launch_at_login(app: &tauri::AppHandle, enabled: bool) -> Result<(), 
         };
     }
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    if is_transient_location(&exe) {
+        return Err(TRANSIENT_LOCATION.to_string());
+    }
     if let Some(dir) = path.parent() {
         fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     }

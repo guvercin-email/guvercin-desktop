@@ -1971,6 +1971,8 @@ pub fn run() {
         .unwrap_or_else(|| PathBuf::from(".context_menu_registered"));
       let context_menu_store = ContextMenuStore::new(context_menu_marker);
 
+      platform::refresh_launch_at_login(app.handle());
+
       if !context_menu_store.is_registered() {
         match platform::register_context_menu(app.handle())
           .and_then(|_| context_menu_store.mark_registered())
@@ -2661,6 +2663,28 @@ mod tests {
             "https://user:private@example.com/"
         ));
         assert!(!is_allowed_external_url("mailto:a@example.com\n"));
+    }
+
+    /// The desktop crate builds `rust-backend` from source, so it cannot
+    /// promise an older toolchain than that crate requires — a declared 1.92
+    /// let an older toolchain start a build that could only fail.
+    #[test]
+    fn declared_msrv_covers_the_backend_dependency() {
+        fn rust_version(manifest: &str) -> (u32, u32) {
+            let line = manifest
+                .lines()
+                .find_map(|line| line.trim().strip_prefix("rust-version"))
+                .expect("rust-version is declared");
+            let version = line.trim_start_matches([' ', '=']).trim().trim_matches('"');
+            let mut parts = version.split('.').map(|part| part.parse::<u32>().unwrap());
+            (parts.next().unwrap(), parts.next().unwrap_or(0))
+        }
+        let desktop = rust_version(include_str!("../Cargo.toml"));
+        let backend = rust_version(include_str!("../../../rust-backend/Cargo.toml"));
+        assert!(
+            desktop >= backend,
+            "desktop rust-version {desktop:?} is older than rust-backend's {backend:?}"
+        );
     }
 
     /// The in-app updater only works when the release build emits signed
