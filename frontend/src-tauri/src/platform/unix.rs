@@ -504,37 +504,12 @@ pub fn installed_app_path(_app: &tauri::AppHandle) -> Option<PathBuf> {
     std::env::current_exe().ok()
 }
 
-/// System prefixes: anything installed here belongs to the package manager, not
-/// to us.
-fn is_system_path(path: &Path) -> bool {
-    const SYSTEM_PREFIXES: [&str; 6] =
-        ["/usr", "/opt", "/bin", "/sbin", "/snap", "/var/lib/flatpak"];
-    SYSTEM_PREFIXES
-        .iter()
-        .any(|prefix| path.starts_with(prefix))
-}
-
-/// The command that removes a packaged install on this system.
-fn package_removal_command(exe: &Path) -> Option<String> {
-    if exe.starts_with("/snap") {
-        return Some("sudo snap remove guvercin".to_string());
-    }
-    if exe.starts_with("/var/lib/flatpak") || exe.starts_with("/app") {
-        return Some("flatpak uninstall com.guvercin.app".to_string());
-    }
-    for (bin, command) in [
-        ("apt", "sudo apt remove guvercin"),
-        ("dnf", "sudo dnf remove guvercin"),
-        ("zypper", "sudo zypper remove guvercin"),
-        ("pacman", "sudo pacman -R guvercin"),
-        ("dpkg", "sudo dpkg -r guvercin"),
-        ("rpm", "sudo rpm -e guvercin"),
-    ] {
-        if has_command(bin) {
-            return Some(command.to_string());
-        }
-    }
-    None
+/// Who owns the running copy: a Flatpak, a snap, the package manager or the
+/// user. See [`shared::LinuxInstall`].
+fn install_kind() -> Result<shared::LinuxInstall, String> {
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let flatpak_id = std::env::var("FLATPAK_ID").ok();
+    Ok(shared::linux_install_kind(&exe, flatpak_id.as_deref()))
 }
 
 /// Everything the app scattered around the user's home to make itself visible
@@ -589,15 +564,16 @@ pub fn remove_installed_app(app: &tauri::AppHandle) -> Result<AppRemoval, String
         }
     }
 
-    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-    if !is_system_path(&exe) {
+    let install = install_kind()?;
+    if install == shared::LinuxInstall::UserCopy {
         // A self-contained copy (for example under ~/.local/bin): ours to delete.
         // Unlinking a running executable is allowed on Unix.
+        let exe = std::env::current_exe().map_err(|e| e.to_string())?;
         fs::remove_file(&exe).map_err(|e| format!("Could not remove {}: {e}", exe.display()))?;
         return Ok(AppRemoval::removed());
     }
 
-    let command = package_removal_command(&exe);
+    let command = shared::linux_package_removal_command(&install, has_command);
     let hint = command
         .clone()
         .map(|c| format!(" Run: {c}"))
@@ -619,11 +595,29 @@ fn autostart_entry_path() -> Result<PathBuf, String> {
         .join(shared::AUTOSTART_DESKTOP_FILE))
 }
 
+/// Inside a Flatpak, `$XDG_CONFIG_HOME/autostart` is a directory in the
+/// sandbox that no session manager reads, so an entry written there would
+/// report "enabled" and never start anything.
+fn in_flatpak() -> bool {
+    matches!(install_kind(), Ok(shared::LinuxInstall::Flatpak(_)))
+}
+
+const FLATPAK_AUTOSTART: &str =
+    "The Flatpak version of guvercin cannot add itself to your login items. \
+Allow it to run in the background in your system settings instead.";
+
 pub fn launch_at_login_enabled(_app: &tauri::AppHandle) -> bool {
-    autostart_entry_path().is_ok_and(|path| path.is_file())
+    !in_flatpak() && autostart_entry_path().is_ok_and(|path| path.is_file())
 }
 
 pub fn set_launch_at_login(app: &tauri::AppHandle, enabled: bool) -> Result<(), String> {
+    if in_flatpak() {
+        return if enabled {
+            Err(FLATPAK_AUTOSTART.to_string())
+        } else {
+            Ok(())
+        };
+    }
     let path = autostart_entry_path()?;
     if !enabled {
         return match fs::remove_file(&path) {

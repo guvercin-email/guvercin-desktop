@@ -107,12 +107,14 @@ jobs:
           ls -la "$GITHUB_WORKSPACE/artifacts/"
           # A signed build must have produced this platform's updater bundle and
           # its signature; catching it here names the runner that went wrong.
+          # The .deb and .rpm need theirs too: without one, those installs fall
+          # back to the AppImage entry in latest.json, which they cannot install.
           if [ "$SIGNED" = "true" ]; then
             cd "$GITHUB_WORKSPACE/artifacts"
             case "$RUNNER_OS" in
               macOS) pattern='*.app.tar.gz' ;;
               Windows) pattern='*-setup.exe' ;;
-              Linux) pattern='*.AppImage' ;;
+              Linux) pattern='*.AppImage *.deb *.rpm' ;;
             esac
             found=0
             for bundle in $pattern; do

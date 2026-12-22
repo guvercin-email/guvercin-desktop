@@ -409,6 +409,91 @@ pub fn strip_mimeapps_entries(existing: &str, desktop_file: &str) -> String {
 }
 
 // ---------------------------------------------------------------------------
+// Linux / BSD: how this copy was installed
+// ---------------------------------------------------------------------------
+
+/// App id of the Flatpak build (`packaging/flatpak`). Inside the sandbox
+/// `$FLATPAK_ID` says the same; this is the fallback when it is missing.
+pub const FLATPAK_APP_ID: &str = "email.guvercin.Guvercin";
+
+/// Package name of the Arch build (`packaging/aur`). It differs from the
+/// `guvercin` name of the .deb/.rpm, and pacman removes packages by their own
+/// name, not by what they `provide`.
+pub const AUR_PACKAGE_NAME: &str = "guvercin-bin";
+
+/// Who owns the running copy of guvercin on Linux/BSD, which decides how it can
+/// be removed and whether it can write login items for the host session.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LinuxInstall {
+    /// Inside a Flatpak sandbox (carrying the app id). `/app` is read-only and
+    /// `$XDG_CONFIG_HOME` points into `~/.var/app/<id>`, which the host session
+    /// never reads, so files written "for the desktop" go nowhere.
+    Flatpak(String),
+    /// A snap, removed with `snap remove`.
+    Snap,
+    /// Installed by the system package manager (.deb, .rpm, AUR).
+    Package,
+    /// A copy in a location the user owns, such as `~/.local/bin`.
+    UserCopy,
+}
+
+/// Classifies the running executable. `flatpak_id` is `$FLATPAK_ID`, which
+/// Flatpak sets for every sandboxed process.
+pub fn linux_install_kind(exe: &std::path::Path, flatpak_id: Option<&str>) -> LinuxInstall {
+    if let Some(id) = flatpak_id.map(str::trim).filter(|id| !id.is_empty()) {
+        return LinuxInstall::Flatpak(id.to_string());
+    }
+    if exe.starts_with("/app") || exe.starts_with("/var/lib/flatpak") {
+        return LinuxInstall::Flatpak(FLATPAK_APP_ID.to_string());
+    }
+    if exe.starts_with("/snap") {
+        return LinuxInstall::Snap;
+    }
+    const SYSTEM_PREFIXES: [&str; 4] = ["/usr", "/opt", "/bin", "/sbin"];
+    if SYSTEM_PREFIXES.iter().any(|prefix| exe.starts_with(prefix)) {
+        return LinuxInstall::Package;
+    }
+    LinuxInstall::UserCopy
+}
+
+/// The command that removes a copy guvercin cannot remove itself, picking the
+/// package manager by which one `has_command` finds. `None` for a user copy.
+pub fn linux_package_removal_command(
+    install: &LinuxInstall,
+    has_command: impl Fn(&str) -> bool,
+) -> Option<String> {
+    match install {
+        LinuxInstall::Flatpak(id) => Some(format!("flatpak uninstall {id}")),
+        LinuxInstall::Snap => Some("sudo snap remove guvercin".to_string()),
+        LinuxInstall::UserCopy => None,
+        LinuxInstall::Package => [
+            ("apt", "sudo apt remove guvercin".to_string()),
+            ("dnf", "sudo dnf remove guvercin".to_string()),
+            ("zypper", "sudo zypper remove guvercin".to_string()),
+            ("pacman", format!("sudo pacman -R {AUR_PACKAGE_NAME}")),
+            ("dpkg", "sudo dpkg -r guvercin".to_string()),
+            ("rpm", "sudo rpm -e guvercin".to_string()),
+        ]
+        .into_iter()
+        .find(|(bin, _)| has_command(bin))
+        .map(|(_, command)| command),
+    }
+}
+
+// ---------------------------------------------------------------------------
+// macOS: where the bundle runs from
+// ---------------------------------------------------------------------------
+
+/// Whether `path` is inside a copy macOS made only for this launch. An
+/// unsigned, quarantined app opened from where it was downloaded runs from a
+/// randomized, read-only App Translocation mount that is gone after it quits.
+/// A login item or an uninstall aimed there points at nothing.
+pub fn macos_is_translocated(path: &std::path::Path) -> bool {
+    path.components()
+        .any(|component| component.as_os_str() == "AppTranslocation")
+}
+
+// ---------------------------------------------------------------------------
 // Launch at login
 // ---------------------------------------------------------------------------
 
@@ -847,6 +932,85 @@ mod tests {
             plist.matches("<dict>").count(),
             plist.matches("</dict>").count()
         );
+    }
+
+    #[test]
+    fn flatpak_installs_are_recognised_and_removed_with_their_app_id() {
+        use std::path::Path;
+        let exe = Path::new("/app/bin/guvercin");
+        assert_eq!(
+            linux_install_kind(exe, Some("email.guvercin.Guvercin")),
+            LinuxInstall::Flatpak("email.guvercin.Guvercin".into())
+        );
+        // `/app` is the Flatpak's read-only prefix even without $FLATPAK_ID.
+        // Treating it as a user copy made the uninstall try to delete it.
+        let install = linux_install_kind(exe, None);
+        assert_eq!(install, LinuxInstall::Flatpak(FLATPAK_APP_ID.into()));
+        assert_eq!(
+            linux_package_removal_command(&install, |_| true).as_deref(),
+            Some("flatpak uninstall email.guvercin.Guvercin")
+        );
+        assert_eq!(
+            linux_install_kind(Path::new("/usr/bin/guvercin"), Some("  ")),
+            LinuxInstall::Package
+        );
+    }
+
+    #[test]
+    fn package_removal_commands_name_the_installed_package() {
+        use std::path::Path;
+        let package = linux_install_kind(Path::new("/usr/bin/guvercin"), None);
+        assert_eq!(package, LinuxInstall::Package);
+        // The Arch package is guvercin-bin; `pacman -R guvercin` finds nothing.
+        assert_eq!(
+            linux_package_removal_command(&package, |bin| bin == "pacman").as_deref(),
+            Some("sudo pacman -R guvercin-bin")
+        );
+        assert_eq!(
+            linux_package_removal_command(&package, |bin| bin == "dnf" || bin == "rpm").as_deref(),
+            Some("sudo dnf remove guvercin")
+        );
+        assert_eq!(linux_package_removal_command(&package, |_| false), None);
+
+        let user_copy = linux_install_kind(Path::new("/home/u/.local/bin/guvercin"), None);
+        assert_eq!(user_copy, LinuxInstall::UserCopy);
+        assert_eq!(linux_package_removal_command(&user_copy, |_| true), None);
+        assert_eq!(
+            linux_install_kind(Path::new("/snap/guvercin/12/usr/bin/guvercin"), None),
+            LinuxInstall::Snap
+        );
+        // Component-wise: `/application` is not `/app`.
+        assert_eq!(
+            linux_install_kind(Path::new("/application/guvercin"), None),
+            LinuxInstall::UserCopy
+        );
+    }
+
+    /// The ids above must match what the packaging manifests actually publish.
+    #[test]
+    fn packaging_ids_match_the_published_manifests() {
+        let flatpak = include_str!("../../../../packaging/flatpak/email.guvercin.Guvercin.yml");
+        assert!(flatpak
+            .lines()
+            .any(|line| line.trim() == format!("app-id: {FLATPAK_APP_ID}")));
+        let pkgbuild = include_str!("../../../../packaging/aur/PKGBUILD");
+        assert!(pkgbuild
+            .lines()
+            .any(|line| line.trim() == format!("pkgname={AUR_PACKAGE_NAME}")));
+    }
+
+    #[test]
+    fn translocated_bundles_are_detected() {
+        use std::path::Path;
+        assert!(macos_is_translocated(Path::new(
+            "/private/var/folders/xy/T/AppTranslocation/1A2B/d/guvercin.app/Contents/MacOS/guvercin"
+        )));
+        assert!(!macos_is_translocated(Path::new(
+            "/Applications/guvercin.app/Contents/MacOS/guvercin"
+        )));
+        assert!(!macos_is_translocated(Path::new(
+            "/Users/u/AppTranslocationNotes/guvercin.app"
+        )));
     }
 
     #[test]

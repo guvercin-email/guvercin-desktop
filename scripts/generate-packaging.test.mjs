@@ -177,3 +177,33 @@ test('syncPackagingManifests fails when a required artifact checksum is missing'
     await rm(tmpDir, { recursive: true, force: true })
   }
 })
+
+// The manifests were published as MIT while the project is Apache-2.0 with the
+// Commons Clause, which forbids selling it — a far narrower grant.
+test('package manifests declare the project license, not MIT', async () => {
+  const cargo = await readFile(path.join(REPO_ROOT, 'frontend', 'src-tauri', 'Cargo.toml'), 'utf8')
+  assert.match(cargo, /^license = "Apache-2\.0 WITH Commons-Clause"$/m)
+  assert.match(await readFile(path.join(REPO_ROOT, 'LICENSE'), 'utf8'), /COMMONS CLAUSE/)
+
+  const pkgbuild = await readFile(path.join(PACKAGING_SRC, 'aur', 'PKGBUILD'), 'utf8')
+  assert.match(pkgbuild, /^license=\('LicenseRef-Apache-2\.0-with-Commons-Clause'\)$/m)
+
+  const locale = await readFile(path.join(PACKAGING_SRC, 'winget', 'Guvercin.Guvercin.locale.en-US.yaml'), 'utf8')
+  assert.match(locale, /^License: Apache-2\.0 with Commons Clause$/m)
+
+  for (const text of [pkgbuild, locale]) assert.doesNotMatch(text, /\bMIT\b/)
+})
+
+// `brew uninstall --zap` must not leave a login item behind that points at the
+// removed app, nor the Finder Quick Action that launches it.
+test('the Homebrew zap stanza removes everything the app writes outside its bundle', async () => {
+  const cask = await readFile(path.join(PACKAGING_SRC, 'homebrew', 'guvercin.rb'), 'utf8')
+  for (const entry of [
+    '~/Library/Application Support/com.guvercin.app',
+    '~/Library/LaunchAgents/com.guvercin.app.plist',
+    '~/Library/Logs/com.guvercin.app',
+    '~/Library/Services/Send with guvercin.workflow',
+  ]) {
+    assert.ok(cask.includes(`"${entry}"`), entry)
+  }
+})

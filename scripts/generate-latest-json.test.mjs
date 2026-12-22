@@ -23,7 +23,8 @@ const REPO = 'guvercin-email/guvercin-desktop'
 const TAG = 'v0.7.0'
 const PUB_DATE = '2026-12-20T10:00:00.000Z'
 
-// What the three release jobs upload, merged into one directory.
+// What the three release jobs upload, merged into one directory. tauri-cli
+// signs .deb and .rpm bundles as well as the self-replacing ones.
 const RELEASE_FILES = {
   'guvercin_0.7.0_universal.dmg': 'dmg',
   'guvercin.app.tar.gz': 'mac-bundle',
@@ -33,7 +34,9 @@ const RELEASE_FILES = {
   'guvercin_0.7.0_amd64.AppImage': 'appimage',
   'guvercin_0.7.0_amd64.AppImage.sig': 'c2lnLWxpbnV4\r\n',
   'guvercin_0.7.0_amd64.deb': 'deb',
+  'guvercin_0.7.0_amd64.deb.sig': 'c2lnLWRlYg==',
   'guvercin-0.7.0-1.x86_64.rpm': 'rpm',
+  'guvercin-0.7.0-1.x86_64.rpm.sig': 'c2lnLXJwbQ==',
   'SHA256SUMS-Linux.txt': 'sums',
 }
 
@@ -115,6 +118,8 @@ test('a full signed release maps all four platforms to their bundle and exact si
   const mac = { signature: 'c2lnLW1hYw==', url: `${base}/guvercin.app.tar.gz` }
   const win = { signature: 'c2lnLXdpbg==', url: `${base}/guvercin_0.7.0_x64-setup.exe` }
   const linux = { signature: 'c2lnLWxpbnV4', url: `${base}/guvercin_0.7.0_amd64.AppImage` }
+  const deb = { signature: 'c2lnLWRlYg==', url: `${base}/guvercin_0.7.0_amd64.deb` }
+  const rpm = { signature: 'c2lnLXJwbQ==', url: `${base}/guvercin-0.7.0-1.x86_64.rpm` }
   assert.deepEqual(manifest.platforms, {
     'darwin-aarch64': mac,
     'darwin-aarch64-app': mac,
@@ -122,6 +127,8 @@ test('a full signed release maps all four platforms to their bundle and exact si
     'darwin-x86_64-app': mac,
     'linux-x86_64': linux,
     'linux-x86_64-appimage': linux,
+    'linux-x86_64-deb': deb,
+    'linux-x86_64-rpm': rpm,
     'windows-x86_64': win,
     'windows-x86_64-nsis': win,
   })
@@ -149,12 +156,23 @@ test('signed .deb/.rpm/.msi packages get only their installer-specific key', () 
   assert.match(manifest.platforms['windows-x86_64'].url, /-setup\.exe$/)
 })
 
-test('unsigned .deb/.rpm packages are not an error', () => {
-  assert.ok(build())
+test('a shipped .deb/.rpm without a signature fails instead of falling back to the AppImage', () => {
+  // The updater looks up linux-x86_64-deb first and otherwise takes the generic
+  // linux-x86_64 entry, the AppImage, which the .deb installer then rejects.
+  for (const name of ['guvercin_0.7.0_amd64.deb', 'guvercin-0.7.0-1.x86_64.rpm']) {
+    assert.throws(
+      () => build(without(`${name}.sig`)),
+      (error) => error instanceof ManifestError
+        && error.message.includes(`${name} is shipped but ${name}.sig is missing`)
+        && /fall back to the linux-x86_64 bundle/.test(error.message),
+    )
+  }
+  // A release without those packages at all is still complete.
+  assert.ok(build(without('guvercin_0.7.0_amd64.deb', 'guvercin_0.7.0_amd64.deb.sig', 'guvercin-0.7.0-1.x86_64.rpm', 'guvercin-0.7.0-1.x86_64.rpm.sig')))
 })
 
 test('no signatures at all means signing is off: no manifest, no error', () => {
-  const unsigned = without('guvercin.app.tar.gz.sig', 'guvercin_0.7.0_x64-setup.exe.sig', 'guvercin_0.7.0_amd64.AppImage.sig')
+  const unsigned = Object.fromEntries(Object.entries(RELEASE_FILES).filter(([name]) => !name.endsWith('.sig')))
   assert.equal(build(unsigned), null)
   assert.equal(build({}), null)
 })
@@ -257,7 +275,7 @@ test('the CLI exits 0 and writes the manifest for a full release', async (t) => 
   assert.match(stdout, /Wrote/)
   const written = JSON.parse(await readFile(path.join(dir, 'latest.json'), 'utf8'))
   assert.equal(written.version, '0.7.0')
-  assert.equal(Object.keys(written.platforms).length, 8)
+  assert.equal(Object.keys(written.platforms).length, 10)
 })
 
 test('the CLI exits 0 without writing when nothing is signed', async (t) => {
