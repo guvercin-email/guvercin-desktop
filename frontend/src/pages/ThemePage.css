@@ -1,126 +1,173 @@
+/* Onboarding → Theme. Calm elevated card on the app background; gold is kept
+   for the selection edge and the single primary action. */
+
 .theme-page {
   width: 100%;
   min-height: 100vh;
   display: flex;
   justify-content: center;
   align-items: center;
-  padding: 24px;
+  padding: 32px 24px;
+  background: var(--c-bg);
+  animation: theme-page-in 0.2s ease-out;
 }
 
-.theme-container {
+@keyframes theme-page-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+:root .theme-page > .theme-container {
   position: relative;
   width: 100%;
-  max-width: 720px;
-  border-radius: 14px;
-  padding: 22px;
-  background: var(--c-surface-1);
-  box-shadow: var(--shadow-1);
+  max-width: 680px;
+  border-radius: 12px;
+  padding: 28px 32px 32px;
+  background: var(--c-surface-2);
+  box-shadow: var(--shadow-2);
   border: 1px solid var(--c-border-1);
 }
 
-.onboarding-header {
+.theme-page .onboarding-header {
   position: relative;
   display: flex;
   align-items: center;
   justify-content: center;
+  min-height: 34px;
 }
 
-.sticky-title {
+.theme-page .sticky-title {
   margin: 0;
   color: var(--c-text-1);
-  font-size: 20px;
-  font-weight: 800;
+  font-family: var(--font-display, var(--font-sans));
+  font-size: 22px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
   text-align: center;
 }
 
-.onboarding-back-btn {
+.theme-page .onboarding-back-btn {
   position: absolute;
-  inset-inline-start: 0;
+  inset-inline-start: -8px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 32px;
   border: none;
   background: transparent;
   color: var(--c-text-2);
-  font-weight: 800;
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 600;
   cursor: pointer;
-  padding: 6px 10px;
-  border-radius: 10px;
-  transition: background-color 0.15s ease, color 0.15s ease;
+  padding: 0 10px;
+  border-radius: 8px;
+  transition: background-color 0.12s ease, color 0.12s ease;
 }
 
-.onboarding-back-btn:hover {
-  background-color: var(--c-surface-2);
+.theme-page .onboarding-back-btn:hover {
+  background-color: var(--overlay-hover-1);
   color: var(--c-text-1);
 }
 
 .theme-subtitle {
-  margin-top: 8px;
+  margin: 6px 0 0;
   color: var(--c-text-2);
   font-size: 14px;
+  line-height: 1.5;
+  text-align: center;
 }
 
 .theme-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 14px;
-  margin-top: 18px;
+  gap: 12px;
+  margin-top: 24px;
 }
 
 .theme-card {
   width: 100%;
   text-align: start;
   border-radius: 12px;
-  padding: 14px;
-  background: var(--c-surface-2);
+  padding: 16px;
+  background: var(--c-surface-1);
   border: 1px solid var(--c-border-1);
+  color: var(--c-text-1);
+  font: inherit;
   cursor: pointer;
-  transition: transform 0.12s ease, box-shadow 0.12s ease, border-color 0.12s ease;
+  transition: background-color 0.12s ease, border-color 0.12s ease;
 }
 
-.theme-card:hover {
-  transform: translateY(-1px);
-  box-shadow: var(--shadow-2);
+.theme-page .theme-card:hover {
+  background-color: var(--overlay-hover-0);
+  border-color: var(--c-border-2);
 }
 
-.theme-card.active {
-  border-color: var(--c-primary);
+.theme-page .theme-card.active {
+  border-color: var(--c-accent-2);
+  background-color: var(--c-primary-soft);
 }
 
 .theme-card__label {
   color: var(--c-text-1);
-  font-weight: 700;
-  margin-bottom: 10px;
+  font-size: 14px;
+  font-weight: 600;
+  margin-bottom: 12px;
 }
 
 .theme-card__swatches {
   display: flex;
-  gap: 8px;
+  gap: 6px;
 }
 
 .theme-swatch {
   width: 22px;
   height: 22px;
   border-radius: 6px;
-  border: 1px solid var(--c-border-1);
+  border: 1px solid var(--c-border-2);
 }
 
 .theme-actions {
   display: flex;
-  gap: 10px;
+  flex-wrap: wrap;
+  gap: 8px;
   margin-top: 16px;
 }
 
 .theme-system,
 .theme-others {
-  border: 1px solid var(--c-border-1);
-  background: var(--c-surface-2);
+  min-height: 34px;
+  border: 1px solid var(--c-border-2);
+  background: transparent;
   color: var(--c-text-1);
-  border-radius: 10px;
-  padding: 10px 12px;
-  font-weight: 700;
+  border-radius: 8px;
+  padding: 0 14px;
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 600;
   cursor: pointer;
+  transition: background-color 0.12s ease, border-color 0.12s ease;
 }
 
-.theme-system.active {
-  border-color: var(--c-primary);
+.theme-system:hover,
+.theme-others:hover:not(:disabled) {
+  background: var(--overlay-hover-1);
+  border-color: var(--c-border-strong);
+}
+
+.theme-others:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.theme-page .theme-system.active {
+  border-color: var(--c-accent-2);
+  background-color: var(--c-primary-soft);
+}
+
+.theme-page :is(.theme-card, .theme-system, .theme-others, .onboarding-back-btn):focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px var(--c-surface-2), 0 0 0 4px var(--c-accent-2);
 }
 
 .theme-hidden-file-input {
@@ -134,38 +181,57 @@
 
 .theme-import-inline-msg {
   margin-top: 14px;
-  padding: 10px 12px;
-  border-radius: 10px;
-  font-weight: 600;
-  font-size: 14px;
+  padding: 10px 14px;
+  border-radius: 8px;
+  font-weight: 500;
+  font-size: 13.5px;
+  line-height: 1.45;
 }
 
 .theme-import-inline-msg--error {
-  border: 1px solid var(--c-danger);
+  border: 1px solid color-mix(in srgb, var(--c-danger) 40%, transparent);
   background: var(--c-danger-bg);
   color: var(--c-danger-text);
 }
 
 .theme-import-inline-msg--success {
-  border: 1px solid var(--c-success);
+  border: 1px solid color-mix(in srgb, var(--c-success) 40%, transparent);
   background: var(--c-success-bg);
   color: var(--c-success-text);
 }
 
-.continue-button {
-  margin-top: 18px;
+.theme-page .continue-button {
+  margin-top: 24px;
   width: 100%;
-  padding: 12px;
+  min-height: 40px;
+  padding: 0 16px;
   background-color: var(--c-primary);
   border: none;
-  border-radius: 10px;
-  font-weight: 800;
+  border-radius: 8px;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
   cursor: pointer;
   color: var(--c-primary-contrast);
+  transition: background-color 0.12s ease;
 }
 
-.continue-button:hover:not(:disabled) {
+.theme-page .continue-button:hover:not(:disabled) {
   background-color: var(--c-primary-hover);
-  box-shadow: var(--shadow-1);
-  transform: translateY(-1px);
+  box-shadow: none;
+  transform: none;
+}
+
+.theme-page .continue-button:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px var(--c-surface-2), 0 0 0 4px var(--c-accent-2);
+}
+
+@media (max-width: 560px) {
+  :root .theme-page > .theme-container { padding: 22px 18px 24px; }
+  .theme-grid { grid-template-columns: 1fr; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .theme-page { animation: none; }
 }

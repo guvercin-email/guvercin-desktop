@@ -3,9 +3,17 @@
   height: 100%;
   min-height: 100vh;
   margin: 0;
-  padding: 0;
+  padding: 32px 24px;
   display: flex;
+  align-items: center;
+  justify-content: center;
   background: var(--c-bg);
+  animation: account-selection-in 0.2s ease-out;
+}
+
+@keyframes account-selection-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
 }
 
 :root .account-selection-page::before {
@@ -14,144 +22,196 @@
 
 :root .account-selection-page > .selection-panel {
   position: relative;
-  width: 100%;
-  height: 100%;
+  width: min(760px, 100%);
+  height: auto;
   display: flex;
   flex-direction: column;
   justify-content: center;
-  gap: 1.5rem;
-  padding: 2rem;
+  gap: 24px;
+  padding: 32px 36px 28px;
   margin: 0;
-  background: transparent;
-  border: none;
-  border-radius: 0;
-  box-shadow: none;
+  background: var(--c-surface-2);
+  border: 1px solid var(--c-border-1);
+  border-radius: 12px;
+  box-shadow: var(--shadow-2);
   backdrop-filter: none;
 }
 
-.heading h1 {
-  font-size: clamp(1.9rem, 3vw, 2.4rem);
+.account-selection-page .heading h1 {
+  margin: 0 0 6px;
+  font-family: var(--font-display, var(--font-sans));
+  font-size: clamp(1.6rem, 2.6vw, 1.9rem);
+  font-weight: 600;
+  letter-spacing: -0.025em;
+  line-height: 1.2;
   color: var(--c-text-1);
-  margin-bottom: 0.4rem;
 }
 
-.heading .eyebrow {
-  font-size: 0.85rem;
-  letter-spacing: 0.35rem;
+.account-selection-page .heading .eyebrow {
+  margin: 0 0 8px;
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
   text-transform: uppercase;
   color: var(--c-accent-text, var(--c-primary));
-  margin-bottom: 0.6rem;
 }
 
-.heading .subtitle {
+.account-selection-page .heading .subtitle {
+  margin: 0;
   color: var(--c-text-2);
-  line-height: 1.6;
+  font-size: 14px;
+  line-height: 1.55;
   max-width: 28rem;
 }
 
-.status {
+.account-selection-page .status {
+  margin: 0;
+  padding: 24px 0 8px;
   color: var(--c-text-3);
   text-align: center;
-  margin-top: 0.5rem;
+  font-size: 14px;
 }
 
-.status-actions {
+.account-selection-page .status p {
+  margin: 0;
+}
+
+.account-selection-page .status-error p {
+  display: inline-block;
+  padding: 10px 14px;
+  border: 1px solid color-mix(in srgb, var(--c-danger) 40%, transparent);
+  border-radius: 8px;
+  background: var(--c-danger-bg);
+  color: var(--c-danger-text);
+}
+
+.account-selection-page .status-actions {
   display: flex;
   justify-content: center;
-  gap: 0.75rem;
-  margin-top: 0.75rem;
+  gap: 8px;
+  margin-top: 14px;
   flex-wrap: wrap;
 }
 
-.status button {
-  border-radius: 6px;
-  min-height: 32px;
-  padding: 0 1rem;
+.account-selection-page .status button {
+  border-radius: 8px;
+  min-height: 34px;
+  padding: 0 14px;
+  font: inherit;
+  font-size: 13.5px;
   font-weight: 600;
   cursor: pointer;
-  background: var(--c-surface-3);
+  background: transparent;
   color: var(--c-text-1);
   border: 1px solid var(--c-border-2);
-  transition: background-color 0.15s ease;
+  transition: background-color 0.12s ease, border-color 0.12s ease;
 }
 
-.status button:hover {
+.account-selection-page .status button:hover {
   background: var(--overlay-hover-1);
+  border-color: var(--c-border-strong);
 }
 
 .accounts-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-  gap: 1rem;
+  gap: 10px;
 }
 
 .account-card {
-  background: var(--c-surface-2);
-  border: 1px solid var(--c-border-2);
-  border-radius: 8px;
-  padding: 1rem 1.25rem;
+  background: var(--c-surface-1);
+  border: 1px solid var(--c-border-1);
+  border-radius: 10px;
+  padding: 14px 16px;
   text-align: start;
   color: var(--c-text-1);
+  font: inherit;
   display: flex;
   flex-direction: column;
-  gap: 0.35rem;
+  gap: 3px;
+  min-width: 0;
   cursor: pointer;
-  transition: background-color 0.15s ease, border-color 0.2s ease;
+  transition: background-color 0.12s ease, border-color 0.12s ease;
 }
 
 .account-card__title {
+  font-size: 15px;
   font-weight: 600;
-  font-size: 1.1rem;
+  line-height: 1.35;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .account-card__email {
-  font-size: 0.9rem;
+  font-size: 13px;
   color: var(--c-text-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .account-card__meta {
-  font-size: 0.8rem;
+  margin-top: 6px;
+  font-size: 11px;
+  font-weight: 600;
   color: var(--c-text-3);
   text-transform: uppercase;
-  letter-spacing: 0.1rem;
+  letter-spacing: 0.06em;
 }
 
 .account-card:hover {
-  background: var(--c-surface-3);
+  background: var(--overlay-hover-0);
   border-color: var(--c-border-strong);
 }
 
 .selection-panel__footer {
   display: flex;
   justify-content: center;
+  padding-top: 18px;
+  border-top: 1px solid var(--c-border-1);
 }
 
-.ghost-btn {
-  border-radius: 6px;
-  min-height: 32px;
-  padding: 0 1rem;
+.account-selection-page .ghost-btn {
+  border-radius: 8px;
+  min-height: 34px;
+  padding: 0 14px;
   border: 1px solid var(--c-border-2);
   background: transparent;
-  color: var(--c-text-2);
-  text-transform: uppercase;
-  font-weight: 600;
-  letter-spacing: 0.08rem;
-  cursor: pointer;
-  transition: background 0.2s ease, color 0.2s ease;
-}
-
-.ghost-btn:hover {
-  background: var(--c-surface-3);
   color: var(--c-text-1);
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.12s ease, border-color 0.12s ease;
 }
 
-.status-empty button {
-  margin-top: 0.5rem;
+.account-selection-page .ghost-btn:hover {
+  background: var(--overlay-hover-1);
+  border-color: var(--c-border-strong);
+}
+
+.account-selection-page .status-empty button {
+  margin-top: 14px;
   background: var(--c-primary);
+  border-color: var(--c-primary);
   color: var(--c-primary-contrast);
-  border: none;
 }
 
-.status-empty button:hover {
+.account-selection-page .status-empty button:hover {
   background: var(--c-primary-hover);
+  border-color: var(--c-primary-hover);
+}
+
+.account-selection-page :is(.account-card, .ghost-btn, .status button):focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px var(--c-surface-2), 0 0 0 4px var(--c-accent-2);
+}
+
+@media (max-width: 560px) {
+  :root .account-selection-page > .selection-panel { padding: 24px 20px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root .account-selection-page { animation: none; }
 }

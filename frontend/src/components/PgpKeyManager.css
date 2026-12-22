@@ -1,19 +1,29 @@
+/* Settings → Security → OpenPGP public keys. Theme tokens only. */
+
 .pgp-keys {
   margin-top: 24px;
-  padding: 16px;
+  padding: 18px 20px;
   border: 1px solid var(--c-border-1);
   border-radius: 12px;
+  background: var(--c-surface-1);
   color: var(--c-text-1);
+  font-size: 13.5px;
+  line-height: 1.5;
 }
 
 .pgp-keys__title {
   margin: 0;
+  font-family: var(--font-display, var(--font-sans));
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  color: var(--c-text-1);
 }
 
 .pgp-keys__body {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 14px;
 }
 
 .pgp-keys__status {
@@ -26,22 +36,27 @@
 .pgp-keys__badge {
   display: inline-flex;
   align-items: center;
-  padding: 2px 10px;
+  gap: 4px;
+  padding: 1px 9px;
   border-radius: 999px;
-  font-size: 0.8em;
+  font-size: 11.5px;
   font-weight: 600;
-  background: var(--c-surface-2);
+  line-height: 1.6;
+  background: var(--overlay-hover-1);
   color: var(--c-text-2);
+  box-shadow: inset 0 0 0 1px var(--c-border-1);
 }
 
 .pgp-keys__badge--ok {
   background: var(--c-success-bg);
   color: var(--c-success-text);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c-success) 28%, transparent);
 }
 
 .pgp-keys__badge--warn {
   background: var(--c-warning-bg);
   color: var(--c-warning-text);
+  box-shadow: inset 0 0 0 1px var(--c-warm-border-3);
 }
 
 .pgp-keys__hint,
@@ -49,7 +64,11 @@
 .pgp-keys__meta,
 .pgp-keys__email {
   color: var(--c-text-3);
-  font-size: 0.85em;
+  font-size: 12.5px;
+}
+
+.pgp-keys__meta {
+  font-variant-numeric: tabular-nums;
 }
 
 .pgp-keys__empty,
@@ -57,17 +76,31 @@
   margin: 0;
 }
 
+.pgp-keys__empty {
+  padding: 14px 16px;
+  border: 1px dashed var(--c-border-2);
+  border-radius: 10px;
+  text-align: center;
+}
+
 .pgp-keys__error {
+  padding: 10px 14px;
+  border: 1px solid color-mix(in srgb, var(--c-danger) 40%, transparent);
+  border-radius: 8px;
+  background: var(--c-danger-bg);
   color: var(--c-danger-text);
 }
 
 .pgp-keys__list {
   display: flex;
   flex-direction: column;
-  gap: 8px;
   margin: 0;
   padding: 0;
   list-style: none;
+  border: 1px solid var(--c-border-1);
+  border-radius: 10px;
+  background: var(--c-surface-2);
+  overflow: hidden;
 }
 
 .pgp-keys__item {
@@ -75,10 +108,20 @@
   align-items: flex-start;
   justify-content: space-between;
   gap: 12px;
-  padding: 10px 12px;
-  border: 1px solid var(--c-border-2);
-  border-radius: 8px;
-  background: var(--c-surface-1);
+  padding: 12px 14px;
+  border: 1px solid var(--c-border-1);
+  border-radius: 10px;
+  background: var(--c-surface-2);
+}
+
+/* Inside the list, rows are separated by hairlines rather than boxed one by one. */
+.pgp-keys__list > .pgp-keys__item {
+  border: none;
+  border-radius: 0;
+}
+
+.pgp-keys__list > .pgp-keys__item + .pgp-keys__item {
+  border-top: 1px solid var(--c-border-1);
 }
 
 .pgp-keys__identity {
@@ -94,8 +137,9 @@
 }
 
 .pgp-keys__fingerprint {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 0.85em;
+  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
+  font-size: 12px;
+  letter-spacing: 0.02em;
   color: var(--c-text-2);
   overflow-wrap: anywhere;
   user-select: all;
@@ -103,36 +147,50 @@
 
 .pgp-keys__delete,
 .pgp-keys__file-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   flex-shrink: 0;
-  padding: 6px 12px;
+  min-height: 32px;
+  padding: 0 12px;
   border: 1px solid var(--c-border-2);
   border-radius: 8px;
   background: var(--c-surface-2);
   color: var(--c-text-1);
   font: inherit;
+  font-size: 13px;
+  font-weight: 600;
   cursor: pointer;
+  transition: background-color 0.12s ease, border-color 0.12s ease, color 0.12s ease;
 }
 
 .pgp-keys__delete {
+  border-color: transparent;
+  background: transparent;
   color: var(--c-danger);
 }
 
-.pgp-keys__delete:hover:not(:disabled),
 .pgp-keys__file-btn:hover:not(:disabled) {
-  background: var(--c-surface-3);
+  border-color: var(--c-border-strong);
+  background: var(--overlay-hover-1);
+}
+
+.pgp-keys__delete:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--c-danger) 40%, transparent);
+  background: var(--c-danger-bg);
+  color: var(--c-danger-text);
 }
 
 .pgp-keys__delete:focus-visible,
-.pgp-keys__file-btn:focus-visible,
-.pgp-keys__textarea:focus-visible {
-  outline: 2px solid var(--c-focus-ring);
-  outline-offset: 2px;
+.pgp-keys__file-btn:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px var(--c-surface-1), 0 0 0 4px var(--c-accent-2);
 }
 
 .pgp-keys__delete:disabled,
 .pgp-keys__file-btn:disabled {
   cursor: not-allowed;
-  opacity: 0.6;
+  opacity: 0.5;
 }
 
 .pgp-keys__import {
@@ -143,20 +201,30 @@
 
 .pgp-keys__label {
   font-weight: 600;
-  font-size: 0.9em;
+  font-size: 12.5px;
+  color: var(--c-text-2);
 }
 
 .pgp-keys__textarea {
   width: 100%;
   box-sizing: border-box;
-  padding: 8px 10px;
+  padding: 10px 12px;
   border: 1px solid var(--c-border-2);
   border-radius: 8px;
-  background: var(--c-surface-1);
+  background: var(--c-surface-2);
   color: var(--c-text-1);
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 0.8em;
+  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
+  font-size: 12px;
+  line-height: 1.5;
   resize: vertical;
+  outline: none;
+  transition: border-color 0.12s ease, box-shadow 0.12s ease;
+}
+
+.pgp-keys__textarea:focus,
+.pgp-keys__textarea:focus-visible {
+  border-color: var(--c-accent-2);
+  box-shadow: 0 0 0 3px var(--c-primary-soft);
 }
 
 .pgp-keys__actions {
