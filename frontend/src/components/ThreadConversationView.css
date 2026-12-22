@@ -102,23 +102,38 @@
 }
 
 .thread-view__message {
+    position: relative;
     border: 1px solid var(--c-border-1);
     border-radius: 10px;
     background: var(--c-surface-2);
     overflow: hidden;
-    transition: border-color 0.15s ease;
+    transition: border-color 120ms ease, box-shadow 120ms ease;
 }
 
 .thread-view__message.is-open {
     border-color: var(--c-border-2);
+    box-shadow: 0 1px 2px var(--shadow-color-1);
 }
 
-.thread-view__message.is-sent {
-    border-inline-start: 3px solid var(--c-accent-2);
+/* Your own messages carry a quiet rail instead of a loud border. */
+.thread-view__message.is-sent::before {
+    content: '';
+    position: absolute;
+    inset-block: 10px;
+    inset-inline-start: 0;
+    inline-size: 2px;
+    border-radius: 0 2px 2px 0;
+    background: var(--c-border-strong, var(--c-border-2));
 }
 
+[dir='rtl'] .thread-view__message.is-sent::before {
+    border-radius: 2px 0 0 2px;
+}
+
+/* The message open in the reader: a soft ring in the accent, not a frame. */
 .thread-view__message.is-anchor {
-    border-color: var(--c-primary);
+    border-color: color-mix(in srgb, var(--c-primary) 55%, var(--c-border-1));
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--c-primary) 14%, transparent);
 }
 
 .thread-view__message-heading {
@@ -140,7 +155,7 @@
     font: inherit;
     text-align: start;
     cursor: pointer;
-    transition: background-color 0.12s ease;
+    transition: background-color 120ms ease;
 }
 
 .thread-view__toggle:hover {
@@ -198,9 +213,9 @@
 }
 
 .thread-view__badge {
-    padding-block: 1px;
+    padding-block: 0;
     padding-inline: 7px;
-    border-radius: 6px;
+    border-radius: 999px;
     border: 1px solid var(--c-border-1);
     background: var(--c-surface-1);
     color: var(--c-text-2);
@@ -210,16 +225,11 @@
     white-space: nowrap;
 }
 
-.thread-view__badge--inbox {
-    background: var(--c-primary-soft);
-    border-color: transparent;
-    color: var(--c-accent-text);
-}
-
+.thread-view__badge--inbox,
 .thread-view__badge--sent {
-    background: var(--c-accent-2-soft);
+    background: var(--overlay-hover-1);
     border-color: transparent;
-    color: var(--c-accent-text);
+    color: var(--c-text-2);
 }
 
 .thread-view__badge--archive,
@@ -238,7 +248,7 @@
 
 .thread-view__date {
     margin-inline-start: auto;
-    color: var(--c-text-3);
+    color: var(--c-text-2);
     font-size: 12px;
     font-variant-numeric: tabular-nums;
     white-space: nowrap;

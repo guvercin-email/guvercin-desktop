@@ -30,6 +30,9 @@ import { getActiveComboMap, matchShortcut } from '../../utils/keyboardShortcuts.
 import { createShortcutRegistry } from '../../utils/shortcutRegistry.js'
 import EmptyState from '../../components/common/EmptyState.jsx'
 import './MailSidebarExtras.css'
+// The editor itself is lazy, but the format dock measures its tool groups on
+// mount; load their styles up front so the first measurement is the real one.
+import '../../components/ComposeEditor.css'
 import ComposeFormatTools from '../../components/ComposeFormatTools.jsx'
 import ComposeMailContent from '../../components/ComposeMailContent.jsx'
 import OfficeAttachmentPreview from '../../components/OfficeAttachmentPreview.jsx'
@@ -63,6 +66,39 @@ import { PgpMessageBanner, ReadingHtmlMail } from './ReadingHtmlMail.jsx'
 import { MailToolsSidebarItems, OutboxSidebarItem } from './MailSidebarTools.jsx'
 import MailToolbar, { Icon } from './MailToolbar.jsx'
 import ReaderHeader, { ReaderNotices } from './ReaderHeader.jsx'
+
+// A label nobody has coloured still gets a quiet colour of its own, picked from
+// its name so it stays the same everywhere it shows up.
+const DEFAULT_LABEL_COLORS = ['#5b7fd6', '#3f9b78', '#c9733f', '#9a6ad1', '#2f97a8', '#c95b7a', '#7f9a3e', '#6b6fd6']
+const defaultLabelColor = (label) => {
+    let hash = 0x811c9dc5
+    for (const char of String(label || '').toLowerCase()) {
+        hash ^= char.codePointAt(0)
+        hash = Math.imul(hash, 0x01000193)
+    }
+    hash ^= hash >>> 16
+    return DEFAULT_LABEL_COLORS[(hash >>> 0) % DEFAULT_LABEL_COLORS.length]
+}
+
+// A short type badge for an attachment card: the extension, tinted by kind.
+const ATTACHMENT_KINDS = [
+    ['pdf', /^pdf$/],
+    ['image', /^(png|jpe?g|gif|webp|heic|svg|bmp|tiff?)$/],
+    ['doc', /^(docx?|odt|rtf|txt|md|pages)$/],
+    ['sheet', /^(xlsx?|ods|csv|tsv|numbers)$/],
+    ['slides', /^(pptx?|odp|key)$/],
+    ['archive', /^(zip|rar|7z|gz|tgz|tar|bz2)$/],
+]
+const attachmentBadge = (filename) => {
+    const match = /\.([a-z0-9]{1,8})$/i.exec(`${filename || ''}`.trim())
+    const ext = match ? match[1].toLowerCase() : ''
+    const kind = ATTACHMENT_KINDS.find(([, pattern]) => pattern.test(ext))?.[0] || 'file'
+    return { kind, label: ext ? ext.slice(0, 4).toUpperCase() : '' }
+}
+const AttachmentTypeBadge = ({ filename }) => {
+    const { kind, label } = attachmentBadge(filename)
+    return <span className="db-attachments__type" data-kind={kind} aria-hidden="true">{label || '·'}</span>
+}
 
 export function MailSection({
     quickReplyRequested, setQuickReplyRequested,
@@ -2656,6 +2692,7 @@ export function MailSection({
         const color = labelColors[stripLabelMailboxNamespace(label).toLowerCase()]
         return typeof color === 'string' && /^#[0-9a-f]{6}$/i.test(color) ? color : undefined
     }
+    const getLabelTint = (label) => getLabelColor(label) || defaultLabelColor(stripLabelMailboxNamespace(label))
     const renderMailboxDisplaySettings = () => (
         <details className="db-mailbox-display">
             <summary className="db-folder-visibility-toggle">{t('Folder visibility and label colors')}</summary>
@@ -2694,7 +2731,7 @@ export function MailSection({
                 return (
                     <div className="db-mailbox-display__color" key={mailbox}>
                         <label>
-                            <input type="color" value={color || '#5f72a3'} onChange={(event) => {
+                            <input type="color" value={color || defaultLabelColor(label)} onChange={(event) => {
                                 updateDisplayPreferences({ colors: { ...labelColors, [key]: event.target.value } })
                             }} />
                             {label}
@@ -2881,9 +2918,12 @@ export function MailSection({
                             ) : (
                                 <span className="db-folder-chevron-placeholder" />
                             )}
-                            <span className="db-folder-icon">{info.icon}</span>
-                            {labelKey && getLabelColor(labelKey) && (
-                                <span className="db-label-color-dot" style={{ backgroundColor: getLabelColor(labelKey) }} />
+                            {labelKey ? (
+                                <span className="db-folder-icon db-folder-icon--label" aria-hidden="true">
+                                    <span className="db-label-color-dot" style={{ backgroundColor: getLabelTint(labelKey) }} />
+                                </span>
+                            ) : (
+                                <span className="db-folder-icon">{info.icon}</span>
                             )}
                             <span className="db-folder-text">{info.builtin ? t(info.label, { context: 'folder' }) : info.label}</span>
                         </div>
@@ -3478,9 +3518,6 @@ export function MailSection({
         setTabs((current) => current.filter((tab) => !ids.has(tab.id)))
         if (ids.has(activeTabId)) setActiveTabId(null)
     }, [activeTabId, panelSyncId, setActiveTabId, setTabs, tabs])
-    // While a message is being written the toolbar row holds its formatting tools.
-    const isComposingInline = (!activeTabId || Boolean(linkedComposeTab)) && !!inlineComposeSession
-    const showComposeFormatTools = !!activeComposeTab || isComposingInline
     const fileActionsDisabled = !selectedMail || loadingContent || fileActionLoading !== ''
     const mailItemMenuMail = mailItemMenu?.mail
         ? (mails.find((mail) => sameMail(mail, mailItemMenu.mail, selectedFolder)) || mailItemMenu.mail)
@@ -4051,14 +4088,18 @@ export function MailSection({
             />
         </MailToolbar>
     )
-    // While composing, the row under the navbar holds the formatting tools.
-    const toolsBarNode = showComposeFormatTools ? (
-        <div className="db-tools-bar">
-            <div className="db-submenu db-submenu--format">
+    // The formatting tools belong to the composer: they dock inside the
+    // compose pane, between the subject and the body, so opening a draft never
+    // shifts the navbar, the mailboxes or the message list.
+    const toolsBarNode = toolbarInNavbar ? null : mailToolbarNode
+    const withComposeFormatDock = (composer) => (
+        <div className="db-compose-shell">
+            {composer}
+            <div className="db-compose-format-dock">
                 <ComposeFormatTools />
             </div>
         </div>
-    ) : (toolbarInNavbar ? null : mailToolbarNode)
+    )
 
     // Only one pane fits in a narrow window: the open message, or the list.
     const readerHasContent = Boolean(selectedMail || inlineComposeSession || importPreview || linkedComposeTab)
@@ -4099,22 +4140,31 @@ export function MailSection({
                     <span className="db-mail-time">{row.time ?? getShortTime(mail?.date)}</span>
                 </div>
                 <div className="db-mail-item-line">
+                    {mail?.flagged && (
+                        <svg className="db-mail-star" viewBox="0 0 16 16" role="img" aria-label={t('Starred')}>
+                            <title>{t('Starred')}</title>
+                            <path d="m8 1.6 1.9 4 4.4.5-3.3 3 .9 4.3L8 11.2l-3.9 2.2.9-4.3-3.3-3 4.4-.5z" fill="currentColor" />
+                        </svg>
+                    )}
                     <span className="db-mail-subject">
-                        {mail?.flagged && <span title={t('Starred')}>★ </span>}
                         {row.subject || mail?.subject || t('(No Subject)')}
                     </span>
                     {labelsForRow.length > 0 && (
                         <span className="db-mail-labels" title={labelsForRow.join(', ')}>
                             {labelsForRow.slice(0, 2).map((label) => (
-                                <span key={label} className="db-mail-label-chip">
-                                    {getLabelColor(label) && <span className="db-label-color-dot" style={{ backgroundColor: getLabelColor(label) }} />}
-                                    {label}
+                                <span key={label} className="db-mail-label-chip" style={{ '--label-color': getLabelTint(label) }}>
+                                    <span className="db-label-color-dot" />
+                                    <span className="db-mail-label-chip__text">{label}</span>
                                 </span>
                             ))}
                             {hiddenLabelCount > 0 && <span className="db-mail-label-chip db-mail-label-chip--more">+{hiddenLabelCount}</span>}
                         </span>
                     )}
                 </div>
+                {/* Only the roomy density has a line to spare for a preview. */}
+                {messageListDensity === 'comfortable' && typeof mail?.snippet === 'string' && mail.snippet.trim() && (
+                    <div className="db-mail-snippet">{mail.snippet.trim()}</div>
+                )}
             </div>
         )
     }
@@ -4178,7 +4228,7 @@ export function MailSection({
                 <div className="mail-tab-content">
                     {activeTab?.kind === 'mail' && !Object.hasOwn(tabContents, activeTabId) ? (
                         <div className="db-loading" style={{ paddingTop: 60 }}><div className="db-spinner" />{t('Loading...')}</div>
-                    ) : activeComposeTab ? (
+                    ) : activeComposeTab ? withComposeFormatDock(
                         <ComposeMailContent
                             draft={activeComposeTab.draft}
                             workspaceDraft
@@ -4268,6 +4318,7 @@ export function MailSection({
                                     <ul className="db-attachments__list">
                                         {activeTabContent.attachments.map((at) => (
                                             <li key={at.id} className="db-attachments__item">
+                                                <AttachmentTypeBadge filename={at.filename} />
                                                 <div className="db-attachments__info">
                                                     <span className="db-attachments__name" title={at.filename} dir="auto">{at.filename}</span>
                                                     <span className="db-attachments__meta" title={at.content_type}>
@@ -5101,7 +5152,7 @@ export function MailSection({
                                                     : t('Offline cache is not available yet.')}
                                         </div>
                                     </div>
-                                ) : inlineComposeSession ? (
+                                ) : inlineComposeSession ? withComposeFormatDock(
                                     <ComposeMailContent
                                         draft={inlineComposeSession.draft}
                                         workspaceDraft
@@ -5391,6 +5442,7 @@ export function MailSection({
                                                             <ul className="db-attachments__list">
                                                                 {mailContent.attachments.map((at) => (
                                                                     <li key={at.id} className="db-attachments__item">
+                                                                        <AttachmentTypeBadge filename={at.filename} />
                                                                         <div className="db-attachments__info">
                                                                             <span className="db-attachments__name" title={at.filename} dir="auto">{at.filename}</span>
                                                                             <span className="db-attachments__meta" title={at.content_type}>
@@ -5465,7 +5517,7 @@ export function MailSection({
     return (
         <ComposeEditorProvider>
         <React.Fragment>
-            {toolbarInNavbar && toolbarSlot && !showComposeFormatTools && createPortal(mailToolbarNode, toolbarSlot)}
+            {toolbarInNavbar && toolbarSlot && createPortal(mailToolbarNode, toolbarSlot)}
             <LayoutFrame region={mainBarRegion} bar={injectedMainBar}>
                 <LayoutFrame region={appsBarRegion} bar={injectedAppsBar}>
                     <MailDynamicLayout

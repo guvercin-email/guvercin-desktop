@@ -2323,6 +2323,8 @@ const DashboardPage = () => {
                                 executeAdvancedSearch({ draft: { ...createDefaultAdvancedSearchDraft(), keywords: trimmed } })
                             }}
                         />
+                        {/* '/' jumps here from anywhere in Mail; the hint hides while typing. */}
+                        {!searchText && <kbd className="db-search-kbd" aria-hidden="true">/</kbd>}
                         <button
                             type="button"
                             className="db-search-filters-btn"

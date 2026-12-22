@@ -126,25 +126,57 @@
 }
 
 .db-conversation-strip {
-    margin-block: 8px 12px;
+    margin-block: 8px 16px;
     border: 1px solid var(--c-border-1, rgba(148, 163, 184, 0.3));
-    border-radius: 8px;
-    background: var(--c-surface-2, rgba(148, 163, 184, 0.08));
+    border-radius: 12px;
+    background: var(--c-surface-1, rgba(148, 163, 184, 0.08));
     max-block-size: min(60vh, 560px);
     overflow: auto;
+    scrollbar-gutter: stable;
 }
 
+/* The strip's title row stays in view while the conversation scrolls. */
 .db-conversation-strip__header {
+    position: sticky;
+    top: 0;
+    z-index: 1;
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 8px;
-    padding: 8px 12px;
-    font-size: 0.8125rem;
+    padding-block: 6px;
+    padding-inline: 16px 8px;
+    background: var(--c-surface-1, rgba(148, 163, 184, 0.08));
+    font-size: 12px;
     font-weight: 600;
+    letter-spacing: 0.01em;
     color: var(--c-text-2, #475569);
 }
 
 .db-conversation-strip__body {
-    padding: 0 8px 8px;
+    padding: 0 12px 12px;
+}
+
+/* Inside the reader the subject is already on screen: keep the thread's own
+   heading quiet and drop its second frame. */
+.db-conversation-strip .thread-view {
+    gap: 10px;
+    padding: 0;
+    background: transparent;
+}
+
+.db-conversation-strip .thread-view__header {
+    align-items: center;
+    padding: 2px 4px 8px;
+}
+
+.db-conversation-strip .thread-view__subject {
+    font-size: 14px;
+    font-weight: 600;
+    letter-spacing: -0.005em;
+}
+
+.db-conversation-strip .thread-view__count {
+    margin-block-start: 1px;
+    font-size: 12px;
 }

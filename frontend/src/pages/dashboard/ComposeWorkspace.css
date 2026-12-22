@@ -178,3 +178,103 @@
   display: flex;
   gap: 8px;
 }
+
+/* ─── Inline composer shell ───
+   In the reading pane and in compose tabs the formatting tools dock inside the
+   composer, between the subject and the body, instead of taking a full-width
+   row above the mailboxes and the message list. The composer's own wrappers
+   collapse with display: contents so its rows become this column's items and
+   the dock can be ordered in between without touching the composer markup. */
+.db-compose-shell {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--c-surface-2);
+}
+
+.db-compose-shell > .db-mail-content--compose,
+.db-compose-shell .db-mail-content--compose__body,
+.db-compose-shell .compose-view {
+  display: contents;
+}
+
+.db-compose-shell .db-mail-content-header {
+  flex: 0 0 auto;
+}
+
+.db-compose-shell .compose-view > :is(.cv-editor-wrap, .cv-editor-wrap ~ *) {
+  order: 2;
+}
+
+.db-compose-format-dock {
+  order: 1;
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  height: 40px;
+  padding-inline: 14px 10px;
+  border-bottom: 1px solid var(--c-border-1);
+  background: var(--c-surface-2);
+  /* Popups and the overflow menu open over the body, not under it. */
+  position: relative;
+  z-index: 5;
+}
+
+.db-compose-format-dock .ce-toolbar.cf-tools {
+  gap: 2px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+/* The overflow button follows the last visible group instead of drifting to
+   the far edge of a wide pane. */
+.db-compose-format-dock .cf-tools--visible {
+  flex: 0 1 auto;
+}
+
+/* The body sits flush under the dock: no inner box, no double hairline. */
+.db-compose-shell .cv-editor-wrap > .compose-editor {
+  border: 0;
+  border-radius: 0;
+}
+
+.db-compose-format-dock .ce-toolbar-group + .ce-toolbar-group {
+  margin-inline-start: 4px;
+  padding-inline-start: 6px;
+}
+
+.db-compose-format-dock :is(.ce-toolbar, .cf-overflow-row) button {
+  min-width: 28px;
+  height: 28px;
+  padding: 0 5px;
+  border-radius: 6px;
+  color: var(--c-text-2);
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+.db-compose-format-dock :is(.ce-toolbar, .cf-overflow-row) button:hover:not(:disabled) {
+  color: var(--c-text-1);
+}
+
+.db-compose-format-dock :is(.ce-toolbar, .cf-overflow-row) select {
+  max-width: 120px;
+  height: 28px;
+  border-radius: 6px;
+  font-size: 12.5px;
+}
+
+.db-compose-format-dock .cf-more .db-overflow-menu {
+  top: calc(100% + 6px);
+  inset-inline-end: 0;
+  inset-inline-start: auto;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .db-compose-format-dock :is(.ce-toolbar, .cf-overflow-row) button {
+    transition: none;
+  }
+}

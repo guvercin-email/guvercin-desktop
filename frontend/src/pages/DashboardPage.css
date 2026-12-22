@@ -180,9 +180,24 @@ body.resizing * {
     display: none;
   }
 
-  /* No room to center: the search sits next to the right-hand controls. */
+  /* A slightly narrower search still centers once the message actions have
+     their room. */
   .db-navbar--with-tools {
-    grid-template-columns: minmax(max-content, 1fr) minmax(140px, 400px) max-content;
+    grid-template-columns: minmax(max-content, 1fr) minmax(160px, 400px) minmax(max-content, 1fr);
+  }
+}
+
+@media (max-width: 1279px) {
+  /* No room to center on the window: the search centers in the space between
+     the message actions and the right-hand controls instead. */
+  .db-navbar--with-tools {
+    grid-template-columns: max-content minmax(140px, 1fr) max-content;
+  }
+
+  .db-navbar--with-tools > .db-search {
+    justify-self: center;
+    width: 100%;
+    max-width: 400px;
   }
 }
 
@@ -329,6 +344,33 @@ body.resizing * {
   margin-inline-start: 10px;
 }
 
+
+/* Keycap hint for the '/' shortcut, shown only while the field is idle. */
+.db-search-kbd {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  min-width: 18px;
+  height: 18px;
+  box-sizing: border-box;
+  margin-inline-end: 2px;
+  padding: 0 5px;
+  border: 1px solid var(--c-border-1);
+  border-bottom-width: 2px;
+  border-radius: 5px;
+  background: var(--c-surface-1);
+  color: var(--c-text-2);
+  font-family: var(--font-sans);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1;
+  pointer-events: none;
+  transition: opacity 120ms ease;
+}
+
+.db-search:focus-within .db-search-kbd {
+  opacity: 0;
+}
 
 .db-search-filters-btn {
   display: inline-flex;
@@ -1752,8 +1794,17 @@ body.resizing * {
   background: var(--c-primary-soft-hover);
 }
 
-.db-folder-item--label .db-label-color-dot {
-  margin-inline-end: 6px;
+.db-folder-icon--label {
+  align-items: center;
+  opacity: 1;
+}
+
+/* A soft halo keeps light label colours legible on the panel in both themes. */
+.db-folder-icon--label .db-label-color-dot {
+  inline-size: 9px;
+  block-size: 9px;
+  flex-basis: 9px;
+  box-shadow: 0 0 0 3px color-mix(in srgb, currentColor 7%, transparent);
 }
 
 .db-folder-chevron {
@@ -2354,6 +2405,7 @@ body.resizing * {
   align-items: center;
   flex-shrink: 0;
   gap: 12px;
+  transition: background-color 120ms ease, border-color 120ms ease;
   min-width: 0;
   min-height: var(--db-row-height);
   box-sizing: border-box;
@@ -2512,7 +2564,7 @@ body.resizing * {
   opacity: 0;
   pointer-events: none;
   background: linear-gradient(var(--db-row-fade-direction), transparent 0%, var(--db-row-bg, var(--c-surface-2)) 24px);
-  transition: opacity 140ms ease;
+  transition: opacity 120ms ease;
 }
 
 [dir='rtl'] .db-mail-hover-actions {
@@ -2593,9 +2645,17 @@ body.resizing * {
 
 .db-thread-count {
   flex: 0 0 auto;
-  font-size: 12px;
-  font-variant-numeric: tabular-nums;
+  min-width: 18px;
+  box-sizing: border-box;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--overlay-hover-1);
   color: var(--c-text-2);
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 16px;
+  text-align: center;
 }
 
 .db-mail-clip {
@@ -2603,6 +2663,33 @@ body.resizing * {
   height: 13px;
   flex: 0 0 13px;
   color: var(--c-text-2);
+}
+
+.db-mail-star {
+  width: 13px;
+  height: 13px;
+  flex: 0 0 13px;
+  margin-inline-end: -1px;
+  color: var(--c-primary);
+}
+
+.db-mail-snippet {
+  font-size: 12.5px;
+  line-height: 17px;
+  color: var(--c-text-3, var(--c-text-2));
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  unicode-bidi: plaintext;
+}
+
+.db-mail-list:not([data-density="comfortable"]) .db-mail-snippet {
+  display: none;
+}
+
+.db-mail-item.unread .db-mail-time {
+  color: var(--c-text-1);
+  font-weight: 600;
 }
 
 /* Compact: sender, subject and time share one line. */
@@ -2775,16 +2862,27 @@ body.resizing * {
 .db-mail-label-chip {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 5px;
   min-width: 0;
-  max-width: 96px;
-  padding: 0 7px;
+  max-width: 104px;
+  box-sizing: border-box;
+  padding: 0 7px 0 6px;
   border-radius: 999px;
-  background: var(--overlay-hover-1);
-  color: var(--c-text-2);
+  background: color-mix(in srgb, var(--label-color, var(--c-text-2)) 11%, transparent);
+  color: color-mix(in srgb, var(--label-color, var(--c-text-2)) 38%, var(--c-text-2));
   font-size: 11px;
-  line-height: 17px;
+  font-weight: 500;
+  line-height: 18px;
   white-space: nowrap;
+}
+
+[data-theme='dark'] .db-mail-label-chip {
+  background: color-mix(in srgb, var(--label-color, var(--c-text-2)) 17%, transparent);
+  color: color-mix(in srgb, var(--label-color, var(--c-text-2)) 30%, var(--c-text-1));
+}
+
+.db-mail-label-chip__text {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
 }
@@ -2793,10 +2891,14 @@ body.resizing * {
   inline-size: 6px;
   block-size: 6px;
   flex-basis: 6px;
+  background: var(--label-color, currentColor);
 }
 
 .db-mail-label-chip--more {
   flex: 0 0 auto;
+  padding-inline: 6px;
+  background: var(--overlay-hover-1);
+  color: var(--c-text-2);
 }
 
 .db-label-popover__actions {
@@ -3178,9 +3280,9 @@ body.resizing * {
 }
 
 .db-attachments__header {
-  font-size: 14px;
+  font-size: 13px;
   font-weight: 600;
-  color: var(--c-text-1);
+  color: var(--c-text-2);
 }
 
 button.db-attachments__header {
@@ -3208,17 +3310,41 @@ button.db-attachments__header {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  flex: 0 1 260px;
-  min-width: min(220px, 100%);
-  max-width: 300px;
+  flex: 0 1 300px;
+  min-width: min(240px, 100%);
+  max-width: 340px;
   box-sizing: border-box;
-  gap: 8px 12px;
-  padding: 10px 12px;
+  gap: 8px 10px;
+  padding: 8px 10px 8px 8px;
   border: 1px solid var(--c-border-1);
   border-radius: 10px;
   background: var(--c-surface-1);
-  transition: border-color 140ms ease, box-shadow 140ms ease;
+  transition: border-color 120ms ease, box-shadow 120ms ease;
 }
+
+/* File-type tile: the extension on a soft tint of its kind. */
+.db-attachments__type {
+  --db-attachment-tint: var(--c-text-2);
+  flex: 0 0 auto;
+  display: inline-grid;
+  place-items: center;
+  inline-size: 34px;
+  block-size: 34px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--db-attachment-tint) 13%, transparent);
+  color: color-mix(in srgb, var(--db-attachment-tint) 55%, var(--c-text-1));
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  font-variant-numeric: tabular-nums;
+}
+
+.db-attachments__type[data-kind="pdf"] { --db-attachment-tint: #d0533f; }
+.db-attachments__type[data-kind="image"] { --db-attachment-tint: #9a6ad1; }
+.db-attachments__type[data-kind="doc"] { --db-attachment-tint: #4f7fd9; }
+.db-attachments__type[data-kind="sheet"] { --db-attachment-tint: #3f9b6b; }
+.db-attachments__type[data-kind="slides"] { --db-attachment-tint: #d08a2e; }
+.db-attachments__type[data-kind="archive"] { --db-attachment-tint: #7d8794; }
 
 .db-attachments__item:is(:hover, :focus-within) {
   border-color: var(--c-border-2);
@@ -3262,12 +3388,12 @@ button.db-attachments__header {
   color: var(--c-text-1);
   border: 1px solid var(--c-border-1);
   border-radius: 7px;
-  padding: 5px 9px;
+  padding: 5px 10px;
   font: inherit;
   font-size: 12px;
-  font-weight: 600;
+  font-weight: 500;
   cursor: pointer;
-  transition: background-color 140ms ease, border-color 140ms ease;
+  transition: background-color 120ms ease, border-color 120ms ease;
 }
 
 button.db-attachments__link {
@@ -3310,8 +3436,16 @@ summary.db-attachments__link {
 }
 
 .db-reader-reply-actions .guv-quick-reply__start {
+  min-height: 32px;
+  padding-inline: 12px 14px;
+  border-radius: 999px;
   background: var(--c-surface-1);
-  transition: background-color 140ms ease, border-color 140ms ease, transform 100ms ease;
+  color: var(--c-text-1);
+  transition: background-color 120ms ease, border-color 120ms ease, transform 100ms ease;
+}
+
+.db-reader-reply-actions .guv-quick-reply__start .svg-icon-inline {
+  opacity: 0.75;
 }
 
 .db-reader-reply-actions .guv-quick-reply__start:hover:not(:disabled) {
