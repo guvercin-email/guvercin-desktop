@@ -29,6 +29,10 @@ const MAX_EXPRESSION_BYTES: usize = 2048;
 const MAX_ACTIONS: usize = 16;
 const DEFAULT_PREVIEW_LIMIT: u32 = 100;
 const MAX_PREVIEW_LIMIT: u32 = 500;
+/// Rules are renumbered 0..n by the editor. The bound keeps the append
+/// expression `MAX(position) + 1` far from SQLite's integer overflow, which
+/// would silently store a REAL that no rule listing can decode.
+const MAX_POSITION: i64 = 1_000_000;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
@@ -192,6 +196,12 @@ fn validate(input: &RuleInput) -> Result<(), AppError> {
     if input.expression.len() > MAX_EXPRESSION_BYTES || strict(&input.expression).is_none() {
         return invalid("Invalid rule expression.");
     }
+    if input
+        .position
+        .is_some_and(|position| !(0..=MAX_POSITION).contains(&position))
+    {
+        return invalid("Rule position is out of range.");
+    }
     if input.actions.is_empty() || input.actions.len() > MAX_ACTIONS {
         return invalid("A rule needs between 1 and 16 actions.");
     }
@@ -245,13 +255,15 @@ async fn insert_rule(pool: &SqlitePool, input: RuleInput) -> Result<MailRule, Ap
     let row = sqlx::query(&format!(
         "INSERT INTO mail_rules
              (name, enabled, position, expression, actions_json, stop_processing)
-         VALUES (?, ?, COALESCE(?, (SELECT COALESCE(MAX(position), -1) + 1 FROM mail_rules)),
+         VALUES (?, ?, COALESCE(?, (SELECT MIN(COALESCE(MAX(position), -1), ?) + 1
+                                    FROM mail_rules)),
                  ?, ?, ?)
          RETURNING {COLUMNS}"
     ))
     .bind(input.name.trim())
     .bind(input.enabled)
     .bind(input.position)
+    .bind(MAX_POSITION - 1)
     .bind(&input.expression)
     .bind(actions_json(&input.actions)?)
     .bind(input.stop_processing)
@@ -683,6 +695,38 @@ mod tests {
             assert!(insert_rule(&pool, invalid).await.is_err(), "{expression}");
         }
         assert!(load_rules(&pool).await.unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn extreme_positions_cannot_overflow_the_rule_order() {
+        let pool = pool().await;
+        for position in [i64::MAX, -1] {
+            let mut extreme = input("extreme", "from:a", vec![Star]);
+            extreme.position = Some(position);
+            assert!(insert_rule(&pool, extreme).await.is_err(), "{position}");
+        }
+
+        // A row saved before positions were bounded: appending after it must
+        // not overflow SQLite's integer into a REAL that no longer loads.
+        sqlx::query(
+            "INSERT INTO mail_rules (name, position, expression, actions_json)
+             VALUES ('legacy', ?, 'from:a', '[{\"type\":\"star\"}]')",
+        )
+        .bind(i64::MAX)
+        .execute(&pool)
+        .await
+        .unwrap();
+        let appended = insert_rule(&pool, input("next", "from:b", vec![MarkRead]))
+            .await
+            .unwrap();
+        assert_eq!(appended.position, MAX_POSITION);
+        let positions: Vec<_> = load_rules(&pool)
+            .await
+            .unwrap()
+            .iter()
+            .map(|rule| rule.position)
+            .collect();
+        assert_eq!(positions, [MAX_POSITION, i64::MAX]);
     }
 
     #[tokio::test]
