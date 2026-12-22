@@ -229,7 +229,7 @@ struct RemoteCard {
     href: String,
     address_book: String,
     etag: Option<String>,
-    vcf: String,
+    card: con::ContactCard,
 }
 
 /// Fetch every vCard in an address book via addressbook-query.
@@ -250,8 +250,15 @@ async fn fetch_cards(
         Some(BODY.to_string()),
     )
     .await?;
-    if dav::is_dav_success(resp.status)
-        && !dav::has_elem(&resp.body, "number-of-matches-within-limits")
+    if dav::is_auth_status(resp.status) {
+        return Err(cfg.kind.auth_error());
+    }
+    if dav::collection_url(resp.url) != *collection {
+        return Err(incomplete_snapshot());
+    }
+    if resp.status == reqwest::StatusCode::MULTI_STATUS
+        && !dav::multistatus(&resp.body)
+            .is_some_and(|root| root.contains("number-of-matches-within-limits"))
     {
         return collect_full_snapshot(http, cfg, collection, &resp.body).await;
     }
@@ -268,19 +275,85 @@ async fn fetch_cards(
         Some(PROPFIND_BODY.to_string()),
     )
     .await?;
-    if !dav::is_dav_success(fallback.status) {
+    if fallback.status != reqwest::StatusCode::MULTI_STATUS {
         return Err(AppError::BadRequest(format!(
             "Could not read CardDAV address book (HTTP {})",
             fallback.status.as_u16()
         )));
     }
+    if dav::collection_url(fallback.url) != *collection {
+        return Err(incomplete_snapshot());
+    }
     collect_full_snapshot(http, cfg, collection, &fallback.body).await
 }
 
-fn scoped_card_href(response: &str, collection: &Url) -> Option<Url> {
-    let href = dav::elem_text(response, "href")?;
-    let absolute = collection.join(&href).ok()?;
-    belongs_to(collection, &absolute).then_some(absolute)
+fn incomplete_snapshot() -> AppError {
+    AppError::BadRequest("CardDAV did not return a complete address book".into())
+}
+
+struct SnapshotEntry {
+    href: Url,
+    etag: Option<String>,
+    data: Option<String>,
+}
+
+fn snapshot_entries(body: &str, collection: &Url) -> Result<Vec<SnapshotEntry>, AppError> {
+    let root = dav::multistatus(body).ok_or_else(incomplete_snapshot)?;
+    if root.contains("number-of-matches-within-limits") {
+        return Err(incomplete_snapshot());
+    }
+    let mut entries = Vec::new();
+    let mut seen = HashSet::new();
+    for response in &root.children {
+        if response.name == "responsedescription" {
+            continue;
+        }
+        if response.name != "response"
+            || response.children.iter().any(|child| child.name == "error")
+            || (response.children.iter().any(|child| child.name == "status")
+                && !response.successful_status())
+        {
+            return Err(incomplete_snapshot());
+        }
+        let href = collection
+            .join(response.leaf("href").ok_or_else(incomplete_snapshot)?)
+            .map_err(|_| incomplete_snapshot())?;
+        // Depth:1 PROPFIND can include a response for the collection itself.
+        if href == *collection {
+            continue;
+        }
+        if !belongs_to(collection, &href) || !seen.insert(href.clone()) {
+            return Err(incomplete_snapshot());
+        }
+        let mut etag = None;
+        let mut data = None;
+        for stat in response
+            .children
+            .iter()
+            .filter(|child| child.name == "propstat")
+        {
+            if !stat.successful_status() {
+                continue;
+            }
+            let properties = stat.child("prop").ok_or_else(incomplete_snapshot)?;
+            if let Some(value) = properties.leaf("getetag") {
+                if etag.replace(value).is_some() {
+                    return Err(incomplete_snapshot());
+                }
+            }
+            if let Some(value) = properties.leaf("address-data") {
+                if data.replace(value).is_some() {
+                    return Err(incomplete_snapshot());
+                }
+            }
+        }
+        entries.push(SnapshotEntry {
+            href,
+            etag: etag.map(str::to_owned),
+            data: data.map(str::to_owned),
+        });
+    }
+    Ok(entries)
 }
 
 async fn collect_full_snapshot(
@@ -289,76 +362,44 @@ async fn collect_full_snapshot(
     collection: &Url,
     body: &str,
 ) -> Result<Vec<RemoteCard>, AppError> {
-    if !dav::has_elem(body, "multistatus") || dav::has_elem(body, "number-of-matches-within-limits")
-    {
-        return Err(AppError::BadRequest(
-            "CardDAV did not return a complete address book".into(),
-        ));
-    }
-    let mut out = Vec::new();
-    collect_cards(body, collection, &mut out);
-    let found: HashSet<_> = out.iter().map(|card| card.href.clone()).collect();
-    for response in dav::responses(body) {
-        let Some(href) = scoped_card_href(response, collection) else {
-            continue;
+    let mut cards = Vec::new();
+    for SnapshotEntry { href, etag, data } in snapshot_entries(body, collection)? {
+        let (etag, vcf) = if let Some(data) = data {
+            (etag, data)
+        } else {
+            let resource = dav::dav_request(
+                http,
+                cfg,
+                reqwest::Method::GET,
+                href.as_str(),
+                None,
+                None,
+                &[],
+                None,
+            )
+            .await?;
+            if resource.status != reqwest::StatusCode::OK || resource.url != href {
+                return Err(incomplete_snapshot());
+            }
+            (resource.etag, resource.body)
         };
-        if found.contains(href.as_str()) {
-            continue;
+        let mut parsed = con::parse_vcards(&vcf).into_iter();
+        let card = parsed.next().ok_or_else(incomplete_snapshot)?;
+        if card.uid.trim().is_empty() || parsed.next().is_some() {
+            return Err(incomplete_snapshot());
         }
-        let resource = dav::dav_request(
-            http,
-            cfg,
-            reqwest::Method::GET,
-            href.as_str(),
-            None,
-            None,
-            &[],
-            None,
-        )
-        .await?;
-        if !dav::is_dav_success(resource.status)
-            || !resource.body.to_ascii_uppercase().contains("BEGIN:VCARD")
-        {
-            return Err(AppError::BadRequest(
-                "A CardDAV contact could not be loaded".into(),
-            ));
-        }
-        out.push(RemoteCard {
+        cards.push(RemoteCard {
             href: href.to_string(),
             address_book: collection.to_string(),
-            etag: resource
-                .etag
-                .or_else(|| dav::elem_text(response, "getetag")),
-            vcf: resource.body,
+            etag,
+            card,
         });
     }
-    Ok(out)
-}
-
-fn collect_cards(body: &str, collection: &Url, out: &mut Vec<RemoteCard>) {
-    for r in dav::responses(body) {
-        let Some(absolute) = scoped_card_href(r, collection) else {
-            continue;
-        };
-        let vcf = dav::elem_text(r, "address-data").unwrap_or_default();
-        if vcf.to_uppercase().contains("BEGIN:VCARD") {
-            out.push(RemoteCard {
-                href: absolute.to_string(),
-                address_book: collection.to_string(),
-                etag: dav::elem_text(r, "getetag"),
-                vcf,
-            });
-        }
-    }
+    Ok(cards)
 }
 
 fn belongs_to(collection: &Url, item: &Url) -> bool {
-    item.origin() == collection.origin()
-        && item
-            .path()
-            .strip_prefix(collection.path().trim_end_matches('/'))
-            .and_then(|rest| rest.strip_prefix('/'))
-            .is_some_and(|rest| !rest.is_empty() && !rest.contains('/'))
+    dav::calendar_member(collection, item)
 }
 
 pub(crate) async fn init_books(pool: &sqlx::SqlitePool) -> Result<(), sqlx::Error> {
@@ -557,9 +598,7 @@ async fn run_sync(
 
     // 3. Reconcile each remote vCard against local (ETag drives change detection).
     for rc in &remote {
-        let Some(mut card) = con::parse_vcards(&rc.vcf).into_iter().next() else {
-            continue;
-        };
+        let mut card = rc.card.clone();
         card.address_book = Some(rc.address_book.clone());
         let remote_etag = rc.etag.as_deref();
         let idx = by_remote.get(rc.href.as_str()).copied().or_else(|| {
@@ -579,7 +618,18 @@ async fn run_sync(
                 if local.state.deleted {
                     let etag = dav::matching_etag(cfg.kind, local.etag.as_deref(), remote_etag)?;
                     dav::delete_resource(http, cfg, &rc.href, etag).await?;
-                    cal::sync_hard_delete(pool, "contacts", "contact_id", local.id).await?;
+                    cal::dav_delete_if_unchanged(
+                        pool,
+                        "contacts",
+                        (
+                            local.id,
+                            local.state.local_updated_ms,
+                            &local.card_json,
+                            local.remote_id.as_deref(),
+                        ),
+                        local.state.deleted,
+                    )
+                    .await?;
                     deleted_remote += 1;
                 } else if local.state.dirty {
                     if let Ok(lcard) = serde_json::from_str::<con::ContactCard>(&local.card_json) {
@@ -610,9 +660,12 @@ async fn run_sync(
                             .bind(&rc.address_book).bind(local.id).execute(pool).await?;
                         pushed += 1;
                     }
-                } else if local.etag.as_deref() != remote_etag {
-                    con::sync_write_contact(pool, Some(local.id), &card, &rc.href, remote_etag, 0)
-                        .await?;
+                } else if (remote_etag.is_none()
+                    || local.etag.as_deref() != remote_etag
+                    || local.address_book.as_deref() != Some(rc.address_book.as_str()))
+                    && con::receive_dav_contact(pool, local.id, &card, &rc.href, remote_etag)
+                        .await?
+                {
                     pulled += 1;
                 }
             }
@@ -651,7 +704,18 @@ async fn run_sync(
         match reconcile_orphan(local.state, true) {
             OrphanAction::Noop => {}
             OrphanAction::DropLocal | OrphanAction::DeleteLocal => {
-                cal::sync_hard_delete(pool, "contacts", "contact_id", local.id).await?;
+                cal::dav_delete_if_unchanged(
+                    pool,
+                    "contacts",
+                    (
+                        local.id,
+                        local.state.local_updated_ms,
+                        &local.card_json,
+                        local.remote_id.as_deref(),
+                    ),
+                    local.state.deleted,
+                )
+                .await?;
             }
             OrphanAction::CreateRemote | OrphanAction::RecreateRemote => {
                 if let Ok(mut lcard) = serde_json::from_str::<con::ContactCard>(&local.card_json) {
@@ -783,7 +847,7 @@ mod tests {
                     out.push_str(&format!(
                         r#"<d:response><d:href>{BOOK}{name}</d:href><d:propstat><d:prop>
                            <d:getetag>{etag}</d:getetag>
-                           <card:address-data>{}</card:address-data></d:prop></d:propstat></d:response>"#,
+                           <card:address-data>{}</card:address-data></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>"#,
                         vcf.replace('&', "&amp;").replace('<', "&lt;")
                     ));
                 }
@@ -1084,6 +1148,18 @@ mod tests {
     }
 
     #[test]
+    fn incomplete_multistatus_cannot_drive_contact_deletion() {
+        let collection = Url::parse("https://dav.example.com/books/").unwrap();
+        for body in [
+            "<multistatus><response><href>/books/card.vcf</href></response>",
+            "<multistatus><response><status>HTTP/1.1 507 Insufficient Storage</status></response></multistatus>",
+            "<multistatus><error/><response><href>/books/card.vcf</href></response></multistatus>",
+        ] {
+            assert!(snapshot_entries(body, &collection).is_err());
+        }
+    }
+
+    #[test]
     fn cards_are_collected_with_absolute_hrefs() {
         let collection = Url::parse("https://dav.example.com/addressbooks/user/default/").unwrap();
         let body = r#"<d:multistatus xmlns:d="DAV:" xmlns:card="urn:ietf:params:xml:ns:carddav">
@@ -1091,18 +1167,17 @@ mod tests {
               <d:propstat><d:prop><d:getetag>"e1"</d:getetag>
               <card:address-data>BEGIN:VCARD&#13;
 FN:Ada &amp; Co&#13;
-END:VCARD</card:address-data></d:prop></d:propstat></d:response>
+END:VCARD</card:address-data></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>
             <d:response><d:href>/addressbooks/user/default/</d:href>
               <d:propstat><d:prop><d:getetag>"c"</d:getetag></d:prop></d:propstat></d:response>
         </d:multistatus>"#;
-        let mut out = Vec::new();
-        collect_cards(body, &collection, &mut out);
+        let out = snapshot_entries(body, &collection).unwrap();
         assert_eq!(out.len(), 1, "the collection itself must be skipped");
         assert_eq!(
-            out[0].href,
+            out[0].href.as_str(),
             "https://dav.example.com/addressbooks/user/default/a.vcf"
         );
         assert_eq!(out[0].etag.as_deref(), Some("\"e1\""));
-        assert!(out[0].vcf.contains("FN:Ada & Co"));
+        assert!(out[0].data.as_deref().unwrap().contains("FN:Ada & Co"));
     }
 }

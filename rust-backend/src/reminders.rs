@@ -260,7 +260,7 @@ async fn due_task_reminders(
     )
     // Date-only tasks fire later on their day than due_ms itself, so widen both
     // bounds by a day and apply the exact rule below.
-    .bind(window_end)
+    .bind(window_end + DAY_MS)
     .bind(now - TASK_LOOKBACK_MS - DAY_MS)
     .fetch_all(pool)
     .await?;
@@ -658,6 +658,26 @@ mod tests {
             vec![format!("event:{id}@{}:10", t("2026-07-23T09:00"))]
         );
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[tokio::test]
+    async fn date_only_reminders_allow_non_midnight_legacy_due_values() {
+        let pool = SqlitePool::connect("sqlite::memory:").await.unwrap();
+        crate::db::init_user_db(&pool).await.unwrap();
+        let day = crate::calendar_routes::parse_iso_ms("2026-12-22").unwrap();
+        let id = insert_task(
+            &pool,
+            "Legacy date-only task",
+            day + 18 * 60 * MINUTE_MS,
+            false,
+        )
+        .await;
+        let due = due_task_reminders(&pool, day + 8 * 60 * MINUTE_MS, day + 9 * 60 * MINUTE_MS)
+            .await
+            .unwrap();
+        assert_eq!(due.len(), 1);
+        assert_eq!(due[0].item_id, id);
+        assert_eq!(due[0].fire_at_ms, day + 9 * 60 * MINUTE_MS);
     }
 
     #[tokio::test]

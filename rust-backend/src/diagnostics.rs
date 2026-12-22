@@ -84,11 +84,18 @@ async fn read_cached_providers(state: &AppState) -> Vec<Option<String>> {
     entries.into_iter().map(|entry| entry.provider).collect()
 }
 
+fn diagnostics_unavailable() -> AppError {
+    AppError::db(
+        sqlx::Error::Protocol("Could not collect diagnostics.".into()),
+        "unavailable",
+    )
+}
+
 pub async fn collect_diagnostics(state: &AppState) -> Result<DiagnosticsBundle, AppError> {
     let plaintext = state
         .plaintext_databases()
         .await
-        .map_err(|error| AppError::db(error.into(), state.databases_dir.display().to_string()))?;
+        .map_err(|_| diagnostics_unavailable())?;
 
     let pending_migration_count = if state.encryption_enabled {
         plaintext.len()
@@ -104,7 +111,8 @@ pub async fn collect_diagnostics(state: &AppState) -> Result<DiagnosticsBundle, 
     let providers: Vec<Option<String>> = if let Some(inner) = state.ready_or_none().await {
         sqlx::query_scalar::<_, Option<String>>("SELECT provider_type FROM accounts")
             .fetch_all(&inner.general_pool)
-            .await?
+            .await
+            .map_err(|_| diagnostics_unavailable())?
     } else {
         read_cached_providers(state).await
     };
@@ -165,42 +173,62 @@ fn redact_pragma_keys(input: &str) -> String {
             while cursor < bytes.len() && bytes[cursor].is_ascii_whitespace() {
                 cursor += 1;
             }
-            let key_len = if starts_with_ignore_ascii_case(bytes, cursor, b"rekey") {
-                Some(5)
-            } else if starts_with_ignore_ascii_case(bytes, cursor, b"hexkey") {
-                Some(6)
-            } else if starts_with_ignore_ascii_case(bytes, cursor, b"key") {
-                Some(3)
-            } else {
-                None
+            // SQLite also accepts an optional schema and the PRAGMA key(...)
+            // spelling. SQL strings escape a quote by doubling it.
+            let name_end = |start: usize| {
+                bytes[start..]
+                    .iter()
+                    .take_while(|&&byte| is_key_char(byte))
+                    .count()
+                    + start
             };
-
-            if let Some(klen) = key_len {
-                let after_key = cursor + klen;
-                if after_key < bytes.len()
-                    && !bytes[after_key].is_ascii_alphanumeric()
-                    && bytes[after_key] != b'_'
-                {
-                    let mut eq_pos = after_key;
-                    while eq_pos < bytes.len() && matches!(bytes[eq_pos], b' ' | b'\t') {
-                        eq_pos += 1;
+            let mut end = name_end(cursor);
+            if bytes.get(end) == Some(&b'.') {
+                cursor = end + 1;
+                end = name_end(cursor);
+            }
+            if [b"key".as_slice(), b"rekey", b"hexkey", b"hexrekey"]
+                .iter()
+                .any(|key| bytes[cursor..end].eq_ignore_ascii_case(key))
+            {
+                let sep = end
+                    + bytes[end..]
+                        .iter()
+                        .take_while(|byte| byte.is_ascii_whitespace())
+                        .count();
+                if matches!(bytes.get(sep), Some(b'=' | b'(')) {
+                    let val_start = sep
+                        + 1
+                        + bytes[sep + 1..]
+                            .iter()
+                            .take_while(|byte| byte.is_ascii_whitespace())
+                            .count();
+                    let mut val_end = val_start;
+                    if matches!(bytes.get(val_end..val_end + 2), Some(b"x'" | b"X'")) {
+                        val_end += 1;
                     }
-                    if eq_pos < bytes.len() && bytes[eq_pos] == b'=' {
-                        let mut val_start = eq_pos + 1;
-                        while val_start < bytes.len() && matches!(bytes[val_start], b' ' | b'\t') {
-                            val_start += 1;
+                    if let Some(&quote @ (b'\'' | b'"')) = bytes.get(val_end) {
+                        val_end += 1;
+                        while val_end < bytes.len() {
+                            if bytes[val_end] == quote {
+                                val_end += 1;
+                                if bytes.get(val_end) != Some(&quote) {
+                                    break;
+                                }
+                            }
+                            val_end += 1;
                         }
-                        let mut val_end = val_start;
+                    } else {
                         while val_end < bytes.len()
-                            && !matches!(bytes[val_end], b';' | b'\n' | b'\r')
+                            && !matches!(bytes[val_end], b';' | b')' | b'\r' | b'\n')
                         {
                             val_end += 1;
                         }
-                        out.push_str(&input[i..val_start]);
-                        out.push_str("[REDACTED]");
-                        i = val_end;
-                        continue;
                     }
+                    out.push_str(&input[i..val_start]);
+                    out.push_str("[REDACTED]");
+                    i = val_end;
+                    continue;
                 }
             }
         }
@@ -345,6 +373,10 @@ fn is_sensitive_key(key: &str) -> bool {
             | "xapikey"
             | "authorization"
             | "proxyauthorization"
+            | "username"
+            | "hostname"
+            | "email"
+            | "clientassertion"
     ) || ["password", "passwd", "passphrase", "secret", "token"]
         .iter()
         .any(|suffix| normalized.ends_with(suffix))
@@ -638,6 +670,15 @@ mod tests {
     }
 
     #[test]
+    fn redacts_pragma_values_with_quoted_delimiters() {
+        let raw = "PRAGMA main.key('first;second''third\nfourth'); PRAGMA hexrekey = X'abcdef';";
+        assert_eq!(
+            redact_sensitive_text(raw),
+            "PRAGMA main.key([REDACTED]); PRAGMA hexrekey = [REDACTED];"
+        );
+    }
+
+    #[test]
     fn redacts_password_fields_and_url_credentials() {
         let raw = concat!(
             "{\"password\": \"s3cr3t!\", \"imap_password\": \"mail\\\"pass\"}\n",
@@ -804,6 +845,28 @@ mod tests {
         assert_eq!(bundle.accounts.by_provider.get("imap"), Some(&2));
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn diagnostics_failure_omits_database_details() {
+        let temp = tempfile::tempdir().unwrap();
+        let dir = temp.path().join("private-profile");
+        std::fs::create_dir(&dir).unwrap();
+        std::fs::write(
+            dir.join("security_settings.json"),
+            r#"{"data_encrypted":false}"#,
+        )
+        .unwrap();
+        let state = AppState::initialize(Some(dir)).await.unwrap();
+        let inner = state.ready_or_none().await.unwrap();
+        sqlx::query("ALTER TABLE accounts RENAME TO private_profile_accounts")
+            .execute(&inner.general_pool)
+            .await
+            .unwrap();
+        let error = collect_diagnostics(&state).await.unwrap_err().to_string();
+        assert!(error.contains("Could not collect diagnostics"));
+        assert!(!error.contains("accounts"));
+        assert!(!error.contains("private-profile"));
     }
 
     #[tokio::test]

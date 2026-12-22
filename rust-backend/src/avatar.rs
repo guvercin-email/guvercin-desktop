@@ -414,11 +414,8 @@ async fn run_waterfall(email: String, state: Arc<AppState>) {
 }
 
 pub fn build_avatar_cache_dir(databases_dir: &Path) -> PathBuf {
-    // Never a shared temporary directory: fall back to the app's own data.
-    dirs::cache_dir()
-        .map(|dir| dir.join("guvercin"))
-        .unwrap_or_else(|| databases_dir.to_path_buf())
-        .join("avatars")
+    // Cache files use the key and database associated with this data directory.
+    databases_dir.join("avatars")
 }
 
 type InFlight = Mutex<HashSet<String>>;
@@ -509,9 +506,10 @@ mod tests {
 
     #[test]
     fn cache_lives_outside_shared_temporary_directories() {
-        let dir = build_avatar_cache_dir(Path::new("/data"));
-        assert!(dir.ends_with("guvercin/avatars") || dir == Path::new("/data/avatars"));
-        assert!(!dir.starts_with("/tmp"));
+        let first = build_avatar_cache_dir(Path::new("/data/profile-a"));
+        let second = build_avatar_cache_dir(Path::new("/data/profile-b"));
+        assert_eq!(first, Path::new("/data/profile-a/avatars"));
+        assert_ne!(first, second);
     }
 
     #[test]
