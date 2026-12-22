@@ -56,28 +56,66 @@ pub(crate) fn parse_url(value: &str) -> Option<Url> {
     let url = Url::parse(value).ok()?;
     let allowed = match url.scheme() {
         "https" => {
-            let host = url.host_str()?.trim_end_matches('.');
             value
                 .get(..8)
                 .is_some_and(|prefix| prefix.eq_ignore_ascii_case("https://"))
-                && crate::safe_fetch::is_public_image_url(&url)
-                && host != "localhost"
-                && !host.ends_with(".localhost")
-                && !host.ends_with(".local")
-                && (host.contains('.') || matches!(url.host(), Some(url::Host::Ipv6(_))))
+                && value
+                    .get(8..)
+                    .is_some_and(|authority| !authority.starts_with('/'))
+                && is_unsubscribe_https(&url)
         }
-        "mailto" => {
-            let path = url.path();
-            url.cannot_be_a_base()
-                && url.fragment().is_none()
-                && !path.to_ascii_lowercase().contains("%0a")
-                && !path.to_ascii_lowercase().contains("%0d")
-                && path.split('@').count() == 2
-                && path.split('@').all(|part| !part.is_empty())
-        }
+        "mailto" => is_unsubscribe_mailto(&url),
         _ => false,
     };
     allowed.then_some(url)
+}
+
+pub(crate) fn is_unsubscribe_https(url: &Url) -> bool {
+    if url.scheme() != "https" || !crate::safe_fetch::is_public_image_url(url) {
+        return false;
+    }
+    match url.host() {
+        Some(url::Host::Domain(domain)) => {
+            let domain = domain.trim_end_matches('.');
+            domain.contains('.')
+                && ![".localhost", ".local", ".home.arpa"]
+                    .iter()
+                    .any(|suffix| domain.ends_with(suffix))
+                && domain != "home.arpa"
+        }
+        Some(_) => true,
+        None => false,
+    }
+}
+
+fn is_unsubscribe_mailto(url: &Url) -> bool {
+    use percent_encoding::percent_decode_str;
+
+    let Ok(address) = percent_decode_str(url.path()).decode_utf8() else {
+        return false;
+    };
+    let Some((local, domain)) = address.split_once('@') else {
+        return false;
+    };
+    url.cannot_be_a_base()
+        && url.fragment().is_none()
+        && !local.is_empty()
+        && !domain.is_empty()
+        && !domain.contains('@')
+        && !address.chars().any(|c| {
+            c.is_control() || c.is_whitespace() || matches!(c, ',' | ';' | '<' | '>' | '?' | '#')
+        })
+        && url.query_pairs().all(|(name, value)| {
+            if name.eq_ignore_ascii_case("subject") {
+                !value.chars().any(char::is_control)
+            } else if name.eq_ignore_ascii_case("body") {
+                !value
+                    .chars()
+                    .any(|c| c.is_control() && !matches!(c, '\r' | '\n' | '\t'))
+            } else {
+                false
+            }
+        })
 }
 
 #[cfg(test)]
@@ -111,6 +149,17 @@ mod tests {
         .unwrap();
         assert_eq!(result.url.as_str(), "mailto:list@example.com");
         assert!(!result.one_click);
+    }
+
+    #[test]
+    fn manual_mailto_keeps_the_recipient_and_message_fields() {
+        let url =
+            "mailto:list%40example.com?subject=Unsubscribe&body=Please%20unsubscribe%0D%0AThanks";
+        assert_eq!(parse_url(url).unwrap().as_str(), url);
+        assert!(parse_url("mailto:list@example.com?to=other@example.com").is_none());
+        assert!(parse_url("mailto:list@example.com?subject=Hello%0AWorld").is_none());
+        assert!(parse_url("https://router.home.arpa/leave").is_none());
+        assert!(parse_url("https:///example.com/leave").is_none());
     }
 
     #[test]

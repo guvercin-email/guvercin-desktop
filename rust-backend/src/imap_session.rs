@@ -3538,7 +3538,17 @@ mod tests {
         let content = super::parse_mail_content("1".to_owned(), raw);
         assert_eq!(content.attachments[0].filename, "data.bin");
         assert_eq!(content.attachments[1].content_type, "text/calendar");
-        assert_eq!(super::find_attachment_bytes(raw, 0).unwrap().1, b"data\r\n");
+        // The MIME delimiter owns the preceding CRLF, so it is outside the attachment.
+        assert_eq!(super::find_attachment_bytes(raw, 0).unwrap().1, b"data");
+        let with_newline = std::str::from_utf8(raw)
+            .unwrap()
+            .replace("data\r\n--parts", "data\r\n\r\n--parts");
+        assert_eq!(
+            super::find_attachment_bytes(with_newline.as_bytes(), 0)
+                .unwrap()
+                .1,
+            b"data\r\n"
+        );
         assert!(super::find_attachment_bytes(raw, 1)
             .unwrap()
             .1

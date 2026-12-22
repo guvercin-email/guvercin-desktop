@@ -21,6 +21,7 @@ use crate::{
     mail_models::{mailbox_identity, merge_mailbox_label_into_preview, MailPreview},
     mail_routes::MailAppState,
     offline_routes::{decode_header_value, row_preview_snippets, VISIBLE_CACHED_MAIL},
+    offline_search_helpers::{folded_mail_sql, literal_search_pattern},
 };
 
 pub const DEFAULT_LIMIT: u32 = 100;
@@ -143,19 +144,6 @@ fn parse_filters(query: &ListQuery) -> Filters {
     }
 }
 
-fn escape_like(value: &str) -> String {
-    let mut escaped = String::with_capacity(value.len() + 2);
-    escaped.push('%');
-    for ch in value.chars() {
-        if matches!(ch, '%' | '_' | '\\') {
-            escaped.push('\\');
-        }
-        escaped.push(ch);
-    }
-    escaped.push('%');
-    escaped
-}
-
 fn push_filters(builder: &mut QueryBuilder<'_, Sqlite>, filters: &Filters) {
     builder.push(" WHERE folder = ");
     builder.push_bind(filters.mailbox.clone());
@@ -166,7 +154,7 @@ fn push_filters(builder: &mut QueryBuilder<'_, Sqlite>, filters: &Filters) {
         builder.push(" AND COALESCE(flagged, 0) <> 0");
     }
     if let Some(search) = &filters.search {
-        let pattern = escape_like(search);
+        let pattern = literal_search_pattern(search);
         builder.push(" AND (");
         for (index, column) in ["subject", "sender_name", "sender_address", "recipient_to"]
             .iter()
@@ -175,9 +163,9 @@ fn push_filters(builder: &mut QueryBuilder<'_, Sqlite>, filters: &Filters) {
             if index > 0 {
                 builder.push(" OR ");
             }
-            builder.push(format!("COALESCE({column}, '') LIKE "));
+            builder.push(format!("{} LIKE ", folded_mail_sql(column)));
             builder.push_bind(pattern.clone());
-            builder.push(" ESCAPE '\\'");
+            builder.push(" ESCAPE '!'");
         }
         builder.push(")");
     }
@@ -230,8 +218,8 @@ pub async fn list_messages(pool: &SqlitePool, query: &ListQuery) -> Result<ListP
 
     let has_more = raw_rows.len() > limit as usize;
     raw_rows.truncate(limit as usize);
-    // Stored previews come with the page; missing ones are computed in one
-    // batch for the whole page and saved in the background.
+    // Stored previews come with the page. Missing ones are computed in
+    // batches and saved in the background.
     let snippets = row_preview_snippets(pool, &raw_rows).await;
     let rows: Vec<ListRow> = raw_rows
         .iter()
@@ -586,12 +574,17 @@ mod tests {
         sqlx::query(
             "INSERT INTO local_mail_cache (uid, folder, subject, date_ms)
              VALUES ('1', 'INBOX', '100% off', 1), ('2', 'INBOX', '100 off', 2),
-                    ('3', 'INBOX', 'a_b', 3), ('4', 'INBOX', 'axb', 4)",
+                    ('3', 'INBOX', 'a_b', 3), ('4', 'INBOX', 'axb', 4),
+                    ('5', 'INBOX', 'ÇAĞRI IŞIĞI', 5)",
         )
         .execute(&pool)
         .await
         .unwrap();
-        for (needle, expected) in [("100%", vec!["1"]), ("a_b", vec!["3"])] {
+        for (needle, expected) in [
+            ("100%", vec!["1"]),
+            ("a_b", vec!["3"]),
+            ("çağrı\0ışığı", vec!["5"]),
+        ] {
             let page = list_messages(
                 &pool,
                 &ListQuery {

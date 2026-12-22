@@ -37,6 +37,9 @@ arboard = "3.4.0"
 tauri-plugin-deep-link = "2"
 base64 = "0.23"
 
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
 [target.'cfg(any(target_os = "windows", target_os = "linux"))'.dependencies]
 tauri-plugin-single-instance = { version = "2", features = ["deep-link"] }
 
@@ -54,3 +57,4 @@ core-foundation = "0.10"
 # Mail-client capabilities, the Explorer context-menu verb and the installer's
 # uninstall entry all live in the registry (HKCU only — no elevation).
 winreg = "0.56"
+windows-sys = { version = "0.61", features = ["Win32_Storage_FileSystem"] }

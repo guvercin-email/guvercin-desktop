@@ -37,6 +37,11 @@ const HEADER_BYTES: i64 = 16 * 1024;
 const BODY_LIMIT: usize = 16 * 1024;
 const MAX_ADDRESS_LEN: usize = 320;
 
+// SQLite NOCASE only folds ASCII. Keep non-ASCII senders and padded values
+// as candidates, then apply the same Rust normalization as the list.
+const SENDER_CANDIDATE: &str =
+    "(TRIM(sender_address) = ?1 COLLATE NOCASE OR sender_address GLOB '*[^ -~]*')";
+
 /// Local parts that mark bulk senders even without list headers.
 const NEWSLETTER_LOCAL_PARTS: &[&str] = &[
     "newsletter",
@@ -66,24 +71,9 @@ pub(crate) fn routes() -> Router<Arc<MailAppState>> {
         )
 }
 
-async fn ensure_table(pool: &SqlitePool) -> Result<(), sqlx::Error> {
-    sqlx::query(
-        "CREATE TABLE IF NOT EXISTS subscription_states (
-            sender_address TEXT PRIMARY KEY,
-            unsubscribed_at TEXT NOT NULL,
-            method TEXT NOT NULL
-        )",
-    )
-    .execute(pool)
-    .await?;
-    Ok(())
-}
-
 /// The account's own database; unknown accounts are refused, never created.
 async fn open(state: &MailAppState, account_id: i64) -> Result<SqlitePool, AppError> {
-    let pool = db::get_existing_user_db_pool(&state._db, account_id).await?;
-    ensure_table(&pool).await?;
-    Ok(pool)
+    db::get_existing_user_db_pool(&state._db, account_id).await
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -438,7 +428,7 @@ async fn scan(pool: &SqlitePool, sender: Option<&str>) -> Result<Vec<Subscriptio
                     substr(raw_rfc822, 1, {HEADER_BYTES}) AS headers
              FROM local_mail_cache
              WHERE {VISIBLE_CACHED_MAIL}
-               AND (?1 IS NULL OR TRIM(sender_address) = ?1 COLLATE NOCASE)
+               AND (?1 IS NULL OR {SENDER_CANDIDATE})
              ORDER BY date_ms DESC, id DESC"
     );
     {
@@ -446,7 +436,11 @@ async fn scan(pool: &SqlitePool, sender: Option<&str>) -> Result<Vec<Subscriptio
             .bind(sender)
             .fetch(&mut *snapshot);
         while let Some(row) = rows.try_next().await? {
-            grouper.push(row);
+            if sender.is_none_or(|sender| {
+                normalize_address(&row.sender_address).as_deref() == Some(sender)
+            }) {
+                grouper.push(row);
+            }
         }
     }
     snapshot.commit().await?;
@@ -620,13 +614,27 @@ struct BulkActionResponse {
 }
 
 fn destination(action: BulkAction, entries: &[MailboxEntry], cached: &[String]) -> Option<String> {
-    let selectable = || entries.iter().filter(|entry| entry.selectable);
+    let selectable = || {
+        entries
+            .iter()
+            .filter(|entry| entry.selectable && !entry.name.trim().is_empty())
+    };
+    let fallback = || {
+        cached.iter().filter(|folder| {
+            !folder.trim().is_empty()
+                && !entries.iter().any(|entry| {
+                    !entry.selectable && mailbox_identity(&entry.name) == mailbox_identity(folder)
+                })
+        })
+    };
     match action {
         BulkAction::Trash => crate::offline_routes::trash_mailbox(entries)
+            .filter(|name| !name.trim().is_empty())
             .map(str::to_string)
             .or_else(|| {
-                cached
-                    .iter()
+                selectable()
+                    .map(|entry| &entry.name)
+                    .chain(fallback())
                     .find(|folder| folder_kind(folder, entries) == FolderKind::Trash)
                     .cloned()
             }),
@@ -636,15 +644,16 @@ fn destination(action: BulkAction, entries: &[MailboxEntry], cached: &[String]) 
             .or_else(|| {
                 selectable()
                     .map(|entry| &entry.name)
-                    .chain(cached)
+                    .chain(fallback())
                     .find(|folder| folder_kind(folder, entries) == FolderKind::Archive)
                     .cloned()
             })
-            // Gmail archives by moving out of the inbox into All Mail.
             .or_else(|| {
                 selectable()
-                    .find(|entry| entry.role.as_deref() == Some("all"))
-                    .map(|entry| entry.name.clone())
+                    .map(|entry| &entry.name)
+                    .chain(fallback())
+                    .find(|folder| folder_kind(folder, entries) == FolderKind::AllMail)
+                    .cloned()
             }),
     }
 }
@@ -679,25 +688,48 @@ async fn queue_bulk_action(
         })
     })?;
 
-    let mut rows: Vec<(String, String, Option<u32>, String)> = sqlx::query_as(&format!(
-        "SELECT folder, uid, uid_validity, COALESCE(message_id, '')
+    let all_mail_archive =
+        action == BulkAction::Archive && folder_kind(&destination, &entries) == FolderKind::AllMail;
+    #[derive(sqlx::FromRow)]
+    struct MoveCandidate {
+        folder: String,
+        uid: String,
+        uid_validity: u32,
+        message_id: String,
+        sender_address: String,
+    }
+    let mut rows: Vec<MoveCandidate> = sqlx::query_as(&format!(
+        "SELECT folder, uid, uid_validity, COALESCE(message_id, '') AS message_id, sender_address
          FROM local_mail_cache
-         WHERE {VISIBLE_CACHED_MAIL} AND TRIM(sender_address) = ? COLLATE NOCASE
+         WHERE {SENDER_CANDIDATE} AND uid_validity BETWEEN 1 AND 4294967295
+           AND ({VISIBLE_CACHED_MAIL} OR EXISTS (
+                SELECT 1 FROM offline_sync_queue AS move
+                WHERE move.target_folder = local_mail_cache.folder
+                  AND move.target_uid = local_mail_cache.uid
+                  AND move.uid_validity = local_mail_cache.uid_validity
+                  AND move.action_type = 'move' AND move.payload_json = ?2
+                  AND move.status IN ('pending', 'processing')
+           ))
          ORDER BY date_ms DESC, id DESC"
     ))
     .bind(sender)
+    .bind(serde_json::json!({ "destination": destination }).to_string())
     .fetch_all(&mut *tx)
     .await?;
-    // On Gmail, All Mail holds a second view of every inbox message; moving
-    // the inbox copy is enough, so All Mail rows come last and skip those.
-    rows.sort_by_key(|(folder, ..)| folder_kind(folder, &entries) == FolderKind::AllMail);
+    // Keep an already queued inbox move in consideration so a repeated
+    // request does not also queue that message's All Mail copy.
+    rows.sort_by_key(|row| folder_kind(&row.folder, &entries) == FolderKind::AllMail);
     let mut moved = HashSet::new();
     let mut queued = 0;
-    for (folder, uid, uid_validity, message_id) in rows {
-        let kind = folder_kind(&folder, &entries);
-        let message_id = message_id.trim();
-        if mailbox_identity(&folder) == mailbox_identity(&destination)
+    for row in rows {
+        let kind = folder_kind(&row.folder, &entries);
+        let identity = mailbox_identity(&row.folder);
+        let message_id = row.message_id.trim();
+        if normalize_address(&row.sender_address).as_deref() != Some(sender)
+            || identity == mailbox_identity(&destination)
+            || (all_mail_archive && identity != "INBOX")
             || !is_bulk_source(kind, action)
+            || row.uid.parse::<u32>().ok().is_none_or(|uid| uid == 0)
             || (kind == FolderKind::AllMail && moved.contains(message_id))
         {
             continue;
@@ -707,9 +739,9 @@ async fn queue_bulk_action(
         }
         if crate::offline_routes::queue_blocked_sender_move(
             &mut tx,
-            &uid,
-            &folder,
-            uid_validity,
+            &row.uid,
+            &row.folder,
+            Some(row.uid_validity),
             &destination,
         )
         .await?
@@ -752,7 +784,6 @@ mod tests {
     async fn pool() -> SqlitePool {
         let pool = SqlitePool::connect("sqlite::memory:").await.unwrap();
         db::init_user_db(&pool).await.unwrap();
-        ensure_table(&pool).await.unwrap();
         db::cache_mailbox_entries(
             &pool,
             &[
@@ -1113,7 +1144,7 @@ mod tests {
     #[tokio::test]
     async fn bulk_trash_covers_archive_and_ignores_other_senders() {
         let pool = fixture().await;
-        let result = queue_bulk_action(&pool, "NEWS@example.com", BulkAction::Trash)
+        let result = queue_bulk_action(&pool, "news@example.com", BulkAction::Trash)
             .await
             .unwrap();
         assert_eq!((result.destination.as_str(), result.queued), ("Trash", 3));
@@ -1136,7 +1167,6 @@ mod tests {
     async fn gmail_archive_uses_all_mail_and_trash_skips_all_mail_copies() {
         let pool = SqlitePool::connect("sqlite::memory:").await.unwrap();
         db::init_user_db(&pool).await.unwrap();
-        ensure_table(&pool).await.unwrap();
         let list = Some(raw("news@example.com", ONE_CLICK));
         insert(
             &pool,
@@ -1209,6 +1239,121 @@ mod tests {
                 .collect::<Vec<_>>(),
             [("INBOX", "1"), ("[Gmail]/All Mail", "51")]
         );
+
+        let repeat = queue_bulk_action(&pool, "news@example.com", BulkAction::Trash)
+            .await
+            .unwrap();
+        assert_eq!(repeat.queued, 0);
+        sqlx::raw_sql(
+            "DELETE FROM offline_sync_queue; UPDATE local_mail_cache
+            SET uid_validity = NULL WHERE folder = 'INBOX';",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        let fallback = queue_bulk_action(&pool, "news@example.com", BulkAction::Trash)
+            .await
+            .unwrap();
+        assert_eq!(fallback.queued, 2);
+        let moves = queued_moves(&pool).await;
+        assert!(moves
+            .iter()
+            .all(|(folder, _, _)| folder == "[Gmail]/All Mail"));
+    }
+
+    #[tokio::test]
+    async fn targeted_actions_use_the_same_unicode_sender_as_the_list() {
+        let pool = pool().await;
+        let sender = "  NÉWS@EXAMPLE.COM\t";
+        insert(
+            &pool,
+            "INBOX",
+            "1",
+            sender,
+            false,
+            100,
+            "<a@x>",
+            Some(raw("news@example.com", ONE_CLICK)),
+        )
+        .await;
+        let normalized = parse_sender(sender).unwrap();
+        assert_eq!(
+            scan(&pool, None).await.unwrap(),
+            scan(&pool, Some(&normalized)).await.unwrap()
+        );
+        assert_eq!(
+            queue_bulk_action(&pool, &normalized, BulkAction::Archive)
+                .await
+                .unwrap()
+                .queued,
+            1,
+        );
+    }
+
+    #[test]
+    fn destination_uses_empty_selectable_folders_and_ignores_unselectable_stale_copies() {
+        let archive = MailboxEntry {
+            name: "Archive".into(),
+            role: None,
+            selectable: false,
+        };
+        let trash = MailboxEntry {
+            name: "Çöp Kutusu".into(),
+            role: None,
+            selectable: true,
+        };
+        let entries = [archive, trash];
+        assert_eq!(
+            destination(BulkAction::Archive, &entries, &["Archive".into()]),
+            None
+        );
+        assert_eq!(
+            destination(BulkAction::Trash, &entries, &[]).as_deref(),
+            Some("Çöp Kutusu")
+        );
+    }
+
+    #[tokio::test]
+    async fn gmail_archive_only_removes_the_inbox_label() {
+        let pool = sqlx::SqlitePool::connect("sqlite::memory:").await.unwrap();
+        db::init_user_db(&pool).await.unwrap();
+        db::cache_mailbox_entries(
+            &pool,
+            &[MailboxEntry {
+                name: "[Gmail]/All Mail".into(),
+                role: Some("all".into()),
+                selectable: true,
+            }],
+        )
+        .await
+        .unwrap();
+        insert(
+            &pool,
+            "INBOX",
+            "1",
+            "news@example.com",
+            false,
+            2,
+            "<a@x>",
+            None,
+        )
+        .await;
+        insert(
+            &pool,
+            "Project",
+            "2",
+            "news@example.com",
+            false,
+            1,
+            "<a@x>",
+            None,
+        )
+        .await;
+        let result = queue_bulk_action(&pool, "news@example.com", BulkAction::Archive)
+            .await
+            .unwrap();
+        assert_eq!(result.queued, 1);
+        assert_eq!(queued_moves(&pool).await[0].0, "INBOX");
     }
 
     #[test]

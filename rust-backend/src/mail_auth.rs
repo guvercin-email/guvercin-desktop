@@ -7,7 +7,7 @@
 //! on top, so a `pass` is a hint and never proof.
 //!
 //! S/MIME status comes from the message structure (see [`crate::smime`]). It
-//! describes the attached certificate; the signature itself is not verified.
+//! reports signature verification and the result of checking the certificate chain.
 
 use mailparse::{MailAddr, MailHeader, MailHeaderMap, ParsedMail, SingleInfo};
 use serde::Serialize;
@@ -76,11 +76,12 @@ pub fn analyze_message_auth(headers: &[MailHeader]) -> MailAuthReport {
 /// [`analyze_message_auth`] plus the S/MIME layer, for a fully parsed message.
 pub fn analyze_parsed_message(parsed: &ParsedMail) -> MailAuthReport {
     let mut report = analyze_message_auth(&parsed.headers);
-    let from = addresses(&parsed.headers, "From")
-        .into_iter()
-        .next()
-        .map(|sender| sender.addr);
-    report.smime = crate::smime::detect(parsed, from.as_deref());
+    let senders = addresses(&parsed.headers, "From");
+    let from = match senders.as_slice() {
+        [sender] if parsed.headers.get_all_headers("From").len() == 1 => Some(sender.addr.as_str()),
+        _ => None,
+    };
+    report.smime = crate::smime::detect(parsed, from);
     report
 }
 
@@ -116,7 +117,9 @@ pub fn parse_authentication_results(value: &str) -> AuthResults {
         match method.split('/').next().unwrap_or_default() {
             "spf" => {
                 // A HELO check may be listed too; the envelope sender's counts.
-                let mailfrom = part.contains("smtp.mailfrom");
+                let mailfrom = part
+                    .split_ascii_whitespace()
+                    .any(|word| word.split('=').next() == Some("smtp.mailfrom"));
                 if results.spf.is_none() || (mailfrom && !spf_is_mailfrom) {
                     results.spf = Some(verdict);
                     spf_is_mailfrom = mailfrom;
@@ -346,6 +349,14 @@ mod tests {
     }
 
     #[test]
+    fn spf_prefers_the_actual_envelope_sender_property() {
+        assert_eq!(
+            results("mx; spf=none smtp.helo=h; spf=fail smtp.mailfrom_extra=x; spf=pass smtp.mailfrom = a@b").0,
+            Some(Verdict::Pass),
+        );
+    }
+
+    #[test]
     fn only_the_topmost_results_header_is_trusted() {
         let report = report(
             "Authentication-Results: mx.mine; dmarc=fail\r\nAuthentication-Results: forged; dmarc=pass; spf=pass\r\n\r\n",
@@ -407,6 +418,16 @@ mod tests {
             .unwrap()
             .get("smime")
             .is_none());
+    }
+
+    #[test]
+    fn signer_attribution_requires_an_unambiguous_from_header() {
+        let fixture = include_str!("testdata/smime/detached.eml");
+        let message = format!("From: Second Sender <second@example.test>\n{fixture}");
+        let parsed = mailparse::parse_mail(message.as_bytes()).unwrap();
+        let smime = analyze_parsed_message(&parsed).smime.unwrap();
+        assert_eq!(smime.signature_verified, Some(true));
+        assert_eq!(smime.matches_sender, None);
     }
 
     #[test]

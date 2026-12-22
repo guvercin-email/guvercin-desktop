@@ -162,11 +162,7 @@ impl PreferencesStore {
     }
 
     fn set_behavior(&self, behavior: LinkClickBehavior) -> Result<(), String> {
-        {
-            let mut guard = self.prefs.lock().unwrap();
-            guard.link_click_behavior = behavior;
-        }
-        self.persist()
+        self.update(|prefs| prefs.link_click_behavior = behavior)
     }
 
     fn get_behavior(&self) -> LinkClickBehavior {
@@ -178,11 +174,9 @@ impl PreferencesStore {
         domain: String,
         behavior: LinkClickBehavior,
     ) -> Result<(), String> {
-        {
-            let mut guard = self.prefs.lock().unwrap();
-            guard.domain_behaviors.insert(domain, behavior);
-        }
-        self.persist()
+        self.update(|prefs| {
+            prefs.domain_behaviors.insert(domain, behavior);
+        })
     }
 
     fn get_domain_behavior(&self, domain: &str) -> Option<LinkClickBehavior> {
@@ -195,26 +189,25 @@ impl PreferencesStore {
     }
 
     fn remove_domain_behavior(&self, domain: &str) -> Result<(), String> {
-        {
-            let mut guard = self.prefs.lock().unwrap();
-            guard.domain_behaviors.remove(domain);
-        }
-        self.persist()
+        self.update(|prefs| {
+            prefs.domain_behaviors.remove(domain);
+        })
     }
 
     fn get_all_domain_behaviors(&self) -> HashMap<String, LinkClickBehavior> {
         self.prefs.lock().unwrap().domain_behaviors.clone()
     }
 
-    fn persist(&self) -> Result<(), String> {
+    fn update(&self, change: impl FnOnce(&mut Preferences)) -> Result<(), String> {
+        let mut current = self.prefs.lock().unwrap();
+        let mut updated = current.clone();
+        change(&mut updated);
         if let Some(parent) = self.path.parent() {
             fs::create_dir_all(parent).map_err(|e| e.to_string())?;
         }
-        let raw = {
-            let guard = self.prefs.lock().unwrap();
-            serde_json::to_string_pretty(&*guard).map_err(|e| e.to_string())?
-        };
-        fs::write(&self.path, raw).map_err(|e| e.to_string())?;
+        let raw = serde_json::to_string_pretty(&updated).map_err(|e| e.to_string())?;
+        write_json_file(&self.path, &raw)?;
+        *current = updated;
         Ok(())
     }
 }
@@ -264,7 +257,7 @@ impl LaunchQueue {
         files
             .into_iter()
             .filter(|path| {
-                let path = path.trim();
+                let path = path.as_str();
                 let Ok(resolved) = message_file_path(Path::new(path)) else {
                     return false;
                 };
@@ -278,7 +271,7 @@ impl LaunchQueue {
         self.message_paths
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .remove(path.trim())
+            .remove(path)
             .ok_or_else(|| "Open the message file from the file manager first.".to_string())
     }
 
@@ -293,8 +286,10 @@ impl LaunchQueue {
 }
 
 fn is_message_file(path: &str) -> bool {
-    let lower = path.trim().to_lowercase();
-    lower.ends_with(".eml") || lower.ends_with(".msg")
+    Path::new(path)
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("eml") || ext.eq_ignore_ascii_case("msg"))
 }
 
 /// Convert local file URLs, preserving ordinary native paths.
@@ -956,6 +951,10 @@ async fn save_export_file(
         export
             .write_all(&bytes)
             .map_err(|error| error.to_string())?;
+        export
+            .as_file()
+            .sync_all()
+            .map_err(|error| error.to_string())?;
         export.persist(&target).map_err(|error| error.to_string())?;
         Ok(ExportSaveResult::Saved)
     })
@@ -1068,18 +1067,36 @@ fn read_message_file(path: &Path) -> Result<String, String> {
     Ok(base64::engine::general_purpose::STANDARD.encode(bytes))
 }
 
-fn read_regular_file(path: &Path, max: u64, size_error: &str) -> Result<Vec<u8>, String> {
+fn open_regular_file(path: &Path) -> Result<(fs::File, fs::Metadata), String> {
     if !fs::symlink_metadata(path)
         .map_err(|error| error.to_string())?
         .is_file()
     {
         return Err("Only regular files can be opened.".into());
     }
-    let file = fs::File::open(path).map_err(|error| error.to_string())?;
+    let mut options = fs::OpenOptions::new();
+    options.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        use windows_sys::Win32::Storage::FileSystem::FILE_FLAG_OPEN_REPARSE_POINT;
+        options.custom_flags(FILE_FLAG_OPEN_REPARSE_POINT);
+    }
+    let file = options.open(path).map_err(|error| error.to_string())?;
     let metadata = file.metadata().map_err(|error| error.to_string())?;
     if !metadata.is_file() {
         return Err("Only regular files can be opened.".into());
     }
+    Ok((file, metadata))
+}
+
+fn read_regular_file(path: &Path, max: u64, size_error: &str) -> Result<Vec<u8>, String> {
+    let (file, metadata) = open_regular_file(path)?;
     if metadata.len() > max {
         return Err(size_error.into());
     }
@@ -1521,19 +1538,18 @@ fn read_user_theme(handle: tauri::AppHandle, name: String) -> Result<String, Str
 }
 
 fn read_theme_file(path: &Path) -> Result<String, String> {
-    if !fs::symlink_metadata(path)
-        .map_err(|e| e.to_string())?
-        .is_file()
-    {
-        return Err("Only regular theme files can be read".into());
-    }
-    fs::read_to_string(path).map_err(|e| e.to_string())
+    let (mut file, _) = open_regular_file(path)?;
+    let mut json = String::new();
+    file.read_to_string(&mut json)
+        .map_err(|error| error.to_string())?;
+    Ok(json)
 }
 
-fn write_theme_file(path: &Path, json: &str) -> Result<(), String> {
-    let parent = path.parent().ok_or("Invalid theme path")?;
+fn write_json_file(path: &Path, json: &str) -> Result<(), String> {
+    let parent = path.parent().ok_or("Invalid JSON file path")?;
     let mut file = tempfile::NamedTempFile::new_in(parent).map_err(|e| e.to_string())?;
     file.write_all(json.as_bytes()).map_err(|e| e.to_string())?;
+    file.as_file().sync_all().map_err(|e| e.to_string())?;
     file.persist(path).map_err(|e| e.to_string())?;
     Ok(())
 }
@@ -1552,7 +1568,7 @@ fn write_user_theme(handle: tauri::AppHandle, name: String, json: String) -> Res
 
     let dir = user_theme_dir(&handle)?;
     let path = dir.join(format!("{safe}.json"));
-    write_theme_file(
+    write_json_file(
         &path,
         &serde_json::to_string_pretty(&value).map_err(|e| e.to_string())?,
     )
@@ -2144,6 +2160,77 @@ mod tests {
     }
 
     #[test]
+    fn concurrent_preferences_changes_are_all_persisted() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("preferences.json");
+        let store = PreferencesStore::load(path.clone());
+        std::thread::scope(|scope| {
+            for index in 0..12 {
+                let store = &store;
+                scope.spawn(move || {
+                    store
+                        .set_domain_behavior(
+                            format!("example{index}.test"),
+                            LinkClickBehavior::Copy,
+                        )
+                        .unwrap();
+                });
+            }
+        });
+        assert_eq!(
+            PreferencesStore::load(path)
+                .get_all_domain_behaviors()
+                .len(),
+            12
+        );
+    }
+
+    #[test]
+    fn failed_preferences_write_keeps_the_last_applied_value() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("preferences.json");
+        let store = PreferencesStore::load(path.clone());
+        fs::create_dir(&path).unwrap();
+        assert!(store.set_behavior(LinkClickBehavior::Open).is_err());
+        assert!(matches!(store.get_behavior(), LinkClickBehavior::Ask));
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn message_paths_are_authorized_by_their_exact_spelling() {
+        let dir = tempfile::Builder::new()
+            .prefix("guvercin-test-")
+            .tempdir_in(std::env::current_dir().unwrap())
+            .unwrap();
+        let file = dir.path().join("sample.eml");
+        fs::write(&file, b"mail").unwrap();
+        let input = file.to_str().unwrap().to_owned();
+        let with_space = format!("{input} ");
+        let queue = LaunchQueue::default();
+        assert!(queue
+            .authorize_messages(vec![with_space.clone()])
+            .is_empty());
+        assert_eq!(
+            queue.authorize_messages(vec![input.clone()]),
+            std::slice::from_ref(&input)
+        );
+        assert!(queue.take_message_path(&with_space).is_err());
+        assert!(queue.take_message_path(&input).is_ok());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn attachment_reads_refuse_symlinks_and_nonregular_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("attachment.txt");
+        let link = dir.path().join("alias.txt");
+        fs::write(&file, b"data").unwrap();
+        std::os::unix::fs::symlink(&file, &link).unwrap();
+        assert!(read_regular_file(&link, 4, "too large").is_err());
+        assert!(read_regular_file(dir.path(), 4, "too large").is_err());
+    }
+
+    #[test]
     fn attachment_reads_enforce_the_remaining_byte_budget() {
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("attachment.txt");
@@ -2183,7 +2270,7 @@ mod tests {
         fs::write(&original, "original").unwrap();
         symlink(&original, &theme).unwrap();
         assert!(read_theme_file(&theme).is_err());
-        write_theme_file(&theme, "theme").unwrap();
+        write_json_file(&theme, "theme").unwrap();
         assert_eq!(read_theme_file(&theme).unwrap(), "theme");
         assert_eq!(fs::read_to_string(original).unwrap(), "original");
     }

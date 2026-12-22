@@ -507,7 +507,7 @@ pub(crate) const RETENTION_RANGE: std::ops::RangeInclusive<u32> = 1..=30;
 pub(crate) const DEFAULT_RETENTION: u32 = 5;
 /// A failed run is retried after this long instead of waiting a whole interval.
 pub(crate) const RETRY_AFTER: chrono::TimeDelta = chrono::TimeDelta::hours(1);
-/// Scheduled archives are named `Guvercin-auto-YYYYMMDD-HHMMSS.guvercin-backup`.
+/// Scheduled archives use a UTC timestamp down to nanoseconds.
 /// Only names of exactly this shape are ever pruned.
 const SCHEDULED_PREFIX: &str = "Guvercin-auto-";
 pub(crate) const BACKUP_EXTENSION: &str = ".guvercin-backup";
@@ -600,7 +600,10 @@ impl Schedule {
         };
         let scheduled = self.interval.after(last);
         Some(match self.last_status {
-            Some(RunStatus::Failed) => scheduled.min(last + RETRY_AFTER),
+            Some(RunStatus::Failed) => scheduled.min(
+                last.checked_add_signed(RETRY_AFTER)
+                    .unwrap_or(chrono::DateTime::<chrono::Utc>::MAX_UTC),
+            ),
             _ => scheduled,
         })
     }
@@ -613,7 +616,7 @@ impl Schedule {
 pub(crate) fn scheduled_file_name(at: chrono::DateTime<chrono::Utc>) -> String {
     format!(
         "{SCHEDULED_PREFIX}{}{BACKUP_EXTENSION}",
-        at.format("%Y%m%d-%H%M%S")
+        at.format("%Y%m%d-%H%M%S_%9f")
     )
 }
 
@@ -626,23 +629,33 @@ pub(crate) fn is_scheduled_file_name(name: &str) -> bool {
     else {
         return false;
     };
-    let bytes = stamp.as_bytes();
+    let (seconds, fraction) = stamp.split_once('_').unwrap_or((stamp, ""));
+    let bytes = seconds.as_bytes();
     bytes.len() == 15
         && bytes[8] == b'-'
         && bytes
             .iter()
             .enumerate()
             .all(|(index, byte)| index == 8 || byte.is_ascii_digit())
+        && chrono::NaiveDateTime::parse_from_str(seconds, "%Y%m%d-%H%M%S").is_ok()
+        && (!stamp.contains('_')
+            || fraction.len() == 9 && fraction.bytes().all(|b| b.is_ascii_digit()))
 }
 
 /// Names to delete so that at most `keep` scheduled archives remain. The
 /// timestamp is fixed-width, so name order is creation order.
-pub(crate) fn names_to_prune(names: impl IntoIterator<Item = String>, keep: u32) -> Vec<String> {
+pub(crate) fn names_to_prune(
+    names: impl IntoIterator<Item = String>,
+    keep: u32,
+    just_written: Option<&str>,
+) -> Vec<String> {
     let mut scheduled: Vec<String> = names
         .into_iter()
         .filter(|name| is_scheduled_file_name(name))
         .collect();
-    scheduled.sort_unstable_by(|a, b| b.cmp(a));
+    scheduled.sort_unstable_by(|a, b| {
+        (Some(b.as_str()) == just_written, b).cmp(&(Some(a.as_str()) == just_written, a))
+    });
     scheduled.split_off(scheduled.len().min(clamp_retention(keep) as usize))
 }
 
@@ -719,7 +732,17 @@ pub(crate) mod tests {
     #[test]
     fn pruning_only_touches_scheduled_archives_and_keeps_the_newest() {
         let name = scheduled_file_name(at("2026-12-22T09:05:07Z"));
-        assert_eq!(name, "Guvercin-auto-20261222-090507.guvercin-backup");
+        assert_eq!(
+            name,
+            "Guvercin-auto-20261222-090507_000000000.guvercin-backup"
+        );
+        let same_second = scheduled_file_name(at("2026-12-22T09:05:07.000000001Z"));
+        assert!(same_second > name);
+        let legacy = "Guvercin-auto-20261222-090507.guvercin-backup".to_owned();
+        assert_eq!(
+            names_to_prune([same_second, legacy.clone()], 1, None),
+            [legacy]
+        );
         assert!(is_scheduled_file_name(&name));
         for foreign in [
             "Guvercin-20261222-090507.guvercin-backup",
@@ -727,6 +750,8 @@ pub(crate) mod tests {
             "Guvercin-auto-2026122x-090507.guvercin-backup",
             "Guvercin-auto-20261222_090507.guvercin-backup",
             "Guvercin-auto-../../etc.guvercin-backup",
+            "Guvercin-auto-20260230-090507.guvercin-backup",
+            "Guvercin-auto-20261222-090507_.guvercin-backup",
             "notes.txt",
         ] {
             assert!(!is_scheduled_file_name(foreign), "{foreign}");
@@ -741,15 +766,15 @@ pub(crate) mod tests {
         ]
         .map(String::from);
         assert_eq!(
-            names_to_prune(names.clone(), 2),
+            names_to_prune(names.clone(), 2, None),
             [
                 "Guvercin-auto-20261201-000000.guvercin-backup",
                 "Guvercin-auto-20261101-000000.guvercin-backup",
             ]
         );
-        assert!(names_to_prune(names.clone(), 10).is_empty());
+        assert!(names_to_prune(names.clone(), 10, None).is_empty());
         assert_eq!(
-            names_to_prune(names, 0).len(),
+            names_to_prune(names, 0, None).len(),
             3,
             "retention is clamped to at least one"
         );

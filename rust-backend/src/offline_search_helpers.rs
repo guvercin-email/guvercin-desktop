@@ -60,11 +60,10 @@ pub(crate) fn folded_mail_sql(column: &str) -> String {
 }
 
 pub(crate) fn literal_search_pattern(value: &str) -> String {
-    let folded = TURKISH_SEARCH_REPLACEMENTS
-        .iter()
-        .fold(value.to_ascii_lowercase(), |text, &(from, to)| {
-            text.replace(from, to)
-        });
+    let folded = TURKISH_SEARCH_REPLACEMENTS.iter().fold(
+        value.to_ascii_lowercase().replace('\0', " "),
+        |text, &(from, to)| text.replace(from, to),
+    );
     let escaped = folded
         .replace('!', "!!")
         .replace('%', "!%")
@@ -292,7 +291,7 @@ fn push_line_break(out: &mut String) {
 /// `@`, `.`, `-`, `+`, `*`, `:` and parentheses are plain separators and a
 /// doubled `"` is a literal quote. `None` when nothing would be left to match.
 pub(crate) fn fts5_phrase(text: &str, prefix: bool) -> Option<String> {
-    let folded = fold_for_search(text);
+    let folded = fold_for_search(text).replace('\0', " ");
     if !folded.chars().any(char::is_alphanumeric) {
         return None;
     }
@@ -316,7 +315,13 @@ pub(crate) enum TextSearch {
 }
 
 pub(crate) fn plan_text_search(text: &str) -> TextSearch {
-    let text = text.trim();
+    let normalized;
+    let text = if text.contains('\0') {
+        normalized = text.replace('\0', " ");
+        normalized.trim()
+    } else {
+        text.trim()
+    };
     if let Some(rest) = text.strip_prefix('*') {
         let rest = rest.trim_matches('*').trim();
         if !rest.is_empty() {
@@ -783,6 +788,19 @@ mod tests {
             .unwrap();
         crate::db::init_user_db(&pool).await.unwrap();
         pool
+    }
+
+    #[tokio::test]
+    async fn searches_with_nul_separators_produce_valid_match_expressions() {
+        let pool = sqlx::SqlitePool::connect("sqlite::memory:").await.unwrap();
+        crate::db::init_user_db(&pool).await.unwrap();
+        sqlx::query("INSERT INTO local_mail_cache(uid, folder, subject) VALUES ('7', 'INBOX', 'weekly report')")
+            .execute(&pool).await.unwrap();
+        assert_eq!(
+            search_uids(&pool, "text:\"weekly\0report\"").await.unwrap(),
+            ["7"]
+        );
+        assert_eq!(search_uids(&pool, "weekly\0rep").await.unwrap(), ["7"]);
     }
 
     async fn search_uids(pool: &sqlx::SqlitePool, keywords: &str) -> sqlx::Result<Vec<String>> {

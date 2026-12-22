@@ -116,8 +116,36 @@ fn backup_passphrase_account(profile_dir: &Path) -> String {
     format!("scheduled-backup-passphrase-{}", hex::encode(&digest[..8]))
 }
 
+#[cfg(target_os = "linux")]
+fn backup_session_bus_available(
+    address: Option<&std::ffi::OsStr>,
+    runtime_dir: Option<&Path>,
+) -> bool {
+    use std::os::unix::fs::FileTypeExt;
+
+    address.is_some_and(|address| !address.is_empty())
+        || runtime_dir.is_some_and(|dir| {
+            dir.join("bus")
+                .metadata()
+                .is_ok_and(|metadata| metadata.file_type().is_socket())
+        })
+}
+
 #[cfg(not(test))]
 fn backup_passphrase_entry(profile_dir: &Path) -> Result<keyring::Entry, KeyStoreError> {
+    // With no session bus, libdbus may attempt an interactive autolaunch.
+    // A headless scheduled-backup process has no session in which to do that.
+    #[cfg(target_os = "linux")]
+    if !backup_session_bus_available(
+        std::env::var_os("DBUS_SESSION_BUS_ADDRESS").as_deref(),
+        std::env::var_os("XDG_RUNTIME_DIR")
+            .as_deref()
+            .map(Path::new),
+    ) {
+        return Err(KeyStoreError::Other(
+            "The Secret Service session bus is unavailable.".into(),
+        ));
+    }
     keyring::Entry::new("com.guvercin.app", &backup_passphrase_account(profile_dir))
         .map_err(keyring_error)
 }
@@ -129,21 +157,27 @@ fn backup_passphrase_entry(profile_dir: &Path) -> Result<keyring::Entry, KeyStor
     use std::collections::HashMap;
     use std::sync::{Arc, Mutex};
 
-    type Slot = Arc<Mutex<Option<Vec<u8>>>>;
+    type Slot = Arc<Mutex<Option<Zeroizing<Vec<u8>>>>>;
 
-    #[derive(Debug)]
     struct Shared(Slot);
+
+    impl std::fmt::Debug for Shared {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.debug_struct("Shared").finish_non_exhaustive()
+        }
+    }
 
     impl keyring::credential::CredentialApi for Shared {
         fn set_secret(&self, secret: &[u8]) -> keyring::Result<()> {
-            *self.0.lock().unwrap() = Some(secret.to_vec());
+            *self.0.lock().unwrap() = Some(Zeroizing::new(secret.to_vec()));
             Ok(())
         }
         fn get_secret(&self) -> keyring::Result<Vec<u8>> {
             self.0
                 .lock()
                 .unwrap()
-                .clone()
+                .as_ref()
+                .map(|secret| secret.to_vec())
                 .ok_or(keyring::Error::NoEntry)
         }
         fn delete_credential(&self) -> keyring::Result<()> {
@@ -177,12 +211,12 @@ pub async fn load_backup_passphrase(
     let profile_dir = profile_dir.to_path_buf();
     tokio::task::spawn_blocking(
         move || match backup_passphrase_entry(&profile_dir)?.get_secret() {
-            Ok(bytes) => {
-                let bytes = Zeroizing::new(bytes);
-                std::str::from_utf8(&bytes)
-                    .map(|text| Some(Zeroizing::new(text.to_owned())))
-                    .map_err(|_| KeyStoreError::Other("The stored passphrase is invalid.".into()))
-            }
+            Ok(bytes) => String::from_utf8(bytes)
+                .map(|text| Some(Zeroizing::new(text)))
+                .map_err(|error| {
+                    drop(Zeroizing::new(error.into_bytes()));
+                    KeyStoreError::Other("The stored passphrase is invalid.".into())
+                }),
             Err(keyring::Error::NoEntry) => Ok(None),
             Err(error) => Err(keyring_error(error)),
         },
@@ -223,6 +257,25 @@ fn legacy_key_path() -> PathBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn headless_backup_keyring_needs_a_session_bus() {
+        use std::{ffi::OsStr, os::unix::net::UnixListener};
+
+        let dir = tempfile::tempdir().unwrap();
+        assert!(!backup_session_bus_available(None, None));
+        assert!(!backup_session_bus_available(
+            Some(OsStr::new("")),
+            Some(dir.path())
+        ));
+        let _bus = UnixListener::bind(dir.path().join("bus")).unwrap();
+        assert!(backup_session_bus_available(None, Some(dir.path())));
+        assert!(backup_session_bus_available(
+            Some(OsStr::new("unix:path=/run/user/1000/bus")),
+            None
+        ));
+    }
 
     #[test]
     fn migrates_legacy_key_and_preserves_the_file_if_keys_disagree() {

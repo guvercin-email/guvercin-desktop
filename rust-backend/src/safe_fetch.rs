@@ -141,7 +141,7 @@ static UNSUBSCRIBE_CLIENT: Lazy<Result<reqwest::Client, String>> = Lazy::new(|| 
 });
 
 pub(crate) async fn post_list_unsubscribe(url: reqwest::Url) -> Result<(), FetchError> {
-    if url.scheme() != "https" || !is_public_image_url(&url) {
+    if !crate::list_unsubscribe::is_unsubscribe_https(&url) {
         return Err(FetchError::Blocked);
     }
     let response = UNSUBSCRIBE_CLIENT

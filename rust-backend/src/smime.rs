@@ -19,7 +19,7 @@
 
 use std::borrow::Cow;
 
-use mailparse::ParsedMail;
+use mailparse::{MailHeaderMap, ParsedMail};
 use once_cell::sync::Lazy;
 use openssl::cms::{CMSOptions, CmsContentInfo};
 use openssl::error::ErrorStack;
@@ -35,6 +35,8 @@ const MAX_MIME_DEPTH: usize = 8;
 /// A CMS blob larger than this is reported as signed without details.
 const MAX_CMS_BYTES: usize = 16 * 1024 * 1024;
 const MAX_CERTIFICATES: usize = 32;
+const MAX_DISPLAY_CERT_BYTES: usize = 128 * 1024;
+const MAX_ENCODED_CMS_BYTES: usize = 4 * MAX_CMS_BYTES;
 const MAX_TEXT_CHARS: usize = 256;
 /// A detached signed entity larger than this is not hashed.
 const MAX_SIGNED_CONTENT_BYTES: usize = 64 * 1024 * 1024;
@@ -140,14 +142,13 @@ pub struct SmimeCertificate {
 /// the parts that carry the message body are searched, so an attached `.p7s`
 /// file or a forwarded signed message does not mark this message as signed.
 pub fn detect(parsed: &ParsedMail, from_address: Option<&str>) -> Option<SmimeStatus> {
-    detect_with_trust(parsed, from_address, system_trust())
+    detect_with_trust(parsed, from_address, system_trust)
 }
 
-/// [`detect`] against the given trusted roots instead of the system's.
-fn detect_with_trust(
+fn detect_with_trust<'a>(
     parsed: &ParsedMail,
     from_address: Option<&str>,
-    trust: Option<&X509StoreRef>,
+    trust: impl FnOnce() -> Option<&'a X509StoreRef>,
 ) -> Option<SmimeStatus> {
     let mut status = find(parsed, 0, trust)?;
     if let (Some(signer), Some(from)) = (&status.signer, from_address) {
@@ -159,7 +160,11 @@ fn detect_with_trust(
     Some(status)
 }
 
-fn find(part: &ParsedMail, depth: usize, trust: Option<&X509StoreRef>) -> Option<SmimeStatus> {
+fn find<'a>(
+    part: &ParsedMail,
+    depth: usize,
+    trust: impl FnOnce() -> Option<&'a X509StoreRef>,
+) -> Option<SmimeStatus> {
     if depth > MAX_MIME_DEPTH {
         return None;
     }
@@ -171,31 +176,39 @@ fn find(part: &ParsedMail, depth: usize, trust: Option<&X509StoreRef>) -> Option
             .get("protocol")
             .map(|value| value.to_ascii_lowercase());
         if protocol.as_deref().is_some_and(is_signature_type) {
-            let signature = part.subparts.get(1).and_then(|p| p.get_body_raw().ok());
+            let signature = part
+                .subparts
+                .get(1)
+                .filter(|p| is_signature_type(&p.ctype.mimetype.to_ascii_lowercase()))
+                .and_then(cms_body);
             let content = match part.subparts.first() {
-                Some(entity) => Content::Detached(signed_entity(entity.raw_bytes)),
+                Some(entity) => Content::Detached {
+                    bytes: entity.raw_bytes,
+                    repair_crlf: allows_crlf_repair(entity),
+                },
                 None => Content::Unavailable,
             };
             return Some(inspect(signature.as_deref(), content, trust));
         }
         // Another protocol (PGP/MIME, say): the signed content is the first part.
-        return part.subparts.first().and_then(|p| find(p, depth + 1, trust));
-    }
-    if let Some(status) = leaf(part, &mimetype, trust) {
-        return Some(status);
+        return part
+            .subparts
+            .first()
+            .and_then(|p| find(p, depth + 1, trust));
     }
     // The body of multipart/mixed, /alternative and /related comes first.
-    part.subparts.first().and_then(|p| find(p, depth + 1, trust))
+    match part.subparts.first() {
+        Some(body) => find(body, depth + 1, trust),
+        None => leaf(part, &mimetype, trust),
+    }
 }
 
-/// The signed entity of `multipart/signed`: the first body part exactly as
-/// transmitted, headers included. mailparse ends the part where the next
-/// boundary line starts, so the line break before it, which RFC 2046 makes
-/// part of the delimiter, is removed here.
-fn signed_entity(raw: &[u8]) -> &[u8] {
-    raw.strip_suffix(b"\r\n")
-        .or_else(|| raw.strip_suffix(b"\n"))
-        .unwrap_or(raw)
+fn allows_crlf_repair(entity: &ParsedMail) -> bool {
+    !entity.parts().any(|part| {
+        part.headers
+            .get_first_value("Content-Transfer-Encoding")
+            .is_some_and(|encoding| encoding.trim().eq_ignore_ascii_case("binary"))
+    })
 }
 
 fn is_signature_type(mimetype: &str) -> bool {
@@ -205,10 +218,27 @@ fn is_signature_type(mimetype: &str) -> bool {
     )
 }
 
-fn leaf(part: &ParsedMail, mimetype: &str, trust: Option<&X509StoreRef>) -> Option<SmimeStatus> {
-    if !part.subparts.is_empty() {
-        return None;
-    }
+fn cms_body<'a>(part: &'a ParsedMail<'a>) -> Option<Cow<'a, [u8]>> {
+    use mailparse::body::Body;
+
+    let bytes = match part.get_body_encoded() {
+        Body::Base64(body) | Body::QuotedPrintable(body) => {
+            if body.get_raw().len() > MAX_ENCODED_CMS_BYTES {
+                return None;
+            }
+            Cow::Owned(body.get_decoded().ok()?)
+        }
+        Body::SevenBit(body) | Body::EightBit(body) => Cow::Borrowed(body.get_raw()),
+        Body::Binary(body) => Cow::Borrowed(body.get_raw()),
+    };
+    (bytes.len() <= MAX_CMS_BYTES).then_some(bytes)
+}
+
+fn leaf<'a>(
+    part: &ParsedMail,
+    mimetype: &str,
+    trust: impl FnOnce() -> Option<&'a X509StoreRef>,
+) -> Option<SmimeStatus> {
     let name = part
         .ctype
         .params
@@ -219,7 +249,7 @@ fn leaf(part: &ParsedMail, mimetype: &str, trust: Option<&X509StoreRef>) -> Opti
     if is_signature_type(mimetype) || (octets && name.ends_with(".p7s")) {
         // A detached signature with nothing it is known to sign.
         return Some(inspect(
-            part.get_body_raw().ok().as_deref(),
+            cms_body(part).as_deref(),
             Content::Unavailable,
             trust,
         ));
@@ -231,7 +261,6 @@ fn leaf(part: &ParsedMail, mimetype: &str, trust: Option<&X509StoreRef>) -> Opti
     if !enveloped {
         return None;
     }
-    let body = part.get_body_raw().ok();
     match part
         .ctype
         .params
@@ -239,19 +268,22 @@ fn leaf(part: &ParsedMail, mimetype: &str, trust: Option<&X509StoreRef>) -> Opti
         .map(|value| value.to_ascii_lowercase())
         .as_deref()
     {
-        Some("signed-data") => Some(inspect(body.as_deref(), Content::Embedded, trust)),
+        Some("signed-data") => Some(inspect(cms_body(part).as_deref(), Content::Embedded, trust)),
         Some("enveloped-data" | "authenveloped-data") => Some(encrypted()),
         // certs-only and compressed-data carry no signature to describe.
         Some(_) => None,
-        None => match body.as_deref().and_then(content_type) {
-            Some(oid) if oid == OID_SIGNED_DATA => {
-                Some(inspect(body.as_deref(), Content::Embedded, trust))
+        None => {
+            let body = cms_body(part);
+            match body.as_deref().and_then(content_type) {
+                Some(oid) if oid == OID_SIGNED_DATA => {
+                    Some(inspect(body.as_deref(), Content::Embedded, trust))
+                }
+                Some(oid) if oid == OID_ENVELOPED_DATA || oid == OID_AUTH_ENVELOPED_DATA => {
+                    Some(encrypted())
+                }
+                _ => None,
             }
-            Some(oid) if oid == OID_ENVELOPED_DATA || oid == OID_AUTH_ENVELOPED_DATA => {
-                Some(encrypted())
-            }
-            _ => None,
-        },
+        }
     }
 }
 
@@ -267,19 +299,34 @@ fn encrypted() -> SmimeStatus {
     }
 }
 
-fn inspect(cms: Option<&[u8]>, content: Content, trust: Option<&X509StoreRef>) -> SmimeStatus {
+fn inspect<'a>(
+    cms: Option<&[u8]>,
+    content: Content,
+    trust: impl FnOnce() -> Option<&'a X509StoreRef>,
+) -> SmimeStatus {
     let (verification, details) = match cms {
         None => (Verification::unchecked("signature not found"), None),
-        Some(bytes) if bytes.len() > MAX_CMS_BYTES => {
-            (Verification::unchecked("signature too large to verify"), None)
-        }
+        Some(bytes) if bytes.len() > MAX_CMS_BYTES => (
+            Verification::unchecked("signature too large to verify"),
+            None,
+        ),
         Some(bytes) => {
             let details = signed_data(bytes);
-            let has_signer = details.as_ref().is_some_and(|(signer, _)| signer.is_some());
-            (verify(bytes, content, has_signer, trust), details)
+            let verification = match &details {
+                Some(details) if details.detached != matches!(content, Content::Embedded) => {
+                    verify(bytes, content, trust)
+                }
+                Some(_) => {
+                    Verification::invalid("signature content does not match its MIME type".into())
+                }
+                None => Verification::invalid("malformed signature".into()),
+            };
+            (verification, details)
         }
     };
-    let (signer, signed_at) = details.unwrap_or_default();
+    let (signer, signed_at) = details
+        .map(|data| (data.signer, data.signed_at))
+        .unwrap_or_default();
     SmimeStatus {
         kind: SmimeKind::Signed,
         signer,
@@ -299,7 +346,7 @@ fn inspect(cms: Option<&[u8]>, content: Content, trust: Option<&X509StoreRef>) -
 #[derive(Clone, Copy)]
 enum Content<'a> {
     /// `multipart/signed`: the signed MIME entity, as transmitted.
-    Detached(&'a [u8]),
+    Detached { bytes: &'a [u8], repair_crlf: bool },
     /// `application/pkcs7-mime`: the content is inside the CMS structure.
     Embedded,
     /// A bare signature whose content is not known.
@@ -335,51 +382,51 @@ impl Verification {
 /// The signature check uses only the certificates in the message, so a
 /// self-signed or unknown certificate still yields a verdict on whether the
 /// content was altered. The chain check is a second pass against `trust`.
-fn verify(
+fn verify<'a>(
     der: &[u8],
     content: Content,
-    has_signer_cert: bool,
-    trust: Option<&X509StoreRef>,
+    trust: impl FnOnce() -> Option<&'a X509StoreRef>,
 ) -> Verification {
-    let candidates: Vec<Option<Cow<[u8]>>> = match content {
+    let data = match content {
         Content::Unavailable => return Verification::unchecked("signed content not available"),
-        Content::Detached(entity) if entity.len() > MAX_SIGNED_CONTENT_BYTES => {
+        Content::Detached { bytes, .. } if bytes.len() > MAX_SIGNED_CONTENT_BYTES => {
             return Verification::unchecked("signed content too large to verify")
         }
-        // Signers hash the canonical CRLF form (RFC 5751 3.1.1), but a message
-        // read back from a store may have had its line endings rewritten to LF.
-        Content::Detached(entity) => std::iter::once(Some(Cow::Borrowed(entity)))
-            .chain(canonical_crlf(entity).map(|crlf| Some(Cow::Owned(crlf))))
-            .collect(),
-        Content::Embedded => vec![None],
+        Content::Detached { bytes, .. } => Some(bytes),
+        Content::Embedded => None,
     };
     let Ok(mut cms) = CmsContentInfo::from_der(der) else {
         return Verification::invalid("malformed signature".to_owned());
     };
 
-    // BINARY: never translate line endings; the bytes are checked as given.
-    let mut failure = None;
-    let mut signed = None;
-    for data in &candidates {
-        let flags = CMSOptions::NO_SIGNER_CERT_VERIFY | CMSOptions::BINARY;
-        match cms.verify(None, None, data.as_deref(), None, flags) {
-            Ok(()) => {
-                signed = Some(data.as_deref());
-                break;
+    // Verify the transmitted bytes first. Retry using the CRLF representation
+    // if a mail store rewrote the signed entity's line endings to LF.
+    let flags = CMSOptions::NO_SIGNER_CERT_VERIFY | CMSOptions::BINARY;
+    let canonical;
+    let data = match cms.verify(None, None, data, None, flags) {
+        Ok(()) => data,
+        Err(error)
+            if matches!(
+                content,
+                Content::Detached {
+                    repair_crlf: true,
+                    ..
+                }
+            ) =>
+        {
+            canonical = data.and_then(canonical_crlf);
+            let Some(canonical) = canonical.as_deref() else {
+                return signature_failure(&error);
+            };
+            if let Err(error) = cms.verify(None, None, Some(canonical), None, flags) {
+                return signature_failure(&error);
             }
-            Err(error) => failure = Some(error),
+            Some(canonical)
         }
-    }
-    let Some(data) = signed else {
-        if !has_signer_cert {
-            return Verification::unchecked("signer certificate not attached");
-        }
-        return Verification::invalid(
-            failure.map_or_else(|| "verification failed".to_owned(), |e| describe(&e)),
-        );
+        Err(error) => return signature_failure(&error),
     };
 
-    let Some(trust) = trust else {
+    let Some(trust) = trust() else {
         return Verification {
             signature_verified: Some(true),
             chain_trusted: None,
@@ -402,16 +449,28 @@ fn verify(
     }
 }
 
-/// `bytes` with every bare LF turned into CRLF, if it has any.
+fn signature_failure(error: &ErrorStack) -> Verification {
+    if error
+        .errors()
+        .iter()
+        .any(|e| e.reason() == Some("signer certificate not found"))
+    {
+        return Verification::unchecked("signer certificate not attached");
+    }
+    Verification::invalid(describe(error))
+}
+
+/// `bytes` with every bare LF turned into CRLF, if it fits the content limit.
 fn canonical_crlf(bytes: &[u8]) -> Option<Vec<u8>> {
     let bare = bytes
         .iter()
         .enumerate()
-        .any(|(i, &byte)| byte == b'\n' && (i == 0 || bytes[i - 1] != b'\r'));
-    if !bare {
+        .filter(|&(i, &byte)| byte == b'\n' && (i == 0 || bytes[i - 1] != b'\r'))
+        .count();
+    if bare == 0 || bytes.len() + bare > MAX_SIGNED_CONTENT_BYTES {
         return None;
     }
-    let mut out = Vec::with_capacity(bytes.len() + bytes.len() / 32);
+    let mut out = Vec::with_capacity(bytes.len() + bare);
     let mut previous = 0u8;
     for &byte in bytes {
         if byte == b'\n' && previous != b'\r' {
@@ -451,6 +510,8 @@ fn system_trust() -> Option<&'static X509StoreRef> {
 /// found (Windows keeps its roots in the registry, not a file), so the chain
 /// is reported as unchecked rather than untrusted.
 fn load_system_trust() -> Option<X509Store> {
+    use std::io::Read;
+
     let mut builder = X509StoreBuilder::new().ok()?;
     let explicit = std::env::var_os("SSL_CERT_FILE").map(std::path::PathBuf::from);
     let mut loaded = 0usize;
@@ -461,9 +522,18 @@ fn load_system_trust() -> Option<X509Store> {
         let readable = std::fs::metadata(&path)
             .is_ok_and(|meta| meta.is_file() && meta.len() <= MAX_TRUST_BUNDLE_BYTES);
         let Some(certs) = readable
-            .then(|| std::fs::read(&path).ok())
+            .then(|| {
+                let mut pem = Vec::new();
+                std::fs::File::open(&path)
+                    .ok()?
+                    .take(MAX_TRUST_BUNDLE_BYTES + 1)
+                    .read_to_end(&mut pem)
+                    .ok()?;
+                (pem.len() as u64 <= MAX_TRUST_BUNDLE_BYTES)
+                    .then(|| X509::stack_from_pem(&pem).ok())
+                    .flatten()
+            })
             .flatten()
-            .and_then(|pem| X509::stack_from_pem(&pem).ok())
         else {
             continue;
         };
@@ -563,24 +633,38 @@ enum SignerId<'a> {
 }
 
 /// Signer certificate and signing time from a ContentInfo holding SignedData.
-fn signed_data(bytes: &[u8]) -> Option<(Option<SmimeCertificate>, Option<String>)> {
+struct SignedData {
+    detached: bool,
+    signer: Option<SmimeCertificate>,
+    signed_at: Option<String>,
+}
+
+fn signed_data(bytes: &[u8]) -> Option<SignedData> {
     let mut input = bytes;
     let mut info = expect(&mut input, SEQUENCE)?.contents;
-    if expect(&mut info, OBJECT_ID)?.contents != OID_SIGNED_DATA {
+    if !input.is_empty() || expect(&mut info, OBJECT_ID)?.contents != OID_SIGNED_DATA {
         return None;
     }
     let mut explicit = expect(&mut info, CONTEXT_0)?.contents;
     let mut fields = expect(&mut explicit, SEQUENCE)?.contents;
     expect(&mut fields, INTEGER)?; // version
     expect(&mut fields, SET)?; // digestAlgorithms
-    expect(&mut fields, SEQUENCE)?; // encapContentInfo
+    let mut encapsulated = expect(&mut fields, SEQUENCE)?.contents;
+    expect(&mut encapsulated, OBJECT_ID)?;
+    let detached = encapsulated.is_empty();
+    if !detached {
+        expect(&mut encapsulated, CONTEXT_0)?;
+    }
+    if !encapsulated.is_empty() || !info.is_empty() || !explicit.is_empty() {
+        return None;
+    }
     let mut next = read(&mut fields, 0)?;
     let mut certificates = Vec::new();
     if next.tag == CONTEXT_0 {
         certificates.extend(
             children(next.contents)
-                .filter(|cert| cert.tag == SEQUENCE)
                 .take(MAX_CERTIFICATES)
+                .filter(|cert| cert.tag == SEQUENCE && cert.encoded.len() <= MAX_DISPLAY_CERT_BYTES)
                 .filter_map(Certificate::parse),
         );
         next = read(&mut fields, 0)?;
@@ -609,16 +693,21 @@ fn signed_data(bytes: &[u8]) -> Option<(Option<SmimeCertificate>, Option<String>
         .filter(|attributes| attributes.tag == CONTEXT_0)
         .and_then(|attributes| signing_time(attributes.contents));
 
-    let signer = certificates
-        .iter()
-        .find(|cert| match sid {
-            SignerId::IssuerSerial { issuer, serial } => {
-                cert.issuer_der == issuer && cert.serial == serial
-            }
-            SignerId::KeyId(id) => cert.key_id == Some(id),
-        })
+    let mut matching = certificates.iter().filter(|cert| match sid {
+        SignerId::IssuerSerial { issuer, serial } => {
+            cert.issuer_der == issuer && cert.serial == serial
+        }
+        SignerId::KeyId(id) => cert.key_id == Some(id),
+    });
+    let signer = matching
+        .next()
+        .filter(|_| matching.next().is_none())
         .map(Certificate::describe);
-    Some((signer, signed_at))
+    Some(SignedData {
+        detached,
+        signer,
+        signed_at,
+    })
 }
 
 fn signing_time(attributes: &[u8]) -> Option<String> {
@@ -695,7 +784,7 @@ impl<'a> Certificate<'a> {
                             children(names.contents)
                                 .filter(|name| name.tag == RFC822_NAME)
                                 .filter_map(|name| {
-                                    clean_text(std::str::from_utf8(name.contents).ok()?)
+                                    certificate_email(std::str::from_utf8(name.contents).ok()?)
                                 }),
                         );
                     }
@@ -760,11 +849,31 @@ impl Name {
                 _ => continue,
             };
             if slot.is_none() {
-                *slot = directory_string(value);
+                *slot = if oid.contents == OID_EMAIL_ADDRESS {
+                    (value.tag == 0x16)
+                        .then(|| {
+                            std::str::from_utf8(value.contents)
+                                .ok()
+                                .and_then(certificate_email)
+                        })
+                        .flatten()
+                } else {
+                    directory_string(value)
+                };
             }
         }
         name
     }
+}
+
+fn certificate_email(text: &str) -> Option<String> {
+    let (local, domain) = text.split_once('@')?;
+    (!local.is_empty()
+        && !domain.is_empty()
+        && !domain.contains('@')
+        && text.len() <= MAX_TEXT_CHARS
+        && text.bytes().all(|byte| byte.is_ascii_graphic()))
+    .then(|| text.to_owned())
 }
 
 fn directory_string(value: Tlv) -> Option<String> {
@@ -812,6 +921,9 @@ fn clean_text(text: &str) -> Option<String> {
 fn time(value: Tlv) -> Option<String> {
     let text = std::str::from_utf8(value.contents).ok()?;
     let text = text.strip_suffix('Z')?;
+    if !text.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
     let full = match value.tag {
         0x17 if text.len() == 12 => {
             let year: u32 = text[..2].parse().ok()?;
@@ -848,7 +960,8 @@ mod tests {
     use super::*;
 
     fn status(raw: &[u8], from: Option<&str>) -> Option<SmimeStatus> {
-        detect(&mailparse::parse_mail(raw).unwrap(), from)
+        let trust = X509StoreBuilder::new().unwrap().build();
+        detect_with_trust(&mailparse::parse_mail(raw).unwrap(), from, || Some(&trust))
     }
 
     const ALICE_FINGERPRINT: &str = "9C:26:C4:7A:46:C0:61:6C:64:48:9E:76:72:26:03:F8:AA:B1:FB:4D:B0:0B:3C:A6:79:26:33:0A:5D:FC:DC:DC";
@@ -996,6 +1109,12 @@ mod tests {
             Some("1950-01-01T00:00:00Z")
         );
         assert_eq!(utc(b"500101000000+0100"), None);
+        assert_eq!(utc("1é010100000Z".as_bytes()), None);
+        assert_eq!(
+            certificate_email("Alice@Example.test").as_deref(),
+            Some("Alice@Example.test")
+        );
+        assert_eq!(certificate_email("Alice@Example.test "), None);
         assert_eq!(trim_sign_byte(&[0x00, 0x80]), [0x80]);
         assert_eq!(trim_sign_byte(&[0x00]), [0x00]);
     }
@@ -1023,6 +1142,93 @@ mod tests {
         assert_eq!(bad.signature_verified, Some(false));
         assert_eq!(bad.chain_trusted, None);
         assert!(bad.verification_error.is_some());
+    }
+
+    #[test]
+    fn mime_depth_is_bounded_and_signed_entities_use_canonical_line_endings() {
+        let mut raw = "Content-Type: text/plain\r\n\r\nMessage".to_owned();
+        for depth in 0..120 {
+            raw = format!("Content-Type: multipart/mixed; boundary=part-{depth}-end\r\n\r\n--part-{depth}-end\r\n{raw}\r\n--part-{depth}-end--\r\n");
+        }
+        assert!(mailparse::parse_mail(raw.as_bytes()).is_err());
+
+        let detached = include_str!("testdata/smime/detached.eml");
+        let lf = detached.replace("\r\n", "\n");
+        let crlf = lf.replace('\n', "\r\n");
+        for message in [detached, &lf, &crlf] {
+            let parsed = mailparse::parse_mail(message.as_bytes()).unwrap();
+            let result = detect_with_trust(&parsed, None, || None).unwrap();
+            assert_eq!(result.signature_verified, Some(true));
+            assert_eq!(result.chain_trusted, None);
+        }
+        assert_eq!(
+            canonical_crlf(b"one\r\ntwo\nthree"),
+            Some(b"one\r\ntwo\r\nthree".to_vec())
+        );
+    }
+
+    #[test]
+    fn binary_mime_parts_are_ineligible_for_line_ending_repair() {
+        let entity = mailparse::parse_mail(b"Content-Type: multipart/mixed; boundary=b\r\n\r\n--b\r\nContent-Type: application/octet-stream\r\nContent-Transfer-Encoding: binary\r\n\r\nBinary payload\r\n--b--\r\n").unwrap();
+        assert!(!allows_crlf_repair(&entity));
+        let plain = mailparse::parse_mail(b"Content-Type: text/plain\r\n\r\nText").unwrap();
+        assert!(allows_crlf_repair(&plain));
+    }
+
+    #[test]
+    fn chain_is_trusted_only_with_the_fixture_root() {
+        let parsed = mailparse::parse_mail(include_bytes!("testdata/smime/detached.eml")).unwrap();
+        let body = cms_body(&parsed.subparts[1]).unwrap();
+        let mut info = expect(&mut body.as_ref(), SEQUENCE).unwrap().contents;
+        expect(&mut info, OBJECT_ID).unwrap();
+        let mut explicit = expect(&mut info, CONTEXT_0).unwrap().contents;
+        let mut fields = expect(&mut explicit, SEQUENCE).unwrap().contents;
+        expect(&mut fields, INTEGER).unwrap();
+        expect(&mut fields, SET).unwrap();
+        expect(&mut fields, SEQUENCE).unwrap();
+        let certs = expect(&mut fields, CONTEXT_0).unwrap().contents;
+        let root = X509::from_der(children(certs).next().unwrap().encoded).unwrap();
+        let mut store = X509StoreBuilder::new().unwrap();
+        let mut params = openssl::x509::verify::X509VerifyParam::new().unwrap();
+        params.set_time(1_798_000_000); // Within the certificate fixture's validity window.
+        store.set_param(&params).unwrap();
+        store.add_cert(root).unwrap();
+        let store = store.build();
+        let result = detect_with_trust(&parsed, None, || Some(&store)).unwrap();
+        assert_eq!(result.signature_verified, Some(true));
+        assert_eq!(
+            result.chain_trusted,
+            Some(true),
+            "{:?}",
+            result.verification_error
+        );
+    }
+
+    #[test]
+    fn embedded_and_detached_signatures_require_their_own_content_form() {
+        let opaque = mailparse::parse_mail(include_bytes!("testdata/smime/opaque.eml")).unwrap();
+        let cms = cms_body(&opaque).unwrap();
+        let result = inspect(
+            Some(&cms),
+            Content::Detached {
+                bytes: b"An unrelated MIME entity",
+                repair_crlf: true,
+            },
+            || None,
+        );
+        assert_eq!(result.signature_verified, Some(false));
+        assert_eq!(result.chain_trusted, None);
+
+        let detached =
+            mailparse::parse_mail(include_bytes!("testdata/smime/detached.eml")).unwrap();
+        let cms = cms_body(&detached.subparts[1]).unwrap();
+        let result = inspect(Some(&cms), Content::Embedded, || None);
+        assert_eq!(result.signature_verified, Some(false));
+        assert_eq!(result.chain_trusted, None);
+
+        let mut with_trailing_bytes = cms.into_owned();
+        with_trailing_bytes.extend_from_slice(b"trailing bytes");
+        assert!(signed_data(&with_trailing_bytes).is_none());
     }
 
     #[test]
