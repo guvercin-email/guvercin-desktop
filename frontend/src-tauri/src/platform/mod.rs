@@ -152,6 +152,18 @@ pub fn installed_app_path(app: &tauri::AppHandle) -> Option<std::path::PathBuf> 
     imp::installed_app_path(app)
 }
 
+/// Whether guvercin is set to start when the user logs in.
+pub fn launch_at_login_enabled(app: &tauri::AppHandle) -> bool {
+    imp::launch_at_login_enabled(app)
+}
+
+/// Starts (or stops starting) guvercin at login: a LaunchAgent on macOS, the
+/// per-user `Run` key on Windows, an XDG autostart entry on Linux/BSD.
+/// Disabling when nothing is installed is not an error.
+pub fn set_launch_at_login(app: &tauri::AppHandle, enabled: bool) -> Result<(), String> {
+    imp::set_launch_at_login(app, enabled)
+}
+
 // ---------------------------------------------------------------------------
 // Fallback for targets that are neither macOS, Windows nor a unix desktop.
 // Keeps the crate compiling everywhere; every capability reports honestly that
@@ -195,5 +207,17 @@ mod imp {
 
     pub fn installed_app_path(_app: &tauri::AppHandle) -> Option<std::path::PathBuf> {
         None
+    }
+
+    pub fn launch_at_login_enabled(_app: &tauri::AppHandle) -> bool {
+        false
+    }
+
+    pub fn set_launch_at_login(_app: &tauri::AppHandle, enabled: bool) -> Result<(), String> {
+        if enabled {
+            Err(UNSUPPORTED.to_string())
+        } else {
+            Ok(())
+        }
     }
 }

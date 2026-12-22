@@ -191,3 +191,35 @@ pub fn remove_installed_app(app: &tauri::AppHandle) -> Result<AppRemoval, String
     })?;
     Ok(AppRemoval::removed())
 }
+
+/// `~/Library/LaunchAgents/<bundle id>.plist` — launchd reads every plist
+/// there at login. Per-user, so no administrator rights are involved.
+fn launch_agent_path(app: &tauri::AppHandle) -> Result<PathBuf, String> {
+    let home = std::env::var("HOME").map_err(|_| "HOME is not set".to_string())?;
+    Ok(PathBuf::from(home)
+        .join("Library/LaunchAgents")
+        .join(format!("{}.plist", app.config().identifier)))
+}
+
+pub fn launch_at_login_enabled(app: &tauri::AppHandle) -> bool {
+    launch_agent_path(app).is_ok_and(|path| path.is_file())
+}
+
+pub fn set_launch_at_login(app: &tauri::AppHandle, enabled: bool) -> Result<(), String> {
+    let path = launch_agent_path(app)?;
+    if !enabled {
+        return match fs::remove_file(&path) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.to_string()),
+            _ => Ok(()),
+        };
+    }
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    if let Some(dir) = path.parent() {
+        fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    }
+    fs::write(
+        &path,
+        shared::macos_launch_agent_plist(&app.config().identifier, &exe.to_string_lossy()),
+    )
+    .map_err(|e| e.to_string())
+}
