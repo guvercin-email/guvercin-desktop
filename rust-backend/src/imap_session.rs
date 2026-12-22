@@ -680,6 +680,7 @@ impl ImapSession {
                     content_type,
                     category,
                     labels,
+                    preview_snippet: None,
                 });
             }
         }
@@ -898,6 +899,7 @@ impl ImapSession {
                     content_type,
                     category,
                     labels,
+                    preview_snippet: None,
                 });
             }
         }

@@ -296,6 +296,7 @@ fn to_list_row(row: &sqlx::sqlite::SqliteRow, mailbox: &str) -> ListRow {
         content_type: text(row, "content_type"),
         category: text(row, "category"),
         labels: parse_labels(&text(row, "labels_json")),
+        preview_snippet: None,
     };
     merge_mailbox_label_into_preview(&mut preview, mailbox);
     ListRow {

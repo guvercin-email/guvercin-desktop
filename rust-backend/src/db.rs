@@ -813,6 +813,139 @@ pub(crate) async fn cached_mailbox_entries(
         .unwrap_or_default())
 }
 
+/// Rows read per batch while backfilling previews.
+const PREVIEW_BACKFILL_BATCH: i64 = 100;
+
+type PreviewSource = (i64, Option<String>, Option<String>);
+
+async fn compute_preview_snippets(
+    rows: Vec<PreviewSource>,
+) -> Result<Vec<(PreviewSource, String)>, sqlx::Error> {
+    tokio::task::spawn_blocking(move || {
+        rows.into_iter()
+            .map(|row| {
+                let snippet = crate::offline_search_helpers::extract_preview_snippet(
+                    row.1.as_deref(),
+                    row.2.as_deref(),
+                );
+                (row, snippet)
+            })
+            .collect()
+    })
+    .await
+    .map_err(|error| sqlx::Error::Protocol(format!("Preview extraction failed: {error}")))
+}
+
+/// Stores computed previews unless their body changed since it was read.
+async fn store_preview_snippets(
+    pool: &SqlitePool,
+    computed: &[(PreviewSource, String)],
+) -> Result<u64, sqlx::Error> {
+    if computed.is_empty() {
+        return Ok(0);
+    }
+    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
+    let mut stored = 0;
+    for ((id, plain, html), snippet) in computed {
+        stored += sqlx::query(
+            "UPDATE local_mail_cache SET preview_snippet = ?
+             WHERE id = ? AND preview_snippet IS NULL AND plain_body IS ? AND html_body IS ?",
+        )
+        .bind(snippet)
+        .bind(id)
+        .bind(plain)
+        .bind(html)
+        .execute(&mut *tx)
+        .await?
+        .rows_affected();
+    }
+    tx.commit().await?;
+    Ok(stored)
+}
+
+async fn pending_preview_sources(
+    pool: &SqlitePool,
+    ids: &[i64],
+) -> Result<Vec<PreviewSource>, sqlx::Error> {
+    let mut rows = Vec::new();
+    for chunk in ids.chunks(500) {
+        let mut query = sqlx::QueryBuilder::<sqlx::Sqlite>::new(
+            "SELECT id, plain_body, html_body FROM local_mail_cache
+             WHERE preview_snippet IS NULL
+               AND (plain_body IS NOT NULL OR html_body IS NOT NULL) AND id IN (",
+        );
+        let mut separated = query.separated(", ");
+        for id in chunk {
+            separated.push_bind(*id);
+        }
+        query.push(")");
+        rows.extend(
+            query
+                .build_query_as::<PreviewSource>()
+                .fetch_all(pool)
+                .await?,
+        );
+    }
+    Ok(rows)
+}
+
+/// Computes the previews of those `ids` that have a cached body but no
+/// preview yet. They are returned at once and stored in the background;
+/// failures only cost the preview, never the list.
+pub(crate) async fn list_preview_snippets(pool: &SqlitePool, ids: &[i64]) -> HashMap<i64, String> {
+    if ids.is_empty() {
+        return HashMap::new();
+    }
+    let computed = match pending_preview_sources(pool, ids).await {
+        Ok(rows) if rows.is_empty() => return HashMap::new(),
+        Ok(rows) => compute_preview_snippets(rows).await,
+        Err(error) => Err(error),
+    };
+    let computed = match computed {
+        Ok(computed) => computed,
+        Err(error) => {
+            tracing::debug!(%error, "Could not compute mail previews");
+            return HashMap::new();
+        }
+    };
+    let previews = computed
+        .iter()
+        .map(|((id, _, _), snippet)| (*id, snippet.clone()))
+        .collect();
+    let pool = pool.clone();
+    tokio::spawn(async move {
+        if let Err(error) = store_preview_snippets(&pool, &computed).await {
+            tracing::debug!(%error, "Could not store mail previews");
+        }
+    });
+    previews
+}
+
+/// One pass over cached mail that has a body but no preview, in small
+/// batches so readers and the sync engine are never held up for long.
+pub(crate) async fn backfill_preview_snippets(pool: &SqlitePool) -> Result<u64, sqlx::Error> {
+    let mut after = 0_i64;
+    let mut stored = 0;
+    loop {
+        let rows: Vec<PreviewSource> = sqlx::query_as(
+            "SELECT id, plain_body, html_body FROM local_mail_cache
+             WHERE preview_snippet IS NULL AND id > ?
+               AND (plain_body IS NOT NULL OR html_body IS NOT NULL)
+             ORDER BY id LIMIT ?",
+        )
+        .bind(after)
+        .bind(PREVIEW_BACKFILL_BATCH)
+        .fetch_all(pool)
+        .await?;
+        let Some(&(last, _, _)) = rows.last() else {
+            return Ok(stored);
+        };
+        after = last;
+        stored += store_preview_snippets(pool, &compute_preview_snippets(rows).await?).await?;
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+}
+
 pub(crate) async fn get_existing_user_db_pool(
     state: &AppState,
     account_id: i64,
@@ -922,6 +1055,15 @@ async fn open_user_db_pool(state: &AppState, account_id: i64) -> Result<SqlitePo
     init_user_db(&setup).await.map_err(failed)?;
     setup.close().await;
     let pool = open(USER_DB_CONNECTIONS).await.map_err(failed)?;
+
+    let backfill = pool.clone();
+    tokio::spawn(async move {
+        match backfill_preview_snippets(&backfill).await {
+            Ok(0) => {}
+            Ok(stored) => tracing::info!(account_id, stored, "Backfilled mail previews"),
+            Err(error) => tracing::debug!(account_id, %error, "Mail preview backfill stopped"),
+        }
+    });
 
     Ok(pool)
 }
@@ -1597,6 +1739,11 @@ pub(crate) async fn init_user_db(pool: &SqlitePool) -> Result<(), sqlx::Error> {
         .execute(pool)
         .await;
 
+    // NULL until computed from a cached body; '' when the body shows nothing.
+    let _ = sqlx::query("ALTER TABLE local_mail_cache ADD COLUMN preview_snippet TEXT")
+        .execute(pool)
+        .await;
+
     sqlx::query(
         "CREATE INDEX IF NOT EXISTS idx_local_mail_cache_folder_date
          ON local_mail_cache (folder, date_ms DESC, uid DESC)",
@@ -1607,8 +1754,11 @@ pub(crate) async fn init_user_db(pool: &SqlitePool) -> Result<(), sqlx::Error> {
     crate::list_routes::create_list_index(pool).await?;
 
     let mut search_tx = pool.begin_with("BEGIN IMMEDIATE").await?;
+    // Indexes from before `remove_diacritics 2` are rebuilt once, in this
+    // transaction, so a crash leaves either the old index or the new one.
     let rebuild_search: bool = sqlx::query_scalar(
-        "SELECT NOT EXISTS (SELECT 1 FROM sqlite_master WHERE name = 'local_mail_fts')
+        "SELECT NOT EXISTS (SELECT 1 FROM sqlite_master WHERE name = 'local_mail_fts'
+                                AND sql LIKE '%remove_diacritics 2%')
              OR NOT EXISTS (SELECT 1 FROM sqlite_master WHERE name = 'local_mail_search_content')",
     )
     .fetch_one(&mut *search_tx)
@@ -1666,7 +1816,7 @@ pub(crate) async fn init_user_db(pool: &SqlitePool) -> Result<(), sqlx::Error> {
         format!(
             "CREATE VIRTUAL TABLE IF NOT EXISTS local_mail_fts USING fts5(
                  {column_list}, content='local_mail_search_content', content_rowid='id',
-                 tokenize='unicode61')"
+                 tokenize='unicode61 remove_diacritics 2')"
         ),
         format!(
             "CREATE TRIGGER IF NOT EXISTS local_mail_fts_insert
@@ -1689,6 +1839,24 @@ pub(crate) async fn init_user_db(pool: &SqlitePool) -> Result<(), sqlx::Error> {
             .await?;
     }
     search_tx.commit().await?;
+
+    // A cached preview is cleared whenever the body it came from changes and
+    // is recomputed on the next read, so no writer has to keep it current.
+    sqlx::raw_sql(
+        r#"
+        CREATE TRIGGER IF NOT EXISTS local_mail_preview_reset
+        AFTER UPDATE OF plain_body, html_body ON local_mail_cache
+        WHEN NEW.preview_snippet IS NOT NULL
+         AND (NEW.plain_body IS NOT OLD.plain_body OR NEW.html_body IS NOT OLD.html_body)
+        BEGIN
+            UPDATE local_mail_cache SET preview_snippet = NULL WHERE id = NEW.id;
+        END;
+        CREATE INDEX IF NOT EXISTS idx_local_mail_cache_preview_pending
+        ON local_mail_cache (id) WHERE preview_snippet IS NULL;
+        "#,
+    )
+    .execute(pool)
+    .await?;
 
     sqlx::raw_sql(r#"
         CREATE TABLE IF NOT EXISTS mailbox_list_revision (
@@ -1716,6 +1884,13 @@ pub(crate) async fn init_user_db(pool: &SqlitePool) -> Result<(), sqlx::Error> {
         AFTER UPDATE OF folder ON local_mail_cache WHEN NEW.folder IS NOT OLD.folder
         BEGIN
             INSERT INTO mailbox_list_revision(folder, revision) VALUES (OLD.folder, 1)
+            ON CONFLICT(folder) DO UPDATE SET revision = revision + 1;
+        END;
+        CREATE TRIGGER IF NOT EXISTS mailbox_revision_preview
+        AFTER UPDATE OF preview_snippet ON local_mail_cache
+        WHEN NEW.preview_snippet IS NOT OLD.preview_snippet
+        BEGIN
+            INSERT INTO mailbox_list_revision(folder, revision) VALUES (NEW.folder, 1)
             ON CONFLICT(folder) DO UPDATE SET revision = revision + 1;
         END;
         CREATE TRIGGER IF NOT EXISTS mailbox_revision_4
@@ -2452,6 +2627,172 @@ mod tests {
                 .unwrap(),
             0
         );
+    }
+
+    #[tokio::test]
+    async fn legacy_mail_cache_gains_previews_and_a_diacritic_folding_index() {
+        let pool = SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect("sqlite::memory:")
+            .await
+            .unwrap();
+        // A cache from before previews, indexed with the default tokenizer.
+        sqlx::raw_sql(
+            "CREATE TABLE local_mail_cache (
+                 id INTEGER PRIMARY KEY AUTOINCREMENT, uid TEXT NOT NULL, folder TEXT NOT NULL,
+                 sender_name TEXT, sender_address TEXT, subject TEXT, seen BOOLEAN DEFAULT 0,
+                 date_value TEXT, plain_body TEXT, html_body TEXT,
+                 created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+                 updated_at DATETIME DEFAULT CURRENT_TIMESTAMP, UNIQUE(uid, folder));
+             INSERT INTO local_mail_cache (uid, folder, subject, plain_body, html_body) VALUES
+                 ('1', 'INBOX', 'Görüşme', 'Yarın İstanbul''da buluşalım.\n> eski', NULL),
+                 ('2', 'INBOX', 'Bülten', NULL, '<p>Haftanın&nbsp;özeti</p>'),
+                 ('3', 'INBOX', 'Headers only', NULL, NULL);",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        init_user_db(&pool).await.unwrap();
+        sqlx::raw_sql(
+            "DROP TABLE local_mail_fts;
+             CREATE VIRTUAL TABLE local_mail_fts USING fts5(
+                 subject, sender_name, sender_address, recipient_to, cc_value, plain_body,
+                 html_body, content='local_mail_search_content', content_rowid='id',
+                 tokenize='unicode61');",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        init_user_db(&pool).await.unwrap();
+        init_user_db(&pool).await.unwrap();
+        let tokenizer: String =
+            sqlx::query_scalar("SELECT sql FROM sqlite_master WHERE name = 'local_mail_fts'")
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert!(tokenizer.contains("remove_diacritics 2"), "{tokenizer}");
+        let matches = |query: &'static str| {
+            let pool = pool.clone();
+            async move {
+                sqlx::query_scalar::<_, String>(
+                    "SELECT uid FROM local_mail_cache WHERE id IN
+                         (SELECT rowid FROM local_mail_fts WHERE local_mail_fts MATCH ?)
+                     ORDER BY uid",
+                )
+                .bind(query)
+                .fetch_all(&pool)
+                .await
+                .unwrap()
+            }
+        };
+        assert_eq!(matches("gorusme").await, ["1"]);
+        assert_eq!(matches("istanbul").await, ["1"]);
+        assert_eq!(matches("ozeti").await, ["2"]);
+
+        assert_eq!(backfill_preview_snippets(&pool).await.unwrap(), 2);
+        assert_eq!(backfill_preview_snippets(&pool).await.unwrap(), 0);
+        let previews: Vec<(String, Option<String>)> =
+            sqlx::query_as("SELECT uid, preview_snippet FROM local_mail_cache ORDER BY uid")
+                .fetch_all(&pool)
+                .await
+                .unwrap();
+        assert_eq!(
+            previews,
+            [
+                ("1".into(), Some("Yarın İstanbul'da buluşalım.".into())),
+                ("2".into(), Some("Haftanın özeti".into())),
+                ("3".into(), None),
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn previews_reset_with_their_body_and_never_store_a_stale_body() {
+        let pool = SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect("sqlite::memory:")
+            .await
+            .unwrap();
+        init_user_db(&pool).await.unwrap();
+        let id: i64 = sqlx::query_scalar(
+            "INSERT INTO local_mail_cache (uid, folder, plain_body) VALUES ('7', 'INBOX', 'First body')
+             RETURNING id",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        let revision = || {
+            let pool = pool.clone();
+            async move {
+                sqlx::query_scalar::<_, i64>(
+                    "SELECT revision FROM mailbox_list_revision WHERE folder = 'INBOX'",
+                )
+                .fetch_one(&pool)
+                .await
+                .unwrap()
+            }
+        };
+        let stored = || {
+            let pool = pool.clone();
+            async move {
+                sqlx::query_scalar::<_, Option<String>>(
+                    "SELECT preview_snippet FROM local_mail_cache WHERE id = ?",
+                )
+                .bind(id)
+                .fetch_one(&pool)
+                .await
+                .unwrap()
+            }
+        };
+
+        let previews = list_preview_snippets(&pool, &[id, id + 100]).await;
+        assert_eq!(previews.len(), 1);
+        assert_eq!(previews[&id], "First body");
+        // Stored in the background; the list never waits for it.
+        for _ in 0..200 {
+            if stored().await.is_some() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        assert_eq!(stored().await.as_deref(), Some("First body"));
+        assert!(list_preview_snippets(&pool, &[id]).await.is_empty());
+
+        let before = revision().await;
+        sqlx::query("UPDATE local_mail_cache SET seen = 1 WHERE id = ?")
+            .bind(id)
+            .execute(&pool)
+            .await
+            .unwrap();
+        assert_eq!(stored().await.as_deref(), Some("First body"));
+        sqlx::query("UPDATE local_mail_cache SET html_body = '<p>Second</p>' WHERE id = ?")
+            .bind(id)
+            .execute(&pool)
+            .await
+            .unwrap();
+        assert_eq!(stored().await, None);
+        assert!(
+            revision().await > before,
+            "list clients must see the preview change"
+        );
+
+        // A preview computed from the body before an update is discarded.
+        let stale = compute_preview_snippets(vec![(id, Some("First body".into()), None)])
+            .await
+            .unwrap();
+        assert_eq!(store_preview_snippets(&pool, &stale).await.unwrap(), 0);
+        assert_eq!(stored().await, None);
+        assert_eq!(backfill_preview_snippets(&pool).await.unwrap(), 1);
+        assert_eq!(stored().await.as_deref(), Some("First body"));
+
+        sqlx::query("UPDATE local_mail_cache SET plain_body = NULL WHERE id = ?")
+            .bind(id)
+            .execute(&pool)
+            .await
+            .unwrap();
+        assert_eq!(backfill_preview_snippets(&pool).await.unwrap(), 1);
+        assert_eq!(stored().await.as_deref(), Some("Second"));
     }
 
     #[tokio::test]

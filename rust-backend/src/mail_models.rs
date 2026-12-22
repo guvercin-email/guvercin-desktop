@@ -43,6 +43,15 @@ pub struct MailPreview {
     pub content_type: String,
     pub category: String,
     pub labels: Vec<String>,
+    /// Clean one-line body preview, present once the body has been cached.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub preview_snippet: Option<String>,
+}
+
+/// A stored preview as the API exposes it: an empty one means the body has
+/// no visible text, which the list shows the same as no preview.
+pub fn visible_preview_snippet(stored: Option<String>) -> Option<String> {
+    stored.filter(|snippet| !snippet.trim().is_empty())
 }
 
 #[derive(Serialize)]
@@ -369,6 +378,7 @@ mod tests {
             content_type: String::new(),
             category: String::new(),
             labels: Vec::new(),
+            preview_snippet: None,
         };
 
         merge_mailbox_label_into_preview(&mut preview, "Labels/Work");
