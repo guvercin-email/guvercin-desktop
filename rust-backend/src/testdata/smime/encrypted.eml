@@ -1,0 +1,17 @@
+To: bob@example.test
+From: alice@example.test
+Subject: Sealed
+MIME-Version: 1.0
+Content-Disposition: attachment; filename="smime.p7m"
+Content-Type: application/pkcs7-mime; smime-type=enveloped-data; name="smime.p7m"
+Content-Transfer-Encoding: base64
+
+MIIBYwYJKoZIhvcNAQcDoIIBVDCCAVACAQIxgdyhgdkCAQOgUaFPMAkGByqGSM49
+AgEDQgAEmxRneKVWtWG09xMB3COYXQh4zmLbZQaM+tDKq8xK8bz60N5K+A6vcr2f
+arux+GjVG8MNypqXgWAtrz7L2N2JnjAYBgkrgQUQhkg/AAIwCwYJYIZIAWUDBAEt
+MGcwZTA5MDIxGDAWBgNVBAMMD0V4YW1wbGUgVGVzdCBDQTEWMBQGA1UECgwNRXhh
+bXBsZSBUcnVzdAIDChssBCidkDfMByHpDKPDdAZ9FBuyqL4EkRYpNjcwZ6S4YU+E
+FaSHLK2aUK09MGwGCSqGSIb3DQEHATAdBglghkgBZQMEASoEEB6jkVFHaw7M6X7W
+vOX5Fy2AQDKMBGw1YYrOOaqmukLzhV0IdSH8r8Xnb6Q1D+lfnddgsotHLWb1nUiQ
+SUOWVgShuGrA3HGzDTbi/jVRaIjgbt8=
+

@@ -49,6 +49,7 @@ pub mod safe_fetch;
 mod saved_search_routes;
 mod search_expression;
 mod security_routes;
+pub mod smime;
 pub mod smtp_send;
 mod snooze_routes;
 mod spam_filter;
@@ -175,6 +176,7 @@ pub async fn run(
         sync_locks: Default::default(),
     });
 
+    tokio::spawn(backup_routes::run_backup_scheduler(db_state.clone()));
     let app = api_router(db_state, mail_state.clone(), token.into());
 
     // Bind to port 0: the OS assigns a free ephemeral port automatically,

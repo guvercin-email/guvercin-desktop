@@ -24,7 +24,7 @@ pub(crate) const FULL_VERSION: u8 = 2;
 pub(crate) const MAX_BACKUP_BYTES: usize = 64 * 1024 * 1024;
 pub(crate) const MAX_UNCOMPRESSED_BYTES: usize = 256 * 1024 * 1024;
 
-#[derive(Clone, Copy, Default, Deserialize, Serialize, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 pub(crate) enum Mode {
     #[default]
@@ -498,6 +498,154 @@ fn validate_manifest(manifest: &Manifest, version: u8) -> Result<(), BackupError
     validate_mode_settings(manifest.client_settings.as_ref(), manifest.mode())
 }
 
+// ---------------------------------------------------------------------------
+// Scheduled local backups
+// ---------------------------------------------------------------------------
+
+/// Retention is clamped to this range rather than rejected.
+pub(crate) const RETENTION_RANGE: std::ops::RangeInclusive<u32> = 1..=30;
+pub(crate) const DEFAULT_RETENTION: u32 = 5;
+/// A failed run is retried after this long instead of waiting a whole interval.
+pub(crate) const RETRY_AFTER: chrono::TimeDelta = chrono::TimeDelta::hours(1);
+/// Scheduled archives are named `Guvercin-auto-YYYYMMDD-HHMMSS.guvercin-backup`.
+/// Only names of exactly this shape are ever pruned.
+const SCHEDULED_PREFIX: &str = "Guvercin-auto-";
+pub(crate) const BACKUP_EXTENSION: &str = ".guvercin-backup";
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum Interval {
+    #[default]
+    Daily,
+    Weekly,
+    Monthly,
+}
+
+impl Interval {
+    pub fn after(self, from: chrono::DateTime<chrono::Utc>) -> chrono::DateTime<chrono::Utc> {
+        let next = match self {
+            Self::Daily => from.checked_add_signed(chrono::TimeDelta::days(1)),
+            Self::Weekly => from.checked_add_signed(chrono::TimeDelta::weeks(1)),
+            Self::Monthly => from.checked_add_months(chrono::Months::new(1)),
+        };
+        next.unwrap_or(chrono::DateTime::<chrono::Utc>::MAX_UTC)
+    }
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum RunStatus {
+    Success,
+    Failed,
+}
+
+/// Persisted schedule. Secrets never live here: the passphrase is kept in the
+/// OS credential store, and `client_settings` passes the same non-secret
+/// filter as a manual export.
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(default)]
+pub(crate) struct Schedule {
+    pub enabled: bool,
+    pub interval: Interval,
+    pub retention_count: u32,
+    /// Empty means the default `backups/` folder in the app data directory.
+    pub backup_dir: String,
+    pub mode: Mode,
+    pub last_run_at: Option<String>,
+    pub last_status: Option<RunStatus>,
+    pub last_error: Option<String>,
+    pub last_file: Option<String>,
+    pub client_settings: Option<Value>,
+}
+
+impl Default for Schedule {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            interval: Interval::Daily,
+            retention_count: DEFAULT_RETENTION,
+            backup_dir: String::new(),
+            mode: Mode::Lightweight,
+            last_run_at: None,
+            last_status: None,
+            last_error: None,
+            last_file: None,
+            client_settings: None,
+        }
+    }
+}
+
+pub(crate) fn clamp_retention(count: u32) -> u32 {
+    count.clamp(*RETENTION_RANGE.start(), *RETENTION_RANGE.end())
+}
+
+impl Schedule {
+    /// When the next run is due, or `None` while the schedule is off. A
+    /// schedule that never ran is due immediately; a failed run is retried
+    /// after [`RETRY_AFTER`], or sooner if the interval itself is shorter.
+    pub fn next_run_at(
+        &self,
+        now: chrono::DateTime<chrono::Utc>,
+    ) -> Option<chrono::DateTime<chrono::Utc>> {
+        if !self.enabled {
+            return None;
+        }
+        let Some(last) = self
+            .last_run_at
+            .as_deref()
+            .and_then(|value| chrono::DateTime::parse_from_rfc3339(value).ok())
+            .map(|value| value.with_timezone(&chrono::Utc))
+        else {
+            return Some(now);
+        };
+        let scheduled = self.interval.after(last);
+        Some(match self.last_status {
+            Some(RunStatus::Failed) => scheduled.min(last + RETRY_AFTER),
+            _ => scheduled,
+        })
+    }
+
+    pub fn is_due(&self, now: chrono::DateTime<chrono::Utc>) -> bool {
+        self.next_run_at(now).is_some_and(|next| next <= now)
+    }
+}
+
+pub(crate) fn scheduled_file_name(at: chrono::DateTime<chrono::Utc>) -> String {
+    format!(
+        "{SCHEDULED_PREFIX}{}{BACKUP_EXTENSION}",
+        at.format("%Y%m%d-%H%M%S")
+    )
+}
+
+/// True only for names produced by [`scheduled_file_name`], so pruning can
+/// never touch a manual export or an unrelated file in the same folder.
+pub(crate) fn is_scheduled_file_name(name: &str) -> bool {
+    let Some(stamp) = name
+        .strip_prefix(SCHEDULED_PREFIX)
+        .and_then(|rest| rest.strip_suffix(BACKUP_EXTENSION))
+    else {
+        return false;
+    };
+    let bytes = stamp.as_bytes();
+    bytes.len() == 15
+        && bytes[8] == b'-'
+        && bytes
+            .iter()
+            .enumerate()
+            .all(|(index, byte)| index == 8 || byte.is_ascii_digit())
+}
+
+/// Names to delete so that at most `keep` scheduled archives remain. The
+/// timestamp is fixed-width, so name order is creation order.
+pub(crate) fn names_to_prune(names: impl IntoIterator<Item = String>, keep: u32) -> Vec<String> {
+    let mut scheduled: Vec<String> = names
+        .into_iter()
+        .filter(|name| is_scheduled_file_name(name))
+        .collect();
+    scheduled.sort_unstable_by(|a, b| b.cmp(a));
+    scheduled.split_off(scheduled.len().min(clamp_retention(keep) as usize))
+}
+
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
@@ -505,6 +653,106 @@ pub(crate) mod tests {
 
     pub(crate) fn manifest_json(passphrase: &str, bytes: &[u8]) -> String {
         String::from_utf8(open_json(passphrase, bytes).unwrap().0.to_vec()).unwrap()
+    }
+
+    fn at(value: &str) -> chrono::DateTime<chrono::Utc> {
+        chrono::DateTime::parse_from_rfc3339(value)
+            .unwrap()
+            .with_timezone(&chrono::Utc)
+    }
+
+    #[test]
+    fn schedule_due_dates_follow_interval_retry_and_calendar_months() {
+        let now = at("2026-03-10T12:00:00Z");
+        let mut schedule = Schedule::default();
+        assert_eq!(
+            schedule.next_run_at(now),
+            None,
+            "disabled schedules never run"
+        );
+        schedule.enabled = true;
+        assert!(
+            schedule.is_due(now),
+            "a schedule that never ran is due at once"
+        );
+
+        schedule.last_run_at = Some("2026-03-10T00:00:00Z".into());
+        schedule.last_status = Some(RunStatus::Success);
+        assert_eq!(schedule.next_run_at(now), Some(at("2026-03-11T00:00:00Z")));
+        assert!(!schedule.is_due(now));
+        schedule.interval = Interval::Weekly;
+        assert_eq!(schedule.next_run_at(now), Some(at("2026-03-17T00:00:00Z")));
+
+        schedule.interval = Interval::Monthly;
+        schedule.last_run_at = Some("2026-01-31T08:00:00Z".into());
+        assert_eq!(
+            schedule.next_run_at(now),
+            Some(at("2026-02-28T08:00:00Z")),
+            "monthly runs clamp to the end of shorter months"
+        );
+        assert!(schedule.is_due(now));
+
+        schedule.last_run_at = Some("2026-03-10T11:30:00Z".into());
+        schedule.last_status = Some(RunStatus::Failed);
+        assert_eq!(schedule.next_run_at(now), Some(at("2026-03-10T12:30:00Z")));
+        assert!(!schedule.is_due(now));
+        assert!(schedule.is_due(at("2026-03-10T12:30:00Z")));
+
+        schedule.last_run_at = Some("not a date".into());
+        assert!(
+            schedule.is_due(now),
+            "an unreadable timestamp must not stall the schedule"
+        );
+    }
+
+    #[test]
+    fn stored_schedules_fill_defaults_and_clamp_retention() {
+        let schedule: Schedule = serde_json::from_str(r#"{"enabled":true}"#).unwrap();
+        assert_eq!(schedule.retention_count, DEFAULT_RETENTION);
+        assert_eq!(schedule.interval, Interval::Daily);
+        assert!(schedule.mode == Mode::Lightweight);
+        assert_eq!(clamp_retention(0), 1);
+        assert_eq!(clamp_retention(5), 5);
+        assert_eq!(clamp_retention(500), 30);
+    }
+
+    #[test]
+    fn pruning_only_touches_scheduled_archives_and_keeps_the_newest() {
+        let name = scheduled_file_name(at("2026-12-22T09:05:07Z"));
+        assert_eq!(name, "Guvercin-auto-20261222-090507.guvercin-backup");
+        assert!(is_scheduled_file_name(&name));
+        for foreign in [
+            "Guvercin-20261222-090507.guvercin-backup",
+            "Guvercin-auto-20261222-090507.guvercin-backup.tmp",
+            "Guvercin-auto-2026122x-090507.guvercin-backup",
+            "Guvercin-auto-20261222_090507.guvercin-backup",
+            "Guvercin-auto-../../etc.guvercin-backup",
+            "notes.txt",
+        ] {
+            assert!(!is_scheduled_file_name(foreign), "{foreign}");
+        }
+
+        let names = [
+            "Guvercin-auto-20261201-000000.guvercin-backup",
+            "Guvercin-auto-20261222-000000.guvercin-backup",
+            "Guvercin-20200101-000000.guvercin-backup",
+            "Guvercin-auto-20261215-000000.guvercin-backup",
+            "Guvercin-auto-20261101-000000.guvercin-backup",
+        ]
+        .map(String::from);
+        assert_eq!(
+            names_to_prune(names.clone(), 2),
+            [
+                "Guvercin-auto-20261201-000000.guvercin-backup",
+                "Guvercin-auto-20261101-000000.guvercin-backup",
+            ]
+        );
+        assert!(names_to_prune(names.clone(), 10).is_empty());
+        assert_eq!(
+            names_to_prune(names, 0).len(),
+            3,
+            "retention is clamped to at least one"
+        );
     }
 
     #[test]

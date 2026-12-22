@@ -105,6 +105,7 @@ function mail({
   attachments = [],
   to = ACCOUNT.email_address,
   cc = '',
+  authStatus = null,
 }) {
   const id = String(uidCounter++)
   const { html, plain } = body(paragraphs)
@@ -145,6 +146,7 @@ function mail({
         size: a.size,
         is_inline: false,
       })),
+      ...(authStatus ? { auth_status: authStatus } : {}),
     },
   }
 }
@@ -198,6 +200,25 @@ export const MAILS = [
       'The dark-mode versions are in the same file on a separate page. Let me know if the contrast on the muted greys is too low for you.',
     ],
     attachments: [{ filename: 'guvercin-icons-v2.zip', content_type: 'application/zip', size: 262 }],
+    // Demo S/MIME signature: what the reading pane shows for a signed message.
+    authStatus: {
+      spf: 'pass', dkim: 'pass', dmarc: 'pass',
+      smime: {
+        kind: 'signed',
+        signed_at: iso(2 * HOUR),
+        matches_sender: true,
+        signer: {
+          common_name: 'Maya Osei',
+          email: 'maya@studioquarter.co',
+          organization: 'Studio Quarter',
+          issuer: 'Demo Mail CA',
+          serial: '4F:21:9C:07',
+          not_before: '2026-01-01T00:00:00Z',
+          not_after: '2028-01-01T00:00:00Z',
+          fingerprint_sha256: 'D3:7A:41:0C:9B:52:E8:16:4F:A0:3D:77:C2:19:8E:5B:60:F4:2A:91:0D:B3:6C:58:E7:12:9F:44:A8:3E:C5:70',
+        },
+      },
+    },
   }),
   mail({
     name: 'Deniz Aydın',

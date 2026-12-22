@@ -5,8 +5,11 @@
 //! header in a message themselves, so only the topmost one, which the receiving
 //! server prepends, is read. A server that records none leaves a forged header
 //! on top, so a `pass` is a hint and never proof.
+//!
+//! S/MIME status comes from the message structure (see [`crate::smime`]). It
+//! describes the attached certificate; the signature itself is not verified.
 
-use mailparse::{MailAddr, MailHeader, MailHeaderMap, SingleInfo};
+use mailparse::{MailAddr, MailHeader, MailHeaderMap, ParsedMail, SingleInfo};
 use serde::Serialize;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -53,6 +56,8 @@ pub struct MailAuthReport {
     pub auth: AuthResults,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub signals: Vec<PhishingSignal>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub smime: Option<crate::smime::SmimeStatus>,
 }
 
 pub use analyze_message_auth as analyze;
@@ -64,7 +69,19 @@ pub fn analyze_message_auth(headers: &[MailHeader]) -> MailAuthReport {
             .map(|value| parse_authentication_results(&value))
             .unwrap_or_default(),
         signals: phishing_signals(headers),
+        smime: None,
     }
+}
+
+/// [`analyze_message_auth`] plus the S/MIME layer, for a fully parsed message.
+pub fn analyze_parsed_message(parsed: &ParsedMail) -> MailAuthReport {
+    let mut report = analyze_message_auth(&parsed.headers);
+    let from = addresses(&parsed.headers, "From")
+        .into_iter()
+        .next()
+        .map(|sender| sender.addr);
+    report.smime = crate::smime::detect(parsed, from.as_deref());
+    report
 }
 
 /// Parse the value of one `Authentication-Results` header.
@@ -372,6 +389,24 @@ mod tests {
                 "{from}: {signals:?}"
             );
         }
+    }
+
+    #[test]
+    fn the_report_carries_the_smime_signer_for_the_reading_pane() {
+        let raw = include_bytes!("testdata/smime/detached.eml");
+        let report = analyze_parsed_message(&mailparse::parse_mail(raw).unwrap());
+        let json = serde_json::to_value(&report).unwrap();
+        assert_eq!(json["smime"]["kind"], "signed");
+        assert_eq!(json["smime"]["matches_sender"], true);
+        assert_eq!(json["smime"]["signer"]["common_name"], "Alice Example");
+        assert_eq!(json["smime"]["signer"]["issuer"], "Example Test CA");
+        assert!(json.get("signals").is_none());
+
+        let plain = mailparse::parse_mail(b"From: a@example.test\r\n\r\nhi").unwrap();
+        assert!(serde_json::to_value(analyze_parsed_message(&plain))
+            .unwrap()
+            .get("smime")
+            .is_none());
     }
 
     #[test]

@@ -16,3 +16,109 @@
 .mail-auth-banner strong {
   color: var(--c-text-1);
 }
+
+.mail-smime {
+  flex-shrink: 0;
+  margin-block: 8px;
+  border: 1px solid var(--c-border-1);
+  border-radius: 8px;
+  background: var(--c-surface-2);
+  color: var(--c-text-2);
+  font-size: 13px;
+}
+
+.mail-smime__summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  padding: 6px 12px;
+}
+
+details.mail-smime > .mail-smime__summary {
+  cursor: pointer;
+  list-style: none;
+}
+
+details.mail-smime > .mail-smime__summary::-webkit-details-marker {
+  display: none;
+}
+
+details.mail-smime > .mail-smime__summary:focus-visible {
+  outline: 2px solid var(--c-focus-ring);
+  outline-offset: 2px;
+  border-radius: 8px;
+}
+
+.mail-smime__badge {
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--c-primary-soft);
+  color: var(--c-primary);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.mail-smime__signer {
+  color: var(--c-text-1);
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.mail-smime__toggle {
+  margin-inline-start: auto;
+  color: var(--c-text-3);
+}
+
+.mail-smime__toggle::after {
+  content: " \25B8";
+}
+
+details[open].mail-smime .mail-smime__toggle::after {
+  content: " \25BE";
+}
+
+.mail-smime__body {
+  padding: 4px 12px 10px;
+  border-top: 1px solid var(--c-border-1);
+}
+
+.mail-smime__body p {
+  margin: 8px 0 0;
+}
+
+.mail-smime__fields {
+  display: grid;
+  gap: 4px;
+  margin: 8px 0 0;
+}
+
+.mail-smime__field {
+  display: grid;
+  grid-template-columns: minmax(96px, max-content) 1fr;
+  gap: 12px;
+}
+
+.mail-smime__field dt {
+  color: var(--c-text-3);
+}
+
+.mail-smime__field dd {
+  margin: 0;
+  color: var(--c-text-1);
+  overflow-wrap: anywhere;
+}
+
+.mail-smime__field code {
+  font-size: 12px;
+}
+
+.mail-smime__warning {
+  color: var(--c-danger-text);
+  font-weight: 500;
+}
+
+.mail-smime__note {
+  color: var(--c-text-3);
+  font-size: 12px;
+}
