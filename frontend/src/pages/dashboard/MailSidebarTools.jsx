@@ -95,7 +95,7 @@ export function MailToolsSidebarItems({ onImportMail, onOpenAttachments, onOpenW
                 label: t('Attachments'),
                 onActivate: onOpenAttachments,
             })}
-            {onOpenWaiting && (waitingTotal > 0 || waitingFocused) && renderSidebarToolItem({
+            {onOpenWaiting && renderSidebarToolItem({
                 key: 'waiting',
                 className: 'db-folder-item--waiting',
                 icon: '/img/icons/clock.svg',

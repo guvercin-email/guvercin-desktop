@@ -15,7 +15,9 @@ test.afterEach(({ page }) => {
 test('Calendar loads demo events, switches views, and creates a new event', async ({ page }) => {
   await openSection(page, 'Calendar')
   await expect(page.getByRole('button', { name: 'New event', exact: true })).toBeVisible()
+  await page.getByRole('button', { name: 'Agenda', exact: true }).click()
   await expect(page.getByText('Roadmap review with Priya').first()).toBeVisible()
+  await page.getByRole('button', { name: 'Month', exact: true }).click()
 
   await page.getByRole('button', { name: 'New event', exact: true }).click()
   const editor = page.getByRole('dialog', { name: 'New event', exact: true })

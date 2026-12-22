@@ -18,7 +18,7 @@ test.afterEach(({ page }) => {
 
 const rows = (page) => page.locator('.db-mail-item')
 const row = (page, subject) => rows(page).filter({ has: page.locator('.db-mail-subject', { hasText: subject }) })
-const toolbarButton = (page, name) => page.getByRole('button', { name, exact: true }).filter({ visible: true })
+const toolbarButton = (page, name) => page.getByRole('group', { name: 'Toolbar' }).getByRole('button', { name, exact: true }).filter({ visible: true })
 
 async function selectFromMenu(page, scope) {
   await page.getByRole('button', { name: 'Open selection options' }).click()
@@ -65,9 +65,7 @@ test('marking every unread message read clears all unread markers', async ({ pag
   expect(before).toBeGreaterThan(1)
   await selectFromMenu(page, 'All unread')
   await expect(page.locator('.db-mail-item.checked')).toHaveCount(before)
-  // At the suite's 1280px viewport "Read" sits in the toolbar's overflow menu.
-  await page.getByRole('button', { name: 'More actions', exact: true }).first().click()
-  await toolbarButton(page, 'Read').click()
+  await toolbarButton(page, 'Mark as read').click()
   await expect(unread).toHaveCount(0)
 })
 
@@ -77,7 +75,7 @@ test('two hand-picked messages move to Trash together and the rest stay', async 
     await row(page, subject).getByRole('button', { name: /^(Select mail|Enter selection mode)$/ }).click()
   }
   await expect(page.locator('.db-mail-item.checked')).toHaveCount(2)
-  await toolbarButton(page, 'Move to Trash').click()
+  await toolbarButton(page, 'Delete').click()
   await expect(row(page, 'Coffee next week?')).toHaveCount(0)
   await expect(row(page, 'Icon set — second pass')).toHaveCount(0)
   await expect(rows(page)).toHaveCount(total - 2)
