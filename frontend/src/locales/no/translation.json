@@ -1756,5 +1756,7 @@
   "Choose an absolute folder path for automatic backups.": "Velg en absolutt mappebane for automatiske sikkerhetskopier.",
   "Could not write the backup file to the backup folder.": "Kunne ikke skrive sikkerhetskopifilen til mappen.",
   "The backup operation failed.": "Sikkerhetskopieringen mislyktes.",
-  "Could not load the automatic backup settings.": "Kunne ikke laste inn innstillingene for automatiske sikkerhetskopier."
+  "Could not load the automatic backup settings.": "Kunne ikke laste inn innstillingene for automatiske sikkerhetskopier.",
+  "Certificate trust could not be established.": "Det kunne ikke fastslås om sertifikatet er til å stole på.",
+  "A backup passphrase of 1 to 1024 bytes is required.": "Sikkerhetskopien krever et passord på 1 til 1024 byte."
 }

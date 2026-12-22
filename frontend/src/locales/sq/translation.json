@@ -1756,5 +1756,7 @@
   "Choose an absolute folder path for automatic backups.": "Zgjidhni një shteg absolut dosjeje për rezervimet automatike.",
   "Could not write the backup file to the backup folder.": "Skedari i rezervimit nuk u shkrua dot në dosjen e rezervimeve.",
   "The backup operation failed.": "Rezervimi dështoi.",
-  "Could not load the automatic backup settings.": "Cilësimet e rezervimeve automatike nuk u ngarkuan."
+  "Could not load the automatic backup settings.": "Cilësimet e rezervimeve automatike nuk u ngarkuan.",
+  "Certificate trust could not be established.": "Nuk u përcaktua dot nëse certifikata është e besueshme.",
+  "A backup passphrase of 1 to 1024 bytes is required.": "Për kopjen rezervë kërkohet një frazëkalim prej 1 deri në 1024 bajte."
 }

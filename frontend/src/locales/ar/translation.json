@@ -1756,5 +1756,7 @@
   "Choose an absolute folder path for automatic backups.": "اختر مسار مجلد مطلقًا للنسخ الاحتياطي التلقائي.",
   "Could not write the backup file to the backup folder.": "تعذّرت كتابة ملف النسخة الاحتياطية في مجلد النسخ.",
   "The backup operation failed.": "فشلت عملية النسخ الاحتياطي.",
-  "Could not load the automatic backup settings.": "تعذّر تحميل إعدادات النسخ الاحتياطي التلقائي."
+  "Could not load the automatic backup settings.": "تعذّر تحميل إعدادات النسخ الاحتياطي التلقائي.",
+  "Certificate trust could not be established.": "تعذّر إثبات موثوقية الشهادة.",
+  "A backup passphrase of 1 to 1024 bytes is required.": "يلزم إدخال عبارة مرور للنسخ الاحتياطي من 1 إلى 1024 بايت."
 }

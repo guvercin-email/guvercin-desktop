@@ -1756,5 +1756,7 @@
   "Choose an absolute folder path for automatic backups.": "请为自动备份选择绝对文件夹路径。",
   "Could not write the backup file to the backup folder.": "无法将备份文件写入备份文件夹。",
   "The backup operation failed.": "备份操作失败。",
-  "Could not load the automatic backup settings.": "无法加载自动备份设置。"
+  "Could not load the automatic backup settings.": "无法加载自动备份设置。",
+  "Certificate trust could not be established.": "无法确认该证书是否可信。",
+  "A backup passphrase of 1 to 1024 bytes is required.": "备份需要长度为 1 至 1024 字节的密码短语。"
 }

@@ -1756,5 +1756,7 @@
   "Choose an absolute folder path for automatic backups.": "Wybierz bezwzględną ścieżkę folderu dla automatycznych kopii.",
   "Could not write the backup file to the backup folder.": "Nie udało się zapisać pliku kopii w folderze kopii zapasowych.",
   "The backup operation failed.": "Tworzenie kopii zapasowej nie powiodło się.",
-  "Could not load the automatic backup settings.": "Nie udało się wczytać ustawień automatycznych kopii zapasowych."
+  "Could not load the automatic backup settings.": "Nie udało się wczytać ustawień automatycznych kopii zapasowych.",
+  "Certificate trust could not be established.": "Nie udało się ustalić, czy certyfikat jest zaufany.",
+  "A backup passphrase of 1 to 1024 bytes is required.": "Kopia zapasowa wymaga hasła o długości od 1 do 1024 bajtów."
 }

@@ -1756,5 +1756,7 @@
   "Choose an absolute folder path for automatic backups.": "Επιλέξτε απόλυτη διαδρομή φακέλου για τα αυτόματα αντίγραφα.",
   "Could not write the backup file to the backup folder.": "Δεν ήταν δυνατή η εγγραφή του αρχείου αντιγράφου στον φάκελο αντιγράφων.",
   "The backup operation failed.": "Η δημιουργία αντιγράφου ασφαλείας απέτυχε.",
-  "Could not load the automatic backup settings.": "Δεν ήταν δυνατή η φόρτωση των ρυθμίσεων αυτόματων αντιγράφων ασφαλείας."
+  "Could not load the automatic backup settings.": "Δεν ήταν δυνατή η φόρτωση των ρυθμίσεων αυτόματων αντιγράφων ασφαλείας.",
+  "Certificate trust could not be established.": "Δεν ήταν δυνατό να διαπιστωθεί η αξιοπιστία του πιστοποιητικού.",
+  "A backup passphrase of 1 to 1024 bytes is required.": "Απαιτείται φράση πρόσβασης για το αντίγραφο ασφαλείας μήκους 1 έως 1024 byte."
 }

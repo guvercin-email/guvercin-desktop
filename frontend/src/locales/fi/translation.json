@@ -1756,5 +1756,7 @@
   "Choose an absolute folder path for automatic backups.": "Valitse automaattisille varmuuskopioille absoluuttinen kansiopolku.",
   "Could not write the backup file to the backup folder.": "Varmuuskopiotiedostoa ei voitu kirjoittaa varmuuskopiokansioon.",
   "The backup operation failed.": "Varmuuskopiointi epäonnistui.",
-  "Could not load the automatic backup settings.": "Automaattisten varmuuskopioiden asetuksia ei voitu ladata."
+  "Could not load the automatic backup settings.": "Automaattisten varmuuskopioiden asetuksia ei voitu ladata.",
+  "Certificate trust could not be established.": "Varmenteen luotettavuutta ei voitu vahvistaa.",
+  "A backup passphrase of 1 to 1024 bytes is required.": "Varmuuskopiointi edellyttää 1–1024 tavun pituista tunnuslausetta."
 }

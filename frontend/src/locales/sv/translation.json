@@ -1756,5 +1756,7 @@
   "Choose an absolute folder path for automatic backups.": "Välj en absolut mappsökväg för automatiska säkerhetskopior.",
   "Could not write the backup file to the backup folder.": "Det gick inte att skriva säkerhetskopian till mappen.",
   "The backup operation failed.": "Säkerhetskopieringen misslyckades.",
-  "Could not load the automatic backup settings.": "Det gick inte att läsa in inställningarna för automatiska säkerhetskopior."
+  "Could not load the automatic backup settings.": "Det gick inte att läsa in inställningarna för automatiska säkerhetskopior.",
+  "Certificate trust could not be established.": "Det gick inte att fastställa om certifikatet är betrott.",
+  "A backup passphrase of 1 to 1024 bytes is required.": "En lösenfras på 1 till 1024 byte krävs för säkerhetskopian."
 }

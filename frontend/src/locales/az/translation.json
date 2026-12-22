@@ -1756,5 +1756,7 @@
   "Choose an absolute folder path for automatic backups.": "Avtomatik yedəkləmələr üçün mütləq qovluq yolu seçin.",
   "Could not write the backup file to the backup folder.": "Yedək faylını yedək qovluğuna yazmaq mümkün olmadı.",
   "The backup operation failed.": "Yedəkləmə əməliyyatı uğursuz oldu.",
-  "Could not load the automatic backup settings.": "Avtomatik yedəkləmə ayarlarını yükləmək mümkün olmadı."
+  "Could not load the automatic backup settings.": "Avtomatik yedəkləmə ayarlarını yükləmək mümkün olmadı.",
+  "Certificate trust could not be established.": "Sertifikatın etibarlılığı təsdiqlənə bilmədi.",
+  "A backup passphrase of 1 to 1024 bytes is required.": "1–1024 bayt uzunluğunda ehtiyat nüsxə parol ifadəsi tələb olunur."
 }

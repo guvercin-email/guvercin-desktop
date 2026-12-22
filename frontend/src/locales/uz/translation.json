@@ -1756,5 +1756,7 @@
   "Choose an absolute folder path for automatic backups.": "Avtomatik zaxiralar uchun to‘liq jild yo‘lini tanlang.",
   "Could not write the backup file to the backup folder.": "Zaxira faylini zaxira jildiga yozib bo‘lmadi.",
   "The backup operation failed.": "Zaxiralash amali muvaffaqiyatsiz tugadi.",
-  "Could not load the automatic backup settings.": "Avtomatik zaxira sozlamalarini yuklab bo‘lmadi."
+  "Could not load the automatic backup settings.": "Avtomatik zaxira sozlamalarini yuklab bo‘lmadi.",
+  "Certificate trust could not be established.": "Sertifikatning ishonchliligini tasdiqlab bo‘lmadi.",
+  "A backup passphrase of 1 to 1024 bytes is required.": "Zaxira nusxasi uchun 1 dan 1024 baytgacha uzunlikdagi parol iborasi talab qilinadi."
 }

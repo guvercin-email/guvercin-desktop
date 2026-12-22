@@ -1756,5 +1756,7 @@
   "Choose an absolute folder path for automatic backups.": "Zvolte absolutní cestu ke složce pro automatické zálohy.",
   "Could not write the backup file to the backup folder.": "Soubor zálohy se nepodařilo zapsat do složky záloh.",
   "The backup operation failed.": "Zálohování selhalo.",
-  "Could not load the automatic backup settings.": "Nastavení automatických záloh se nepodařilo načíst."
+  "Could not load the automatic backup settings.": "Nastavení automatických záloh se nepodařilo načíst.",
+  "Certificate trust could not be established.": "Důvěryhodnost certifikátu se nepodařilo ověřit.",
+  "A backup passphrase of 1 to 1024 bytes is required.": "Je vyžadováno heslo k záloze o délce 1 až 1024 bajtů."
 }

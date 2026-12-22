@@ -1756,5 +1756,7 @@
   "Choose an absolute folder path for automatic backups.": "Veldu algilda möppuslóð fyrir sjálfvirk öryggisafrit.",
   "Could not write the backup file to the backup folder.": "Ekki tókst að skrifa öryggisafritsskrána í möppuna.",
   "The backup operation failed.": "Öryggisafritun mistókst.",
-  "Could not load the automatic backup settings.": "Ekki tókst að hlaða stillingum sjálfvirkra öryggisafrita."
+  "Could not load the automatic backup settings.": "Ekki tókst að hlaða stillingum sjálfvirkra öryggisafrita.",
+  "Certificate trust could not be established.": "Ekki var hægt að staðfesta áreiðanleika vottorðsins.",
+  "A backup passphrase of 1 to 1024 bytes is required.": "Nota þarf lykilsetningu sem er 1 til 1024 bæti fyrir öryggisafritið."
 }

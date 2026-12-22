@@ -3,7 +3,14 @@ import { register } from 'node:module'
 import { test } from 'node:test'
 import { JSDOM } from 'jsdom'
 import { act, createElement } from 'react'
-import { createRoot } from 'react-dom/client'
+
+// React selects the input-event implementation when the DOM renderer loads.
+const bootstrap = new JSDOM('')
+Object.assign(globalThis, { window: bootstrap.window, document: bootstrap.window.document })
+const { createRoot } = await import('react-dom/client')
+delete globalThis.window
+delete globalThis.document
+bootstrap.window.close()
 
 register('../../scripts/jsx-loader.mjs', import.meta.url)
 register(
@@ -42,10 +49,13 @@ function setupDom(t, fetchImpl) {
   })
   const rootEl = window.document.querySelector('#root')
   const root = createRoot(rootEl)
+  const errors = []
+  window.addEventListener('error', (event) => errors.push(event.error))
   t.after(() => {
     act(() => root.unmount())
     window.close()
     Object.assign(globalThis, oldGlobals)
+    assert.deepEqual(errors, [], 'editor interactions should not throw DOM errors')
   })
   return { window, root, rootEl }
 }

@@ -1756,5 +1756,7 @@
   "Choose an absolute folder path for automatic backups.": "Изберете абсолютен път до папка за автоматичните копия.",
   "Could not write the backup file to the backup folder.": "Файлът с резервното копие не може да бъде записан в папката за копия.",
   "The backup operation failed.": "Създаването на резервно копие е неуспешно.",
-  "Could not load the automatic backup settings.": "Настройките за автоматични резервни копия не могат да бъдат заредени."
+  "Could not load the automatic backup settings.": "Настройките за автоматични резервни копия не могат да бъдат заредени.",
+  "Certificate trust could not be established.": "Доверието в сертификата не можа да бъде установено.",
+  "A backup passphrase of 1 to 1024 bytes is required.": "Изисква се парола за архивиране с дължина от 1 до 1024 байта."
 }

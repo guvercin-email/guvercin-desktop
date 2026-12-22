@@ -1756,5 +1756,7 @@
   "Choose an absolute folder path for automatic backups.": "Автоматты көшірмелер үшін қалтаның толық жолын таңдаңыз.",
   "Could not write the backup file to the backup folder.": "Сақтық көшірме файлын қалтаға жазу мүмкін болмады.",
   "The backup operation failed.": "Сақтық көшірме жасау сәтсіз аяқталды.",
-  "Could not load the automatic backup settings.": "Автоматты сақтық көшірме параметрлерін жүктеу мүмкін болмады."
+  "Could not load the automatic backup settings.": "Автоматты сақтық көшірме параметрлерін жүктеу мүмкін болмады.",
+  "Certificate trust could not be established.": "Сертификаттың сенімділігі расталмады.",
+  "A backup passphrase of 1 to 1024 bytes is required.": "Сақтық көшірмеге 1–1024 байттық құпия сөз тіркесі қажет."
 }

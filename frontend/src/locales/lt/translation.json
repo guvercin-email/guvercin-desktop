@@ -1756,5 +1756,7 @@
   "Choose an absolute folder path for automatic backups.": "Pasirinkite absoliutų aplanko kelią automatinėms kopijoms.",
   "Could not write the backup file to the backup folder.": "Nepavyko įrašyti atsarginės kopijos failo į kopijų aplanką.",
   "The backup operation failed.": "Atsarginės kopijos kūrimas nepavyko.",
-  "Could not load the automatic backup settings.": "Nepavyko įkelti automatinių atsarginių kopijų nuostatų."
+  "Could not load the automatic backup settings.": "Nepavyko įkelti automatinių atsarginių kopijų nuostatų.",
+  "Certificate trust could not be established.": "Nepavyko nustatyti, ar sertifikatas patikimas.",
+  "A backup passphrase of 1 to 1024 bytes is required.": "Atsarginei kopijai reikalinga 1–1024 baitų slaptafrazė."
 }

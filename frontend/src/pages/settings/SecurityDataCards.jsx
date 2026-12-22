@@ -1,8 +1,8 @@
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { apiFetch, downloadBlob, isNativeDownloadAvailable, saveNativeDownload } from '../../utils/api'
 import {
-    BACKUP_INTERVALS, BACKUP_RETENTION_MAX, BACKUP_RETENTION_MIN, exportBackup, getBackupSchedule, inspectBackup,
+    BACKUP_INTERVALS, BACKUP_PASSPHRASE_MAX_BYTES, BACKUP_RETENTION_MAX, BACKUP_RETENTION_MIN, exportBackup, getBackupSchedule, inspectBackup,
     restoreBackup, runScheduledBackupNow, saveBackupSchedule, snapshotBackupSettings,
 } from '../../utils/backupApi.js'
 import { exportDiagnosticsBundle } from '../../utils/diagnosticsApi.js'
@@ -26,8 +26,8 @@ function scheduleDraft(view) {
     }
 }
 
-async function loadBackupSettingsSnapshot(t) {
-    const response = await apiFetch('/api/auth/accounts')
+async function loadBackupSettingsSnapshot(t, signal) {
+    const response = await apiFetch('/api/auth/accounts', { signal })
     if (!response.ok) throw new Error(t('Unable to load accounts. Please try again.'))
     const { accounts } = await response.json()
     return snapshotBackupSettings(accounts)
@@ -40,69 +40,103 @@ function AutomaticBackupSection({ searchQuery }) {
     const [draft, setDraft] = useState(null)
     const [passphrase, setPassphrase] = useState('')
     const [confirmation, setConfirmation] = useState('')
-    const [busy, setBusy] = useState(false)
+    const [operation, setOperation] = useState(null)
+    const [loadAttempt, setLoadAttempt] = useState(0)
+    const [loadFailed, setLoadFailed] = useState(false)
+    const [validation, setValidation] = useState('')
+    const operationRef = useRef(null)
+    const confirmationRef = useRef(null)
+    const passphraseRef = useRef(null)
+    const busy = operation !== null
+
+    useLayoutEffect(() => () => operationRef.current?.abort(), [])
 
     useEffect(() => {
-        let cancelled = false
-        getBackupSchedule()
+        const controller = new AbortController()
+        getBackupSchedule({ signal: controller.signal })
             .then((view) => {
-                if (cancelled) return
+                if (controller.signal.aborted) return
                 setSchedule(view)
                 setDraft(scheduleDraft(view))
             })
-            .catch((error) => {
-                if (!cancelled) notify.error(error, { t, fallback: 'Could not load the automatic backup settings.' })
+            .catch(() => {
+                if (!controller.signal.aborted) setLoadFailed(true)
             })
-        return () => { cancelled = true }
-    }, [t])
+        return () => controller.abort()
+    }, [loadAttempt])
 
     const formatDate = (value) => new Date(value).toLocaleString(i18n.language)
     const update = (patch) => setDraft((current) => ({ ...current, ...patch }))
     const needsPassphrase = draft?.enabled && !schedule?.has_passphrase
+    const clearPassphrase = () => {
+        setPassphrase('')
+        setConfirmation('')
+        setValidation('')
+    }
 
-    const handleSave = async (event) => {
+    const runOperation = async (kind, action) => {
+        if (operationRef.current) return
+        const controller = new AbortController()
+        operationRef.current = controller
+        setOperation(kind)
+        try {
+            await action(controller.signal)
+        } finally {
+            operationRef.current = null
+            if (!controller.signal.aborted) setOperation(null)
+        }
+    }
+
+    const handleSave = (event) => {
         event.preventDefault()
-        if (busy || !draft) return
-        if (passphrase !== confirmation) {
-            notify.warning(t('The backup passphrases do not match.'))
+        if (operationRef.current || !draft) return
+        if ((needsPassphrase && !passphrase)
+            || (draft.enabled && new TextEncoder().encode(passphrase).length > BACKUP_PASSPHRASE_MAX_BYTES)) {
+            setValidation('length')
+            passphraseRef.current?.focus()
             return
         }
-        setBusy(true)
-        try {
-            const clientSettings = draft.enabled ? await loadBackupSettingsSnapshot(t) : undefined
-            const view = await saveBackupSchedule({ ...draft, passphrase, clientSettings })
-            setSchedule(view)
-            setDraft(scheduleDraft(view))
-            setPassphrase('')
-            setConfirmation('')
-            notify.success(t('Automatic backup settings saved.'))
-        } catch (error) {
-            notify.error(error, { t, fallback: 'Could not save the automatic backup settings.' })
-        } finally {
-            setBusy(false)
+        if (draft.enabled && passphrase !== confirmation) {
+            setValidation('mismatch')
+            confirmationRef.current?.focus()
+            return
         }
+        const submitted = draft.enabled ? draft : { ...scheduleDraft(schedule), enabled: false }
+        const submittedPassphrase = submitted.enabled ? passphrase : ''
+        clearPassphrase()
+        void runOperation('save', async (signal) => {
+            try {
+                const clientSettings = submitted.enabled ? await loadBackupSettingsSnapshot(t, signal) : undefined
+                if (signal.aborted) return
+                const view = await saveBackupSchedule({ ...submitted, passphrase: submittedPassphrase, clientSettings })
+                if (signal.aborted) return
+                setSchedule(view)
+                setDraft(scheduleDraft(view))
+                notify.success(t('Automatic backup settings saved.'))
+            } catch (error) {
+                if (!signal.aborted) notify.error(error, { t, fallback: 'Could not save the automatic backup settings.' })
+            }
+        })
     }
 
-    const handleRunNow = async () => {
-        if (busy) return
-        setBusy(true)
+    const handleRunNow = () => runOperation('run', async (signal) => {
         try {
-            setSchedule(await runScheduledBackupNow())
+            const view = await runScheduledBackupNow()
+            if (signal.aborted) return
+            setSchedule(view)
             notify.success(t('Encrypted backup saved.'))
         } catch (error) {
+            if (signal.aborted) return
             notify.error(error, { t, fallback: 'Could not export the encrypted backup.' })
-            // The failed run is recorded server-side; show it.
-            getBackupSchedule().then(setSchedule).catch(() => {})
-        } finally {
-            setBusy(false)
+            const view = await getBackupSchedule({ signal }).catch(() => null)
+            if (view && !signal.aborted) setSchedule(view)
         }
-    }
+    })
 
-    if (!draft || !schedule) return null
-    const failed = schedule.last_status === 'failed'
+    const failed = schedule?.last_status === 'failed'
 
     return (
-        <div aria-labelledby={`${id}-title`} aria-busy={busy}
+        <section aria-labelledby={`${id}-title`}
             style={{ marginTop: 20, paddingTop: 16, borderTop: '1px solid var(--c-border-1)' }}>
             <h4 id={`${id}-title`} style={{ margin: 0 }}>
                 <HighlightMatch text={t('Automatic backups')} query={searchQuery} />
@@ -113,14 +147,27 @@ function AutomaticBackupSection({ searchQuery }) {
                     query={searchQuery}
                 />
             </p>
-            <form className="sp-server-form" onSubmit={handleSave}>
+            {loadFailed && (
+                <div>
+                    <p role="alert">{t('Could not load the automatic backup settings.')}</p>
+                    <button type="button" className="sp-save-btn" onClick={() => {
+                        setLoadFailed(false)
+                        setLoadAttempt((attempt) => attempt + 1)
+                    }}>{t('Try again')}</button>
+                </div>
+            )}
+            {!draft && !loadFailed && <div role="status">{t('Loading…')}</div>}
+            {draft && schedule && <form className="sp-server-form" onSubmit={handleSave} aria-busy={busy}>
                 <div className="sp-toggle-row">
                     <div className="sp-toggle-row__info">
                         <span className="sp-toggle-row__label" id={`${id}-enabled`}>{t('Back up automatically')}</span>
                     </div>
                     <button type="button" role="switch" aria-checked={draft.enabled} aria-labelledby={`${id}-enabled`}
                         className={`sp-toggle ${draft.enabled ? 'on' : ''}`} disabled={busy}
-                        onClick={() => update({ enabled: !draft.enabled })}>
+                        onClick={() => {
+                            if (draft.enabled) clearPassphrase()
+                            update({ enabled: !draft.enabled })
+                        }}>
                         <span className="sp-toggle__knob" />
                     </button>
                 </div>
@@ -158,21 +205,37 @@ function AutomaticBackupSection({ searchQuery }) {
                         </div>
                         <div className="sp-form-field">
                             <label htmlFor={`${id}-passphrase`}>{t('Backup passphrase')}</label>
-                            <input id={`${id}-passphrase`} type="password" autoComplete="new-password" disabled={busy}
-                                required={needsPassphrase} aria-describedby={schedule.has_passphrase ? `${id}-passphrase-hint` : undefined}
-                                value={passphrase} onChange={(event) => setPassphrase(event.target.value)} />
+                            <input ref={passphraseRef} id={`${id}-passphrase`} type="password" autoComplete="new-password" disabled={busy}
+                                required={needsPassphrase} aria-invalid={validation === 'length' || undefined}
+                                aria-describedby={validation === 'length' ? `${id}-validation` : schedule.has_passphrase ? `${id}-passphrase-hint` : undefined}
+                                value={passphrase} onChange={(event) => {
+                                    setPassphrase(event.target.value)
+                                    setValidation('')
+                                }} />
                         </div>
                         <div className="sp-form-field">
                             <label htmlFor={`${id}-confirm`}>{t('Confirm backup passphrase')}</label>
-                            <input id={`${id}-confirm`} type="password" autoComplete="new-password" disabled={busy}
+                            <input ref={confirmationRef} id={`${id}-confirm`} type="password" autoComplete="new-password" disabled={busy}
                                 required={needsPassphrase || Boolean(passphrase)}
-                                value={confirmation} onChange={(event) => setConfirmation(event.target.value)} />
+                                aria-invalid={validation === 'mismatch' || undefined}
+                                aria-describedby={validation === 'mismatch' ? `${id}-validation` : undefined}
+                                value={confirmation} onChange={(event) => {
+                                    setConfirmation(event.target.value)
+                                    setValidation('')
+                                }} />
                         </div>
                         {schedule.has_passphrase && (
                             <small id={`${id}-passphrase-hint`} style={{ gridColumn: '1 / -1' }}>
                                 {t('A passphrase is saved in your system keychain. Enter a new one only to replace it.')}
                             </small>
                         )}
+                    </div>
+                )}
+                {validation && (
+                    <div id={`${id}-validation`} className="sp-form-message sp-form-message--error" role="alert">
+                        {validation === 'length'
+                            ? t('A backup passphrase of 1 to 1024 bytes is required.')
+                            : t('The backup passphrases do not match.')}
                     </div>
                 )}
                 <div className={`sp-form-message${failed ? ' sp-form-message--error' : ''}`} role="status"
@@ -193,13 +256,13 @@ function AutomaticBackupSection({ searchQuery }) {
                     )}
                 </div>
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10 }}>
-                    <button type="submit" className="sp-save-btn" disabled={busy}>{busy ? t('Saving…') : t('Save')}</button>
+                    <button type="submit" className="sp-save-btn" disabled={busy}>{operation === 'save' ? t('Saving…') : t('Save')}</button>
                     {schedule.enabled && schedule.has_passphrase && (
                         <button type="button" className="sp-save-btn" disabled={busy} onClick={handleRunNow}>{t('Back up now')}</button>
                     )}
                 </div>
-            </form>
-        </div>
+            </form>}
+        </section>
     )
 }
 

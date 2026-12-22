@@ -1756,5 +1756,7 @@
   "Choose an absolute folder path for automatic backups.": "Ընտրեք թղթապանակի բացարձակ ուղի ավտոմատ պահուստավորման համար։",
   "Could not write the backup file to the backup folder.": "Չհաջողվեց պահուստային ֆայլը գրել թղթապանակում։",
   "The backup operation failed.": "Պահուստավորումը ձախողվեց։",
-  "Could not load the automatic backup settings.": "Չհաջողվեց բեռնել ավտոմատ պահուստավորման կարգավորումները։"
+  "Could not load the automatic backup settings.": "Չհաջողվեց բեռնել ավտոմատ պահուստավորման կարգավորումները։",
+  "Certificate trust could not be established.": "Չհաջողվեց հաստատել վկայագրի հուսալիությունը։",
+  "A backup passphrase of 1 to 1024 bytes is required.": "Պահուստային պատճենի համար անհրաժեշտ է 1-ից 1024 բայթ երկարությամբ գաղտնաբառ։"
 }

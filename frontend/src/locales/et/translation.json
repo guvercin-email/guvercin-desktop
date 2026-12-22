@@ -1756,5 +1756,7 @@
   "Choose an absolute folder path for automatic backups.": "Valige automaatsete varukoopiate jaoks absoluutne kaustatee.",
   "Could not write the backup file to the backup folder.": "Varukoopia faili ei saanud varukoopiate kausta kirjutada.",
   "The backup operation failed.": "Varundamine ebaõnnestus.",
-  "Could not load the automatic backup settings.": "Automaatsete varukoopiate seadeid ei saanud laadida."
+  "Could not load the automatic backup settings.": "Automaatsete varukoopiate seadeid ei saanud laadida.",
+  "Certificate trust could not be established.": "Sertifikaadi usaldusväärsust ei õnnestunud kindlaks teha.",
+  "A backup passphrase of 1 to 1024 bytes is required.": "Varukoopia jaoks on vaja 1–1024 baidi pikkust paroolifraasi."
 }

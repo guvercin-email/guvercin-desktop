@@ -1756,5 +1756,7 @@
   "Choose an absolute folder path for automatic backups.": "เลือกเส้นทางโฟลเดอร์แบบสัมบูรณ์สำหรับการสำรองข้อมูลอัตโนมัติ",
   "Could not write the backup file to the backup folder.": "ไม่สามารถเขียนไฟล์ข้อมูลสำรองลงในโฟลเดอร์ข้อมูลสำรอง",
   "The backup operation failed.": "การสำรองข้อมูลล้มเหลว",
-  "Could not load the automatic backup settings.": "ไม่สามารถโหลดการตั้งค่าการสำรองข้อมูลอัตโนมัติ"
+  "Could not load the automatic backup settings.": "ไม่สามารถโหลดการตั้งค่าการสำรองข้อมูลอัตโนมัติ",
+  "Certificate trust could not be established.": "ไม่สามารถยืนยันความน่าเชื่อถือของใบรับรองได้",
+  "A backup passphrase of 1 to 1024 bytes is required.": "ต้องใช้วลีรหัสผ่านสำหรับข้อมูลสำรองที่มีความยาว 1 ถึง 1024 ไบต์"
 }

@@ -1756,5 +1756,7 @@
   "Choose an absolute folder path for automatic backups.": "د اتوماتیک بیک اپونو لپاره د فولډر بشپړه لاره وټاکئ.",
   "Could not write the backup file to the backup folder.": "د بیک اپ فایل د بیک اپ فولډر ته ونه لیکل شو.",
   "The backup operation failed.": "د بیک اپ عملیات ناکام شو.",
-  "Could not load the automatic backup settings.": "د اتوماتیک بیک اپ ترتیبات بار نشول."
+  "Could not load the automatic backup settings.": "د اتوماتیک بیک اپ ترتیبات بار نشول.",
+  "Certificate trust could not be established.": "د سند د باور وړتیا تایید نه شوه.",
+  "A backup passphrase of 1 to 1024 bytes is required.": "د شاتړ لپاره له ۱ تر ۱۰۲۴ بایټو پورې پټ عبارت اړین دی."
 }

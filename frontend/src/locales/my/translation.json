@@ -1756,5 +1756,7 @@
   "Choose an absolute folder path for automatic backups.": "အလိုအလျောက် အရန်အတွက် ဖိုင်တွဲလမ်းကြောင်းအပြည့်အစုံကို ရွေးပါ။",
   "Could not write the backup file to the backup folder.": "အရန်ဖိုင်ကို အရန်ဖိုင်တွဲထဲသို့ ရေး၍မရပါ။",
   "The backup operation failed.": "အရန်သိမ်းခြင်း မအောင်မြင်ပါ။",
-  "Could not load the automatic backup settings.": "အလိုအလျောက် အရန်သိမ်းခြင်း ဆက်တင်များကို ဖွင့်၍မရပါ။"
+  "Could not load the automatic backup settings.": "အလိုအလျောက် အရန်သိမ်းခြင်း ဆက်တင်များကို ဖွင့်၍မရပါ။",
+  "Certificate trust could not be established.": "လက်မှတ်ကို ယုံကြည်နိုင်ခြင်း ရှိမရှိ အတည်မပြုနိုင်ပါ။",
+  "A backup passphrase of 1 to 1024 bytes is required.": "အရန်ကူးယူရန် ၁ ဘိုက်မှ ၁၀၂၄ ဘိုက်အထိ ရှည်သော စကားဝှက် လိုအပ်သည်။"
 }

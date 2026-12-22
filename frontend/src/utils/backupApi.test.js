@@ -103,7 +103,7 @@ test('schedule helpers clamp retention and only send a passphrase when one is en
     })
     assert.deepEqual(await getBackupSchedule(), { enabled: false })
     await saveBackupSchedule({ enabled: true, interval: 'weekly', retentionCount: 50, backupDir: '  ', mode: 'full', passphrase: 'secret' })
-    await saveBackupSchedule({ enabled: false, interval: 'daily', retentionCount: 3, backupDir: '/backups', mode: 'lightweight', passphrase: '', clientSettings: { theme: 'dark' } })
+    await saveBackupSchedule({ enabled: false, interval: 'daily', retentionCount: 3, backupDir: '/backups', mode: 'lightweight', passphrase: 'discard me', clientSettings: { theme: 'dark' } })
     await assert.rejects(runScheduledBackupNow(), { message: 'A backup is already running.' })
     assert.deepEqual(calls, [
         ['GET', '/api/backup/schedule', undefined],
@@ -116,4 +116,37 @@ test('schedule helpers clamp retention and only send a passphrase when one is en
         }],
         ['POST', '/api/backup/schedule/run-now', undefined],
     ])
+})
+
+test('schedule API does not expose a reflected passphrase in unexpected response errors', async (t) => {
+    const { saveBackupSchedule } = await import('./backupApi.js')
+    t.mock.method(globalThis, 'fetch', async (_url, options) => {
+        const { passphrase } = JSON.parse(options.body)
+        return Response.json({ message: `Rejected value: ${passphrase}` }, { status: 400 })
+    })
+    await assert.rejects(saveBackupSchedule({ enabled: true, passphrase: 'write-only' }), { message: '' })
+})
+
+test('a reopened settings panel reads the schedule after the outstanding save', async (t) => {
+    const { getBackupSchedule, saveBackupSchedule } = await import('./backupApi.js')
+    let finishSave
+    const pending = new Promise((resolve) => { finishSave = resolve })
+    const requests = []
+    let enabled = false
+    t.mock.method(globalThis, 'fetch', async (_url, options) => {
+        requests.push(options.method)
+        if (options.method === 'PUT') {
+            await pending
+            enabled = true
+        }
+        return Response.json({ enabled })
+    })
+    const save = saveBackupSchedule({ enabled: true, passphrase: 'fixture' })
+    const reload = getBackupSchedule()
+    await new Promise((resolve) => setImmediate(resolve))
+    assert.deepEqual(requests, ['PUT'])
+    finishSave()
+    await save
+    assert.deepEqual(await reload, { enabled: true })
+    assert.deepEqual(requests, ['PUT', 'GET'])
 })

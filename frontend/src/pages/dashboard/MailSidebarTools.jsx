@@ -40,17 +40,18 @@ export function OutboxSidebarItem({ outboxCounts, onOpenOutbox }) {
 }
 
 // Attachments hub, Waiting For and Subscriptions entries, shown under the Outbox.
-const renderSidebarToolItem = ({ key, className = '', icon, label, title, onActivate, badge = null }) => (
+const renderSidebarToolItem = ({ key, className = '', icon, label, title, onActivate, badge = null, dialog = false }) => (
     <li key={key} className={`db-folder-item ${className}`.trim()}>
         <div
             className="db-folder-item-content"
             role="button"
             tabIndex={0}
+            aria-haspopup={dialog ? 'dialog' : undefined}
             onClick={onActivate}
             onKeyDown={(event) => {
                 if (event.key === 'Enter' || event.key === ' ') {
                     event.preventDefault()
-                    onActivate()
+                    if (!event.repeat) onActivate(event)
                 }
             }}
             title={title || label}
@@ -106,6 +107,7 @@ export function MailToolsSidebarItems({ onImportMail, onOpenAttachments, onOpenW
                 className: 'db-folder-item--subscriptions',
                 icon: '/img/icons/mail.svg',
                 label: t('Subscriptions'),
+                dialog: true,
                 onActivate: onOpenSubscriptions,
             })}
         </>

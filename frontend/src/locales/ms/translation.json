@@ -1756,5 +1756,7 @@
   "Choose an absolute folder path for automatic backups.": "Pilih laluan folder mutlak untuk sandaran automatik.",
   "Could not write the backup file to the backup folder.": "Tidak dapat menulis fail sandaran ke folder sandaran.",
   "The backup operation failed.": "Operasi sandaran gagal.",
-  "Could not load the automatic backup settings.": "Tidak dapat memuatkan tetapan sandaran automatik."
+  "Could not load the automatic backup settings.": "Tidak dapat memuatkan tetapan sandaran automatik.",
+  "Certificate trust could not be established.": "Kebolehpercayaan sijil tidak dapat dipastikan.",
+  "A backup passphrase of 1 to 1024 bytes is required.": "Frasa laluan sandaran sepanjang 1 hingga 1024 bait diperlukan."
 }

@@ -1756,5 +1756,7 @@
   "Choose an absolute folder path for automatic backups.": "স্বয়ংক্রিয় ব্যাকআপের জন্য একটি সম্পূর্ণ ফোল্ডার পাথ বেছে নিন।",
   "Could not write the backup file to the backup folder.": "ব্যাকআপ ফাইলটি ব্যাকআপ ফোল্ডারে লেখা যায়নি।",
   "The backup operation failed.": "ব্যাকআপ প্রক্রিয়া ব্যর্থ হয়েছে।",
-  "Could not load the automatic backup settings.": "স্বয়ংক্রিয় ব্যাকআপ সেটিংস লোড করা যায়নি।"
+  "Could not load the automatic backup settings.": "স্বয়ংক্রিয় ব্যাকআপ সেটিংস লোড করা যায়নি।",
+  "Certificate trust could not be established.": "সার্টিফিকেটটি বিশ্বস্ত কি না নিশ্চিত করা যায়নি।",
+  "A backup passphrase of 1 to 1024 bytes is required.": "ব্যাকআপের জন্য ১ থেকে ১০২৪ বাইটের একটি পাসফ্রেজ প্রয়োজন।"
 }
