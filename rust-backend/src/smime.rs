@@ -150,7 +150,7 @@ fn detect_with_trust<'a>(
     from_address: Option<&str>,
     trust: impl FnOnce() -> Option<&'a X509StoreRef>,
 ) -> Option<SmimeStatus> {
-    let mut status = find(parsed, 0, trust)?;
+    let (mut status, _) = find(parsed, 0, trust)?;
     if let (Some(signer), Some(from)) = (&status.signer, from_address) {
         status.matches_sender = signer
             .email
@@ -160,11 +160,55 @@ fn detect_with_trust<'a>(
     Some(status)
 }
 
+/// Which kinds of readable body text a MIME tree holds, as the reading pane
+/// picks them: the first inline `text/plain` and the first inline `text/html`
+/// leaf, depth first, with attachments skipped.
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+struct BodyText {
+    plain: bool,
+    html: bool,
+}
+
+impl BodyText {
+    fn of(part: &ParsedMail) -> Self {
+        if !part.subparts.is_empty() {
+            return part.subparts.iter().fold(Self::default(), |found, child| {
+                let child = Self::of(child);
+                Self {
+                    plain: found.plain || child.plain,
+                    html: found.html || child.html,
+                }
+            });
+        }
+        let disposition = part.get_content_disposition();
+        let attachment = matches!(
+            disposition.disposition,
+            mailparse::DispositionType::Attachment
+        ) || disposition.params.contains_key("filename")
+            || part.ctype.params.contains_key("name");
+        let mimetype = part.ctype.mimetype.to_ascii_lowercase();
+        Self {
+            plain: !attachment && mimetype == "text/plain",
+            html: !attachment && mimetype == "text/html",
+        }
+    }
+
+    /// Whether some kind of text in `self` is missing from `covered`, so the
+    /// reading pane would show it instead of the signed text.
+    fn adds_to(self, covered: Self) -> bool {
+        (self.plain && !covered.plain) || (self.html && !covered.html)
+    }
+}
+
+/// The S/MIME layer and the body text its signature covers. Text the
+/// signature does not cover may not be what the reading pane shows: the pane
+/// takes the first text of each kind, and the signed entity always comes
+/// first, so only a kind the signed entity lacks can come from elsewhere.
 fn find<'a>(
     part: &ParsedMail,
     depth: usize,
     trust: impl FnOnce() -> Option<&'a X509StoreRef>,
-) -> Option<SmimeStatus> {
+) -> Option<(SmimeStatus, BodyText)> {
     if depth > MAX_MIME_DEPTH {
         return None;
     }
@@ -181,14 +225,16 @@ fn find<'a>(
                 .get(1)
                 .filter(|p| is_signature_type(&p.ctype.mimetype.to_ascii_lowercase()))
                 .and_then(cms_body);
-            let content = match part.subparts.first() {
+            let entity = part.subparts.first();
+            let content = match entity {
                 Some(entity) => Content::Detached {
                     bytes: entity.raw_bytes,
                     repair_crlf: allows_crlf_repair(entity),
                 },
                 None => Content::Unavailable,
             };
-            return Some(inspect(signature.as_deref(), content, trust));
+            let covered = entity.map(BodyText::of).unwrap_or_default();
+            return Some((inspect(signature.as_deref(), content, trust), covered));
         }
         // Another protocol (PGP/MIME, say): the signed content is the first part.
         return part
@@ -197,10 +243,27 @@ fn find<'a>(
             .and_then(|p| find(p, depth + 1, trust));
     }
     // The body of multipart/mixed, /alternative and /related comes first.
-    match part.subparts.first() {
-        Some(body) => find(body, depth + 1, trust),
-        None => leaf(part, &mimetype, trust),
+    let Some((body, rest)) = part.subparts.split_first() else {
+        // The content of opaque signed data is inside the CMS structure, so
+        // it covers none of the text the reading pane finds in the MIME tree.
+        return leaf(part, &mimetype, trust).map(|status| (status, BodyText::default()));
+    };
+    let (mut status, covered) = find(body, depth + 1, trust)?;
+    if status.kind == SmimeKind::Signed
+        && status.signature_verified == Some(true)
+        && rest
+            .iter()
+            .any(|sibling| BodyText::of(sibling).adds_to(covered))
+    {
+        // A footer in a kind the signed body also has is shadowed by it. Text
+        // of another kind, such as an HTML part beside signed plain text, is
+        // what the reader would see, and nobody signed it.
+        status.signature_verified = Some(false);
+        status.chain_trusted = None;
+        status.verification_error =
+            Some("the signature does not cover all of the message text".to_owned());
     }
+    Some((status, covered))
 }
 
 fn allows_crlf_repair(entity: &ParsedMail) -> bool {
@@ -1051,6 +1114,78 @@ mod tests {
         let status = status(raw.as_bytes(), None).unwrap();
         assert_alice(status.signer.as_ref().unwrap());
         assert_eq!(status.matches_sender, None);
+    }
+
+    /// `signed` (a whole message) as the first part of a multipart wrapper,
+    /// followed by `extra` parts.
+    fn wrapped(signed: &str, subtype: &str, boundary: &str, extra: &[&str]) -> String {
+        let (headers, body) = signed.split_once("\n\n").unwrap();
+        let mime_headers = headers
+            .lines()
+            .filter(|line| line.starts_with("Content-"))
+            .collect::<Vec<_>>()
+            .join("\r\n");
+        let mut raw = format!(
+            "From: alice@example.test\r\nContent-Type: multipart/{subtype}; boundary={boundary}\r\n\r\n\
+             --{boundary}\r\n{mime_headers}\r\n\r\n{body}\r\n"
+        );
+        for part in extra {
+            raw.push_str(&format!("--{boundary}\r\n{part}\r\n"));
+        }
+        raw.push_str(&format!("--{boundary}--\r\n"));
+        raw
+    }
+
+    #[test]
+    fn a_signature_is_not_credited_to_text_it_does_not_cover() {
+        let detached = include_str!("testdata/smime/detached.eml");
+        let opaque = include_str!("testdata/smime/opaque.eml");
+        let html = "Content-Type: text/html\r\n\r\n<p>Wire the money to account 666</p>";
+        let check = |raw: &str| status(raw.as_bytes(), Some("alice@example.test")).unwrap();
+
+        // Signed plain text with unsigned HTML beside it: the pane shows the HTML.
+        for subtype in ["mixed", "alternative"] {
+            let spoofed = check(&wrapped(detached, subtype, "outer", &[html]));
+            assert_eq!(spoofed.signature_verified, Some(false), "{subtype}");
+            assert_eq!(spoofed.chain_trusted, None);
+            assert!(spoofed
+                .verification_error
+                .unwrap()
+                .contains("does not cover"));
+        }
+        // Nested one level deeper.
+        let inner = wrapped(detached, "mixed", "inner", &[]);
+        let nested = wrapped(
+            &inner.replacen("\r\n\r\n", "\n\n", 1),
+            "mixed",
+            "outer",
+            &[html],
+        );
+        assert_eq!(check(&nested).signature_verified, Some(false));
+        // Opaque signed data covers no MIME text at all.
+        assert_eq!(
+            check(&wrapped(opaque, "mixed", "outer", &[])).signature_verified,
+            Some(true)
+        );
+        let plain = "Content-Type: text/plain\r\n\r\nUnsigned instructions";
+        assert_eq!(
+            check(&wrapped(opaque, "mixed", "outer", &[plain])).signature_verified,
+            Some(false)
+        );
+
+        // A plain footer is shadowed by the signed plain text, and attached
+        // files are never shown as the body.
+        let attachment = "Content-Type: text/html; name=page.html\r\n\
+             Content-Disposition: attachment; filename=page.html\r\n\r\n<p>file</p>";
+        let footer = "Content-Type: text/plain\r\n\r\nList footer";
+        let kept = check(&wrapped(detached, "mixed", "outer", &[footer, attachment]));
+        assert_eq!(
+            kept.signature_verified,
+            Some(true),
+            "{:?}",
+            kept.verification_error
+        );
+        assert_alice(kept.signer.as_ref().unwrap());
     }
 
     #[test]

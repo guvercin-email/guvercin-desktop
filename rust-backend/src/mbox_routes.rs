@@ -137,7 +137,8 @@ async fn export_mbox(
     Path(account_id): Path<i64>,
     Query(query): Query<ExportQuery>,
 ) -> Result<Response, AppError> {
-    let pool = db::get_user_db_pool(&state._db, account_id).await?;
+    // Never create a database for an account that does not exist.
+    let pool = db::get_existing_user_db_pool(&state._db, account_id).await?;
     let folder = query.folder.as_deref().unwrap_or("INBOX");
     let (body, skipped) = export_folder(pool, folder).await?;
     Ok((
@@ -265,6 +266,49 @@ mod tests {
     fn download_names_cannot_break_the_header() {
         assert_eq!(file_name("INBOX"), "INBOX.mbox");
         assert_eq!(file_name("a\"\r\n/ş"), "a_____.mbox");
+    }
+
+    #[tokio::test]
+    async fn export_of_an_unknown_account_creates_no_database() {
+        let dir = std::env::temp_dir().join(format!("guvercin-mbox-{}", crate::new_api_token()));
+        std::fs::create_dir_all(&dir).unwrap();
+        // Plaintext mode keeps the test away from the OS keychain.
+        std::fs::write(
+            dir.join("security_settings.json"),
+            r#"{"data_encrypted":false}"#,
+        )
+        .unwrap();
+        let db = Arc::new(db::AppState::initialize(Some(dir.clone())).await.unwrap());
+        let general = db.require_general_pool().await.unwrap();
+        sqlx::query("INSERT INTO accounts (account_id) VALUES (1)")
+            .execute(&general)
+            .await
+            .unwrap();
+        let state = Arc::new(MailAppState {
+            _db: db.clone(),
+            imap: Arc::new(crate::imap_session::ImapState::new()),
+            sync_locks: Default::default(),
+        });
+        let export = |account_id| {
+            export_mbox(
+                State(state.clone()),
+                Path(account_id),
+                Query(ExportQuery { folder: None }),
+            )
+        };
+
+        for unknown in [2, -1] {
+            assert!(export(unknown).await.is_err(), "{unknown}");
+            assert!(!dir.join(format!("{unknown}.db")).exists(), "{unknown}");
+        }
+        let response = export(1).await.unwrap();
+        assert_eq!(response.headers()["x-mbox-skipped"], "0");
+
+        drop(response);
+        drop(state);
+        general.close().await;
+        drop(db);
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
