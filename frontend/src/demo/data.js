@@ -105,6 +105,7 @@ function mail({
   attachments = [],
   to = ACCOUNT.email_address,
   cc = '',
+  authStatus = null,
 }) {
   const id = String(uidCounter++)
   const { html, plain } = body(paragraphs)
@@ -145,6 +146,7 @@ function mail({
         size: a.size,
         is_inline: false,
       })),
+      ...(authStatus ? { auth_status: authStatus } : {}),
     },
   }
 }
@@ -198,6 +200,27 @@ export const MAILS = [
       'The dark-mode versions are in the same file on a separate page. Let me know if the contrast on the muted greys is too low for you.',
     ],
     attachments: [{ filename: 'guvercin-icons-v2.zip', content_type: 'application/zip', size: 262 }],
+    // Demo S/MIME signature: what the reading pane shows for a signed message.
+    authStatus: {
+      spf: 'pass', dkim: 'pass', dmarc: 'pass',
+      smime: {
+        kind: 'signed',
+        signed_at: iso(2 * HOUR),
+        matches_sender: true,
+        signature_verified: true,
+        chain_trusted: true,
+        signer: {
+          common_name: 'Maya Osei',
+          email: 'maya@studioquarter.co',
+          organization: 'Studio Quarter',
+          issuer: 'Demo Mail CA',
+          serial: '4F:21:9C:07',
+          not_before: '2026-01-01T00:00:00Z',
+          not_after: '2028-01-01T00:00:00Z',
+          fingerprint_sha256: 'D3:7A:41:0C:9B:52:E8:16:4F:A0:3D:77:C2:19:8E:5B:60:F4:2A:91:0D:B3:6C:58:E7:12:9F:44:A8:3E:C5:70',
+        },
+      },
+    },
   }),
   mail({
     name: 'Deniz Aydın',
@@ -382,6 +405,66 @@ export const MAILS = [
     ],
   }),
 
+  // ── Newsletters (see demo/subscriptions.js for their list headers) ──
+  mail({
+    name: 'Lumen Design Digest',
+    address: 'digest@lumen.design',
+    subject: 'Five type pairings that survive dark mode',
+    ageMs: 4 * DAY + 2 * HOUR,
+    seen: false,
+    labels: ['Newsletters'],
+    category: 'Newsletters',
+    paragraphs: [
+      'This week we tested twenty-two font pairings against dark backgrounds. Five held up; the rest went muddy below 14px.',
+      'Plus: a tiny contrast checker you can paste into any design file.',
+    ],
+  }),
+  mail({
+    name: 'Lumen Design Digest',
+    address: 'digest@lumen.design',
+    subject: 'Spacing scales, explained without the maths',
+    ageMs: 11 * DAY,
+    seen: false,
+    labels: ['Newsletters'],
+    category: 'Newsletters',
+    paragraphs: ['Why 4, 8, 12, 16 works, when it stops working, and what to do instead.'],
+  }),
+  mail({
+    name: 'Cartography Monthly',
+    address: 'news@cartographymonthly.example',
+    subject: 'December issue — mapping the Bosphorus currents',
+    ageMs: 9 * DAY,
+    labels: ['Newsletters'],
+    category: 'Newsletters',
+    paragraphs: [
+      'Our cover story follows a team charting the two-layer currents of the Bosphorus with nothing but drifters and patience.',
+    ],
+  }),
+  mail({
+    name: 'Northwind Store',
+    address: 'offers@northwind-store.example',
+    subject: 'Your winter picks are 20% off this weekend',
+    ageMs: 5 * DAY,
+    seen: false,
+    paragraphs: ['Hand-picked from what you browsed last month. The offer ends Sunday at midnight.'],
+  }),
+  mail({
+    name: 'Northwind Store',
+    address: 'offers@northwind-store.example',
+    subject: 'New arrivals: desk lamps and cable trays',
+    ageMs: 13 * DAY,
+    paragraphs: ['Fresh stock for the home office, shipped free over 40 EUR.'],
+  }),
+  mail({
+    name: 'The Weekly Kernel',
+    address: 'hello@weeklykernel.dev',
+    subject: 'Issue #211 — Lock-free queues in practice',
+    ageMs: 10 * DAY,
+    labels: ['Newsletters'],
+    category: 'Newsletters',
+    paragraphs: ['Three production lock-free queues, the bugs each one shipped with, and how they were found.'],
+  }),
+
   // ── Sent ──
   mail({
     mailbox: 'Sent',
@@ -466,6 +549,16 @@ export const MAILS = [
     subject: 'Thanks for speaking at BuildConf',
     ageMs: 40 * DAY,
     paragraphs: ['Your talk had the highest satisfaction score of the afternoon track. We would love to have you back next year.'],
+  }),
+  mail({
+    mailbox: 'Archive',
+    name: 'The Weekly Kernel',
+    address: 'hello@weeklykernel.dev',
+    subject: 'Issue #210 — The case for boring infrastructure',
+    ageMs: 17 * DAY,
+    labels: ['Newsletters'],
+    category: 'Newsletters',
+    paragraphs: ['A defence of the dull: why the most reliable systems we surveyed changed the least.'],
   }),
 
   // ── Spam ──

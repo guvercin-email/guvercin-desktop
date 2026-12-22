@@ -10,6 +10,7 @@
 import { readdir, readFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 import path from 'node:path'
+import { isMainModule } from './is-main.mjs'
 
 export const ALLOWED_PROVIDERS = {
   // Local backend API, dev server, Tauri webview origin, OAuth loopback callback
@@ -287,8 +288,7 @@ export async function scanEgress(repoRoot) {
   return { findings, seenProviders: [...seenProviders].sort() }
 }
 
-const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)
-if (isMain) {
+if (isMainModule(import.meta.url)) {
   const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
   const { findings, seenProviders } = await scanEgress(repoRoot)
   if (findings.length > 0) {

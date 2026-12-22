@@ -2,6 +2,19 @@
 
 All notable changes to Güvercin Desktop are documented in this file.
 
+## [0.8.0] - 2026-12-22
+
+### New Features
+- **SQLite FTS5 Full-Text Search & Clean Message Snippets:** Upgraded `local_mail_fts` to `unicode61 remove_diacritics 2` (diacritic-insensitive Turkish & multilingual matching), BM25 relevance ranking, prefix search, hostile-symbol safety, and clean 160-character `preview_snippet` extraction across v1, v2, advanced search, and unified inbox lists.
+- **Newsletter & Subscription Hub (`SubscriptionsModal`):** Dedicated manager grouping mailing-list and newsletter senders with SSRF-safe RFC 8058 one-click unsubscribe, persisted unsubscribed state, and per-sender bulk Archive / Move to Trash actions.
+- **Automated Scheduled Local Encrypted Backups:** Configurable daily, weekly, or monthly encrypted `.guvercin-backup` schedules with 1–30 retention pruning, OS-keychain-only passphrase storage, atomic writes, background runner, and Settings UI.
+- **Cryptographic S/MIME PKCS#7 Verification:** Offline OpenSSL CMS verification for both `multipart/signed` and `application/pkcs7-mime` messages with system trust-bundle checks, tampered-body detection, unsigned-HTML-wrapping protection, and expandable certificate badges in `MailAuthBanner`.
+
+### Security, Reliability & Platform Fixes
+- **OpenPGP & MBOX Hardening:** Blocked WKD cross-identity key planting, enforced MDC tamper integrity on GnuPG decryption (EFAIL protection), fixed MBOX splitting on unquoted `From ` body lines, and rejected unknown account IDs on MBOX export.
+- **Desktop Shell, Launch-at-Login & Packaging:** Added native macOS/Windows/Linux launch-at-login IPC commands wired to Tauri v2 `invoke`, protected against running launch-at-login/uninstall from mounted DMGs, App Translocation, or Flatpak `/app`, enforced `.deb`/`.rpm` updater signatures in `latest.json`, fixed symlinked release scripts, and synced AUR/Winget license metadata.
+- **Mail, Calendar, Contacts, DAV & RTL Fixes:** Fixed Turkish UTF-8 IMAP folder decoding, RTL infinite list growth & resize handles, Calendar list clearing on event actions, CardDAV list loss, comma-quoted recipient chips, CalDAV/CardDAV conditional writes & series alarm preservation, immediate sidebar count updates after bulk actions, search-box clear/Escape, and 64/64 locale parity (1,774 keys).
+
 ## [0.5.0] - 2026-12-17
 
 ### New Features

@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { apiFetch } from '../utils/api.js'
 import { formatAttachmentSize } from '../utils/composeAttachments.js'
 import { createFocusTrap } from '../utils/focusTrap.js'
-import { importMailFile } from '../utils/importApi.js'
+import { IMPORT_ERROR_MESSAGES, importMailFile } from '../utils/importApi.js'
 import './MailImportModal.css'
 
 export default function MailImportModal({ open, accountId, mailboxes = [], onClose }) {
@@ -13,6 +13,14 @@ export default function MailImportModal({ open, accountId, mailboxes = [], onClo
 }
 
 const MAX_ARCHIVE_BYTES = 50 * 1024 * 1024
+const SLOT = '\u0000'
+
+// Puts `node` where the {{slot}} placeholder sits in a translated sentence,
+// so markup such as <bdi> or <code> survives translation.
+function withSlot(text, node) {
+  const [before, ...after] = text.split(SLOT)
+  return after.length ? <>{before}{node}{after.join('')}</> : text
+}
 
 async function archiveRequest(accountId, route, signal, payload) {
   const options = payload
@@ -71,7 +79,7 @@ function ImportDialog({ accountId, mailboxes, onClose }) {
       if (detecting) {
         setArchives(null)
         const found = await archiveRequest(accountId, 'detect', signal)
-        if (!signal.aborted) setArchives(found)
+        if (!signal.aborted) setArchives(Array.isArray(found) ? found.filter((archive) => archive?.path) : [])
       } else {
         const imported = archive
           ? await archiveRequest(accountId, 'local-path', signal, { path: archive.path, mailbox })
@@ -80,7 +88,10 @@ function ImportDialog({ accountId, mailboxes, onClose }) {
       }
     } catch (failure) {
       if (!signal.aborted) {
-        setError(detecting ? t('Could not detect local mail archives.') : failure.message || t('Mail import failed.'))
+        const known = IMPORT_ERROR_MESSAGES[failure?.code]
+        setError(detecting
+          ? t('Could not detect local mail archives.')
+          : known ? t(known) : failure?.message || t('Mail import failed.'))
       }
     } finally {
       if (requestRef.current === controller) {
@@ -106,23 +117,26 @@ function ImportDialog({ accountId, mailboxes, onClose }) {
         close()
       }}
     >
-      <h2 id={`${id}-title`}>Import mail</h2>
-      <p id={`${id}-description`}>Import into this account’s local mail cache. Each file can be up to 50 MiB.</p>
+      <h2 id={`${id}-title`}>{t('Import mail')}</h2>
+      <p id={`${id}-description`}>{t('Import into this account’s local mail cache. Each file can be up to 50 MiB.')}</p>
       <details>
-        <summary>Export from Thunderbird or Apple Mail</summary>
+        <summary>{t('Export from Thunderbird or Apple Mail')}</summary>
         <ul>
-          <li>Thunderbird — In ImportExportTools NG, right-click a folder and choose Export Folder to save an MBOX. For an EML, select a message and choose File → Save As → File.</li>
-          <li>Apple Mail — Select a mailbox and choose Mailbox → Export Mailbox. In Finder, open the exported package and select the file named <code>mbox</code> inside it.</li>
+          <li>{t('Thunderbird — In ImportExportTools NG, right-click a folder and choose Export Folder to save an MBOX. For an EML, select a message and choose File → Save As → File.')}</li>
+          <li>{withSlot(
+            t('Apple Mail — Select a mailbox and choose Mailbox → Export Mailbox. In Finder, open the exported package and select the file named {{file}} inside it.', { file: SLOT }),
+            <code>mbox</code>,
+          )}</li>
         </ul>
       </details>
       <form onSubmit={submit}>
-        <label htmlFor={`${id}-file`}>Mail file (.mbox or .eml)</label>
+        <label htmlFor={`${id}-file`}>{t('Mail file (.mbox or .eml)')}</label>
         <input id={`${id}-file`} type="file" disabled={busy} required onChange={(event) => {
           setFile(event.target.files[0] ?? null)
           setResult(null)
           setError('')
         }} />
-        <label htmlFor={`${id}-folder`}>Target folder</label>
+        <label htmlFor={`${id}-folder`}>{t('Target folder')}</label>
         <input
           id={`${id}-folder`}
           list={`${id}-folders`}
@@ -168,25 +182,32 @@ function ImportDialog({ accountId, mailboxes, onClose }) {
 
         <div role="status" aria-atomic="true">
           {work === 'detect' && <p>{t('Searching for local mail archives…')}</p>}
-          {work === 'import' && <p>Importing mail…</p>}
+          {work === 'import' && <p>{t('Importing mail…')}</p>}
           {result && (
-            <p>Folder <bdi>{result.mailbox}</bdi>. {result.imported} imported, {result.skipped_duplicates} duplicates skipped, {result.failed} failed.</p>
+            <p>{withSlot(t('Folder {{folder}}: {{imported}} imported, {{duplicates}} duplicates skipped, {{failed}} failed.', {
+              folder: SLOT,
+              imported: Number(result.imported) || 0,
+              duplicates: Number(result.skipped_duplicates) || 0,
+              failed: Number(result.failed) || 0,
+            }), <bdi>{result.mailbox}</bdi>)}</p>
           )}
         </div>
         {error && <p className="mail-import-modal__error" role="alert">{error}</p>}
-        {result?.errors?.length > 0 && (
+        {Array.isArray(result?.errors) && result.errors.length > 0 && (
           <details>
-            <summary>Record errors</summary>
+            <summary>{t('Record errors')}</summary>
             <ul>
-              {result.errors.map(({ record, message }) => <li key={record}>Record {record}. {message}</li>)}
+              {result.errors.map(({ record, message }, index) => (
+                <li key={`${record}-${index}`}>{t('Record {{record}}: {{message}}', { record, message })}</li>
+              ))}
             </ul>
-            {result.failed > result.errors.length && <p>Showing the first {result.errors.length} errors.</p>}
+            {result.failed > result.errors.length && <p>{t('Showing the first {{count}} errors.', { count: result.errors.length })}</p>}
           </details>
         )}
 
         <div className="mail-import-modal__actions">
-          <button type="button" aria-disabled={busy} onClick={close}>Close</button>
-          <button type="submit" disabled={!file || busy}>Import</button>
+          <button type="button" aria-disabled={busy} onClick={close}>{t('Close')}</button>
+          <button type="submit" disabled={!file || busy}>{t('Import')}</button>
         </div>
       </form>
     </dialog>

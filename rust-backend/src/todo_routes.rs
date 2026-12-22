@@ -285,6 +285,40 @@ pub async fn sync_write_task(
     etag: Option<&str>,
     remote_ms: i64,
 ) -> Result<i64, AppError> {
+    let mut conn = pool.acquire().await?;
+    write_remote_task(&mut conn, id, card, remote_id, etag, remote_ms).await
+}
+
+pub(crate) async fn receive_dav_task(
+    pool: &SqlitePool,
+    id: i64,
+    card: &TaskCard,
+    remote_id: &str,
+    etag: &str,
+) -> Result<bool, AppError> {
+    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
+    let clean: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM tasks WHERE task_id = ? AND dirty = 0 AND deleted = 0)",
+    )
+    .bind(id)
+    .fetch_one(&mut *tx)
+    .await?;
+    if !clean {
+        return Ok(false);
+    }
+    write_remote_task(&mut tx, Some(id), card, remote_id, Some(etag), 0).await?;
+    tx.commit().await?;
+    Ok(true)
+}
+
+async fn write_remote_task(
+    conn: &mut sqlx::SqliteConnection,
+    id: Option<i64>,
+    card: &TaskCard,
+    remote_id: &str,
+    etag: Option<&str>,
+    remote_ms: i64,
+) -> Result<i64, AppError> {
     let task_json = serde_json::to_string(card).unwrap_or_else(|_| "{}".to_string());
     let due_ms = card.due_ms();
     let has_time = card.has_time() as i64;
@@ -326,7 +360,7 @@ pub async fn sync_write_task(
         .bind(remote_ms)
         .bind(remote_ms)
         .bind(id)
-        .execute(pool)
+        .execute(&mut *conn)
         .await?;
         Ok(id)
     } else {
@@ -356,7 +390,7 @@ pub async fn sync_write_task(
         .bind(etag)
         .bind(remote_ms)
         .bind(remote_ms)
-        .execute(pool)
+        .execute(&mut *conn)
         .await?;
         Ok(res.last_insert_rowid())
     }

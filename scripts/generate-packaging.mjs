@@ -10,6 +10,7 @@
 import { access, readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { isMainModule } from './is-main.mjs'
 
 const RELEASE_BASE_URL = 'https://github.com/guvercin-email/guvercin-desktop/releases'
 const SEMVER_RE = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/
@@ -202,8 +203,7 @@ export function parseCliArgs(argv) {
   return { version, checksumsPath, packagingDir, dryRun, help: false }
 }
 
-const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)
-if (isMain) {
+if (isMainModule(import.meta.url)) {
   try {
     const parsed = parseCliArgs(process.argv.slice(2))
     if (parsed.help) {

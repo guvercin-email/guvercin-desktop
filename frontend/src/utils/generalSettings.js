@@ -76,14 +76,16 @@ export async function applyMailSyncInterval(value) {
  * Request Tauri to enable/disable launch at login.
  * Requires: invoke permission for 'set_launch_at_login' command.
  */
+function isTauriRuntime(mod) {
+  if (typeof mod?.isTauri === 'function') return mod.isTauri()
+  return typeof window !== 'undefined' && ('__TAURI_INTERNALS__' in window || '__TAURI__' in window)
+}
+
 export async function setLaunchAtLogin(enabled) {
   try {
-    if (!window.__TAURI__) {
-      console.warn('Tauri not available')
-      return false
-    }
-    const { invoke } = window.__TAURI__
-    await invoke('set_launch_at_login', { enabled })
+    const core = await import('@tauri-apps/api/core')
+    if (!isTauriRuntime(core)) return false
+    await core.invoke('set_launch_at_login', { enabled: Boolean(enabled) })
     return true
   } catch (e) {
     console.error('Failed to set launch at login:', e)
@@ -97,9 +99,9 @@ export async function setLaunchAtLogin(enabled) {
  */
 export async function getLaunchAtLogin() {
   try {
-    if (!window.__TAURI__) return false
-    const { invoke } = window.__TAURI__
-    return await invoke('get_launch_at_login')
+    const core = await import('@tauri-apps/api/core')
+    if (!isTauriRuntime(core)) return false
+    return Boolean(await core.invoke('get_launch_at_login'))
   } catch (e) {
     console.error('Failed to get launch at login:', e)
     return false

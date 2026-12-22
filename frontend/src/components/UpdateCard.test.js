@@ -335,3 +335,13 @@ test('UpdateCard explains that updates need the desktop app in the browser demo'
   assert.match(root.textContent, /Current version—/)
   assert.equal(versionAsked, false)
 })
+
+test('UpdateCard switch is named and described by its own text, with ids unique per card', async (t) => {
+  const { api } = fakeApi()
+  const { root } = await mount(t, api)
+  const toggle = root.querySelector('[role="switch"]')
+  const text = (attribute) => root.ownerDocument.getElementById(toggle.getAttribute(attribute))?.textContent
+  assert.equal(text('aria-labelledby'), 'Check for updates automatically')
+  assert.match(text('aria-describedby'), /once a day/)
+  assert.notEqual(toggle.getAttribute('aria-labelledby'), 'update-card-auto-label')
+})

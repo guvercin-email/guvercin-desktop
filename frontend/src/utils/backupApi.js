@@ -84,3 +84,75 @@ export async function restoreBackup(passphrase, file) {
     }
     return result
 }
+
+const SCHEDULE_ERRORS = new Set([
+    'A backup is already running.',
+    'A backup passphrase of 1 to 1024 bytes is required.',
+    'Choose an absolute folder path for automatic backups.',
+    'Could not access the backup passphrase in the system keychain.',
+    'Could not write the backup file to the backup folder.',
+    'Set a backup passphrase to turn on automatic backups.',
+    'The backup operation failed.',
+])
+let pendingScheduleMutation = Promise.resolve()
+
+async function scheduleRequest(path, method, body, signal) {
+    const response = await apiFetch(`/api/backup/schedule${path}`, {
+        method,
+        cache: 'no-store',
+        signal,
+        ...(body === undefined ? {} : {
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(body),
+        }),
+    })
+    if (!response.ok) {
+        const error = await response.json().catch(() => null)
+        // Only surface known public errors. A response must not echo the write-only secret.
+        throw new Error(SCHEDULE_ERRORS.has(error?.message) ? error.message : '')
+    }
+    return response.json()
+}
+
+export const BACKUP_INTERVALS = ['daily', 'weekly', 'monthly']
+export const BACKUP_RETENTION_MIN = 1
+export const BACKUP_RETENTION_MAX = 30
+export const BACKUP_PASSPHRASE_MAX_BYTES = 1024
+
+export function clampBackupRetention(value) {
+    const number = Math.round(Number(value))
+    if (!Number.isFinite(number)) return 5
+    return Math.min(BACKUP_RETENTION_MAX, Math.max(BACKUP_RETENTION_MIN, number))
+}
+
+function scheduleMutation(path, method, body) {
+    const mutation = pendingScheduleMutation.then(() => scheduleRequest(path, method, body))
+    // Closing Settings can leave an issued request in flight. Newly mounted
+    // panels should read only after it settles.
+    pendingScheduleMutation = mutation.catch(() => {})
+    return mutation
+}
+
+export async function getBackupSchedule({ signal } = {}) {
+    await pendingScheduleMutation
+    signal?.throwIfAborted()
+    return scheduleRequest('', 'GET', undefined, signal)
+}
+
+// The passphrase is write-only: send it only to set or replace the stored
+// one. Turning the schedule off makes the backend forget it.
+export function saveBackupSchedule({ enabled, interval, retentionCount, backupDir, mode, passphrase, clientSettings }) {
+    return scheduleMutation('', 'PUT', {
+        enabled: Boolean(enabled),
+        interval,
+        retention_count: clampBackupRetention(retentionCount),
+        backup_dir: backupDir?.trim() || null,
+        mode,
+        ...(enabled && passphrase ? { passphrase } : {}),
+        ...(clientSettings ? { client_settings: clientSettings } : {}),
+    })
+}
+
+export function runScheduledBackupNow() {
+    return scheduleMutation('/run-now', 'POST')
+}

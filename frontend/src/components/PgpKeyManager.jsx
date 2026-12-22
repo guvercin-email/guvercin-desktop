@@ -232,7 +232,8 @@ function AccountKeys({ accountId, titleId }) {
                                     {key.email && key.display_name && (
                                         <span className="pgp-keys__email">{key.email}</span>
                                     )}
-                                    <code className="pgp-keys__fingerprint" aria-label={t('Fingerprint')}>
+                                    <code className="pgp-keys__fingerprint">
+                                        <span className="pgp-keys__visually-hidden">{t('Fingerprint')}: </span>
                                         {formatFingerprint(key.fingerprint)}
                                     </code>
                                     <span className="pgp-keys__meta">
@@ -305,7 +306,8 @@ function AccountKeys({ accountId, titleId }) {
                             {discovered.user_ids?.[0]?.email && discovered.user_ids?.[0]?.name && (
                                 <span className="pgp-keys__email">{discovered.user_ids[0].email}</span>
                             )}
-                            <code className="pgp-keys__fingerprint" aria-label={t('Fingerprint')}>
+                            <code className="pgp-keys__fingerprint">
+                                <span className="pgp-keys__visually-hidden">{t('Fingerprint')}: </span>
                                 {formatFingerprint(discovered.fingerprint)}
                             </code>
                             {discovered.algorithm && (
@@ -409,6 +411,9 @@ export function PgpMessageBanner({ accountId, plainBody, htmlBody }) {
     const [verifyResult, setVerifyResult] = useState(null)
     const [showPlaintext, setShowPlaintext] = useState(true)
     const mountedRef = useRef(true)
+    // Bumped whenever the message changes, so a decrypt or verify that
+    // finishes afterwards cannot show its result under another message.
+    const requestRef = useRef(0)
 
     useEffect(() => {
         mountedRef.current = true
@@ -416,6 +421,7 @@ export function PgpMessageBanner({ accountId, plainBody, htmlBody }) {
     }, [])
 
     useEffect(() => {
+        requestRef.current += 1
         setBusy(false)
         setError('')
         setDecryptResult(null)
@@ -427,13 +433,16 @@ export function PgpMessageBanner({ accountId, plainBody, htmlBody }) {
 
     const isEncrypted = detected.kind === 'encrypted'
 
+    const isCurrent = (request) => mountedRef.current && requestRef.current === request
+
     const handleDecrypt = async () => {
         if (busy) return
+        const request = ++requestRef.current
         setBusy(true)
         setError('')
         try {
             const result = await decryptPgpMessage(accountId, detected.block)
-            if (!mountedRef.current) return
+            if (!isCurrent(request)) return
             if (result?.decrypted) {
                 setDecryptResult(result)
                 setShowPlaintext(true)
@@ -442,34 +451,35 @@ export function PgpMessageBanner({ accountId, plainBody, htmlBody }) {
                 setError(result?.error || t('Could not decrypt this OpenPGP message.'))
             }
         } catch (err) {
-            if (!mountedRef.current) return
+            if (!isCurrent(request)) return
             setError(
                 err?.code === 'gpg_unavailable'
                     ? t('GnuPG is not installed. Install GnuPG to decrypt OpenPGP messages.')
                     : err?.message || t('Could not decrypt this OpenPGP message.'),
             )
         } finally {
-            if (mountedRef.current) setBusy(false)
+            if (isCurrent(request)) setBusy(false)
         }
     }
 
     const handleVerify = async () => {
         if (busy) return
+        const request = ++requestRef.current
         setBusy(true)
         setError('')
         try {
             const result = await verifyPgpMessage(accountId, detected.block)
-            if (!mountedRef.current) return
+            if (!isCurrent(request)) return
             setVerifyResult(result)
         } catch (err) {
-            if (!mountedRef.current) return
+            if (!isCurrent(request)) return
             setError(
                 err?.code === 'gpg_unavailable'
                     ? t('GnuPG is not installed. Install GnuPG to verify OpenPGP messages.')
                     : err?.message || t('Could not verify OpenPGP signature.'),
             )
         } finally {
-            if (mountedRef.current) setBusy(false)
+            if (isCurrent(request)) setBusy(false)
         }
     }
 

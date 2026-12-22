@@ -3,7 +3,14 @@ import { register } from 'node:module'
 import { test } from 'node:test'
 import { JSDOM } from 'jsdom'
 import { act, createElement } from 'react'
-import { createRoot } from 'react-dom/client'
+
+// react-dom looks for a DOM once, at import time; without one its focus and
+// input handling falls back to legacy IE code paths.
+const bootstrap = new JSDOM('')
+Object.assign(globalThis, { window: bootstrap.window, document: bootstrap.window.document })
+const { createRoot } = await import('react-dom/client')
+delete globalThis.window
+delete globalThis.document
 
 register('../../scripts/jsx-loader.mjs', import.meta.url)
 
@@ -150,4 +157,56 @@ test('CalendarInvitation accepts text/calendar MIME types with parameters', asyn
   })
 
   assert.ok(rootEl.querySelector('details'), 'CalendarInvitation should render for text/calendar with MIME parameters')
+})
+
+test('CalendarSection keeps its calendars and events while creating and saving an event', async (t) => {
+  const now = new Date()
+  const startMs = Date.UTC(now.getFullYear(), now.getMonth(), 15, 10, 0)
+  const iso = (ms) => new Date(ms).toISOString().slice(0, 16)
+  const event = {
+    id: 99, calendarId: 1, calendarName: 'Personal', calendarColor: '#246bce', isRecurring: false,
+    instanceKey: `99@${startMs}`, startMs, endMs: startMs + 3600000,
+    card: { calendarId: 1, title: 'Dentist Visit', allDay: false, start: iso(startMs), end: iso(startMs + 3600000) },
+  }
+  const json = (body) => new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } })
+  const { root, rootEl } = setupDom(t, async (url, options = {}) => {
+    const s = String(url)
+    if (s.includes('/api/calendar/1/calendars')) {
+      return json({ calendars: [{ calendarId: 1, name: 'Personal', color: '#246bce', isVisible: true, isDefault: true, count: 1 }] })
+    }
+    if (s.includes('/api/calendar/1/events') && options.method === 'POST') return json({ ...event, id: 100 })
+    if (s.includes('/api/calendar/1/events')) return json([event])
+    if (s.includes('/backend')) return json({ backend: 'local' })
+    return json({})
+  })
+
+  const settle = async (done) => {
+    for (let i = 0; i < 30 && !done(); i += 1) {
+      await act(async () => { await new Promise((r) => setTimeout(r, 20)) })
+    }
+  }
+  await act(async () => {
+    root.render(createElement(OfflineSyncProvider, null, createElement(CalendarSection, { accountId: '1' })))
+  })
+  await settle(() => /Dentist Visit/.test(rootEl.textContent))
+  const calendarNames = () => Array.from(rootEl.querySelectorAll('.cal-cal-name')).map((el) => el.textContent)
+  assert.deepEqual(calendarNames(), ['Personal'])
+
+  const newEvent = Array.from(rootEl.querySelectorAll('button')).find((b) => b.textContent.trim() === 'New event')
+  assert.ok(newEvent)
+  await act(async () => { newEvent.click() })
+  const editor = rootEl.querySelector('.cal-editor')
+  assert.ok(editor, 'the event editor should open')
+  assert.deepEqual(calendarNames(), ['Personal'], 'opening the editor must not drop the calendar list')
+  assert.match(rootEl.textContent, /Dentist Visit/, 'opening the editor must not drop the events')
+  const calendarOptions = Array.from(editor.querySelectorAll('select option')).map((option) => option.textContent)
+  assert.ok(calendarOptions.includes('Personal'), `the editor should offer the calendar, got ${JSON.stringify(calendarOptions)}`)
+
+  const save = Array.from(editor.querySelectorAll('button')).find((b) => b.textContent.trim() === 'Save')
+  await act(async () => { save.click() })
+  await settle(() => !rootEl.querySelector('.cal-editor'))
+  await settle(() => calendarNames().length > 0)
+  assert.equal(rootEl.querySelector('.cal-editor'), null)
+  assert.deepEqual(calendarNames(), ['Personal'], 'saving must not drop the calendar list')
+  assert.match(rootEl.textContent, /Dentist Visit/)
 })

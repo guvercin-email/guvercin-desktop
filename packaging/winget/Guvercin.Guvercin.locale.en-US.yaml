@@ -8,7 +8,7 @@ PublisherUrl: https://github.com/guvercin-email/guvercin-desktop
 PublisherSupportUrl: https://github.com/guvercin-email/guvercin-desktop/issues
 PackageName: Guvercin
 PackageUrl: https://github.com/guvercin-email/guvercin-desktop
-License: MIT
+License: Apache-2.0 with Commons Clause
 LicenseUrl: https://github.com/guvercin-email/guvercin-desktop/blob/main/LICENSE
 ShortDescription: Privacy-first desktop email client
 Description: Guvercin is a fast, privacy-first desktop email client built with Rust and React.

@@ -48,18 +48,19 @@ export function OutboxSidebarItem({ outboxCounts, onOpenOutbox }) {
     )
 }
 
-// Attachments hub and Waiting For entries, shown under the Outbox.
-const renderSidebarToolItem = ({ key, className = '', icon, label, title, onActivate, badge = null, focusProps }) => (
+// Attachments hub, Waiting For and Subscriptions entries, shown under the Outbox.
+const renderSidebarToolItem = ({ key, className = '', icon, label, title, onActivate, badge = null, dialog = false, focusProps }) => (
     <li key={key} className={`db-folder-item ${className}`.trim()} {...focusProps}>
         <div
             className="db-folder-item-content"
             role="button"
             tabIndex={0}
+            aria-haspopup={dialog ? 'dialog' : undefined}
             onClick={onActivate}
             onKeyDown={(event) => {
                 if (event.key === 'Enter' || event.key === ' ') {
                     event.preventDefault()
-                    onActivate()
+                    if (!event.repeat) onActivate(event)
                 }
             }}
             title={title || label}
@@ -74,7 +75,7 @@ const renderSidebarToolItem = ({ key, className = '', icon, label, title, onActi
     </li>
 )
 
-export function MailToolsSidebarItems({ onImportMail, onOpenAttachments, onOpenWaiting, waitingCounts }) {
+export function MailToolsSidebarItems({ onImportMail, onOpenAttachments, onOpenWaiting, onOpenSubscriptions, waitingCounts }) {
     const { t } = useTranslation()
     const [waitingFocused, focusProps] = useHoldWhileFocused()
     const waitingOverdue = Number(waitingCounts?.overdue) || 0
@@ -109,6 +110,14 @@ export function MailToolsSidebarItems({ onImportMail, onOpenAttachments, onOpenW
                         {waitingOverdue > 0 ? waitingOverdue : waitingTotal}
                     </span>
                 ),
+            })}
+            {onOpenSubscriptions && renderSidebarToolItem({
+                key: 'subscriptions',
+                className: 'db-folder-item--subscriptions',
+                icon: '/img/icons/mail.svg',
+                label: t('Subscriptions'),
+                dialog: true,
+                onActivate: onOpenSubscriptions,
             })}
         </>
     )

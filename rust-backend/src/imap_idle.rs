@@ -64,7 +64,23 @@ pub struct IdleStatusSnapshot {
 /// Per-account IDLE status, readable from request handlers.
 #[derive(Default)]
 pub struct IdleStatusRegistry {
-    accounts: Mutex<HashMap<i64, IdleStatusSnapshot>>,
+    accounts: Mutex<HashMap<i64, OwnedStatus>>,
+}
+
+/// A status together with the supervisor that wrote it last. A replaced
+/// supervisor may still be closing its connection when its successor starts,
+/// and its cleanup must not erase the successor's status.
+struct OwnedStatus {
+    owner: Owner,
+    snapshot: IdleStatusSnapshot,
+}
+
+/// Identifies one supervisor run within the registry.
+type Owner = u64;
+
+fn next_owner() -> Owner {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
 }
 
 static GLOBAL_REGISTRY: Lazy<Arc<IdleStatusRegistry>> = Lazy::new(Default::default);
@@ -81,31 +97,35 @@ pub(crate) fn idle_status(account_id: i64) -> Option<IdleStatusSnapshot> {
 
 impl IdleStatusRegistry {
     pub fn get(&self, account_id: i64) -> Option<IdleStatusSnapshot> {
-        self.lock().get(&account_id).cloned()
+        self.lock()
+            .get(&account_id)
+            .map(|entry| entry.snapshot.clone())
     }
 
-    fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<i64, IdleStatusSnapshot>> {
+    fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<i64, OwnedStatus>> {
         self.accounts
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
-    fn update(&self, account_id: i64, change: impl FnOnce(&mut IdleStatusSnapshot)) {
+    fn update(&self, account_id: i64, owner: Owner, change: impl FnOnce(&mut IdleStatusSnapshot)) {
         let mut accounts = self.lock();
-        let entry = accounts
-            .entry(account_id)
-            .or_insert_with(|| IdleStatusSnapshot {
+        let entry = accounts.entry(account_id).or_insert_with(|| OwnedStatus {
+            owner,
+            snapshot: IdleStatusSnapshot {
                 status: IdleStatus::Disconnected,
                 mailbox: "INBOX",
                 reconnect_attempts: 0,
                 last_change_at: None,
                 last_error: None,
-            });
-        change(entry);
+            },
+        });
+        entry.owner = owner;
+        change(&mut entry.snapshot);
     }
 
-    fn set(&self, account_id: i64, status: IdleStatus) {
-        self.update(account_id, |entry| {
+    fn set(&self, account_id: i64, owner: Owner, status: IdleStatus) {
+        self.update(account_id, owner, |entry| {
             entry.status = status;
             if matches!(status, IdleStatus::Supported | IdleStatus::FallbackPolling) {
                 entry.reconnect_attempts = 0;
@@ -114,8 +134,15 @@ impl IdleStatusRegistry {
         });
     }
 
-    fn remove(&self, account_id: i64) {
-        self.lock().remove(&account_id);
+    /// Clears the status unless another supervisor has written it since.
+    fn remove(&self, account_id: i64, owner: Owner) {
+        let mut accounts = self.lock();
+        if accounts
+            .get(&account_id)
+            .is_some_and(|entry| entry.owner == owner)
+        {
+            accounts.remove(&account_id);
+        }
     }
 }
 
@@ -370,6 +397,7 @@ pub(crate) async fn run_idle<B: IdleBackend>(
         Debouncer::new(wakes, config.debounce),
         cancel.clone(),
     ));
+    let owner = next_owner();
     let mut backoff = Backoff::new(config.backoff);
     let mut lost_connection = false;
 
@@ -391,7 +419,7 @@ pub(crate) async fn run_idle<B: IdleBackend>(
             }
             Err(ConnectError::Transient(error)) => {
                 let delay = backoff.next_delay();
-                registry.update(account_id, |entry| {
+                registry.update(account_id, owner, |entry| {
                     entry.status = IdleStatus::Disconnected;
                     entry.reconnect_attempts = backoff.attempts();
                     entry.last_error = Some(error);
@@ -405,7 +433,7 @@ pub(crate) async fn run_idle<B: IdleBackend>(
         }
 
         loop {
-            registry.set(account_id, IdleStatus::Active);
+            registry.set(account_id, owner, IdleStatus::Active);
             let refresh = config.refresh;
             let waiter = backend.clone();
             let mut round = tokio::task::spawn_blocking(move || waiter.wait(refresh));
@@ -420,7 +448,7 @@ pub(crate) async fn run_idle<B: IdleBackend>(
             match result {
                 Ok(IdleWait::Changed) => {
                     backoff.reset();
-                    registry.update(account_id, |entry| {
+                    registry.update(account_id, owner, |entry| {
                         entry.status = IdleStatus::Supported;
                         entry.reconnect_attempts = 0;
                         entry.last_error = None;
@@ -430,11 +458,11 @@ pub(crate) async fn run_idle<B: IdleBackend>(
                 }
                 Ok(IdleWait::TimedOut) => {
                     backoff.reset();
-                    registry.set(account_id, IdleStatus::Supported);
+                    registry.set(account_id, owner, IdleStatus::Supported);
                 }
                 Ok(IdleWait::Unsupported) => {
                     backoff.reset();
-                    registry.set(account_id, IdleStatus::FallbackPolling);
+                    registry.set(account_id, owner, IdleStatus::FallbackPolling);
                     run_blocking(&backend, |backend| backend.disconnect()).await;
                     if !sleep_or_cancel(config.unsupported_recheck, &mut cancel).await {
                         break 'connect;
@@ -446,7 +474,7 @@ pub(crate) async fn run_idle<B: IdleBackend>(
                     backend.interrupt();
                     run_blocking(&backend, |backend| backend.disconnect()).await;
                     let delay = backoff.next_delay();
-                    registry.update(account_id, |entry| {
+                    registry.update(account_id, owner, |entry| {
                         entry.status = IdleStatus::Disconnected;
                         entry.reconnect_attempts = backoff.attempts();
                         entry.last_error = Some(error);
@@ -463,7 +491,7 @@ pub(crate) async fn run_idle<B: IdleBackend>(
 
     backend.interrupt();
     run_blocking(&backend, |backend| backend.disconnect()).await;
-    registry.remove(account_id);
+    registry.remove(account_id, owner);
     drop(wake);
     let _ = sync_task.await;
 }
@@ -482,15 +510,15 @@ mod tests {
     #[test]
     fn retry_details_remain_visible_until_a_healthy_round() {
         let registry = IdleStatusRegistry::default();
-        registry.update(1, |entry| {
+        registry.update(1, 1, |entry| {
             entry.reconnect_attempts = 2;
             entry.last_error = Some("Connection lost".into());
         });
-        registry.set(1, IdleStatus::Active);
+        registry.set(1, 1, IdleStatus::Active);
         let during_retry = registry.get(1).unwrap();
         assert_eq!(during_retry.reconnect_attempts, 2);
         assert_eq!(during_retry.last_error.as_deref(), Some("Connection lost"));
-        registry.set(1, IdleStatus::Supported);
+        registry.set(1, 1, IdleStatus::Supported);
         let healthy = registry.get(1).unwrap();
         assert_eq!(healthy.reconnect_attempts, 0);
         assert!(healthy.last_error.is_none());
@@ -573,11 +601,11 @@ mod tests {
     #[test]
     fn status_serializes_in_snake_case() {
         let registry = IdleStatusRegistry::default();
-        registry.set(4, IdleStatus::FallbackPolling);
+        registry.set(4, 1, IdleStatus::FallbackPolling);
         let json = serde_json::to_value(registry.get(4).unwrap()).unwrap();
         assert_eq!(json["status"], "fallback_polling");
         assert_eq!(json["mailbox"], "INBOX");
-        registry.remove(4);
+        registry.remove(4, 1);
         assert!(registry.get(4).is_none());
     }
 
@@ -1063,6 +1091,92 @@ mod tests {
         fn sync(&self, _: watch::Receiver<bool>) -> BoxFuture<'_, Result<(), String>> {
             unreachable!()
         }
+    }
+
+    /// Never connects; `disconnect` blocks until the test releases it, so a
+    /// cancelled supervisor can be held inside its cleanup.
+    struct Unreachable {
+        error: &'static str,
+        release: Mutex<Option<std::sync::mpsc::Receiver<()>>>,
+    }
+
+    impl IdleBackend for Unreachable {
+        fn connect(&self) -> BoxFuture<'_, Result<(), ConnectError>> {
+            Box::pin(async { Err(ConnectError::Transient(self.error.into())) })
+        }
+        fn wait(&self, _: Duration) -> Result<IdleWait, String> {
+            unreachable!()
+        }
+        fn interrupt(&self) {}
+        fn disconnect(&self) {
+            if let Some(release) = self.release.lock().unwrap().take() {
+                let _ = release.recv();
+            }
+        }
+        fn sync(&self, _: watch::Receiver<bool>) -> BoxFuture<'_, Result<(), String>> {
+            Box::pin(async { Ok(()) })
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_stopping_supervisor_keeps_its_replacements_status() {
+        let registry = Arc::new(IdleStatusRegistry::default());
+        let config = IdleConfig {
+            backoff: BackoffPolicy {
+                base: Duration::from_secs(3600),
+                factor: 1,
+                max: Duration::from_secs(3600),
+            },
+            ..fast_config()
+        };
+        let (release, released) = std::sync::mpsc::channel();
+        let old = IdleHandle::spawn(
+            ACCOUNT,
+            Arc::new(Unreachable {
+                error: "old",
+                release: Mutex::new(Some(released)),
+            }),
+            config,
+            registry.clone(),
+        );
+        wait_for_status(&registry, IdleStatus::Disconnected).await;
+        // The worker is replaced while the old supervisor is still closing.
+        old.cancel();
+        let new = IdleHandle::spawn(
+            ACCOUNT,
+            Arc::new(Unreachable {
+                error: "new",
+                release: Mutex::new(None),
+            }),
+            config,
+            registry.clone(),
+        );
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while registry
+                .get(ACCOUNT)
+                .and_then(|snapshot| snapshot.last_error)
+                .as_deref()
+                != Some("new")
+            {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("replacement must report its status");
+
+        release.send(()).unwrap();
+        tokio::time::timeout(Duration::from_secs(5), old.shutdown())
+            .await
+            .unwrap();
+        let snapshot = registry
+            .get(ACCOUNT)
+            .expect("replacement status was erased");
+        assert_eq!(snapshot.last_error.as_deref(), Some("new"));
+
+        tokio::time::timeout(Duration::from_secs(5), new.shutdown())
+            .await
+            .unwrap();
+        assert!(registry.get(ACCOUNT).is_none());
     }
 
     #[tokio::test]

@@ -59,10 +59,64 @@ function normalizeRecipientToken(value) {
   return trimmed
 }
 
+function scanRecipientList(value) {
+  const parts = []
+  let current = ''
+  let inQuote = false
+  let angleDepth = 0
+  let escaped = false
+  for (const ch of `${value || ''}`) {
+    if (escaped) {
+      escaped = false
+    } else if (inQuote && ch === '\\') {
+      escaped = true
+    } else if (ch === '"' && angleDepth === 0) {
+      inQuote = !inQuote
+    } else if (!inQuote && ch === '<') {
+      angleDepth += 1
+    } else if (!inQuote && ch === '>' && angleDepth > 0) {
+      angleDepth -= 1
+    } else if (!inQuote && angleDepth === 0 && (ch === ',' || ch === ';' || ch === '\n')) {
+      parts.push(current)
+      current = ''
+      continue
+    }
+    current += ch
+  }
+  parts.push(current)
+  return { parts, open: inQuote || angleDepth > 0 }
+}
+
+// Split an address list on `,` `;` and newlines, but not inside a quoted
+// display name or an angle-bracket address, so `"Doe, Jane" <j@x.com>` stays
+// one recipient. Unbalanced input falls back to a plain split.
+export function splitRecipientList(value) {
+  const { parts, open } = scanRecipientList(value)
+  const list = open ? `${value || ''}`.split(RECIPIENT_SPLIT_RE) : parts
+  return list.map((part) => part.trim()).filter(Boolean)
+}
+
+// True while the user is still inside a quoted display name or an `<…>`
+// address, where a typed comma or space belongs to the recipient.
+export function hasOpenRecipientToken(value) {
+  return scanRecipientList(value).open
+}
+
+const QUOTED_NAME_ONLY_RE = /^\s*"(?:[^"\\]|\\.)*"\s*$/
+
+// Whether typing `value` into a recipient input should turn it into chips:
+// it ends in a separator or a space, and is not still a quoted display name
+// or `<…>` address waiting for the rest of the recipient.
+export function shouldCommitRecipientDraft(value) {
+  const text = `${value || ''}`
+  if (!/[,;\s]$/.test(text) || hasOpenRecipientToken(text)) return false
+  return /[,;\n]$/.test(text) || !QUOTED_NAME_ONLY_RE.test(text)
+}
+
 export function normalizeComposeRecipients(value) {
   const rawList = Array.isArray(value)
     ? value
-    : `${value || ''}`.split(RECIPIENT_SPLIT_RE)
+    : splitRecipientList(value)
 
   const seen = new Set()
   const normalized = []

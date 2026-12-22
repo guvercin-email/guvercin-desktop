@@ -49,10 +49,12 @@ pub mod safe_fetch;
 mod saved_search_routes;
 mod search_expression;
 mod security_routes;
+pub mod smime;
 pub mod smtp_send;
 mod snooze_routes;
 mod spam_filter;
 mod storage_routes;
+mod subscriptions_routes;
 mod sync_reconcile;
 mod thread_routes;
 mod todo_routes;
@@ -174,6 +176,7 @@ pub async fn run(
         sync_locks: Default::default(),
     });
 
+    tokio::spawn(backup_routes::run_backup_scheduler(db_state.clone()));
     let app = api_router(db_state, mail_state.clone(), token.into());
 
     // Bind to port 0: the OS assigns a free ephemeral port automatically,
@@ -638,6 +641,7 @@ fn api_router(db_state: Arc<AppState>, mail_state: Arc<MailAppState>, token: Arc
         .merge(storage_routes::routes())
         .merge(list_routes::routes())
         .merge(thread_routes::routes())
+        .merge(subscriptions_routes::routes())
         .with_state(mail_state);
 
     auth_router

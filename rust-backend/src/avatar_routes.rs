@@ -111,6 +111,7 @@ fn image_response(data: Vec<u8>, content_type: &str, cache_control: &'static str
         .status(StatusCode::OK)
         .header(CONTENT_TYPE, content_type)
         .header("Cache-Control", cache_control)
+        .header("X-Content-Type-Options", "nosniff")
         .header("Content-Security-Policy", "default-src 'none'; sandbox")
         .body(Body::from(data))
         .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())

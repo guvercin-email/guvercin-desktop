@@ -680,6 +680,7 @@ impl ImapSession {
                     content_type,
                     category,
                     labels,
+                    preview_snippet: None,
                 });
             }
         }
@@ -898,6 +899,7 @@ impl ImapSession {
                     content_type,
                     category,
                     labels,
+                    preview_snippet: None,
                 });
             }
         }
@@ -2352,7 +2354,7 @@ fn build_mail_content_with_options(
         plain_body: plain.unwrap_or_default(),
         attachments: collect_attachment_infos(parsed, include_attachment_data),
         list_unsubscribe: crate::list_unsubscribe::parse(&parsed.headers),
-        auth_status: Some(crate::mail_auth::analyze_message_auth(&parsed.headers)),
+        auth_status: Some(crate::mail_auth::analyze_parsed_message(parsed)),
         draft_send_options: None,
     }
 }
@@ -3536,7 +3538,17 @@ mod tests {
         let content = super::parse_mail_content("1".to_owned(), raw);
         assert_eq!(content.attachments[0].filename, "data.bin");
         assert_eq!(content.attachments[1].content_type, "text/calendar");
-        assert_eq!(super::find_attachment_bytes(raw, 0).unwrap().1, b"data\r\n");
+        // The MIME delimiter owns the preceding CRLF, so it is outside the attachment.
+        assert_eq!(super::find_attachment_bytes(raw, 0).unwrap().1, b"data");
+        let with_newline = std::str::from_utf8(raw)
+            .unwrap()
+            .replace("data\r\n--parts", "data\r\n\r\n--parts");
+        assert_eq!(
+            super::find_attachment_bytes(with_newline.as_bytes(), 0)
+                .unwrap()
+                .1,
+            b"data\r\n"
+        );
         assert!(super::find_attachment_bytes(raw, 1)
             .unwrap()
             .1

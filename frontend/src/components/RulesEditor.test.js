@@ -124,7 +124,7 @@ test('shows recent rule activity', async (t) => {
   assert.ok(calls.some(([method, path]) => method === 'GET' && path === '/api/offline/7/rules/activity'))
   const text = window.document.querySelector('.rules-activity').textContent
   assert.match(text, /Rule 1.*Morning news/)
-  assert.match(text, /star · Automatic/)
+  assert.match(text, /Star · Automatic/)
 })
 
 test('applying to existing mail asks with the dry-run count first', async (t) => {
@@ -143,4 +143,24 @@ test('a refused apply only runs the dry run', async (t) => {
   await click('[data-do="apply"]')
   assert.equal(prompts.length, 1)
   assert.deepEqual(changes().map(([, , body]) => body.dry_run), [true])
+})
+
+test('rule activity names its actions and time in the interface language', async (t) => {
+  const { parseActionSummary } = await import('./RulesEditor.jsx')
+  assert.deepEqual(parseActionSummary('move_to_folder:News, letters, mark_read, add_label:x:y'), [
+    { type: 'move_to_folder', folder: 'News, letters' },
+    { type: 'mark_read' },
+    { type: 'add_label', label: 'x:y' },
+  ])
+  assert.deepEqual(parseActionSummary('forward:x, star'), [{ raw: 'forward:x' }, { type: 'star' }])
+  assert.deepEqual(parseActionSummary('move_to_folder'), [{ raw: 'move_to_folder' }])
+  assert.deepEqual(parseActionSummary(''), [])
+
+  await i18n.addResourceBundle('en', 'translation', { Star: 'Starred ★' }, true, true)
+  t.after(() => i18n.addResourceBundle('en', 'translation', { Star: 'Star' }, true, true))
+  const { window } = await mount(t)
+  const text = window.document.querySelector('.rules-activity small').textContent
+  assert.match(text, /^Starred ★ · Automatic · /)
+  assert.doesNotMatch(text, /2026-12-17 08:00:00/)
+  assert.equal(window.document.querySelector('.rules-activity time').getAttribute('datetime'), '2026-12-17 08:00:00')
 })

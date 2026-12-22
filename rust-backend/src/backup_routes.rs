@@ -2,6 +2,8 @@
 
 use std::{
     collections::{HashMap, HashSet},
+    io::Write,
+    path::{Path, PathBuf},
     sync::Arc,
 };
 
@@ -9,7 +11,7 @@ use axum::{
     extract::{DefaultBodyLimit, State},
     http::{header, HeaderValue, StatusCode},
     response::{IntoResponse, Response},
-    routing::post,
+    routing::{get, post},
     Json, Router,
 };
 use base64::{engine::general_purpose::STANDARD, Engine};
@@ -21,8 +23,8 @@ use zeroize::Zeroizing;
 
 use crate::{
     backup::{
-        self, Account, AccountConfig, BackupError, Cache, Identity, Manifest, Mode, Rule,
-        SavedSearch, Signature, Summary,
+        self, Account, AccountConfig, BackupError, Cache, Identity, Interval, Manifest, Mode, Rule,
+        RunStatus, SavedSearch, Schedule, Signature, Summary,
     },
     db::{self, AppState},
     error::AppError,
@@ -34,6 +36,8 @@ pub(crate) fn routes() -> Router<Arc<AppState>> {
         .route("/api/backup/export", post(export))
         .route("/api/backup/inspect", post(inspect))
         .route("/api/backup/restore", post(restore))
+        .route("/api/backup/schedule", get(get_schedule).put(put_schedule))
+        .route("/api/backup/schedule/run-now", post(run_now))
         .layer(DefaultBodyLimit::max(
             backup::MAX_BACKUP_BYTES.div_ceil(3) * 4 + 8192,
         ))
@@ -49,7 +53,7 @@ async fn no_store(mut response: Response) -> Response {
 
 #[derive(Deserialize)]
 struct ExportRequest {
-    passphrase: String,
+    passphrase: Zeroizing<String>,
     client_settings: Option<Value>,
     #[serde(default)]
     mode: Mode,
@@ -57,7 +61,7 @@ struct ExportRequest {
 
 #[derive(Deserialize)]
 struct ImportRequest {
-    passphrase: String,
+    passphrase: Zeroizing<String>,
     backup_base64: String,
 }
 
@@ -88,6 +92,7 @@ enum RouteError {
     Backup(BackupError),
     App(AppError),
     Worker,
+    Schedule(StatusCode, &'static str),
 }
 
 impl From<BackupError> for RouteError {
@@ -123,6 +128,7 @@ impl IntoResponse for RouteError {
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "The backup operation failed.".into(),
             ),
+            Self::Schedule(status, message) => (status, message.into()),
         };
         (
             status,
@@ -136,9 +142,33 @@ async fn export(
     State(state): State<Arc<AppState>>,
     Json(request): Json<ExportRequest>,
 ) -> Result<Json<ExportResponse>, RouteError> {
-    let passphrase = Zeroizing::new(request.passphrase);
+    let passphrase = request.passphrase;
     backup::validate_passphrase(&passphrase)?;
-    backup::validate_mode_settings(request.client_settings.as_ref(), request.mode)?;
+    let (bytes, summary, now) =
+        build_backup(&state, passphrase, request.client_settings, request.mode).await?;
+    let backup_base64 = tokio::task::spawn_blocking(move || STANDARD.encode(bytes))
+        .await
+        .map_err(|_| RouteError::Worker)?;
+    Ok(Json(ExportResponse {
+        filename: format!(
+            "Guvercin-{}{}",
+            now.format("%Y%m%d-%H%M%S"),
+            backup::BACKUP_EXTENSION
+        ),
+        backup_base64,
+        summary,
+    }))
+}
+
+/// Read every account and seal the archive. Shared by manual exports and
+/// scheduled runs so both produce identical, credential-free archives.
+async fn build_backup(
+    state: &AppState,
+    passphrase: Zeroizing<String>,
+    client_settings: Option<Value>,
+    mode: Mode,
+) -> Result<(Vec<u8>, Summary, chrono::DateTime<chrono::Utc>), RouteError> {
+    backup::validate_mode_settings(client_settings.as_ref(), mode)?;
     let general = state.require_general_pool().await?;
     #[derive(sqlx::FromRow)]
     struct ExportAccount {
@@ -159,32 +189,26 @@ async fn export(
     let mut accounts = Vec::new();
     let mut remaining = backup::MAX_UNCOMPRESSED_BYTES;
     for ExportAccount { account_id, config } in rows {
-        let pool = db::get_user_db_pool(&state, account_id).await?;
-        accounts.push(read_account(&pool, config, request.mode, &mut remaining).await?);
+        let pool = db::get_user_db_pool(state, account_id).await?;
+        accounts.push(read_account(&pool, config, mode, &mut remaining).await?);
     }
 
     let now = chrono::Utc::now();
     let manifest = Manifest {
-        version: request.mode.version(),
+        version: mode.version(),
         created_at: now.to_rfc3339(),
         accounts,
-        client_settings: request.client_settings,
+        client_settings,
     };
-    let (backup_base64, summary) = tokio::task::spawn_blocking(move || {
-        backup::encrypt(&passphrase, &manifest)
-            .map(|(bytes, summary)| (STANDARD.encode(bytes), summary))
-    })
-    .await
-    .map_err(|_| RouteError::Worker)??;
-    Ok(Json(ExportResponse {
-        filename: format!("Guvercin-{}.guvercin-backup", now.format("%Y%m%d-%H%M%S")),
-        backup_base64,
-        summary,
-    }))
+    let (bytes, summary) =
+        tokio::task::spawn_blocking(move || backup::encrypt(&passphrase, &manifest))
+            .await
+            .map_err(|_| RouteError::Worker)??;
+    Ok((bytes, summary, now))
 }
 
 async fn open_backup(request: ImportRequest) -> Result<(Manifest, Summary), RouteError> {
-    let passphrase = Zeroizing::new(request.passphrase);
+    let passphrase = request.passphrase;
     tokio::task::spawn_blocking(move || {
         let bytes = STANDARD
             .decode(request.backup_base64)
@@ -744,6 +768,380 @@ async fn merge_account(
     Ok(())
 }
 
+// ---------------------------------------------------------------------------
+// Scheduled local backups
+// ---------------------------------------------------------------------------
+
+const SCHEDULE_FILE: &str = "backup_schedule.json";
+/// How often the background task checks whether a run is due.
+const SCHEDULER_TICK: std::time::Duration = std::time::Duration::from_secs(60);
+const MAX_BACKUP_DIR_LEN: usize = 4096;
+
+const NO_PASSPHRASE: &str = "Set a backup passphrase to turn on automatic backups.";
+const KEYCHAIN_FAILED: &str = "Could not access the backup passphrase in the system keychain.";
+const ALREADY_RUNNING: &str = "A backup is already running.";
+const INVALID_DIR: &str = "Choose an absolute folder path for automatic backups.";
+const WRITE_FAILED: &str = "Could not write the backup file to the backup folder.";
+
+fn default_backup_dir(state: &AppState) -> std::path::PathBuf {
+    state.databases_dir.join("backups")
+}
+
+fn resolved_backup_dir(state: &AppState, schedule: &Schedule) -> std::path::PathBuf {
+    if schedule.backup_dir.trim().is_empty() {
+        default_backup_dir(state)
+    } else {
+        std::path::PathBuf::from(&schedule.backup_dir)
+    }
+}
+
+async fn load_schedule(state: &AppState) -> Schedule {
+    match tokio::fs::read(state.databases_dir.join(SCHEDULE_FILE)).await {
+        Ok(bytes) => serde_json::from_slice::<Schedule>(&bytes)
+            .map(|mut schedule| {
+                schedule.retention_count = backup::clamp_retention(schedule.retention_count);
+                schedule
+            })
+            .unwrap_or_else(|_| {
+                tracing::warn!("Ignoring an unreadable backup schedule file");
+                Schedule::default()
+            }),
+        Err(_) => Schedule::default(),
+    }
+}
+
+/// Write through a temporary file and rename so a crash never leaves a
+/// half-written schedule behind.
+async fn save_schedule(state: &AppState, schedule: &Schedule) -> Result<(), RouteError> {
+    let bytes = serde_json::to_vec_pretty(schedule).map_err(|_| RouteError::Worker)?;
+    let path = state.databases_dir.join(SCHEDULE_FILE);
+    tokio::task::spawn_blocking(move || write_backup_file(&path, &bytes, true))
+        .await
+        .map_err(|_| RouteError::Worker)?
+        .map_err(|_| RouteError::Worker)
+}
+
+fn write_backup_file(path: &Path, bytes: &[u8], replace: bool) -> std::io::Result<()> {
+    let parent = path.parent().ok_or(std::io::ErrorKind::InvalidInput)?;
+    let mut temporary = tempfile::NamedTempFile::new_in(parent)?;
+    temporary.write_all(bytes)?;
+    temporary.as_file().sync_all()?;
+    if replace {
+        temporary.persist(path)?;
+    } else {
+        temporary.persist_noclobber(path)?;
+    }
+    Ok(())
+}
+
+async fn has_stored_passphrase(state: &AppState) -> Result<bool, RouteError> {
+    crate::keystore::load_backup_passphrase(&state.databases_dir)
+        .await
+        .map(|passphrase| passphrase.is_some())
+        .map_err(|_| RouteError::Schedule(StatusCode::SERVICE_UNAVAILABLE, KEYCHAIN_FAILED))
+}
+
+#[derive(Serialize)]
+struct ScheduleView {
+    enabled: bool,
+    interval: Interval,
+    retention_count: u32,
+    backup_dir: String,
+    default_backup_dir: String,
+    mode: Mode,
+    last_run_at: Option<String>,
+    last_status: Option<RunStatus>,
+    last_error: Option<String>,
+    last_file: Option<String>,
+    next_run_at: Option<String>,
+    has_passphrase: bool,
+}
+
+fn schedule_view(state: &AppState, schedule: Schedule, has_passphrase: bool) -> ScheduleView {
+    ScheduleView {
+        enabled: schedule.enabled,
+        interval: schedule.interval,
+        retention_count: schedule.retention_count,
+        backup_dir: resolved_backup_dir(state, &schedule)
+            .to_string_lossy()
+            .into_owned(),
+        default_backup_dir: default_backup_dir(state).to_string_lossy().into_owned(),
+        mode: schedule.mode,
+        next_run_at: schedule
+            .next_run_at(chrono::Utc::now())
+            .map(|at| at.to_rfc3339()),
+        last_run_at: schedule.last_run_at,
+        last_status: schedule.last_status,
+        last_error: schedule.last_error,
+        last_file: schedule.last_file,
+        has_passphrase,
+    }
+}
+
+async fn get_schedule(
+    State(state): State<Arc<AppState>>,
+) -> Result<Json<ScheduleView>, RouteError> {
+    let schedule = load_schedule(&state).await;
+    // An unavailable keychain must not hide the settings; saving reports it.
+    let has_passphrase = has_stored_passphrase(&state).await.unwrap_or(false);
+    Ok(Json(schedule_view(&state, schedule, has_passphrase)))
+}
+
+#[derive(Deserialize)]
+struct ScheduleUpdate {
+    enabled: bool,
+    #[serde(default)]
+    interval: Interval,
+    #[serde(default = "default_retention")]
+    retention_count: u32,
+    /// Omitted or empty selects the default folder.
+    #[serde(default)]
+    backup_dir: Option<String>,
+    #[serde(default)]
+    mode: Mode,
+    /// Write-only. Replaces the stored passphrase when present.
+    #[serde(default)]
+    passphrase: Option<Zeroizing<String>>,
+    /// Non-secret preferences to include in each scheduled archive.
+    #[serde(default)]
+    client_settings: Option<Value>,
+}
+
+fn default_retention() -> u32 {
+    backup::DEFAULT_RETENTION
+}
+
+async fn put_schedule(
+    State(state): State<Arc<AppState>>,
+    Json(update): Json<ScheduleUpdate>,
+) -> Result<Json<ScheduleView>, RouteError> {
+    let mut update = update;
+    let passphrase = update.passphrase.take();
+    if let Some(passphrase) = &passphrase {
+        backup::validate_passphrase(passphrase)?;
+    }
+    backup::validate_mode_settings(update.client_settings.as_ref(), update.mode)?;
+    let backup_dir = update
+        .backup_dir
+        .take()
+        .unwrap_or_default()
+        .trim()
+        .to_owned();
+    if !backup_dir.is_empty()
+        && (backup_dir.len() > MAX_BACKUP_DIR_LEN
+            || backup_dir.contains('\0')
+            || !std::path::Path::new(&backup_dir).is_absolute())
+    {
+        return Err(RouteError::Schedule(StatusCode::BAD_REQUEST, INVALID_DIR));
+    }
+
+    let guard = state.backup_settings_lock.clone().lock_owned().await;
+    tokio::spawn(async move {
+        let _guard = guard;
+        update_schedule(&state, update, passphrase, backup_dir).await
+    })
+    .await
+    .map_err(|_| RouteError::Worker)?
+}
+
+async fn update_schedule(
+    state: &AppState,
+    update: ScheduleUpdate,
+    passphrase: Option<Zeroizing<String>>,
+    backup_dir: String,
+) -> Result<Json<ScheduleView>, RouteError> {
+    let mut schedule = load_schedule(state).await;
+    let client_settings = update.client_settings.or(schedule.client_settings.take());
+    backup::validate_mode_settings(client_settings.as_ref(), update.mode)?;
+
+    let has_passphrase = if !update.enabled {
+        // Turning the schedule off also removes its passphrase from the
+        // keychain, so nothing can seal new archives until it is set again.
+        // An unreachable keychain must not stop the user from turning it off.
+        match crate::keystore::store_backup_passphrase(&state.databases_dir, None).await {
+            Ok(()) => false,
+            Err(_) => {
+                tracing::warn!("Could not remove the scheduled backup passphrase");
+                has_stored_passphrase(state).await.unwrap_or(false)
+            }
+        }
+    } else if let Some(passphrase) = passphrase {
+        crate::keystore::store_backup_passphrase(&state.databases_dir, Some(passphrase))
+            .await
+            .map_err(|_| RouteError::Schedule(StatusCode::SERVICE_UNAVAILABLE, KEYCHAIN_FAILED))?;
+        true
+    } else if has_stored_passphrase(state).await? {
+        true
+    } else {
+        return Err(RouteError::Schedule(StatusCode::BAD_REQUEST, NO_PASSPHRASE));
+    };
+
+    schedule.enabled = update.enabled;
+    schedule.interval = update.interval;
+    schedule.retention_count = backup::clamp_retention(update.retention_count);
+    schedule.backup_dir = backup_dir;
+    schedule.mode = update.mode;
+    schedule.client_settings = client_settings;
+    save_schedule(state, &schedule).await?;
+    Ok(Json(schedule_view(state, schedule, has_passphrase)))
+}
+
+async fn run_now(State(state): State<Arc<AppState>>) -> Result<Json<ScheduleView>, RouteError> {
+    let running = state
+        .backup_run_lock
+        .clone()
+        .try_lock_owned()
+        .map_err(|_| RouteError::Schedule(StatusCode::CONFLICT, ALREADY_RUNNING))?;
+    tokio::spawn(async move {
+        let _running = running;
+        run_scheduled_backup(&state, false).await?;
+        let schedule = load_schedule(&state).await;
+        let has_passphrase = has_stored_passphrase(&state).await.unwrap_or(false);
+        Ok(Json(schedule_view(&state, schedule, has_passphrase)))
+    })
+    .await
+    .map_err(|_| RouteError::Worker)?
+}
+
+/// Seal an archive and record its outcome while holding the run lock.
+async fn run_scheduled_backup(state: &AppState, due_only: bool) -> Result<bool, RouteError> {
+    let settings = state.backup_settings_lock.lock().await;
+    let schedule = load_schedule(state).await;
+    if due_only && !schedule.is_due(chrono::Utc::now()) {
+        return Ok(false);
+    }
+    let started = chrono::Utc::now();
+    let passphrase = crate::keystore::load_backup_passphrase(&state.databases_dir)
+        .await
+        .map_err(|_| RouteError::Schedule(StatusCode::SERVICE_UNAVAILABLE, KEYCHAIN_FAILED))
+        .and_then(|passphrase| {
+            passphrase.ok_or(RouteError::Schedule(StatusCode::BAD_REQUEST, NO_PASSPHRASE))
+        });
+    drop(settings);
+    let outcome = match passphrase {
+        Ok(passphrase) => write_scheduled_backup(state, &schedule, passphrase).await,
+        Err(error) => Err(error),
+    };
+
+    let _guard = state.backup_settings_lock.lock().await;
+    // Re-read so a settings change made during the run is not overwritten.
+    let mut latest = load_schedule(state).await;
+    latest.last_run_at = Some(started.to_rfc3339());
+    match &outcome {
+        Ok(path) => {
+            latest.last_status = Some(RunStatus::Success);
+            latest.last_error = None;
+            latest.last_file = Some(path.to_string_lossy().into_owned());
+        }
+        Err(error) => {
+            latest.last_status = Some(RunStatus::Failed);
+            latest.last_error = Some(error.public_message());
+        }
+    }
+    save_schedule(state, &latest).await?;
+    outcome.map(|_| true)
+}
+
+async fn write_scheduled_backup(
+    state: &AppState,
+    schedule: &Schedule,
+    passphrase: Zeroizing<String>,
+) -> Result<PathBuf, RouteError> {
+    let (bytes, _, now) = build_backup(
+        state,
+        passphrase,
+        schedule.client_settings.clone(),
+        schedule.mode,
+    )
+    .await?;
+
+    let directory = resolved_backup_dir(state, schedule);
+    let name = backup::scheduled_file_name(now);
+    let keep = schedule.retention_count;
+    tokio::task::spawn_blocking(move || {
+        let resolved = prepare_backup_directory(&directory)?;
+        write_backup_file(&resolved.join(&name), &bytes, false)?;
+        if let Err(error) = prune_scheduled_backups(&resolved, keep, Some(&name)) {
+            tracing::warn!("Could not scan for old scheduled backups: {}", error.kind());
+        }
+        Ok::<_, std::io::Error>(directory.join(name))
+    })
+    .await
+    .map_err(|_| RouteError::Worker)?
+    .map_err(|_| RouteError::Schedule(StatusCode::INTERNAL_SERVER_ERROR, WRITE_FAILED))
+}
+
+fn prepare_backup_directory(directory: &Path) -> std::io::Result<PathBuf> {
+    std::fs::create_dir_all(directory)?;
+    if !directory.symlink_metadata()?.is_dir() {
+        return Err(std::io::ErrorKind::InvalidInput.into());
+    }
+    directory.canonicalize()
+}
+
+fn prune_scheduled_backups(
+    directory: &Path,
+    keep: u32,
+    just_written: Option<&str>,
+) -> std::io::Result<()> {
+    let names = std::fs::read_dir(directory)?
+        .filter_map(Result::ok)
+        .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_file()))
+        .filter_map(|entry| entry.file_name().into_string().ok());
+    for name in backup::names_to_prune(names, keep, just_written) {
+        let path = directory.join(name);
+        if path.symlink_metadata().is_ok_and(|meta| meta.is_file()) {
+            if let Err(error) = std::fs::remove_file(path) {
+                tracing::warn!("Could not prune an old scheduled backup: {}", error.kind());
+            }
+        }
+    }
+    Ok(())
+}
+
+impl RouteError {
+    /// A message safe to persist and show: never a path, query, or secret.
+    fn public_message(&self) -> String {
+        match self {
+            Self::Backup(error) => error.to_string(),
+            Self::Schedule(_, message) => (*message).to_owned(),
+            Self::App(_) | Self::Worker => "The backup operation failed.".to_owned(),
+        }
+    }
+}
+
+/// Background task: once a minute, run a scheduled backup if one is due. It
+/// waits until the profile is unlocked, so it never triggers a keychain
+/// prompt or opens databases on its own, and it skips a tick while another
+/// backup is running.
+pub(crate) async fn run_backup_scheduler(state: Arc<AppState>) {
+    let mut timer =
+        tokio::time::interval_at(tokio::time::Instant::now() + SCHEDULER_TICK, SCHEDULER_TICK);
+    timer.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    loop {
+        timer.tick().await;
+        run_due_backup(&state).await;
+    }
+}
+
+async fn run_due_backup(state: &AppState) -> bool {
+    if state.ready_or_none().await.is_none()
+        || !load_schedule(state).await.is_due(chrono::Utc::now())
+    {
+        return false;
+    }
+    let Ok(_running) = state.backup_run_lock.try_lock() else {
+        return false;
+    };
+    match run_scheduled_backup(state, true).await {
+        Ok(ran) => ran,
+        Err(error) => {
+            tracing::warn!("Scheduled backup failed: {}", error.public_message());
+            true
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -808,6 +1206,336 @@ mod tests {
             status,
             serde_json::from_slice(&bytes).unwrap_or(Value::Null),
         )
+    }
+
+    async fn send(
+        app: &Router,
+        method: &str,
+        path: &str,
+        body: Option<Value>,
+    ) -> (StatusCode, Value) {
+        let request = Request::builder()
+            .method(method)
+            .uri(path)
+            .header(header::CONTENT_TYPE, "application/json")
+            .header(header::AUTHORIZATION, "Bearer test-launch-token")
+            .body(body.map_or_else(body::Body::empty, |body| body::Body::from(body.to_string())))
+            .unwrap();
+        let response = app.clone().oneshot(request).await.unwrap();
+        let status = response.status();
+        assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
+        let bytes = body::to_bytes(response.into_body(), 1024 * 1024)
+            .await
+            .unwrap();
+        (
+            status,
+            serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+        )
+    }
+
+    #[tokio::test]
+    async fn scheduled_backups_store_the_passphrase_outside_settings_and_prune_old_archives() {
+        let dir = TestDir(std::env::temp_dir().join(format!(
+            "guvercin-scheduled-backup-{:016x}",
+            rand::random::<u64>()
+        )));
+        let state = dir.state("profile").await;
+        let pool = insert_account(&state, 9, "alice@example.test", "scheduled-oauth").await;
+        sqlx::query("INSERT INTO mail_rules (name, expression, actions_json) VALUES ('Unread', 'is:unread', '[]')")
+            .execute(&pool)
+            .await
+            .unwrap();
+        let app = app(state.clone());
+
+        let (status, view) = send(&app, "GET", "/api/backup/schedule", None).await;
+        assert_eq!(status, StatusCode::OK, "{view}");
+        assert_eq!(view["enabled"], false);
+        assert_eq!(view["interval"], "daily");
+        assert_eq!(view["retention_count"], 5);
+        assert_eq!(view["has_passphrase"], false);
+        assert_eq!(view["next_run_at"], Value::Null);
+        let default_dir = state.databases_dir.join("backups");
+        assert_eq!(view["backup_dir"], default_dir.to_string_lossy().as_ref());
+        assert_eq!(view["default_backup_dir"], view["backup_dir"]);
+
+        let (status, error) = send(
+            &app,
+            "PUT",
+            "/api/backup/schedule",
+            Some(json!({"enabled": true})),
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert_eq!(error["message"], NO_PASSPHRASE);
+        let (status, error) = send(
+            &app,
+            "PUT",
+            "/api/backup/schedule",
+            Some(json!({
+                "enabled": true, "passphrase": "scheduled phrase", "backup_dir": "relative/folder",
+            })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert_eq!(error["message"], INVALID_DIR);
+        let (status, _) = send(
+            &app,
+            "PUT",
+            "/api/backup/schedule",
+            Some(json!({
+                "enabled": true, "passphrase": "scheduled phrase",
+                "client_settings": {"preferences": {"accessToken": "leak"}},
+            })),
+        )
+        .await;
+        assert_eq!(
+            status,
+            StatusCode::BAD_REQUEST,
+            "secret-looking preferences are refused"
+        );
+
+        let target = dir.0.join("chosen backups");
+        let (status, view) = send(
+            &app,
+            "PUT",
+            "/api/backup/schedule",
+            Some(json!({
+                "enabled": true, "interval": "weekly", "retention_count": 99,
+                "backup_dir": target.to_string_lossy(), "passphrase": "scheduled phrase",
+                "client_settings": {"theme": "dark"},
+            })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{view}");
+        assert_eq!(view["retention_count"], 30, "retention is clamped");
+        assert_eq!(view["interval"], "weekly");
+        assert_eq!(view["has_passphrase"], true);
+        assert!(
+            view["next_run_at"].is_string(),
+            "a schedule that never ran is due"
+        );
+        assert!(view.get("passphrase").is_none() && view.get("client_settings").is_none());
+        let stored = tokio::fs::read_to_string(state.databases_dir.join(SCHEDULE_FILE))
+            .await
+            .unwrap();
+        assert!(
+            !stored.contains("scheduled phrase"),
+            "the passphrase stays in the keychain"
+        );
+
+        // Keep two archives. Older scheduled files are pruned; foreign files survive.
+        let (status, _) = send(
+            &app,
+            "PUT",
+            "/api/backup/schedule",
+            Some(json!({
+                "enabled": true, "interval": "weekly", "retention_count": 2,
+                "backup_dir": target.to_string_lossy(),
+            })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "an existing passphrase is kept");
+        tokio::fs::create_dir_all(&target).await.unwrap();
+        for name in [
+            "Guvercin-auto-20200101-000000.guvercin-backup",
+            "Guvercin-auto-20200102-000000.guvercin-backup",
+            "Guvercin-20200101-000000.guvercin-backup",
+            "notes.txt",
+        ] {
+            tokio::fs::write(target.join(name), b"old").await.unwrap();
+        }
+        let (status, view) = send(&app, "POST", "/api/backup/schedule/run-now", None).await;
+        assert_eq!(status, StatusCode::OK, "{view}");
+        assert_eq!(view["last_status"], "success");
+        assert_eq!(view["last_error"], Value::Null);
+        let last_file = std::path::PathBuf::from(view["last_file"].as_str().unwrap());
+        assert_eq!(last_file.parent().unwrap(), target);
+        let mut remaining: Vec<String> = std::fs::read_dir(&target)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+            .collect();
+        remaining.sort();
+        let newest = last_file.file_name().unwrap().to_str().unwrap().to_owned();
+        assert_eq!(
+            remaining,
+            [
+                "Guvercin-20200101-000000.guvercin-backup".to_owned(),
+                "Guvercin-auto-20200102-000000.guvercin-backup".to_owned(),
+                newest,
+                "notes.txt".to_owned(),
+            ]
+        );
+        let archive = std::fs::read(&last_file).unwrap();
+        let (manifest, summary) = backup::decrypt("scheduled phrase", &archive).unwrap();
+        assert_eq!(manifest.client_settings, Some(json!({"theme": "dark"})));
+        assert_eq!(manifest.accounts[0].config.email, "alice@example.test");
+        assert_eq!(serde_json::to_value(summary).unwrap()["rules_count"], 1);
+        assert!(
+            !backup::tests::manifest_json("scheduled phrase", &archive).contains("scheduled-oauth")
+        );
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(&last_file).unwrap().permissions().mode();
+            assert_eq!(mode & 0o077, 0, "archives are private to the user");
+        }
+        assert!(
+            !run_due_backup(&state).await,
+            "a weekly schedule that just ran is not due"
+        );
+
+        // Turning the schedule off forgets the passphrase; a forced run records the failure.
+        let (status, view) = send(
+            &app,
+            "PUT",
+            "/api/backup/schedule",
+            Some(json!({"enabled": false})),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(view["has_passphrase"], false);
+        assert_eq!(view["next_run_at"], Value::Null);
+        assert_eq!(view["backup_dir"], default_dir.to_string_lossy().as_ref());
+        let (status, error) = send(&app, "POST", "/api/backup/schedule/run-now", None).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert_eq!(error["message"], NO_PASSPHRASE);
+        let (_, view) = send(&app, "GET", "/api/backup/schedule", None).await;
+        assert_eq!(view["last_status"], "failed");
+        assert_eq!(view["last_error"], NO_PASSPHRASE);
+        assert_eq!(
+            view["last_file"],
+            last_file.to_string_lossy().as_ref(),
+            "the last good archive is still listed"
+        );
+    }
+
+    #[tokio::test]
+    async fn switching_modes_validates_retained_schedule_preferences() {
+        let dir = TestDir(tempfile::tempdir().unwrap().keep());
+        let state = dir.state("profile").await;
+        save_schedule(
+            &state,
+            &Schedule {
+                client_settings: Some(json!({"themeKey": "dark"})),
+                ..Schedule::default()
+            },
+        )
+        .await
+        .unwrap_or_else(|_| panic!("schedule should be saved"));
+        let (status, _) = send(
+            &app(state.clone()),
+            "PUT",
+            "/api/backup/schedule",
+            Some(json!({
+                "enabled": true, "mode": "full", "passphrase": "new passphrase"
+            })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert!(!has_stored_passphrase(&state).await.unwrap_or(true));
+        assert!(matches!(
+            load_schedule(&state).await.mode,
+            Mode::Lightweight
+        ));
+    }
+
+    #[tokio::test]
+    async fn cancelling_run_now_keeps_the_timer_and_other_requests_out() {
+        let dir = TestDir(tempfile::tempdir().unwrap().keep());
+        let state = dir.state("profile").await;
+        save_schedule(
+            &state,
+            &Schedule {
+                enabled: true,
+                ..Schedule::default()
+            },
+        )
+        .await
+        .unwrap_or_else(|_| panic!("schedule should be saved"));
+        let settings = state.backup_settings_lock.lock().await;
+        let request = tokio::spawn(run_now(State(state.clone())));
+        tokio::time::timeout(std::time::Duration::from_secs(5), async {
+            while state.backup_run_lock.try_lock().is_ok() {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .unwrap();
+        request.abort();
+        assert!(request.await.is_err());
+        assert!(!run_due_backup(&state).await);
+        assert!(matches!(
+            run_now(State(state.clone())).await,
+            Err(RouteError::Schedule(StatusCode::CONFLICT, _))
+        ));
+        drop(settings);
+        let _running = state.backup_run_lock.lock().await;
+        let schedule = load_schedule(&state).await;
+        assert_eq!(schedule.last_status, Some(RunStatus::Failed));
+        assert_eq!(schedule.last_error.as_deref(), Some(NO_PASSPHRASE));
+    }
+
+    #[test]
+    fn archive_publication_preserves_an_existing_file_and_cleans_up() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("archive");
+        write_backup_file(&file, b"first", false).unwrap();
+        assert_eq!(
+            write_backup_file(&file, b"second", false)
+                .unwrap_err()
+                .kind(),
+            std::io::ErrorKind::AlreadyExists
+        );
+        assert_eq!(std::fs::read(&file).unwrap(), b"first");
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1);
+        write_backup_file(&file, b"updated", true).unwrap();
+        assert_eq!(std::fs::read(&file).unwrap(), b"updated");
+    }
+
+    #[test]
+    fn retention_keeps_the_just_written_archive_when_the_clock_goes_back() {
+        let dir = tempfile::tempdir().unwrap();
+        let old_clock = "Guvercin-auto-20210101-000000.guvercin-backup";
+        let new_clock = "Guvercin-auto-20220101-000000.guvercin-backup";
+        std::fs::write(dir.path().join(old_clock), b"just written").unwrap();
+        std::fs::write(dir.path().join(new_clock), b"existing").unwrap();
+        prune_scheduled_backups(dir.path(), 1, Some(old_clock)).unwrap();
+        assert!(dir.path().join(old_clock).is_file());
+        assert!(!dir.path().join(new_clock).exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn pruning_ignores_scheduled_names_that_are_symlinks_or_directories() {
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join("manual.backup");
+        let link = dir
+            .path()
+            .join("Guvercin-auto-20200101-000000.guvercin-backup");
+        let folder = dir
+            .path()
+            .join("Guvercin-auto-20200102-000000.guvercin-backup");
+        let archive = dir
+            .path()
+            .join("Guvercin-auto-20200103-000000.guvercin-backup");
+        std::fs::write(&target, b"manual").unwrap();
+        std::os::unix::fs::symlink(&target, &link).unwrap();
+        std::fs::create_dir(&folder).unwrap();
+        std::fs::write(&archive, b"automatic").unwrap();
+        std::fs::write(
+            dir.path()
+                .join("Guvercin-auto-20200104-000000.guvercin-backup"),
+            b"new",
+        )
+        .unwrap();
+        prune_scheduled_backups(dir.path(), 1, None).unwrap();
+        assert!(link.is_symlink());
+        assert!(folder.is_dir());
+        assert!(!archive.exists());
+        assert_eq!(std::fs::read(target).unwrap(), b"manual");
+        let alias = dir.path().join("archive directory");
+        std::os::unix::fs::symlink(&folder, &alias).unwrap();
+        assert!(prepare_backup_directory(&alias).is_err());
     }
 
     async fn insert_account(state: &AppState, id: i64, email: &str, token: &str) -> SqlitePool {

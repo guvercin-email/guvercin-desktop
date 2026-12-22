@@ -38,7 +38,9 @@ use crate::{
         DRAFT_TRACKING_HEADER,
     },
     offline_rules::{execute_rules_on_cached_mail, ingest_rules_for, RULE_SOURCE_AUTOMATIC},
-    offline_search_helpers::{apply_advanced_search_filters, normalize_mailbox_list},
+    offline_search_helpers::{
+        apply_advanced_search_filters, fts_rank_query, normalize_mailbox_list, push_relevance_join,
+    },
     offline_send::{
         apply_identity_headers, build_sent_copy, is_internal_post_send_action, load_smtp_config,
         persist_smtp_acceptance, provider_auto_saves_sent, resolve_smtp_secret,
@@ -389,6 +391,37 @@ fn cache_page_offset(page: usize, per_page: usize) -> i64 {
     i64::try_from(page.saturating_sub(1).saturating_mul(per_page)).unwrap_or(i64::MAX)
 }
 
+/// The list preview of each row, computing any that are missing. Rows must
+/// select `id AS row_id` and `preview_snippet`.
+pub(crate) async fn row_preview_snippets(
+    pool: &SqlitePool,
+    rows: &[sqlx::sqlite::SqliteRow],
+) -> Vec<Option<String>> {
+    let stored: Vec<(i64, Option<String>)> = rows
+        .iter()
+        .map(|row| {
+            (
+                row.try_get::<i64, _>("row_id").unwrap_or_default(),
+                row.try_get::<Option<String>, _>("preview_snippet")
+                    .ok()
+                    .flatten(),
+            )
+        })
+        .collect();
+    let missing: Vec<i64> = stored
+        .iter()
+        .filter(|(_, snippet)| snippet.is_none())
+        .map(|(id, _)| *id)
+        .collect();
+    let mut computed = db::list_preview_snippets(pool, &missing).await;
+    stored
+        .into_iter()
+        .map(|(id, snippet)| {
+            crate::mail_models::visible_preview_snippet(snippet.or_else(|| computed.remove(&id)))
+        })
+        .collect()
+}
+
 pub async fn get_local_mail_list(
     State(state): State<Arc<MailAppState>>,
     Path(account_id): Path<i64>,
@@ -416,9 +449,10 @@ pub async fn get_local_mail_list(
 
     let rows = sqlx::query(&format!(
         r#"
-        SELECT uid, uid_validity, message_id, in_reply_to, references_value,
+        SELECT id AS row_id, uid, uid_validity, message_id, in_reply_to, references_value,
                sender_name, sender_address, recipient_to, subject, date_value,
-               seen, flagged, size_bytes, importance_value, content_type, category, labels_json
+               seen, flagged, size_bytes, importance_value, content_type, category, labels_json,
+               preview_snippet
         FROM local_mail_cache
         WHERE folder = ? AND {VISIBLE_CACHED_MAIL}
         ORDER BY date_ms DESC, uid DESC
@@ -432,9 +466,11 @@ pub async fn get_local_mail_list(
     .await?;
 
     tx.commit().await?;
+    let snippets = row_preview_snippets(&pool, &rows).await;
     let mails: Vec<MailPreview> = rows
         .into_iter()
-        .map(|r| {
+        .zip(snippets)
+        .map(|(r, preview_snippet)| {
             let mut preview = MailPreview {
                 uid_validity: r.try_get::<Option<u32>, _>("uid_validity").ok().flatten(),
                 id: r.try_get::<String, _>("uid").unwrap_or_default(),
@@ -520,6 +556,7 @@ pub async fn get_local_mail_list(
                     .flatten()
                     .map(|value| parse_labels_json_value(&value))
                     .unwrap_or_default(),
+                preview_snippet,
             };
 
             merge_mailbox_label_into_preview(&mut preview, &q.mailbox);
@@ -644,6 +681,35 @@ async fn refresh_mailbox(
     Ok(processed)
 }
 
+/// The cached-mail query behind advanced search, ordered newest first, or by
+/// full-text relevance first when the keywords contain free text.
+fn advanced_search_query(
+    body: &AdvancedSearchRequest,
+    mailboxes: &[String],
+) -> QueryBuilder<'static, Sqlite> {
+    let mut qb = QueryBuilder::<Sqlite>::new(
+        r#"
+        SELECT local_mail_cache.id AS row_id, uid, uid_validity, message_id, in_reply_to,
+               references_value, sender_name, sender_address, recipient_to, subject, date_value,
+               seen, flagged, size_bytes, importance_value, content_type, category, labels_json,
+               folder, preview_snippet
+        FROM local_mail_cache"#,
+    );
+    // Free-text searches list the best matches first, newest first among equals.
+    let ranked = fts_rank_query(body);
+    if let Some(query) = ranked.clone() {
+        push_relevance_join(&mut qb, query);
+    }
+    qb.push(" WHERE ").push(VISIBLE_CACHED_MAIL);
+    apply_advanced_search_filters(&mut qb, body, mailboxes);
+    qb.push(" ORDER BY ");
+    if ranked.is_some() {
+        qb.push("COALESCE(ranked.relevance, 0) ASC, ");
+    }
+    qb.push("date_ms DESC, CAST(uid AS INTEGER) DESC, uid DESC, folder ASC");
+    qb
+}
+
 pub async fn search_advanced(
     State(state): State<Arc<MailAppState>>,
     Path(account_id): Path<i64>,
@@ -658,22 +724,15 @@ pub async fn search_advanced(
         ));
     }
 
-    let mut qb = QueryBuilder::<Sqlite>::new(format!(
-        r#"
-        SELECT uid, uid_validity, message_id, in_reply_to, references_value,
-               sender_name, sender_address, recipient_to, subject, date_value, seen, flagged,
-               size_bytes, importance_value, content_type, category, labels_json, folder
-        FROM local_mail_cache
-        WHERE {VISIBLE_CACHED_MAIL}
-        "#,
-    ));
-    apply_advanced_search_filters(&mut qb, &body, &normalized_mailboxes);
-    qb.push(" ORDER BY date_ms DESC, CAST(uid AS INTEGER) DESC, uid DESC, folder ASC");
-
-    let rows = qb.build().fetch_all(&pool).await?;
+    let rows = advanced_search_query(&body, &normalized_mailboxes)
+        .build()
+        .fetch_all(&pool)
+        .await?;
+    let snippets = row_preview_snippets(&pool, &rows).await;
     let mails: Vec<_> = rows
         .into_iter()
-        .map(|r| {
+        .zip(snippets)
+        .map(|(r, preview_snippet)| {
             let mailbox = r
                 .try_get::<Option<String>, _>("folder")
                 .ok()
@@ -764,6 +823,7 @@ pub async fn search_advanced(
                     .flatten()
                     .map(|value| parse_labels_json_value(&value))
                     .unwrap_or_default(),
+                preview_snippet,
             };
 
             merge_mailbox_label_into_preview(&mut preview, &mailbox);
@@ -4806,7 +4866,9 @@ fn policy_cutoff(policy: &SyncPolicy) -> Option<DateTime<Utc>> {
     if days <= 0 {
         return None;
     }
-    Some(Utc::now() - Duration::days(days))
+    // The value is stored unchecked. A window reaching past chrono's range
+    // covers all mail, so it means no cutoff rather than a panic.
+    Duration::try_days(days).and_then(|window| Utc::now().checked_sub_signed(window))
 }
 
 fn mail_date_before_threshold(date_value: &str, threshold: &DateTime<Utc>) -> bool {
@@ -4876,17 +4938,19 @@ fn blocked_sender_destination<'a>(
     .then_some(destination)
 }
 
-async fn queue_blocked_sender_move(
+/// Queues one move unless the same move is already pending. Returns whether a
+/// row was added; messages without a UIDVALIDITY are skipped.
+pub(crate) async fn queue_blocked_sender_move(
     db: &mut sqlx::SqliteConnection,
     uid: &str,
     mailbox: &str,
     uid_validity: Option<u32>,
     destination: &str,
-) -> Result<(), sqlx::Error> {
+) -> Result<bool, sqlx::Error> {
     let Some(uid_validity) = uid_validity.filter(|value| *value > 0) else {
-        return Ok(());
+        return Ok(false);
     };
-    sqlx::query(
+    let result = sqlx::query(
         "INSERT INTO offline_sync_queue (action_type, target_uid, target_folder, payload_json, uid_validity)
          SELECT 'move', ?1, ?2, ?3, ?4
          WHERE NOT EXISTS (
@@ -4901,7 +4965,7 @@ async fn queue_blocked_sender_move(
     .bind(uid_validity)
     .execute(db)
     .await?;
-    Ok(())
+    Ok(result.rows_affected() > 0)
 }
 
 pub async fn add_blocked_sender(
@@ -5337,6 +5401,22 @@ mod tests {
     use crate::rules_engine::load_rules;
     use sqlx::sqlite::SqlitePoolOptions;
 
+    #[test]
+    fn day_policy_cutoff_survives_out_of_range_values() {
+        let policy = |value| SyncPolicy {
+            enabled: true,
+            mode: "by_days".into(),
+            value: Some(value),
+            cache_raw_rfc822: true,
+        };
+        let week = policy_cutoff(&policy(7)).unwrap();
+        let expected = Utc::now() - Duration::days(7);
+        assert!((week - expected).num_seconds().abs() < 60);
+        for value in [0, -5, 1_000_000_000, i64::MAX / 86_400_000 + 1, i64::MAX] {
+            assert_eq!(policy_cutoff(&policy(value)), None, "{value}");
+        }
+    }
+
     #[tokio::test]
     async fn retry_outbox_item_only_resets_its_linked_send() {
         let directory =
@@ -5615,17 +5695,13 @@ mod tests {
             .connect("sqlite::memory:")
             .await
             .unwrap();
+        // Free-text keywords go through the full-text index, so use the real schema.
+        crate::db::init_user_db(&pool).await.unwrap();
         sqlx::query(
-            "CREATE TABLE mail (sender_address TEXT, sender_name TEXT, recipient_to TEXT,
-             cc_value TEXT, subject TEXT, plain_body TEXT, html_body TEXT)",
-        )
-        .execute(&pool)
-        .await
-        .unwrap();
-        sqlx::query(
-            "INSERT INTO mail VALUES
-             (NULL, 'ÇAĞRI', 'IŞIK', 'ÜLKÜ', 'GÖRÜŞME İZİNLERİ', 'SOĞUK', NULL),
-             (NULL, 'CAGRI', 'ISIK', 'ULKU', 'GORUSME IZINLERI', 'SOGUK', NULL)",
+            "INSERT INTO local_mail_cache (uid, folder, sender_address, sender_name, recipient_to,
+                 cc_value, subject, plain_body, html_body) VALUES
+             ('1', 'INBOX', NULL, 'ÇAĞRI', 'IŞIK', 'ÜLKÜ', 'GÖRÜŞME İZİNLERİ', 'SOĞUK', NULL),
+             ('2', 'INBOX', NULL, 'CAGRI', 'ISIK', 'ULKU', 'GORUSME IZINLERI', 'SOGUK', NULL)",
         )
         .execute(&pool)
         .await
@@ -5660,7 +5736,8 @@ mod tests {
                 vec![],
             ),
         ] {
-            let mut query = QueryBuilder::<Sqlite>::new("SELECT subject FROM mail WHERE 1 = 1");
+            let mut query =
+                QueryBuilder::<Sqlite>::new("SELECT subject FROM local_mail_cache WHERE 1 = 1");
             apply_advanced_search_filters(&mut query, &request, &[]);
             let matching = query
                 .build_query_scalar::<String>()
@@ -5669,6 +5746,99 @@ mod tests {
                 .unwrap();
             assert_eq!(matching, subject);
         }
+    }
+
+    #[tokio::test]
+    async fn advanced_search_ranks_by_relevance_and_returns_clean_previews() {
+        let pool = SqlitePoolOptions::new()
+            .max_connections(1)
+            .connect("sqlite::memory:")
+            .await
+            .unwrap();
+        crate::db::init_user_db(&pool).await.unwrap();
+        sqlx::query(
+            "INSERT INTO local_mail_cache
+                 (uid, folder, date_ms, subject, plain_body, html_body, preview_snippet) VALUES
+             ('1', 'INBOX', 300, 'Weekly notes', 'Also: the invoice is late.', NULL, NULL),
+             ('2', 'INBOX', 100, 'Invoice 42', NULL,
+              '<style>p{}</style><p>Invoice&nbsp;attached.</p><blockquote>old</blockquote>', NULL),
+             ('3', 'Archive', 200, 'Invoice draft', 'Body', NULL, 'Stored preview'),
+             ('4', 'INBOX', 400, 'Invoice', NULL, NULL, NULL),
+             ('5', 'INBOX', 500, 'Unrelated', 'Nothing', NULL, NULL)",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        let search = |keywords: &str| AdvancedSearchRequest {
+            keywords: Some(keywords.into()),
+            ..Default::default()
+        };
+        let rows = advanced_search_query(&search("invoice"), &[])
+            .build()
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+        let uids: Vec<String> = rows.iter().map(|row| row.get("uid")).collect();
+        // Subject matches outrank the newer mail that only mentions it in the body.
+        assert_eq!(uids.len(), 4);
+        assert_eq!(uids[0], "4");
+        assert_eq!(uids[3], "1");
+        let previews: std::collections::HashMap<_, _> = uids
+            .into_iter()
+            .zip(row_preview_snippets(&pool, &rows).await)
+            .collect();
+        assert_eq!(previews["4"], None);
+        assert_eq!(previews["2"].as_deref(), Some("Invoice attached."));
+        assert_eq!(previews["3"].as_deref(), Some("Stored preview"));
+        assert_eq!(previews["1"].as_deref(), Some("Also: the invoice is late."));
+
+        // Without free text the newest mail still comes first.
+        let rows = advanced_search_query(
+            &AdvancedSearchRequest {
+                subject: Some("invoice".into()),
+                ..Default::default()
+            },
+            &[],
+        )
+        .build()
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+        let uids: Vec<String> = rows.iter().map(|row| row.get("uid")).collect();
+        assert_eq!(uids, ["4", "3", "2"]);
+
+        // Operators, quotes and symbols never break the ranked query.
+        for keywords in [
+            "\"",
+            "NOT invoice",
+            "invoice OR \"weekly notes\"",
+            "text:\"invoice\" C++",
+            "foo@bar.com -x",
+            "NEAR(invoice",
+            "*",
+            "in:archive invoice*",
+        ] {
+            advanced_search_query(&search(keywords), &[])
+                .build()
+                .fetch_all(&pool)
+                .await
+                .unwrap_or_else(|error| panic!("{keywords:?}: {error}"));
+        }
+
+        let mail = MailSearchPreview {
+            mailbox: "INBOX".into(),
+            mail: MailPreview {
+                preview_snippet: Some("Invoice attached.".into()),
+                ..preview("2")
+            },
+        };
+        let payload = serde_json::to_value(&mail).unwrap();
+        assert_eq!(payload["preview_snippet"], "Invoice attached.");
+        assert!(serde_json::to_value(preview("9"))
+            .unwrap()
+            .get("preview_snippet")
+            .is_none());
     }
 
     fn preview(id: &str) -> MailPreview {
@@ -5690,6 +5860,7 @@ mod tests {
             content_type: "text/plain".to_string(),
             category: String::new(),
             labels: Vec::new(),
+            preview_snippet: None,
         }
     }
 

@@ -272,6 +272,7 @@
     white-space: pre-wrap;
     word-wrap: break-word;
     min-height: 180px;
+    white-space: pre-wrap;
     font-family: inherit;
     font-size: 14.5px;
     line-height: 1.6;

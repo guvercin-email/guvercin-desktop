@@ -140,3 +140,34 @@ test('detects local archives and imports the chosen path into the selected accou
     ['/api/offline/1/import/local-path', 'POST', { path, mailbox: 'Imported' }],
   ])
 })
+
+test('a cleanup started while usage is still loading runs instead of being ignored', async t => {
+  const requests = []
+  let firstSummary
+  const { page, render, button, check } = setup(t, async (url, options) => {
+    const path = new URL(url).pathname
+    requests.push([path, options.method])
+    if (path.endsWith('/purge-cache')) {
+      return Response.json({ cleared_bodies: 0, cleared_avatar_files: 3, reclaimed_bytes: 2048 })
+    }
+    if (requests.length === 1) {
+      firstSummary = options.signal
+      return new Promise(() => {})
+    }
+    return Response.json(report)
+  })
+
+  await render(StorageCleanupCard, { accountId: 1 })
+  assert.match(page.body.textContent, /Analyzing mail storage…/)
+  await act(async () => check('Clear shared avatar cache').click())
+  await act(async () => button('Clean up storage').click())
+
+  assert.deepEqual(requests, [
+    ['/api/storage/1/summary', undefined],
+    ['/api/storage/1/purge-cache', 'POST'],
+    ['/api/storage/1/summary', undefined],
+  ])
+  assert.equal(firstSummary.aborted, true)
+  assert.match(page.body.textContent, /Reclaimed 2 KB on disk/)
+  assert.match(page.body.textContent, /Yearly statement/)
+})

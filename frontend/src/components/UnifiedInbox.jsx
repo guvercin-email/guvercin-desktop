@@ -166,7 +166,9 @@ async function readFallback(role, query, page, signal) {
     }
 }
 
-export default function UnifiedInbox({ onOpen, online, searchQuery = '' }) {
+// `onChanged` runs after actions were queued, so the host can refresh its
+// folder counts.
+export default function UnifiedInbox({ onOpen, onChanged, online, searchQuery = '' }) {
     const { t, i18n } = useTranslation()
     const locale = i18n.language || undefined
     const dateFormatter = useMemo(() => {
@@ -347,6 +349,7 @@ export default function UnifiedInbox({ onOpen, online, searchQuery = '' }) {
             } : current)
             setCacheRevision((value) => value + 1)
             setActionResult({ queued: applied.size, failed: targets.length - applied.size + skipped })
+            if (applied.size > 0) onChanged?.()
         } catch {
             setActionResult({ error: true })
         } finally {

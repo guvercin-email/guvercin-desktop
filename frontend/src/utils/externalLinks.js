@@ -793,8 +793,9 @@ export async function getAllDomainLinkBehaviors() {
   return results
 }
 
-export async function openExternalUrl(url, { throwOnError = false } = {}) {
-  const normalized = stripTrackingParams(normalizeExternalUrl(url))
+export async function openExternalUrl(url, { throwOnError = false, preserveUrl = false } = {}) {
+  const external = normalizeExternalUrl(url)
+  const normalized = preserveUrl ? external : stripTrackingParams(external)
   if (!normalized) {
     if (throwOnError) throw new Error('Invalid external URL.')
     return

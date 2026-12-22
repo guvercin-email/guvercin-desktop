@@ -3,7 +3,13 @@ import { register } from 'node:module'
 import { test } from 'node:test'
 import { JSDOM } from 'jsdom'
 import { act, createElement } from 'react'
-import { createRoot } from 'react-dom/client'
+
+// react-dom looks for a DOM once, at import time.
+const bootstrap = new JSDOM('')
+Object.assign(globalThis, { window: bootstrap.window, document: bootstrap.window.document })
+const { createRoot } = await import('react-dom/client')
+delete globalThis.window
+delete globalThis.document
 
 register('../../scripts/jsx-loader.mjs', import.meta.url)
 
@@ -67,4 +73,39 @@ test('ContactsSection groups non-ASCII Unicode names under their letter instead 
   assert.ok(groupHeads.includes('Ö'), `expected Ö group, got ${JSON.stringify(groupHeads)}`)
   assert.ok(groupHeads.includes('Ç'), `expected Ç group, got ${JSON.stringify(groupHeads)}`)
   assert.ok(groupHeads.includes('#'), `expected # group for numeric name, got ${JSON.stringify(groupHeads)}`)
+})
+
+test('ContactsSection keeps lists and counts when switching to a CardDAV address book', async (t) => {
+  const json = (body) => new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } })
+  const contactFetches = []
+  const { root, rootEl } = setupDom(t, async (url) => {
+    const s = String(url)
+    if (s.includes('/suggestions')) return json([])
+    if (s.includes('/lists')) return json({ lists: [{ list_id: 7, name: 'Team', count: 2 }], total: 5, favorites: 1 })
+    if (s.includes('/address-books')) return json([{ href: '/dav/work/', name: 'Work book' }])
+    if (/\/api\/contacts\/1(\?|$)/.test(s)) {
+      contactFetches.push(s)
+      return json([{ id: 1, card: { displayName: 'Ada Lovelace', emails: [] } }])
+    }
+    return json({})
+  })
+
+  await act(async () => {
+    root.render(createElement(OfflineSyncProvider, null, createElement(ContactsSection, { accountId: '1' })))
+    await new Promise((r) => setTimeout(r, 30))
+  })
+  const navText = () => Array.from(rootEl.querySelectorAll('.cs-nav-item')).map((el) => el.textContent.trim())
+  assert.ok(navText().some((text) => /Team/.test(text)), `expected the Team list, got ${JSON.stringify(navText())}`)
+  const book = Array.from(rootEl.querySelectorAll('.cs-nav-item')).find((el) => /Work book/.test(el.textContent))
+  assert.ok(book, 'the address book should be listed')
+
+  await act(async () => {
+    book.click()
+    await new Promise((r) => setTimeout(r, 30))
+  })
+  assert.ok(book.classList.contains('active'))
+  assert.match(contactFetches.at(-1), /address_?[bB]ook=/)
+  assert.ok(navText().some((text) => /Team/.test(text)), 'the account lists must stay visible')
+  const allContacts = Array.from(rootEl.querySelectorAll('.cs-nav-item')).find((el) => /All contacts/.test(el.textContent))
+  assert.equal(allContacts.querySelector('.cs-nav-count').textContent, '5')
 })

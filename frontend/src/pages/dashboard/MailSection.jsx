@@ -11,7 +11,7 @@ import { MAX_SPAM_EXAMPLES, buildSpamModel, isLikelySpam, spamFeatures } from '.
 import { apiFetch } from '../../utils/api'
 import { intersectVisibleSelection } from '../../utils/mailSafety.js'
 import { buildThreads } from '../../utils/threading.js'
-import { MAIL_LIST_ESTIMATED_ROW_HEIGHT, computeMailListWindow, nextMailRowHeight, scrollTopForMailIndex, shouldWindowMailList } from '../../utils/mailListWindow.js'
+import { MAIL_LIST_ESTIMATED_ROW_HEIGHT, computeMailListWindow, nextMailRowHeight, scrollTopForMailIndex, panelResizeDirection, resizedPanelWidth, shouldWindowMailList } from '../../utils/mailListWindow.js'
 import { applyDraftMessageContext, createComposeWindowLabel, getComposeTitle, listenForComposeWindowAck, isComposeDraftDirty, isComposeDraftModified, normalizeComposeDraft, parseComposeBody, parseComposeRecipients, recallDraftMessageContext } from '../../utils/compose.js'
 import { persistDraftRecovery } from '../../utils/draftRecovery.js'
 import { formatAttachmentSize } from '../../utils/composeAttachments.js'
@@ -39,7 +39,7 @@ import OfficeAttachmentPreview from '../../components/OfficeAttachmentPreview.js
 import CalendarInvitation from '../../components/CalendarInvitation.jsx'
 import Avatar from '../../components/Avatar.jsx'
 import { ComposeEditorProvider } from '../../context/ComposeEditorContext.jsx'
-import { CollapsedTab, buildAdvancedSearchPayload, EMPTY_OBJECT, LABEL_NAMESPACE_ROOTS, LayoutFrame, MAIL_FILTER_OPTIONS, MAIL_IDS_DRAG_MIME, MAIL_SORT_OPTIONS, MailDynamicLayout, MarkOpenThreadMessageRead, ROLE_SIDEBAR_PRIORITY, ResizableHtmlIframe, applyMailboxNamespace, attachmentUrl, createComposeSessionId, downloadMailAttachment, fetchMessageContent, folderDisplayName, folderInfo, getMailCategory, getMailLabels, getMailType, getMailboxNamespacePrefix, getSortDirectionLabel, isCurrentLabelMailbox, isLabelMailbox, isMailboxSectionRoot, isMoveTargetMailbox, isValidImapLabelKeyword, mailHasAttachments, normalizeMailText, normalizeToolbarStyle, parseDraggedMailIds, requestWindowClose, stripLabelMailboxNamespace, systemHour12Preference, toggleMailLabelState } from './dashboardShared.jsx'
+import { CollapsedTab, buildAdvancedSearchPayload, EMPTY_OBJECT, LABEL_NAMESPACE_ROOTS, LayoutFrame, MAIL_FILTER_OPTIONS, MAIL_IDS_DRAG_MIME, MAIL_SORT_OPTIONS, MailDynamicLayout, MarkOpenThreadMessageRead, ROLE_SIDEBAR_PRIORITY, ResizableHtmlIframe, applyMailboxNamespace, attachmentUrl, createComposeSessionId, downloadMailAttachment, fetchMessageContent, folderDisplayName, folderInfo, getMailCategory, getMailLabels, getMailType, getMailboxNamespacePrefix, getSortDirectionLabel, isCurrentLabelMailbox, isLabelMailbox, isMailboxSectionRoot, isMoveTargetMailbox, isValidImapLabelKeyword, mailHasAttachments, mailboxPathLabel, normalizeMailText, normalizeToolbarStyle, parseDraggedMailIds, requestWindowClose, stripLabelMailboxNamespace, systemHour12Preference, toggleMailLabelState } from './dashboardShared.jsx'
 import { buildExportBaseName, buildFallbackEmlContent, buildMailHtmlDocument, buildMailPlainText, buildSimplePdfBytes, buildVisualPdfBytesFromHtml, htmlToPlainText, printMailHtml, saveBlobWithPicker } from '../../utils/mailExport.js'
 import { uiLocale } from '../../utils/uiLocale.js'
 import { confirmDialog, promptDialog } from '../../utils/dialog.js'
@@ -127,7 +127,7 @@ export function MailSection({
 	    openMail, detachMailToWindow, detachMailToWindowFromList, getShortTime,
     currentPage, setCurrentPage, maxPage: _maxPage, perPage, setPerPage,
     isMailFullscreen, toggleMailFullscreen,
-    deleteMailsOptimistic, moveMailsOptimistic, setMailsSeenState, setMailStar, queueAction, createMailbox,
+    deleteMailsOptimistic, moveMailsOptimistic, setMailsSeenState, onMailMutated, setMailStar, queueAction, createMailbox,
     canUseRemoteMail, remoteMailAvailable, inlineComposeSession, setInlineComposeSession, sendComposedMail, saveComposeDraft, enqueueUndoableAction,
     tabs, setTabs, activeTabId, setActiveTabId, tabContents, setTabContents, nextTabId,
     accountForm,
@@ -148,6 +148,7 @@ export function MailSection({
     onOpenAttachments,
     waitingCounts = null,
     onOpenWaiting,
+    onOpenSubscriptions,
     onWaitingChanged,
     followUpRequest = null,
     onFollowUpHandled,
@@ -295,7 +296,6 @@ export function MailSection({
     const mainBarRegion = layoutRegions.main || 'top'
     const appsBarRegion = layoutRegions.apps || 'left'
     const innerLayoutData = useMemo(() => stripLayout(layoutData, ['main', 'apps']), [layoutData])
-    const appMenuLeftPad = appMenuVisible && appsBarRegion === 'left' ? 48 : 0
     const isMailboxesRight = layoutRegions.mailboxes === 'right'
     const isMaillistRight = layoutRegions.maillist === 'right'
 
@@ -1641,8 +1641,10 @@ export function MailSection({
             setSelectedMailIds((prev) => new Set([...prev].filter((key) => !successful.has(key))))
         }
         if (failed.length > 0) notify.error(t('Could not queue {{count}} message actions.', { count: failed.length }))
+        // A label change can move a message between label mailboxes.
+        if (successful.size > 0) void onMailMutated?.([...successful].map((key) => JSON.parse(key)[0]))
         return failed.length === 0
-    }, [listMode, queueAction, selectedFolder, setMails, setSelectedMail, setTabs, t])
+    }, [listMode, onMailMutated, queueAction, selectedFolder, setMails, setSelectedMail, setTabs, t])
 
     const createAndApplyLabel = useCallback(async (mailIds) => {
         const labelKey = await promptForNewLabelKey()
@@ -1732,8 +1734,10 @@ export function MailSection({
     const labelPopoverRef = useRef(null)
     const importFileInputRef = useRef(null)
     const mailItemMenuRef = useRef(null)
-    const isResizingFolder = useRef(false)
-    const isResizingList = useRef(false)
+    // { kind: 'folder' | 'list', startX, startWidth, direction } while a
+    // panel edge is dragged. Widths follow the pointer's movement, so the
+    // handles work wherever the panel sits (RTL, right-hand layout regions).
+    const panelResizeRef = useRef(null)
     const mailToolbarRef = useRef(null)
     const isDraggingRef = useRef(false)
     const dragPreviewRef = useRef(null)
@@ -2424,18 +2428,16 @@ export function MailSection({
 
     useEffect(() => {
         const handleMouseMove = (e) => {
-            if (isResizingFolder.current) {
-
-                const newWidth = Math.max(160, Math.min(500, e.clientX - appMenuLeftPad))
-                setFolderWidth(newWidth)
-            } else if (isResizingList.current) {
-                const newWidth = Math.max(minListWidth, Math.min(900, e.clientX - appMenuLeftPad - (foldersHidden ? 0 : folderWidth)))
-                setListWidth(newWidth)
+            const drag = panelResizeRef.current
+            if (drag?.kind === 'folder') {
+                setFolderWidth(resizedPanelWidth(drag, e.clientX, 160, 500))
+            } else if (drag?.kind === 'list') {
+                setListWidth(resizedPanelWidth(drag, e.clientX, minListWidth, 900))
             }
         }
         const handleMouseUp = () => {
-            isResizingFolder.current = false
-            isResizingList.current = false
+            if (!panelResizeRef.current) return
+            panelResizeRef.current = null
             document.body.classList.remove('resizing')
         }
         document.addEventListener('mousemove', handleMouseMove)
@@ -2444,7 +2446,20 @@ export function MailSection({
             document.removeEventListener('mousemove', handleMouseMove)
             document.removeEventListener('mouseup', handleMouseUp)
         }
-    }, [folderWidth, foldersHidden, minListWidth, appMenuLeftPad])
+    }, [minListWidth])
+
+    const startPanelResize = (kind, event) => {
+        const panel = event.currentTarget.parentElement?.querySelector(
+            kind === 'folder' ? ':scope > .db-folder-panel' : ':scope > .db-center-panel',
+        )
+        panelResizeRef.current = {
+            kind,
+            startX: event.clientX,
+            startWidth: panel?.getBoundingClientRect().width || (kind === 'folder' ? folderWidth : Math.max(listWidth, minListWidth)),
+            direction: panelResizeDirection(panel?.getBoundingClientRect(), event.currentTarget.getBoundingClientRect()),
+        }
+        document.body.classList.add('resizing')
+    }
 
     useEffect(() => {
         const el = mailToolbarRef.current
@@ -2708,7 +2723,7 @@ export function MailSection({
                             else setSelectedFolder('INBOX')
                         }
                     }} />
-                    {folder}
+                    {mailboxPathLabel(t, folder, mailboxRoles[folder])}
                 </label>
             ))}
             {!!activeSnoozes.length && (
@@ -2841,6 +2856,7 @@ export function MailSection({
             onImportMail={onImportMail}
             onOpenAttachments={onOpenAttachments}
             onOpenWaiting={onOpenWaiting}
+            onOpenSubscriptions={onOpenSubscriptions}
             waitingCounts={waitingCounts}
         />
     )
@@ -3031,7 +3047,7 @@ export function MailSection({
         else if (actionType === 'Archive') targetFolder = resolveFolderDestination('Archive')
         else if (actionType === 'Folder') {
             if (!blockSenderSelectedFolder) {
-                notify.warning('Please select a folder')
+                notify.warning(t('Select Folder...'))
                 return
             }
             targetFolder = blockSenderSelectedFolder
@@ -3070,7 +3086,7 @@ export function MailSection({
             setBlockSenderModal(null)
         } catch (error) {
             console.error('Failed to block sender:', error)
-            notify.error('Failed to block sender')
+            notify.error(t('Failed to block sender'))
         }
     }
 
@@ -4114,8 +4130,8 @@ export function MailSection({
                 className={`db-mail-avatar-toggle ${selectMode ? 'visible' : ''} ${isChecked ? 'checked' : ''}`}
                 onClick={(event) => handleMailSelectionToggle(event, mailKey(mail, selectedFolder))}
                 aria-pressed={isChecked}
-                aria-label={isChecked ? 'Unselect mail' : 'Select mail'}
-                title={selectMode ? 'Select mail' : 'Enter selection mode'}
+                aria-label={isChecked ? t('Unselect mail') : t('Select mail')}
+                title={selectMode ? t('Select mail') : t('Enter selection mode')}
             >
                 <img alt="" src="/img/icons/choice-choosen.svg" className="svg-icon-inline db-mail-avatar-toggle__icon" />
             </button>
@@ -4449,7 +4465,7 @@ export function MailSection({
     const folderResizerNode = (
         <div
             className="db-resizer"
-            onMouseDown={() => { isResizingFolder.current = true; document.body.classList.add('resizing') }}
+            onMouseDown={(event) => startPanelResize('folder', event)}
             title={t('Resize mailboxes')}
         />
     )
@@ -4477,7 +4493,7 @@ export function MailSection({
                                 {isMaillistRight && !isMailFullscreen && !isNarrow && (
                                     <div
                                         className="db-resizer"
-                                        onMouseDown={() => { isResizingList.current = true; document.body.classList.add('resizing') }}
+                                        onMouseDown={(event) => startPanelResize('list', event)}
                                         title={t('Resize mails')}
                                     />
                                 )}
@@ -4892,8 +4908,8 @@ export function MailSection({
                                                                         className={`db-mail-avatar-toggle ${selectMode ? 'visible' : ''} ${allSelected ? 'checked' : ''} ${anySelected && !allSelected ? 'partial' : ''}`}
                                                                         onClick={toggleThreadSelection}
                                                                         aria-pressed={allSelected}
-                                                                        aria-label={allSelected ? 'Unselect conversation' : 'Select conversation'}
-                                                                        title={selectMode ? 'Select conversation' : 'Enter selection mode'}
+                                                                        aria-label={allSelected ? t('Unselect conversation') : t('Select conversation')}
+                                                                        title={selectMode ? t('Select conversation') : t('Enter selection mode')}
                                                                     >
                                                                         <img alt="" src="/img/icons/choice-choosen.svg" className="svg-icon-inline db-mail-avatar-toggle__icon" />
                                                                     </button>
@@ -5121,7 +5137,7 @@ export function MailSection({
                                 {!isMaillistRight && !isMailFullscreen && !isNarrow && (
                                     <div
                                         className="db-resizer"
-                                        onMouseDown={() => { isResizingList.current = true; document.body.classList.add('resizing') }}
+                                        onMouseDown={(event) => startPanelResize('list', event)}
                                         title={t('Resize mails')}
                                     />
                                 )}

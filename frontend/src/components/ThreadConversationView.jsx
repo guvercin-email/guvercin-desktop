@@ -12,10 +12,12 @@ import './ThreadConversationView.css'
 
 const DEFAULT_API = { fetchThreadByMessage }
 
-function defaultFormatDate(message) {
+// Dates follow the interface language rather than the system locale, like
+// the message list and the calendar.
+export function defaultFormatDate(message, locale) {
     if (message.dateMs > 0) {
         try {
-            return new Date(message.dateMs).toLocaleString(undefined, {
+            return new Date(message.dateMs).toLocaleString(locale || undefined, {
                 dateStyle: 'medium',
                 timeStyle: 'short',
             })
@@ -41,7 +43,8 @@ export default function ThreadConversationView({
     onReplyAll,
     formatDate = defaultFormatDate,
 }) {
-    const { t } = useTranslation()
+    const { t, i18n } = useTranslation()
+    const locale = i18n.resolvedLanguage || i18n.language
     const baseId = useId()
     const [loaded, setLoaded] = useState(null)
     const [retry, setRetry] = useState(0)
@@ -213,7 +216,7 @@ export default function ThreadConversationView({
                                         className="thread-view__date"
                                         dateTime={message.dateMs > 0 ? new Date(message.dateMs).toISOString() : undefined}
                                     >
-                                        {formatDate(message)}
+                                        {formatDate(message, locale)}
                                     </time>
                                     {!isOpen && message.snippet && (
                                         <span className="thread-view__preview" dir="auto">{message.snippet}</span>

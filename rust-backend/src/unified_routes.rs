@@ -149,6 +149,8 @@ struct CachedMail {
     snippet: Option<String>,
     #[serde(skip)]
     html_snippet: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    preview_snippet: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -294,7 +296,7 @@ async fn read_account(
                    COALESCE(subject, '') AS subject, COALESCE(sender_name, '') AS name,
                    COALESCE(sender_address, '') AS address, COALESCE(date_value, '') AS date,
                    COALESCE(message_id, '') AS message_id, COALESCE(recipient_to, '') AS recipient_to,
-                   COALESCE(seen, 0) AS seen, COALESCE(flagged, 0) AS flagged,
+                   COALESCE(seen, 0) AS seen, COALESCE(flagged, 0) AS flagged, preview_snippet,
         ");
         if needle.is_empty() {
             query.push("NULL AS snippet, NULL AS html_snippet");
@@ -375,6 +377,19 @@ async fn read_account(
         }
     }
     tx.commit().await?;
+    let missing: Vec<i64> = result
+        .iter()
+        .filter(|mail| mail.preview_snippet.is_none())
+        .map(|mail| mail.row_id)
+        .collect();
+    let mut computed = db::list_preview_snippets(pool, &missing).await;
+    for mail in &mut result {
+        let stored = mail
+            .preview_snippet
+            .take()
+            .or_else(|| computed.remove(&mail.row_id));
+        mail.preview_snippet = crate::mail_models::visible_preview_snippet(stored);
+    }
     Ok(result)
 }
 
@@ -476,6 +491,34 @@ mod tests {
             assert!(rows[0].snippet.is_none());
             assert!(rows[0].html_snippet.is_none());
         }
+    }
+
+    #[tokio::test]
+    async fn unified_rows_carry_clean_previews() {
+        let pool = cache().await;
+        sqlx::query(
+            "INSERT INTO local_mail_cache (uid, folder, date_ms, plain_body, html_body) VALUES
+             ('1', 'INBOX', 30, 'Görüşürüz,\nAyşe\n> önceki ileti', NULL),
+             ('2', 'INBOX', 20, NULL, '<p>Fatura&nbsp;ektedir</p>'),
+             ('3', 'INBOX', 10, NULL, NULL),
+             ('4', 'INBOX', 5, '> only quoted', NULL)",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        let rows = read_account(&pool, 1, Role::Inbox, "", None, 10)
+            .await
+            .unwrap();
+        let previews: Vec<_> = rows
+            .iter()
+            .map(|row| row.preview_snippet.as_deref())
+            .collect();
+        assert_eq!(
+            previews,
+            [Some("Görüşürüz, Ayşe"), Some("Fatura ektedir"), None, None]
+        );
+        let payload = serde_json::to_value(&rows[0]).unwrap();
+        assert_eq!(payload["preview_snippet"], "Görüşürüz, Ayşe");
     }
 
     #[tokio::test]
@@ -596,6 +639,7 @@ mod tests {
         .unwrap();
 
         assert_eq!(payload["accountId"], 7);
+        assert!(payload.get("preview_snippet").is_none());
         assert_eq!(payload["mailbox"], "Sent");
         assert_eq!(payload["id"], "42");
         assert_eq!(payload["uid_validity"], 19);

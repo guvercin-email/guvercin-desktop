@@ -327,3 +327,28 @@ pub fn remove_installed_app(_app: &tauri::AppHandle) -> Result<AppRemoval, Strin
 
     Ok(AppRemoval::removed())
 }
+
+pub fn launch_at_login_enabled(_app: &tauri::AppHandle) -> bool {
+    hkcu()
+        .open_subkey_with_flags(shared::WINDOWS_RUN_KEY, KEY_READ)
+        .and_then(|key| key.get_value::<String, _>(shared::WINDOWS_RUN_VALUE))
+        .is_ok_and(|command| !command.trim().is_empty())
+}
+
+pub fn set_launch_at_login(_app: &tauri::AppHandle, enabled: bool) -> Result<(), String> {
+    let (key, _) = hkcu()
+        .create_subkey(shared::WINDOWS_RUN_KEY)
+        .map_err(|e| e.to_string())?;
+    if enabled {
+        key.set_value(
+            shared::WINDOWS_RUN_VALUE,
+            &shared::windows_run_command(&current_exe()?),
+        )
+        .map_err(|e| e.to_string())
+    } else {
+        match key.delete_value(shared::WINDOWS_RUN_VALUE) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.to_string()),
+            _ => Ok(()),
+        }
+    }
+}

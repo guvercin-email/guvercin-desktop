@@ -45,10 +45,10 @@ test('rejects a missing account and invalid, empty, or oversized files before up
   const tooLarge = new File(['x'], 'archive.mbox')
   Object.defineProperty(tooLarge, 'size', { value: 50 * 1024 * 1024 + 1 })
 
-  await assert.rejects(importMailFile(null, tooLarge), /account is required/)
-  await assert.rejects(importMailFile(7, new File(['x'], 'archive.zip')), /Choose an MBOX/)
-  await assert.rejects(importMailFile(7, new File([], 'archive.eml')), /empty/)
-  await assert.rejects(importMailFile(7, tooLarge), /50 MiB/)
+  await assert.rejects(importMailFile(null, tooLarge), { code: 'account_required', message: /Select an account/ })
+  await assert.rejects(importMailFile(7, new File(['x'], 'archive.zip')), { code: 'unsupported_format', message: /Choose an MBOX/ })
+  await assert.rejects(importMailFile(7, new File([], 'archive.eml')), { code: 'empty_file', message: /empty/ })
+  await assert.rejects(importMailFile(7, tooLarge), { code: 'too_large', message: /50 MiB/ })
   assert.equal(calls.length, 0)
 })
 
@@ -59,7 +59,7 @@ test('surfaces API, HTTP, and size errors', async (t) => {
 
   await assert.rejects(importMailFile(7, file), /Invalid target mailbox/)
   respond = () => new Response('Too large', { status: 413 })
-  await assert.rejects(importMailFile(7, file), /50 MiB/)
+  await assert.rejects(importMailFile(7, file), { code: 'too_large', message: /50 MiB/ })
   respond = () => new Response('unavailable', { status: 503 })
-  await assert.rejects(importMailFile(7, file), /\(503\)/)
+  await assert.rejects(importMailFile(7, file), { code: 'import_failed', message: /\(503\)/ })
 })

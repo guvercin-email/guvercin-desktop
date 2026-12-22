@@ -5,8 +5,11 @@
 //! header in a message themselves, so only the topmost one, which the receiving
 //! server prepends, is read. A server that records none leaves a forged header
 //! on top, so a `pass` is a hint and never proof.
+//!
+//! S/MIME status comes from the message structure (see [`crate::smime`]). It
+//! reports signature verification and the result of checking the certificate chain.
 
-use mailparse::{MailAddr, MailHeader, MailHeaderMap, SingleInfo};
+use mailparse::{MailAddr, MailHeader, MailHeaderMap, ParsedMail, SingleInfo};
 use serde::Serialize;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -53,6 +56,8 @@ pub struct MailAuthReport {
     pub auth: AuthResults,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub signals: Vec<PhishingSignal>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub smime: Option<crate::smime::SmimeStatus>,
 }
 
 pub use analyze_message_auth as analyze;
@@ -64,7 +69,20 @@ pub fn analyze_message_auth(headers: &[MailHeader]) -> MailAuthReport {
             .map(|value| parse_authentication_results(&value))
             .unwrap_or_default(),
         signals: phishing_signals(headers),
+        smime: None,
     }
+}
+
+/// [`analyze_message_auth`] plus the S/MIME layer, for a fully parsed message.
+pub fn analyze_parsed_message(parsed: &ParsedMail) -> MailAuthReport {
+    let mut report = analyze_message_auth(&parsed.headers);
+    let senders = addresses(&parsed.headers, "From");
+    let from = match senders.as_slice() {
+        [sender] if parsed.headers.get_all_headers("From").len() == 1 => Some(sender.addr.as_str()),
+        _ => None,
+    };
+    report.smime = crate::smime::detect(parsed, from);
+    report
 }
 
 /// Parse the value of one `Authentication-Results` header.
@@ -99,7 +117,9 @@ pub fn parse_authentication_results(value: &str) -> AuthResults {
         match method.split('/').next().unwrap_or_default() {
             "spf" => {
                 // A HELO check may be listed too; the envelope sender's counts.
-                let mailfrom = part.contains("smtp.mailfrom");
+                let mailfrom = part
+                    .split_ascii_whitespace()
+                    .any(|word| word.split('=').next() == Some("smtp.mailfrom"));
                 if results.spf.is_none() || (mailfrom && !spf_is_mailfrom) {
                     results.spf = Some(verdict);
                     spf_is_mailfrom = mailfrom;
@@ -329,6 +349,14 @@ mod tests {
     }
 
     #[test]
+    fn spf_prefers_the_actual_envelope_sender_property() {
+        assert_eq!(
+            results("mx; spf=none smtp.helo=h; spf=fail smtp.mailfrom_extra=x; spf=pass smtp.mailfrom = a@b").0,
+            Some(Verdict::Pass),
+        );
+    }
+
+    #[test]
     fn only_the_topmost_results_header_is_trusted() {
         let report = report(
             "Authentication-Results: mx.mine; dmarc=fail\r\nAuthentication-Results: forged; dmarc=pass; spf=pass\r\n\r\n",
@@ -372,6 +400,34 @@ mod tests {
                 "{from}: {signals:?}"
             );
         }
+    }
+
+    #[test]
+    fn the_report_carries_the_smime_signer_for_the_reading_pane() {
+        let raw = include_bytes!("testdata/smime/detached.eml");
+        let report = analyze_parsed_message(&mailparse::parse_mail(raw).unwrap());
+        let json = serde_json::to_value(&report).unwrap();
+        assert_eq!(json["smime"]["kind"], "signed");
+        assert_eq!(json["smime"]["matches_sender"], true);
+        assert_eq!(json["smime"]["signer"]["common_name"], "Alice Example");
+        assert_eq!(json["smime"]["signer"]["issuer"], "Example Test CA");
+        assert!(json.get("signals").is_none());
+
+        let plain = mailparse::parse_mail(b"From: a@example.test\r\n\r\nhi").unwrap();
+        assert!(serde_json::to_value(analyze_parsed_message(&plain))
+            .unwrap()
+            .get("smime")
+            .is_none());
+    }
+
+    #[test]
+    fn signer_attribution_requires_an_unambiguous_from_header() {
+        let fixture = include_str!("testdata/smime/detached.eml");
+        let message = format!("From: Second Sender <second@example.test>\n{fixture}");
+        let parsed = mailparse::parse_mail(message.as_bytes()).unwrap();
+        let smime = analyze_parsed_message(&parsed).smime.unwrap();
+        assert_eq!(smime.signature_verified, Some(true));
+        assert_eq!(smime.matches_sender, None);
     }
 
     #[test]

@@ -113,7 +113,7 @@ pub fn card_to_vtodo(card: &todo::TaskCard) -> String {
     } else {
         card.uid.trim().to_string()
     };
-    cal::fold_line(&mut out, &format!("UID:{uid}"));
+    cal::fold_line(&mut out, &format!("UID:{}", cal::escape_text(&uid)));
     cal::fold_line(&mut out, &format!("DTSTAMP:{}", cal::ics_utc_now()));
     if !card.title.trim().is_empty() {
         cal::fold_line(
@@ -188,7 +188,7 @@ pub fn parse_vtodos(input: &str) -> Vec<todo::TaskCard> {
         };
         let value = prop.value.trim().to_string();
         match prop.name.as_str() {
-            "UID" => card.uid = value,
+            "UID" => card.uid = cal::unescape_text(&value),
             "SUMMARY" => card.title = cal::unescape_text(&value),
             "DESCRIPTION" => card.notes = cal::unescape_text(&value),
             "DUE" | "DTSTART" => {
@@ -236,7 +236,9 @@ pub fn parse_vtodos(input: &str) -> Vec<todo::TaskCard> {
     if !components.is_empty() {
         return Vec::new();
     }
-    out.retain(|c| !c.title.trim().is_empty() || !c.notes.trim().is_empty());
+    out.retain(|c| {
+        !c.uid.trim().is_empty() || !c.title.trim().is_empty() || !c.notes.trim().is_empty()
+    });
     out
 }
 
@@ -382,10 +384,10 @@ async fn run_sync(
         let report = fetch_todos(http, cfg, &col.url).await?;
         let mut complete = report.complete;
         for item in report.items {
-            if let Some(mut card) = parse_vtodos(&item.ics)
-                .into_iter()
+            let mut cards = parse_vtodos(&item.ics).into_iter();
+            if let Some(mut card) = cards
                 .next()
-                .filter(|card| !card.uid.trim().is_empty())
+                .filter(|card| !card.uid.trim().is_empty() && cards.next().is_none())
             {
                 card.list_id = Some(local_list);
                 remote.push((local_list, &col.url, item, card));
@@ -484,7 +486,18 @@ async fn run_sync(
                 if local.state.deleted {
                     let etag = dav::matching_etag(cfg.kind, local.etag.as_deref(), remote_etag)?;
                     dav::delete_resource(http, cfg, &td.href, etag).await?;
-                    cal::sync_hard_delete(pool, "tasks", "task_id", local.id).await?;
+                    cal::dav_delete_if_unchanged(
+                        pool,
+                        "tasks",
+                        (
+                            local.id,
+                            local.state.local_updated_ms,
+                            &local.card_json,
+                            local.remote_id.as_deref(),
+                        ),
+                        local.state.deleted,
+                    )
+                    .await?;
                     deleted_remote += 1;
                 } else if local.state.dirty {
                     if let Ok(lcard) = serde_json::from_str::<todo::TaskCard>(&local.card_json) {
@@ -513,9 +526,9 @@ async fn run_sync(
                         .await?;
                         pushed += 1;
                     }
-                } else if local.etag.as_deref() != remote_etag {
-                    todo::sync_write_task(pool, Some(local.id), card, &td.href, remote_etag, 0)
-                        .await?;
+                } else if (local.etag.as_deref() != remote_etag || local.list_id != *local_list)
+                    && todo::receive_dav_task(pool, local.id, card, &td.href, &td.etag).await?
+                {
                     pulled += 1;
                 }
             }
@@ -541,12 +554,34 @@ async fn run_sync(
             OrphanAction::Noop => {}
             OrphanAction::DropLocal => {
                 if !local.state.has_remote_id || is_caldav {
-                    cal::sync_hard_delete(pool, "tasks", "task_id", local.id).await?;
+                    cal::dav_delete_if_unchanged(
+                        pool,
+                        "tasks",
+                        (
+                            local.id,
+                            local.state.local_updated_ms,
+                            &local.card_json,
+                            local.remote_id.as_deref(),
+                        ),
+                        local.state.deleted,
+                    )
+                    .await?;
                 }
             }
             OrphanAction::DeleteLocal => {
                 if is_caldav {
-                    cal::sync_hard_delete(pool, "tasks", "task_id", local.id).await?;
+                    cal::dav_delete_if_unchanged(
+                        pool,
+                        "tasks",
+                        (
+                            local.id,
+                            local.state.local_updated_ms,
+                            &local.card_json,
+                            local.remote_id.as_deref(),
+                        ),
+                        local.state.deleted,
+                    )
+                    .await?;
                 }
             }
             OrphanAction::CreateRemote | OrphanAction::RecreateRemote => {
@@ -650,6 +685,18 @@ mod tests {
     }
 
     #[test]
+    fn vtodo_uid_round_trips_without_creating_another_property() {
+        let mut task = card();
+        task.uid = "task,1\nSUMMARY:unrelated".into();
+        task.title.clear();
+        task.notes.clear();
+        let ics = card_to_vtodo(&task);
+        let back = parse_vtodos(&ics);
+        assert_eq!(back[0].uid, task.uid);
+        assert!(back[0].title.is_empty());
+    }
+
+    #[test]
     fn timed_due_round_trips() {
         let mut c = card();
         c.due = "2026-07-30T14:05".into();
@@ -709,9 +756,9 @@ mod tests {
     }
 
     #[test]
-    fn empty_titles_are_dropped() {
+    fn a_uid_only_task_is_a_valid_remote_member() {
         let ics = "BEGIN:VTODO\r\nUID:x\r\nEND:VTODO";
-        assert!(parse_vtodos(ics).is_empty());
+        assert_eq!(parse_vtodos(ics)[0].uid, "x");
     }
 
     // ── Full reconcile against a stand-in CalDAV server ──
@@ -867,6 +914,45 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn remote_update_and_deletion_leave_a_newer_local_task_edit_pending() {
+        let pool = test_pool().await;
+        let original = card();
+        let href = "https://example.test/tasks/task-1.ics";
+        let id = todo::sync_write_task(&pool, None, &original, href, Some("\"one\""), 0)
+            .await
+            .unwrap();
+        let json: String = sqlx::query_scalar("SELECT task_json FROM tasks WHERE task_id = ?")
+            .bind(id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        sqlx::query(
+            "UPDATE tasks SET dirty = 1, local_updated_ms = 1, title = 'edited' WHERE task_id = ?",
+        )
+        .bind(id)
+        .execute(&pool)
+        .await
+        .unwrap();
+        assert!(
+            !todo::receive_dav_task(&pool, id, &original, href, "\"two\"")
+                .await
+                .unwrap()
+        );
+        assert!(
+            !cal::dav_delete_if_unchanged(&pool, "tasks", (id, 0, &json, Some(href)), false)
+                .await
+                .unwrap()
+        );
+        let live: (String, i64) =
+            sqlx::query_as("SELECT title, dirty FROM tasks WHERE task_id = ?")
+                .bind(id)
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(live, ("edited".into(), 1));
+    }
+
+    #[tokio::test]
     async fn unverified_reports_preserve_local_tasks_and_events() {
         let srv: Shared = Arc::new(Mutex::new(Server::default()));
         let base = spawn(srv.clone()).await;
@@ -886,9 +972,13 @@ mod tests {
         let list = todo::ensure_named_list(&pool, "Errands (CalDAV)")
             .await
             .unwrap();
-        let calendar = cal::ensure_named_calendar(&pool, "Events (CalDAV)", "")
-            .await
-            .unwrap();
+        let calendar =
+            sqlx::query("INSERT INTO calendars (name, remote_id) VALUES ('Events (CalDAV)', ?)")
+                .bind(format!("{}{EVENTS}", base.trim_end_matches('/')))
+                .execute(&pool)
+                .await
+                .unwrap()
+                .last_insert_rowid();
         for uid in ["unreadable", "omitted"] {
             sqlx::query(
                 "INSERT INTO tasks (list_id, uid, title, remote_id, dirty) VALUES (?, ?, ?, ?, 0)",

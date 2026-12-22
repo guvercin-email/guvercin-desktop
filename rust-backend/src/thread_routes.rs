@@ -729,9 +729,14 @@ fn assemble(
         .into_values()
         .map(|mut copies| {
             copies.sort_by_key(|(row, _)| (copy_rank(row, anchor_id, entries), row.row_id));
-            let mut folders: Vec<String> =
-                copies.iter().map(|(row, _)| row.folder.clone()).collect();
-            folders.dedup();
+            // Copies of equal rank are ordered by row id, so a folder holding
+            // two copies need not be adjacent: `dedup` alone would miss it.
+            let mut folders: Vec<String> = Vec::new();
+            for (row, _) in &copies {
+                if !folders.contains(&row.folder) {
+                    folders.push(row.folder.clone());
+                }
+            }
             let is_anchor = copies.iter().any(|(row, _)| row.row_id == anchor_id);
             let any_sent_folder = copies
                 .iter()
@@ -1099,6 +1104,45 @@ mod tests {
             .unwrap()
             .unwrap();
         assert_eq!(uids(&from_root), uids(&thread));
+    }
+
+    #[tokio::test]
+    async fn interleaved_copies_list_each_folder_once() {
+        let pool = pool().await;
+        // Two copies in Projects around one in Clients: equal rank, ordered
+        // by row id, so the duplicate folder is not adjacent.
+        for (uid, folder, message_id, in_reply_to) in [
+            ("1", "Projects", "<root@x>", ""),
+            ("2", "Clients", "<root@x>", ""),
+            ("3", "Projects", "<root@x>", ""),
+            ("4", "INBOX", "<reply@x>", "<root@x>"),
+        ] {
+            insert(
+                &pool,
+                Mail {
+                    uid,
+                    folder,
+                    message_id,
+                    in_reply_to,
+                    from: "a@x.org",
+                    subject: "Plan",
+                    date_ms: BASE,
+                    ..Default::default()
+                },
+            )
+            .await;
+        }
+        let thread = load_thread(&pool, "INBOX", "4", None)
+            .await
+            .unwrap()
+            .unwrap();
+        let root = thread
+            .messages
+            .iter()
+            .find(|message| message.message_id == "<root@x>")
+            .unwrap();
+        assert_eq!(root.folders, vec!["Projects", "Clients"]);
+        assert_eq!(thread.folders, vec!["INBOX", "Projects", "Clients"]);
     }
 
     #[tokio::test]

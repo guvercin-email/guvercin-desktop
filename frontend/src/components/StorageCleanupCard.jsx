@@ -11,7 +11,10 @@ export default function StorageCleanupCard({ accountId }) {
 function AccountStorageCleanupCard({ accountId }) {
   const { t, i18n } = useTranslation()
   const id = useId()
-  const request = useRef(null)
+  // The initial usage summary and a cleanup run are tracked apart, so that
+  // starting a cleanup while the summary is still loading is not ignored.
+  const summaryRequest = useRef(null)
+  const cleanupRequest = useRef(null)
   const [summary, setSummary] = useState(null)
   const [loadFailed, setLoadFailed] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -28,7 +31,7 @@ function AccountStorageCleanupCard({ accountId }) {
 
   useEffect(() => {
     const controller = new AbortController()
-    request.current = controller
+    summaryRequest.current = controller
     getStorageSummary(accountId, controller)
       .then(data => {
         if (!controller.signal.aborted) setSummary(data)
@@ -37,11 +40,13 @@ function AccountStorageCleanupCard({ accountId }) {
         if (!controller.signal.aborted) setLoadFailed(true)
       })
       .finally(() => {
-        if (request.current === controller) request.current = null
+        if (summaryRequest.current === controller) summaryRequest.current = null
       })
     return () => {
-      request.current?.abort()
-      request.current = null
+      controller.abort()
+      if (summaryRequest.current === controller) summaryRequest.current = null
+      cleanupRequest.current?.abort()
+      cleanupRequest.current = null
     }
   }, [accountId])
 
@@ -50,9 +55,12 @@ function AccountStorageCleanupCard({ accountId }) {
 
   async function clean(event) {
     event.preventDefault()
-    if (request.current || !(clearBodies || clearAvatars || vacuum) || (clearBodies && !validAge)) return
+    if (cleanupRequest.current || !(clearBodies || clearAvatars || vacuum) || (clearBodies && !validAge)) return
+    // The summary is read again after the cleanup.
+    summaryRequest.current?.abort()
+    summaryRequest.current = null
     const controller = new AbortController()
-    request.current = controller
+    cleanupRequest.current = controller
     setBusy(true)
     setError(false)
     setLoadFailed(false)
@@ -73,8 +81,8 @@ function AccountStorageCleanupCard({ accountId }) {
     } catch {
       if (!controller.signal.aborted) setError(true)
     } finally {
-      if (request.current === controller) {
-        request.current = null
+      if (cleanupRequest.current === controller) {
+        cleanupRequest.current = null
         setBusy(false)
       }
     }

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { useTranslation } from 'react-i18next'
 import { apiFetch } from '../utils/api.js'
 import {
   attachmentPath, downloadAttachment, formatAttachmentSize, listAttachments,
@@ -17,6 +18,7 @@ const PAGE_SIZE = 50
 const PREVIEW_TYPES = new Set(['image/avif', 'image/gif', 'image/jpeg', 'image/png', 'image/webp'])
 
 function AttachmentPreview({ attachment }) {
+  const { t } = useTranslation()
   const box = useRef(null)
   const [preview, setPreview] = useState(null)
   const path = attachmentPath(attachment)
@@ -56,7 +58,7 @@ function AttachmentPreview({ attachment }) {
   const extension = attachment.filename.split('.').pop()
   const label = extension !== attachment.filename && /^[a-z0-9]{1,5}$/i.test(extension)
     ? extension.toUpperCase()
-    : CATEGORIES[attachment.category]
+    : t(CATEGORIES[attachment.category] || CATEGORIES.other)
 
   return (
     <div className="attachments-hub__preview" ref={box} aria-hidden="true">
@@ -66,6 +68,7 @@ function AttachmentPreview({ attachment }) {
 }
 
 function AttachmentCard({ attachment, gallery, onOpenMessage }) {
+  const { t } = useTranslation()
   const [downloading, setDownloading] = useState(false)
   const [error, setError] = useState(null)
 
@@ -75,7 +78,7 @@ function AttachmentCard({ attachment, gallery, onOpenMessage }) {
     try {
       await downloadAttachment(attachment)
     } catch (error) {
-      setError(error.message || 'Download failed')
+      setError(error?.message || t('Download failed'))
     } finally {
       setDownloading(false)
     }
@@ -86,16 +89,16 @@ function AttachmentCard({ attachment, gallery, onOpenMessage }) {
       {gallery && <AttachmentPreview attachment={attachment} />}
       <div className="attachments-hub__detail">
         <strong><bdi>{attachment.filename}</bdi></strong>
-        <span>{formatAttachmentSize(attachment.size_bytes)} · {CATEGORIES[attachment.category]}</span>
+        <span>{formatAttachmentSize(attachment.size_bytes)} · {t(CATEGORIES[attachment.category] || CATEGORIES.other)}</span>
         {attachment.subject && <span><bdi>{attachment.subject}</bdi></span>}
         <span><bdi>{attachment.sender_name || attachment.sender_address}</bdi></span>
       </div>
       <div className="attachments-hub__actions">
         <button type="button" disabled={downloading} onClick={download}>
-          {downloading ? 'Downloading…' : 'Download'}
+          {downloading ? t('Downloading…') : t('Download')}
         </button>
         {onOpenMessage && (
-          <button type="button" onClick={() => onOpenMessage(attachment)}>Open message</button>
+          <button type="button" onClick={() => onOpenMessage(attachment)}>{t('Open message')}</button>
         )}
       </div>
       {error && <span className="attachments-hub__error" role="alert">{error}</span>}
@@ -104,6 +107,7 @@ function AttachmentCard({ attachment, gallery, onOpenMessage }) {
 }
 
 function AttachmentBrowser({ accountId, onOpenMessage }) {
+  const { t } = useTranslation()
   const [category, setCategory] = useState('all')
   const [draftSearch, setDraftSearch] = useState('')
   const [search, setSearch] = useState('')
@@ -121,22 +125,21 @@ function AttachmentBrowser({ accountId, onOpenMessage }) {
         if (!controller.signal.aborted) setResult({ request, page })
       },
       (error) => {
-        if (!controller.signal.aborted) setResult({ request, error: error.message || 'Could not load attachments' })
+        if (!controller.signal.aborted) setResult({ request, error: error?.message || t('Could not load attachments') })
       },
     )
     return () => controller.abort()
-  }, [accountId, request])
+  }, [accountId, request, t])
 
   return (
-    <section className="attachments-hub" aria-label="Attachments">
-      <h2>Attachments</h2>
+    <section className="attachments-hub" aria-label={t('Attachments')}>
       <div className="attachments-hub__toolbar">
         <form role="search" onSubmit={(event) => {
           event.preventDefault()
           setSearch(draftSearch.trim())
           setOffset(0)
         }}>
-          <input type="search" aria-label="Search filenames" placeholder="Search filenames"
+          <input type="search" aria-label={t('Search filenames')} placeholder={t('Search filenames')}
             value={draftSearch} onChange={(event) => {
               setDraftSearch(event.target.value)
               if (!event.target.value) {
@@ -144,30 +147,30 @@ function AttachmentBrowser({ accountId, onOpenMessage }) {
                 setOffset(0)
               }
             }} />
-          <button type="submit">Search</button>
+          <button type="submit">{t('Search')}</button>
         </form>
-        <div className="attachments-hub__actions" role="group" aria-label="Attachment layout">
+        <div className="attachments-hub__actions" role="group" aria-label={t('Attachment layout')}>
           {['gallery', 'list'].map((layout) => (
             <button key={layout} type="button" aria-pressed={view === layout} onClick={() => setView(layout)}>
-              {layout === 'gallery' ? 'Gallery' : 'List'}
+              {layout === 'gallery' ? t('Gallery') : t('List')}
             </button>
           ))}
         </div>
       </div>
-      <div className="attachments-hub__actions" role="group" aria-label="Attachment category">
+      <div className="attachments-hub__actions" role="group" aria-label={t('Attachment category')}>
         {Object.entries(CATEGORIES).map(([value, label]) => (
           <button key={value} type="button" aria-pressed={category === value} onClick={() => {
             setCategory(value)
             setOffset(0)
-          }}>{label}</button>
+          }}>{t(label)}</button>
         ))}
       </div>
 
       <div aria-busy={!current}>
-        {!current && <EmptyState compact title="Loading attachments…" />}
+        {!current && <EmptyState compact title={t('Loading attachments…')} />}
         {current?.error && (
-          <EmptyState compact variant="error" title="Could not load attachments" description={current.error}
-            actionLabel="Try again" onAction={() => setRetry((value) => value + 1)} />
+          <EmptyState compact variant="error" title={t('Could not load attachments')} description={current.error}
+            actionLabel={t('Try again')} onAction={() => setRetry((value) => value + 1)} />
         )}
         {current?.page && (
           current.page.attachments.length ? (
@@ -178,17 +181,17 @@ function AttachmentBrowser({ accountId, onOpenMessage }) {
               ))}
             </ul>
           ) : (
-            <EmptyState title="No attachments found" description="Attachments from messages cached offline appear here." />
+            <EmptyState title={t('No attachments found')} description={t('Attachments from messages cached offline appear here.')} />
           )
         )}
       </div>
       {(offset > 0 || current?.page?.next_offset != null) && (
-        <div className="attachments-hub__actions" role="group" aria-label="Attachment pages">
+        <div className="attachments-hub__actions" role="group" aria-label={t('Attachment pages')}>
           <button type="button" disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - PAGE_SIZE))}>
-            Previous
+            {t('Previous')}
           </button>
           <button type="button" disabled={current?.page?.next_offset == null}
-            onClick={() => setOffset(current.page.next_offset)}>Next</button>
+            onClick={() => setOffset(current.page.next_offset)}>{t('Next')}</button>
         </div>
       )}
     </section>
@@ -196,6 +199,7 @@ function AttachmentBrowser({ accountId, onOpenMessage }) {
 }
 
 export default function AttachmentsHub({ accountId, onOpenMessage }) {
-  if (accountId == null) return <EmptyState title="Select an account to browse attachments" />
+  const { t } = useTranslation()
+  if (accountId == null) return <EmptyState title={t('Select an account to browse attachments')} />
   return <AttachmentBrowser key={accountId} accountId={accountId} onOpenMessage={onOpenMessage} />
 }

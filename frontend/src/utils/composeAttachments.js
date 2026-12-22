@@ -36,6 +36,31 @@ export function checkAttachmentTotal(currentBytes, incomingBytes = 0, limit = AT
     }
 }
 
+// Tracks bytes of files that are still being read into a draft. Size checks
+// must count them too, or two quick picks or drops that each fit on their own
+// can together pass the limit. reserve() returns a release function, or null
+// when the files would not fit.
+export function createAttachmentReservations() {
+    let pending = 0
+    return {
+        get pendingBytes() {
+            return pending
+        },
+        reserve(currentBytes, incomingBytes, limit = ATTACHMENT_LIMIT) {
+            const incoming = Math.max(0, Number(incomingBytes) || 0)
+            const current = Math.max(0, Number(currentBytes) || 0)
+            if (checkAttachmentTotal(current + pending, incoming, limit).exceeds) return null
+            pending += incoming
+            let released = false
+            return () => {
+                if (released) return
+                released = true
+                pending -= incoming
+            }
+        },
+    }
+}
+
 const UNITS = ['B', 'KB', 'MB', 'GB']
 
 // Binary units (1 KB = 1024 B), matching how mail clients report sizes.

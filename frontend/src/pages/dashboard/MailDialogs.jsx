@@ -163,6 +163,7 @@ export function BlockSenderDialog({
                         <button
                             type="button"
                             className="db-advanced-search-btn db-advanced-search-btn--secondary"
+                            disabled={!blockSenderSelectedFolder}
                             onClick={() => handleBlockSenderAction(blockSenderModal, 'Folder')}
                         >
                             {t('Move')}

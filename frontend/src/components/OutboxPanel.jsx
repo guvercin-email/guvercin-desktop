@@ -11,7 +11,7 @@ import {
     retryOutboxItem,
     summarizeOutboxCounts,
 } from '../utils/outboxApi.js'
-import { uiLocale } from '../utils/uiLocale.js'
+import { formatServerTimestamp } from '../utils/serverTime.js'
 import './OutboxPanel.css'
 
 const DEFAULT_API = {
@@ -30,11 +30,9 @@ const FILTER_OPTIONS = [
     { key: 'uncertain', label: 'Uncertain' },
 ]
 
-function formatLocalTimestamp(value) {
+function formatLocalTimestamp(value, locale) {
     if (!value) return ''
-    const date = new Date(value)
-    if (Number.isNaN(date.getTime())) return String(value)
-    return date.toLocaleString(uiLocale())
+    return formatServerTimestamp(value, locale, {})
 }
 
 export default function OutboxPanel(props) {
@@ -51,7 +49,8 @@ function AccountOutbox({
     onClose,
     onChanged,
 }) {
-    const { t } = useTranslation()
+    const { t, i18n } = useTranslation()
+    const locale = i18n.resolvedLanguage || i18n.language
     const isControlled = Array.isArray(controlledItems)
     const [fetchedItems, setFetchedItems] = useState([])
     const [loading, setLoading] = useState(!isControlled && Boolean(accountId))
@@ -223,7 +222,8 @@ function AccountOutbox({
             <header className="outbox-panel__header">
                 <div className="outbox-panel__title-group">
                     <h2 className="outbox-panel__title">{t('Outbox')}</h2>
-                    <span className="outbox-panel__total-badge" aria-label={t('Total messages')}>
+                    <span className="outbox-panel__total-badge">
+                        <span className="outbox-panel__visually-hidden">{t('Total messages')}: </span>
                         {counts.total}
                     </span>
                 </div>
@@ -344,13 +344,13 @@ function AccountOutbox({
                                     )}
                                     {meta.state === 'scheduled' && entry.scheduled_at && (
                                         <span className="outbox-panel__meta-item">
-                                            {t('Scheduled time')}: {formatLocalTimestamp(entry.scheduled_at)}
+                                            {t('Scheduled time')}: {formatLocalTimestamp(entry.scheduled_at, locale)}
                                             {countdown ? ` (${countdown})` : ''}
                                         </span>
                                     )}
                                     {entry.next_retry_at && (!entry.scheduled_at || entry.last_error) && (
                                         <span className="outbox-panel__meta-item">
-                                            {t('Next retry')}: {entry.next_retry_at} {t('UTC')}
+                                            {t('Next retry')}: {formatLocalTimestamp(entry.next_retry_at, locale)}
                                         </span>
                                     )}
                                 </div>

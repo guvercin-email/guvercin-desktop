@@ -162,11 +162,7 @@ impl PreferencesStore {
     }
 
     fn set_behavior(&self, behavior: LinkClickBehavior) -> Result<(), String> {
-        {
-            let mut guard = self.prefs.lock().unwrap();
-            guard.link_click_behavior = behavior;
-        }
-        self.persist()
+        self.update(|prefs| prefs.link_click_behavior = behavior)
     }
 
     fn get_behavior(&self) -> LinkClickBehavior {
@@ -178,11 +174,9 @@ impl PreferencesStore {
         domain: String,
         behavior: LinkClickBehavior,
     ) -> Result<(), String> {
-        {
-            let mut guard = self.prefs.lock().unwrap();
-            guard.domain_behaviors.insert(domain, behavior);
-        }
-        self.persist()
+        self.update(|prefs| {
+            prefs.domain_behaviors.insert(domain, behavior);
+        })
     }
 
     fn get_domain_behavior(&self, domain: &str) -> Option<LinkClickBehavior> {
@@ -195,28 +189,35 @@ impl PreferencesStore {
     }
 
     fn remove_domain_behavior(&self, domain: &str) -> Result<(), String> {
-        {
-            let mut guard = self.prefs.lock().unwrap();
-            guard.domain_behaviors.remove(domain);
-        }
-        self.persist()
+        self.update(|prefs| {
+            prefs.domain_behaviors.remove(domain);
+        })
     }
 
     fn get_all_domain_behaviors(&self) -> HashMap<String, LinkClickBehavior> {
         self.prefs.lock().unwrap().domain_behaviors.clone()
     }
 
-    fn persist(&self) -> Result<(), String> {
+    fn update(&self, change: impl FnOnce(&mut Preferences)) -> Result<(), String> {
+        let mut current = self.prefs.lock().unwrap();
+        let mut updated = current.clone();
+        change(&mut updated);
         if let Some(parent) = self.path.parent() {
             fs::create_dir_all(parent).map_err(|e| e.to_string())?;
         }
-        let raw = {
-            let guard = self.prefs.lock().unwrap();
-            serde_json::to_string_pretty(&*guard).map_err(|e| e.to_string())?
-        };
-        fs::write(&self.path, raw).map_err(|e| e.to_string())?;
+        let raw = serde_json::to_string_pretty(&updated).map_err(|e| e.to_string())?;
+        write_json_file(&self.path, &raw)?;
+        *current = updated;
         Ok(())
     }
+}
+
+/// Host names are case-insensitive and may carry a trailing root dot, so
+/// `Example.COM.` and `example.com` share one remembered choice.
+fn normalize_domain(domain: &str) -> Option<String> {
+    let domain = domain.trim().trim_end_matches('.').to_ascii_lowercase();
+    (!domain.is_empty() && !domain.chars().any(|c| c.is_whitespace() || c.is_control()))
+        .then_some(domain)
 }
 
 fn parse_behavior(input: &str) -> Option<LinkClickBehavior> {
@@ -226,6 +227,14 @@ fn parse_behavior(input: &str) -> Option<LinkClickBehavior> {
         "copy" => Some(LinkClickBehavior::Copy),
         _ => None,
     }
+}
+
+/// The URL to hand to the OS, or `None` when it may not be opened. Surrounding
+/// whitespace (common in hand-written `href`s) is dropped here, so the string
+/// that is opened is the one that was checked — `open " https://…"` would be
+/// read as a file path by the OS launcher.
+fn external_url(url: &str) -> Option<&str> {
+    is_allowed_external_url(url).then(|| url.trim())
 }
 
 fn is_allowed_external_url(url: &str) -> bool {
@@ -264,7 +273,7 @@ impl LaunchQueue {
         files
             .into_iter()
             .filter(|path| {
-                let path = path.trim();
+                let path = path.as_str();
                 let Ok(resolved) = message_file_path(Path::new(path)) else {
                     return false;
                 };
@@ -278,7 +287,7 @@ impl LaunchQueue {
         self.message_paths
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .remove(path.trim())
+            .remove(path)
             .ok_or_else(|| "Open the message file from the file manager first.".to_string())
     }
 
@@ -293,8 +302,10 @@ impl LaunchQueue {
 }
 
 fn is_message_file(path: &str) -> bool {
-    let lower = path.trim().to_lowercase();
-    lower.ends_with(".eml") || lower.ends_with(".msg")
+    Path::new(path)
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("eml") || ext.eq_ignore_ascii_case("msg"))
 }
 
 /// Convert local file URLs, preserving ordinary native paths.
@@ -561,7 +572,14 @@ fn close_mail_window(handle: tauri::AppHandle, label: String) -> Result<(), Stri
     Ok(())
 }
 
+/// Top-level system directories (`/etc`, `/dev`, …). They are only refused at
+/// the root (or under macOS' `/private`): a folder the user named `dev` or
+/// `etc` inside their home is an ordinary place to save or attach files.
+const ROOT_SYSTEM_DIRS: [&str; 4] = ["etc", "proc", "sys", "dev"];
+
 fn validate_user_file_path(path: &Path) -> Result<(), String> {
+    let mut depth = 0usize;
+    let mut under_private = false;
     if !path.is_absolute()
         || path.components().any(|component| match component {
             Component::ParentDir | Component::CurDir => true,
@@ -576,22 +594,20 @@ fn validate_user_file_path(path: &Path) -> Result<(), String> {
             Component::Normal(name) => {
                 let name = name.to_string_lossy();
                 let name = name.trim_end_matches([' ', '.']).to_ascii_lowercase();
+                depth += 1;
+                let at_system_root = depth == 1 || (depth == 2 && under_private);
+                if depth == 1 {
+                    under_private = name == "private";
+                }
                 name.starts_with('.')
                     || name.contains(':')
                     || name.chars().any(char::is_control)
                     || name.is_empty()
                     || matches!(
                         name.as_str(),
-                        "launchagents"
-                            | "launchdaemons"
-                            | "keychains"
-                            | "appdata"
-                            | "system32"
-                            | "etc"
-                            | "proc"
-                            | "sys"
-                            | "dev"
+                        "launchagents" | "launchdaemons" | "keychains" | "appdata" | "system32"
                     )
+                    || (at_system_root && ROOT_SYSTEM_DIRS.contains(&name.as_str()))
             }
             _ => false,
         })
@@ -956,6 +972,10 @@ async fn save_export_file(
         export
             .write_all(&bytes)
             .map_err(|error| error.to_string())?;
+        export
+            .as_file()
+            .sync_all()
+            .map_err(|error| error.to_string())?;
         export.persist(&target).map_err(|error| error.to_string())?;
         Ok(ExportSaveResult::Saved)
     })
@@ -983,11 +1003,13 @@ fn set_link_click_behavior(
 
 #[tauri::command]
 fn get_domain_link_behavior(domain: String, store: State<'_, PreferencesStore>) -> Option<String> {
-    store.get_domain_behavior(&domain).map(|b| match b {
-        LinkClickBehavior::Ask => "ask".to_string(),
-        LinkClickBehavior::Open => "open".to_string(),
-        LinkClickBehavior::Copy => "copy".to_string(),
-    })
+    store
+        .get_domain_behavior(&normalize_domain(&domain)?)
+        .map(|b| match b {
+            LinkClickBehavior::Ask => "ask".to_string(),
+            LinkClickBehavior::Open => "open".to_string(),
+            LinkClickBehavior::Copy => "copy".to_string(),
+        })
 }
 
 #[tauri::command]
@@ -997,6 +1019,7 @@ fn set_domain_link_behavior(
     store: State<'_, PreferencesStore>,
 ) -> Result<(), String> {
     let parsed = parse_behavior(&behavior).ok_or_else(|| "Invalid behavior".to_string())?;
+    let domain = normalize_domain(&domain).ok_or_else(|| "Invalid domain".to_string())?;
     store.set_domain_behavior(domain, parsed)
 }
 
@@ -1005,7 +1028,10 @@ fn remove_domain_link_behavior(
     domain: String,
     store: State<'_, PreferencesStore>,
 ) -> Result<(), String> {
-    store.remove_domain_behavior(&domain)
+    match normalize_domain(&domain) {
+        Some(domain) => store.remove_domain_behavior(&domain),
+        None => Ok(()),
+    }
 }
 
 #[tauri::command]
@@ -1068,18 +1094,36 @@ fn read_message_file(path: &Path) -> Result<String, String> {
     Ok(base64::engine::general_purpose::STANDARD.encode(bytes))
 }
 
-fn read_regular_file(path: &Path, max: u64, size_error: &str) -> Result<Vec<u8>, String> {
+fn open_regular_file(path: &Path) -> Result<(fs::File, fs::Metadata), String> {
     if !fs::symlink_metadata(path)
         .map_err(|error| error.to_string())?
         .is_file()
     {
         return Err("Only regular files can be opened.".into());
     }
-    let file = fs::File::open(path).map_err(|error| error.to_string())?;
+    let mut options = fs::OpenOptions::new();
+    options.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK);
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        use windows_sys::Win32::Storage::FileSystem::FILE_FLAG_OPEN_REPARSE_POINT;
+        options.custom_flags(FILE_FLAG_OPEN_REPARSE_POINT);
+    }
+    let file = options.open(path).map_err(|error| error.to_string())?;
     let metadata = file.metadata().map_err(|error| error.to_string())?;
     if !metadata.is_file() {
         return Err("Only regular files can be opened.".into());
     }
+    Ok((file, metadata))
+}
+
+fn read_regular_file(path: &Path, max: u64, size_error: &str) -> Result<Vec<u8>, String> {
+    let (file, metadata) = open_regular_file(path)?;
     if metadata.len() > max {
         return Err(size_error.into());
     }
@@ -1289,9 +1333,9 @@ fn restart_after_startup_failure(window: tauri::WebviewWindow) -> Result<(), Str
 
 #[tauri::command]
 fn open_external_url(url: String) -> Result<(), String> {
-    if !is_allowed_external_url(&url) {
+    let Some(url) = external_url(&url) else {
         return Err("URL scheme not allowed".to_string());
-    }
+    };
     // Detached: `xdg-open` on Linux keeps running for as long as the browser it
     // started, so waiting on the child would block this command.
     open::that_detached(url).map_err(|e| e.to_string())?;
@@ -1328,6 +1372,20 @@ fn unregister_file_context_menu(app: tauri::AppHandle) -> Result<(), String> {
 #[tauri::command]
 fn is_file_context_menu_registered(app: tauri::AppHandle) -> bool {
     platform::is_context_menu_registered(&app)
+}
+
+/// Whether guvercin starts at login (Settings → General).
+#[tauri::command]
+fn get_launch_at_login(app: tauri::AppHandle) -> bool {
+    platform::launch_at_login_enabled(&app)
+}
+
+#[tauri::command]
+fn set_launch_at_login(window: tauri::WebviewWindow, enabled: bool) -> Result<(), String> {
+    if window.label() != MAIN_WINDOW_LABEL {
+        return Err("This action is only available in the main window.".into());
+    }
+    platform::set_launch_at_login(window.app_handle(), enabled)
 }
 
 #[tauri::command]
@@ -1489,7 +1547,13 @@ fn validate_theme_json(raw: &str) -> Result<Value, String> {
 
 #[tauri::command]
 fn list_user_themes(handle: tauri::AppHandle) -> Result<Vec<String>, String> {
-    let dir = user_theme_dir(&handle)?;
+    theme_names_in(&user_theme_dir(&handle)?)
+}
+
+/// Theme names in `dir`. A file someone copied in by hand (`My Theme.json`)
+/// is skipped: `read_user_theme` sanitizes the name it is given, so listing it
+/// would offer a theme that then fails to load with "file not found".
+fn theme_names_in(dir: &Path) -> Result<Vec<String>, String> {
     let mut out: Vec<String> = vec![];
     for entry in fs::read_dir(dir).map_err(|e| e.to_string())? {
         let entry = entry.map_err(|e| e.to_string())?;
@@ -1500,7 +1564,7 @@ fn list_user_themes(handle: tauri::AppHandle) -> Result<Vec<String>, String> {
             continue;
         }
         if let Some(stem) = path.file_stem().and_then(|s| s.to_str()) {
-            if !stem.trim().is_empty() {
+            if !stem.is_empty() && sanitize_theme_name(stem) == stem {
                 out.push(stem.to_string());
             }
         }
@@ -1521,19 +1585,18 @@ fn read_user_theme(handle: tauri::AppHandle, name: String) -> Result<String, Str
 }
 
 fn read_theme_file(path: &Path) -> Result<String, String> {
-    if !fs::symlink_metadata(path)
-        .map_err(|e| e.to_string())?
-        .is_file()
-    {
-        return Err("Only regular theme files can be read".into());
-    }
-    fs::read_to_string(path).map_err(|e| e.to_string())
+    let (mut file, _) = open_regular_file(path)?;
+    let mut json = String::new();
+    file.read_to_string(&mut json)
+        .map_err(|error| error.to_string())?;
+    Ok(json)
 }
 
-fn write_theme_file(path: &Path, json: &str) -> Result<(), String> {
-    let parent = path.parent().ok_or("Invalid theme path")?;
+fn write_json_file(path: &Path, json: &str) -> Result<(), String> {
+    let parent = path.parent().ok_or("Invalid JSON file path")?;
     let mut file = tempfile::NamedTempFile::new_in(parent).map_err(|e| e.to_string())?;
     file.write_all(json.as_bytes()).map_err(|e| e.to_string())?;
+    file.as_file().sync_all().map_err(|e| e.to_string())?;
     file.persist(path).map_err(|e| e.to_string())?;
     Ok(())
 }
@@ -1552,7 +1615,7 @@ fn write_user_theme(handle: tauri::AppHandle, name: String, json: String) -> Res
 
     let dir = user_theme_dir(&handle)?;
     let path = dir.join(format!("{safe}.json"));
-    write_theme_file(
+    write_json_file(
         &path,
         &serde_json::to_string_pretty(&value).map_err(|e| e.to_string())?,
     )
@@ -1653,6 +1716,12 @@ fn uninstall_app(
     }
 
     let mut outcome = platform::remove_installed_app(&handle)?;
+    // A login item pointing at a removed app would fail on every login.
+    if outcome.removed {
+        if let Err(e) = platform::set_launch_at_login(&handle, false) {
+            log::warn!("uninstall: could not remove the launch-at-login entry: {e}");
+        }
+    }
     if let Some(e) = leftover_data {
         outcome.message = format!(
             "{} Some of your data could not be removed while guvercin was running: {e}",
@@ -1902,6 +1971,8 @@ pub fn run() {
         .unwrap_or_else(|| PathBuf::from(".context_menu_registered"));
       let context_menu_store = ContextMenuStore::new(context_menu_marker);
 
+      platform::refresh_launch_at_login(app.handle());
+
       if !context_menu_store.is_registered() {
         match platform::register_context_menu(app.handle())
           .and_then(|_| context_menu_store.mark_registered())
@@ -2046,6 +2117,8 @@ pub fn run() {
       register_file_context_menu,
       unregister_file_context_menu,
       is_file_context_menu_registered,
+      get_launch_at_login,
+      set_launch_at_login,
       copy_to_clipboard,
       set_unread_badge,
       list_user_themes,
@@ -2144,6 +2217,77 @@ mod tests {
     }
 
     #[test]
+    fn concurrent_preferences_changes_are_all_persisted() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("preferences.json");
+        let store = PreferencesStore::load(path.clone());
+        std::thread::scope(|scope| {
+            for index in 0..12 {
+                let store = &store;
+                scope.spawn(move || {
+                    store
+                        .set_domain_behavior(
+                            format!("example{index}.test"),
+                            LinkClickBehavior::Copy,
+                        )
+                        .unwrap();
+                });
+            }
+        });
+        assert_eq!(
+            PreferencesStore::load(path)
+                .get_all_domain_behaviors()
+                .len(),
+            12
+        );
+    }
+
+    #[test]
+    fn failed_preferences_write_keeps_the_last_applied_value() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("preferences.json");
+        let store = PreferencesStore::load(path.clone());
+        fs::create_dir(&path).unwrap();
+        assert!(store.set_behavior(LinkClickBehavior::Open).is_err());
+        assert!(matches!(store.get_behavior(), LinkClickBehavior::Ask));
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn message_paths_are_authorized_by_their_exact_spelling() {
+        let dir = tempfile::Builder::new()
+            .prefix("guvercin-test-")
+            .tempdir_in(std::env::current_dir().unwrap())
+            .unwrap();
+        let file = dir.path().join("sample.eml");
+        fs::write(&file, b"mail").unwrap();
+        let input = file.to_str().unwrap().to_owned();
+        let with_space = format!("{input} ");
+        let queue = LaunchQueue::default();
+        assert!(queue
+            .authorize_messages(vec![with_space.clone()])
+            .is_empty());
+        assert_eq!(
+            queue.authorize_messages(vec![input.clone()]),
+            std::slice::from_ref(&input)
+        );
+        assert!(queue.take_message_path(&with_space).is_err());
+        assert!(queue.take_message_path(&input).is_ok());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn attachment_reads_refuse_symlinks_and_nonregular_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("attachment.txt");
+        let link = dir.path().join("alias.txt");
+        fs::write(&file, b"data").unwrap();
+        std::os::unix::fs::symlink(&file, &link).unwrap();
+        assert!(read_regular_file(&link, 4, "too large").is_err());
+        assert!(read_regular_file(dir.path(), 4, "too large").is_err());
+    }
+
+    #[test]
     fn attachment_reads_enforce_the_remaining_byte_budget() {
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("attachment.txt");
@@ -2183,7 +2327,7 @@ mod tests {
         fs::write(&original, "original").unwrap();
         symlink(&original, &theme).unwrap();
         assert!(read_theme_file(&theme).is_err());
-        write_theme_file(&theme, "theme").unwrap();
+        write_json_file(&theme, "theme").unwrap();
         assert_eq!(read_theme_file(&theme).unwrap(), "theme");
         assert_eq!(fs::read_to_string(original).unwrap(), "original");
     }
@@ -2203,6 +2347,158 @@ mod tests {
             assert!(validate_user_file_path(&path).is_err(), "{path:?}");
         }
         assert!(validate_user_file_path(&home.join("report.pdf")).is_ok());
+    }
+
+    #[test]
+    fn system_directory_names_are_only_restricted_at_the_root() {
+        #[cfg(windows)]
+        let (root, home) = (PathBuf::from(r"C:\"), PathBuf::from(r"C:\Users\guvercin"));
+        #[cfg(not(windows))]
+        let (root, home) = (PathBuf::from("/"), PathBuf::from("/home/guvercin"));
+        // Folders a user named like a system directory are ordinary places.
+        for path in [
+            home.join("dev").join("report.pdf"),
+            home.join("Projects").join("etc").join("notes.eml"),
+            home.join("sys").join("proc").join("a.png"),
+        ] {
+            assert!(validate_user_file_path(&path).is_ok(), "{path:?}");
+        }
+        for path in [
+            root.join("etc").join("passwd"),
+            root.join("dev").join("null"),
+            root.join("proc").join("self").join("environ"),
+            root.join("sys").join("kernel"),
+            // macOS canonicalizes /etc to /private/etc.
+            root.join("private").join("etc").join("hosts"),
+            home.join("AppData").join("Roaming").join("x.json"),
+        ] {
+            assert!(validate_user_file_path(&path).is_err(), "{path:?}");
+        }
+        assert!(validate_user_file_path(
+            &root.join("private").join("tmp").join("dev").join("a.eml")
+        )
+        .is_ok());
+    }
+
+    #[test]
+    fn external_urls_are_opened_exactly_as_validated() {
+        assert_eq!(
+            external_url("  https://example.com/a b  "),
+            Some("https://example.com/a b")
+        );
+        assert_eq!(
+            external_url(" mailto:a@example.com"),
+            Some("mailto:a@example.com")
+        );
+        assert_eq!(external_url(" file:///etc/passwd"), None);
+        assert_eq!(external_url("https://example.com\t"), None);
+    }
+
+    #[test]
+    fn listed_themes_can_all_be_read_back_by_name() {
+        let dir = tempfile::tempdir().unwrap();
+        for name in [
+            "ocean.json",
+            "My Theme.json",
+            "Dusk.json",
+            "notes.txt",
+            "-.json",
+        ] {
+            fs::write(dir.path().join(name), "{}").unwrap();
+        }
+        fs::create_dir(dir.path().join("folder.json")).unwrap();
+        let names = theme_names_in(dir.path()).unwrap();
+        assert_eq!(names, ["ocean"]);
+        for name in names {
+            let safe = sanitize_theme_name(&name);
+            assert!(read_theme_file(&dir.path().join(format!("{safe}.json"))).is_ok());
+        }
+    }
+
+    #[test]
+    fn remembered_link_domains_are_case_and_root_dot_insensitive() {
+        assert_eq!(
+            normalize_domain(" Example.COM. ").as_deref(),
+            Some("example.com")
+        );
+        assert_eq!(normalize_domain("").as_deref(), None);
+        assert_eq!(normalize_domain(" . ").as_deref(), None);
+        assert_eq!(normalize_domain("a b.com").as_deref(), None);
+
+        let dir = tempfile::tempdir().unwrap();
+        let store = PreferencesStore::load(dir.path().join("preferences.json"));
+        store
+            .set_domain_behavior(
+                normalize_domain("Docs.Example.com").unwrap(),
+                LinkClickBehavior::Open,
+            )
+            .unwrap();
+        assert!(matches!(
+            store.get_domain_behavior(&normalize_domain("docs.example.COM.").unwrap()),
+            Some(LinkClickBehavior::Open)
+        ));
+    }
+
+    /// Every command the frontend invokes must be registered with the invoke
+    /// handler — an unregistered one only fails at runtime, inside the desktop
+    /// app, which is how the "Launch at login" toggle silently did nothing.
+    #[test]
+    fn every_command_the_frontend_invokes_is_registered() {
+        let source = include_str!("lib.rs");
+        let handler_start = source
+            .find(concat!("generate_handler", "!["))
+            .expect("invoke handler");
+        let handler_end = handler_start + source[handler_start..].find(']').unwrap();
+        let registered: std::collections::HashSet<&str> = source[handler_start..handler_end]
+            .split(['[', ',', '\n'])
+            .map(str::trim)
+            .filter(|name| !name.is_empty() && !name.contains('!'))
+            .collect();
+
+        fn visit(dir: &Path, out: &mut Vec<PathBuf>) {
+            for entry in fs::read_dir(dir).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    // The web demo stubs `invoke` itself; it calls nothing.
+                    if path.file_name().is_some_and(|name| name != "demo") {
+                        visit(&path, out);
+                    }
+                } else if path
+                    .extension()
+                    .is_some_and(|ext| ext == "js" || ext == "jsx")
+                    && !path.to_string_lossy().ends_with(".test.js")
+                {
+                    out.push(path);
+                }
+            }
+        }
+        let mut files = vec![];
+        visit(
+            &Path::new(env!("CARGO_MANIFEST_DIR")).join("../src"),
+            &mut files,
+        );
+        assert!(!files.is_empty());
+
+        let mut invoked = vec![];
+        for file in files {
+            let text = fs::read_to_string(&file).unwrap();
+            for (index, _) in text.match_indices("nvoke(") {
+                let rest = text[index + "nvoke(".len()..].trim_start();
+                let Some(quote) = rest.chars().next().filter(|c| matches!(c, '\'' | '"')) else {
+                    continue;
+                };
+                let name: String = rest[1..].chars().take_while(|&c| c != quote).collect();
+                if name.chars().all(|c| c.is_ascii_lowercase() || c == '_') {
+                    invoked.push((name, file.clone()));
+                }
+            }
+        }
+        assert!(invoked.len() > 10, "found only {invoked:?}");
+        let missing: Vec<_> = invoked
+            .iter()
+            .filter(|(name, _)| !registered.contains(name.as_str()))
+            .collect();
+        assert!(missing.is_empty(), "unregistered commands: {missing:?}");
     }
 
     fn args(list: &[&str]) -> Vec<String> {
@@ -2367,6 +2663,28 @@ mod tests {
             "https://user:private@example.com/"
         ));
         assert!(!is_allowed_external_url("mailto:a@example.com\n"));
+    }
+
+    /// The desktop crate builds `rust-backend` from source, so it cannot
+    /// promise an older toolchain than that crate requires — a declared 1.92
+    /// let an older toolchain start a build that could only fail.
+    #[test]
+    fn declared_msrv_covers_the_backend_dependency() {
+        fn rust_version(manifest: &str) -> (u32, u32) {
+            let line = manifest
+                .lines()
+                .find_map(|line| line.trim().strip_prefix("rust-version"))
+                .expect("rust-version is declared");
+            let version = line.trim_start_matches([' ', '=']).trim().trim_matches('"');
+            let mut parts = version.split('.').map(|part| part.parse::<u32>().unwrap());
+            (parts.next().unwrap(), parts.next().unwrap_or(0))
+        }
+        let desktop = rust_version(include_str!("../Cargo.toml"));
+        let backend = rust_version(include_str!("../../../rust-backend/Cargo.toml"));
+        assert!(
+            desktop >= backend,
+            "desktop rust-version {desktop:?} is older than rust-backend's {backend:?}"
+        );
     }
 
     /// The in-app updater only works when the release build emits signed

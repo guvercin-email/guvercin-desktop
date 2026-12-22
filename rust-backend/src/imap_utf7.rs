@@ -21,10 +21,15 @@ pub fn decode(input: &str) -> String {
     let mut i = 0;
 
     while i < bytes.len() {
-        let b = bytes[i];
-        if b != b'&' {
-            out.push(b as char);
-            i += 1;
+        if bytes[i] != b'&' {
+            // Copy everything up to the next shift character as-is. A
+            // non-compliant server may send raw UTF-8 here; pushing it byte
+            // by byte as `char` would turn "ö" into "Ã¶".
+            let next = input[i..]
+                .find('&')
+                .map_or(bytes.len(), |offset| i + offset);
+            out.push_str(&input[i..next]);
+            i = next;
             continue;
         }
 
@@ -159,6 +164,14 @@ mod tests {
         assert_eq!(encode("INBOX"), "INBOX");
         assert_eq!(decode("[Gmail]/Drafts"), "[Gmail]/Drafts");
         assert_eq!(encode("[Gmail]/Drafts"), "[Gmail]/Drafts");
+    }
+
+    #[test]
+    fn raw_utf8_names_pass_through_unchanged() {
+        // Some servers send UTF-8 mailbox names without modified UTF-7.
+        assert_eq!(decode("Gönderilmiş/İş"), "Gönderilmiş/İş");
+        assert_eq!(decode("Çöp &AMcA9g- 📬"), "Çöp Çö 📬");
+        assert_eq!(decode("بريد"), "بريد");
     }
 
     #[test]

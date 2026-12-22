@@ -19,8 +19,11 @@ cask "guvercin" do
   zap trash: [
     "~/Library/Application Support/com.guvercin.app",
     "~/Library/Caches/com.guvercin.app",
+    "~/Library/LaunchAgents/com.guvercin.app.plist",
+    "~/Library/Logs/com.guvercin.app",
     "~/Library/Preferences/com.guvercin.app.plist",
     "~/Library/Saved Application State/com.guvercin.app.savedState",
+    "~/Library/Services/Send with guvercin.workflow",
     "~/Library/WebKit/com.guvercin.app",
   ]
 end

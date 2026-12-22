@@ -308,13 +308,17 @@ pub struct ImportResult {
 
 async fn import_into(pool: &SqlitePool, armored: &str) -> Result<ImportResult, PgpRouteError> {
     let keys = pgp::parse_public_keys(armored).map_err(PgpRouteError::Key)?;
+    store_keys(pool, &keys).await
+}
+
+async fn store_keys(pool: &SqlitePool, keys: &[PublicKey]) -> Result<ImportResult, PgpRouteError> {
     let mut result = ImportResult {
         keys: Vec::new(),
         imported: 0,
         updated: 0,
     };
     let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
-    for key in &keys {
+    for key in keys {
         let (row, created) = upsert(&mut tx, key).await?;
         if created {
             result.imported += 1;
@@ -591,17 +595,22 @@ fn discovery_candidates(email: &str) -> Result<Vec<(&'static str, reqwest::Url)>
     Ok(candidates)
 }
 
-fn pick_discovered_key(keys: Vec<PublicKey>, email: &str) -> Option<PublicKey> {
-    keys.iter()
-        .find(|key| {
-            key.user_ids.iter().any(|uid| {
-                uid.email
-                    .as_deref()
-                    .is_some_and(|addr| addr.eq_ignore_ascii_case(email))
-            })
-        })
-        .cloned()
-        .or_else(|| keys.into_iter().next())
+/// The first key that names `email`, reduced to the user IDs for that
+/// address. A directory is only an authority for the address it was asked
+/// about: a WKD host for one domain must not plant a key that encryption then
+/// picks for someone else's address, and a key that does not name the address
+/// at all is not an answer. GnuPG filters WKD results the same way.
+fn pick_discovered_key(keys: &[PublicKey], email: &str) -> Option<PublicKey> {
+    let names_email = |uid: &UserId| {
+        uid.email
+            .as_deref()
+            .is_some_and(|addr| addr.eq_ignore_ascii_case(email))
+    };
+    let key = keys
+        .iter()
+        .find(|key| key.user_ids.iter().any(names_email))?;
+    // The armored block is rebuilt too: it is what the client imports.
+    pgp::retain_user_ids(key, names_email).ok()
 }
 
 async fn fetch_public_key_bytes(url: reqwest::Url) -> Option<Vec<u8>> {
@@ -633,11 +642,12 @@ where
         let Ok(keys) = pgp::parse_public_keys_auto(&bytes) else {
             continue;
         };
-        let Some(key) = pick_discovered_key(keys, &normalized) else {
+        let Some(key) = pick_discovered_key(&keys, &normalized) else {
             continue;
         };
         let imported = if request.import {
-            import_into(pool, &key.armored).await?;
+            // Already parsed and reduced to the requested address.
+            store_keys(pool, std::slice::from_ref(&key)).await?;
             true
         } else {
             false
@@ -1169,6 +1179,81 @@ mod tests {
             )
             .await,
             Err(PgpRouteError::App(AppError::BadRequest(_)))
+        ));
+    }
+
+    /// Ada's certificate plus an unsigned user ID claiming another address,
+    /// as a hostile WKD host or keyserver could serve it.
+    fn ada_claiming(extra_uid: &str) -> Vec<u8> {
+        let mut data = pgp::dearmor(ADA_PUBLIC).unwrap().data;
+        data.push(0xC0 | 13);
+        data.push(u8::try_from(extra_uid.len()).unwrap());
+        data.extend_from_slice(extra_uid.as_bytes());
+        data
+    }
+
+    #[tokio::test]
+    async fn discovery_only_accepts_and_stores_identities_for_the_requested_address() {
+        let pool = SqlitePool::connect("sqlite::memory:").await.unwrap();
+        ensure_table(&pool).await.unwrap();
+        let discover = |email: &str, served: Vec<u8>| {
+            discover_with_fetcher(
+                &pool,
+                DiscoverRequest {
+                    email: email.into(),
+                    import: true,
+                },
+                move |_| {
+                    let served = served.clone();
+                    async move { Some(served) }
+                },
+            )
+        };
+
+        // A key that does not name the address is not an answer, even as the
+        // only key served.
+        let other = discover("mallory@example.test", ADA_PUBLIC.as_bytes().to_vec())
+            .await
+            .unwrap();
+        assert!(!other.found && !other.imported);
+        assert!(fetch_all(&pool).await.unwrap().is_empty());
+
+        // A matching key comes back without the identities it was not asked
+        // about, both in the stored row and in the armor the client imports.
+        let found = discover("ada@example.test", ada_claiming("CEO <ceo@bank.test>"))
+            .await
+            .unwrap();
+        assert!(found.found && found.imported);
+        assert_eq!(found.fingerprint.as_deref(), Some(ADA_FINGERPRINT));
+        let emails: Vec<_> = found
+            .user_ids
+            .iter()
+            .filter_map(|u| u.email.clone())
+            .collect();
+        assert_eq!(emails, ["ada@example.test"]);
+        let armored = found.armored_key.unwrap();
+        let reparsed = &pgp::parse_public_keys(&armored).unwrap()[0];
+        assert!(reparsed
+            .user_ids
+            .iter()
+            .all(|uid| uid.email.as_deref() == Some("ada@example.test")));
+        import_into(&pool, &armored).await.unwrap();
+
+        let stored = fetch_all(&pool).await.unwrap();
+        assert_eq!(stored.len(), 1);
+        assert!(emails_of(&stored[0]).all(|email| email == "ada@example.test"));
+        // Encryption to the planted address finds no key.
+        assert!(matches!(
+            encrypt_with(
+                &pool,
+                None,
+                EncryptRequest {
+                    recipient_emails: vec!["ceo@bank.test".into()],
+                    plaintext: "wire".into(),
+                },
+            )
+            .await,
+            Err(PgpRouteError::MissingKeys(_))
         ));
     }
 

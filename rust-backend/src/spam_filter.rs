@@ -343,9 +343,17 @@ pub(crate) async fn scan_inbox(
 }
 
 pub(crate) fn html_text(body: &str) -> String {
-    scraper::Html::parse_fragment(body)
-        .root_element()
-        .text()
+    let html = scraper::Html::parse_fragment(body);
+    html.root_element()
+        .descendants()
+        .filter_map(|node| {
+            let text = node.value().as_text()?;
+            let invisible = node
+                .ancestors()
+                .filter_map(|parent| parent.value().as_element())
+                .any(|element| matches!(element.name(), "script" | "style" | "template" | "head"));
+            (!invisible).then_some(text.as_ref())
+        })
         .collect::<Vec<_>>()
         .join(" ")
 }
@@ -353,6 +361,14 @@ pub(crate) fn html_text(body: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn spam_features_ignore_script_and_style_text() {
+        assert_eq!(
+            html_text("<p>Meeting</p><style>claim reward</style><script>spam</script>"),
+            "Meeting"
+        );
+    }
 
     #[test]
     fn a_suspect_sender_without_body_evidence_will_not_trigger_an_automatic_move() {
