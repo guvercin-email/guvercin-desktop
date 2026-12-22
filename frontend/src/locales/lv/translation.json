@@ -1756,5 +1756,7 @@
   "Choose an absolute folder path for automatic backups.": "Izvēlieties absolūtu mapes ceļu automātiskajiem dublējumiem.",
   "Could not write the backup file to the backup folder.": "Neizdevās ierakstīt dublējuma failu dublējumu mapē.",
   "The backup operation failed.": "Dublēšana neizdevās.",
-  "Could not load the automatic backup settings.": "Neizdevās ielādēt automātisko dublējumu iestatījumus."
+  "Could not load the automatic backup settings.": "Neizdevās ielādēt automātisko dublējumu iestatījumus.",
+  "Certificate trust could not be established.": "Neizdevās noteikt, vai sertifikāts ir uzticams.",
+  "A backup passphrase of 1 to 1024 bytes is required.": "Dublējumkopijai ir nepieciešama 1–1024 baitu ieejas frāze."
 }

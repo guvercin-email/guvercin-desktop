@@ -1756,5 +1756,7 @@
   "Choose an absolute folder path for automatic backups.": "Odaberite apsolutnu putanju mape za automatske kopije.",
   "Could not write the backup file to the backup folder.": "Datoteku sigurnosne kopije nije moguće zapisati u mapu kopija.",
   "The backup operation failed.": "Izrada sigurnosne kopije nije uspjela.",
-  "Could not load the automatic backup settings.": "Postavke automatskih sigurnosnih kopija nije moguće učitati."
+  "Could not load the automatic backup settings.": "Postavke automatskih sigurnosnih kopija nije moguće učitati.",
+  "Certificate trust could not be established.": "Nije bilo moguće utvrditi pouzdanost certifikata.",
+  "A backup passphrase of 1 to 1024 bytes is required.": "Potrebna je zaporka za sigurnosnu kopiju duljine od 1 do 1024 bajta."
 }

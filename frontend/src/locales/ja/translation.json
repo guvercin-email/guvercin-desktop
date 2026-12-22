@@ -1756,5 +1756,7 @@
   "Choose an absolute folder path for automatic backups.": "自動バックアップ用に絶対パスのフォルダーを指定してください。",
   "Could not write the backup file to the backup folder.": "バックアップ ファイルをバックアップ フォルダーに書き込めませんでした。",
   "The backup operation failed.": "バックアップ処理に失敗しました。",
-  "Could not load the automatic backup settings.": "自動バックアップの設定を読み込めませんでした。"
+  "Could not load the automatic backup settings.": "自動バックアップの設定を読み込めませんでした。",
+  "Certificate trust could not be established.": "証明書の信頼性を確認できませんでした。",
+  "A backup passphrase of 1 to 1024 bytes is required.": "バックアップには 1～1024 バイトのパスフレーズが必要です。"
 }

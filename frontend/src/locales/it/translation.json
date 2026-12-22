@@ -1756,5 +1756,7 @@
   "Choose an absolute folder path for automatic backups.": "Scegli un percorso assoluto per la cartella dei backup automatici.",
   "Could not write the backup file to the backup folder.": "Impossibile scrivere il file di backup nella cartella dei backup.",
   "The backup operation failed.": "L’operazione di backup non è riuscita.",
-  "Could not load the automatic backup settings.": "Impossibile caricare le impostazioni dei backup automatici."
+  "Could not load the automatic backup settings.": "Impossibile caricare le impostazioni dei backup automatici.",
+  "Certificate trust could not be established.": "Non è stato possibile stabilire l’attendibilità del certificato.",
+  "A backup passphrase of 1 to 1024 bytes is required.": "Per il backup è necessaria una passphrase da 1 a 1024 byte."
 }

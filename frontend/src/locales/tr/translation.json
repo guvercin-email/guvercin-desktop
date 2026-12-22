@@ -1756,5 +1756,7 @@
   "Choose an absolute folder path for automatic backups.": "Otomatik yedeklemeler için tam bir klasör yolu seçin.",
   "Could not write the backup file to the backup folder.": "Yedek dosyası yedekleme klasörüne yazılamadı.",
   "The backup operation failed.": "Yedekleme işlemi başarısız oldu.",
-  "Could not load the automatic backup settings.": "Otomatik yedekleme ayarları yüklenemedi."
+  "Could not load the automatic backup settings.": "Otomatik yedekleme ayarları yüklenemedi.",
+  "Certificate trust could not be established.": "Sertifikanın güvenilirliği doğrulanamadı.",
+  "A backup passphrase of 1 to 1024 bytes is required.": "Yedekleme için 1 ile 1024 bayt arasında bir parola ifadesi gerekir."
 }

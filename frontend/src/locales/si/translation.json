@@ -1756,5 +1756,7 @@
   "Choose an absolute folder path for automatic backups.": "ස්වයංක්‍රීය උපස්ථ සඳහා සම්පූර්ණ ෆෝල්ඩර මාර්ගයක් තෝරන්න.",
   "Could not write the backup file to the backup folder.": "උපස්ථ ගොනුව උපස්ථ ෆෝල්ඩරයට ලිවිය නොහැකි විය.",
   "The backup operation failed.": "උපස්ථ ක්‍රියාවලිය අසාර්ථක විය.",
-  "Could not load the automatic backup settings.": "ස්වයංක්‍රීය උපස්ථ සැකසුම් පූරණය කළ නොහැකි විය."
+  "Could not load the automatic backup settings.": "ස්වයංක්‍රීය උපස්ථ සැකසුම් පූරණය කළ නොහැකි විය.",
+  "Certificate trust could not be established.": "සහතිකය විශ්වාස කළ හැකි බව තහවුරු කළ නොහැකි විය.",
+  "A backup passphrase of 1 to 1024 bytes is required.": "උපස්ථය සඳහා බයිට් 1 සිට 1024 දක්වා මුරවැකියක් අවශ්‍ය වේ."
 }

@@ -1756,5 +1756,7 @@
   "Choose an absolute folder path for automatic backups.": "Chagua njia kamili ya folda kwa hifadhi rudufu za kiotomatiki.",
   "Could not write the backup file to the backup folder.": "Imeshindwa kuandika faili ya nakala rudufu kwenye folda.",
   "The backup operation failed.": "Uhifadhi wa nakala rudufu umeshindwa.",
-  "Could not load the automatic backup settings.": "Imeshindwa kupakia mipangilio ya hifadhi rudufu za kiotomatiki."
+  "Could not load the automatic backup settings.": "Imeshindwa kupakia mipangilio ya hifadhi rudufu za kiotomatiki.",
+  "Certificate trust could not be established.": "Haikuwezekana kuthibitisha kama cheti kinaaminika.",
+  "A backup passphrase of 1 to 1024 bytes is required.": "Kaulisiri ya baiti 1 hadi 1024 inahitajika kwa nakala rudufu."
 }

@@ -50,6 +50,29 @@ for (const name of ['Outbox', 'Attachments', 'Waiting for reply', 'Import mail']
   })
 }
 
+test('manages a newsletter and opens its latest message from the demo Subscriptions hub', async ({ page }) => {
+  const trigger = page.getByRole('button', { name: 'Subscriptions', exact: true })
+  await trigger.click()
+  const dialog = page.getByRole('dialog', { name: 'Subscriptions' })
+  const lumen = dialog.getByRole('listitem').filter({ hasText: 'digest@lumen.design' })
+  await dialog.getByRole('searchbox').fill('lumen.design')
+  await expect(dialog.getByRole('listitem')).toHaveCount(1)
+  await lumen.getByRole('button', { name: 'Unsubscribe', exact: true }).click()
+  await expect(lumen.getByText('Unsubscribed', { exact: true })).toBeVisible()
+  await lumen.getByRole('button', { name: 'Archive all', exact: true }).click()
+  await expect(dialog.getByText('Moved 2 messages to Archive', { exact: true })).toBeVisible()
+  await lumen.getByRole('button', { name: 'Lumen Design Digest', exact: true }).click()
+  await expect(dialog).toBeHidden()
+  await expect(page.locator('.db-mail-content-subject')).toHaveText('Five type pairings that survive dark mode')
+
+  await trigger.click()
+  const trash = lumen.getByRole('button', { name: 'Move to Trash', exact: true }).first()
+  await trash.click()
+  await lumen.getByRole('group').getByRole('button', { name: 'Move to Trash', exact: true }).click()
+  await expect(dialog.getByText('Moved 2 messages to Trash', { exact: true })).toBeVisible()
+  await expect(lumen).toHaveCount(0)
+})
+
 test('opens keyboard help with ? and closes it with Escape', async ({ page }) => {
   await page.keyboard.press('?')
   const dialog = page.getByRole('dialog', { name: 'Keyboard Shortcuts' })
@@ -63,6 +86,7 @@ test('writes and discards a draft', async ({ page }) => {
   const compose = await openCompose(page)
   const subject = compose.getByPlaceholder('Subject', { exact: true })
   const editor = compose.locator('.ProseMirror')
+  await expect(editor).toHaveCSS('white-space', 'pre-wrap')
   await compose.getByPlaceholder('recipient@example.com').fill('priya@example.com')
   await compose.getByPlaceholder('recipient@example.com').press('Enter')
   await subject.fill('Roadmap follow-up')

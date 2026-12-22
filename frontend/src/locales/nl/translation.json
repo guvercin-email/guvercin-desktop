@@ -1756,5 +1756,7 @@
   "Choose an absolute folder path for automatic backups.": "Kies een absoluut mappad voor automatische back-ups.",
   "Could not write the backup file to the backup folder.": "Kan het back-upbestand niet naar de back-upmap schrijven.",
   "The backup operation failed.": "De back-upbewerking is mislukt.",
-  "Could not load the automatic backup settings.": "Kan de instellingen voor automatische back-ups niet laden."
+  "Could not load the automatic backup settings.": "Kan de instellingen voor automatische back-ups niet laden.",
+  "Certificate trust could not be established.": "De betrouwbaarheid van het certificaat kon niet worden vastgesteld.",
+  "A backup passphrase of 1 to 1024 bytes is required.": "Voor de back-up is een wachtwoordzin van 1 tot 1024 bytes vereist."
 }

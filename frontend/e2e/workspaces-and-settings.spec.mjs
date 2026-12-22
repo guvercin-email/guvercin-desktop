@@ -147,4 +147,10 @@ test('Switches interface language to Arabic (RTL) cleanly', async ({ page }) => 
   await page.reload()
   await expect(page.locator('html')).toHaveAttribute('dir', 'rtl')
   await expect(page.locator('.db-mail-subject').first()).toBeVisible()
+
+  await page.locator('.db-account-btn').click()
+  await page.getByRole('button', { name: 'الإعدادات', exact: true }).click()
+  const localizedSettings = page.getByRole('dialog', { name: 'الإعدادات', exact: true })
+  await localizedSettings.getByRole('textbox', { name: 'البحث في الإعدادات…' }).fill('النسخ الاحتياطي التلقائي')
+  await expect(localizedSettings.getByRole('region', { name: 'النسخ الاحتياطي التلقائي' })).toBeVisible()
 })

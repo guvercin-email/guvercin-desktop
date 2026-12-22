@@ -250,6 +250,7 @@
 .ce-editor-area .ProseMirror {
     outline: none;
     min-height: 180px;
+    white-space: pre-wrap;
     font-family: inherit;
     font-size: 14px;
     line-height: 1.6;

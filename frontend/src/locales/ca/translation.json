@@ -1756,5 +1756,7 @@
   "Choose an absolute folder path for automatic backups.": "Trieu un camí de carpeta absolut per a les còpies automàtiques.",
   "Could not write the backup file to the backup folder.": "No s'ha pogut escriure el fitxer de còpia a la carpeta de còpies.",
   "The backup operation failed.": "L'operació de còpia de seguretat ha fallat.",
-  "Could not load the automatic backup settings.": "No s'ha pogut carregar la configuració de les còpies automàtiques."
+  "Could not load the automatic backup settings.": "No s'ha pogut carregar la configuració de les còpies automàtiques.",
+  "Certificate trust could not be established.": "No s’ha pogut establir la confiança en el certificat.",
+  "A backup passphrase of 1 to 1024 bytes is required.": "Cal una frase de contrasenya per a la còpia de seguretat d’entre 1 i 1024 bytes."
 }

@@ -1756,5 +1756,7 @@
   "Choose an absolute folder path for automatic backups.": "ເລືອກເສັ້ນທາງໂຟນເດີແບບສົມບູນສຳລັບການສຳຮອງອັດຕະໂນມັດ.",
   "Could not write the backup file to the backup folder.": "ບໍ່ສາມາດຂຽນໄຟລ໌ສຳຮອງລົງໃນໂຟນເດີສຳຮອງໄດ້.",
   "The backup operation failed.": "ການສຳຮອງຂໍ້ມູນລົ້ມເຫຼວ.",
-  "Could not load the automatic backup settings.": "ບໍ່ສາມາດໂຫຼດການຕັ້ງຄ່າການສຳຮອງອັດຕະໂນມັດໄດ້."
+  "Could not load the automatic backup settings.": "ບໍ່ສາມາດໂຫຼດການຕັ້ງຄ່າການສຳຮອງອັດຕະໂນມັດໄດ້.",
+  "Certificate trust could not be established.": "ບໍ່ສາມາດຢືນຢັນຄວາມໜ້າເຊື່ອຖືຂອງໃບຮັບຮອງໄດ້.",
+  "A backup passphrase of 1 to 1024 bytes is required.": "ຕ້ອງໃຊ້ວະລີລະຫັດຜ່ານຂະໜາດ 1 ຫາ 1024 ໄບຕ໌ສຳລັບການສຳຮອງ."
 }

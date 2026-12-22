@@ -1756,5 +1756,7 @@
   "Choose an absolute folder path for automatic backups.": "Pumili ng absolute na path ng folder para sa mga awtomatikong backup.",
   "Could not write the backup file to the backup folder.": "Hindi maisulat ang backup file sa folder ng backup.",
   "The backup operation failed.": "Nabigo ang operasyon ng backup.",
-  "Could not load the automatic backup settings.": "Hindi ma-load ang mga setting ng awtomatikong backup."
+  "Could not load the automatic backup settings.": "Hindi ma-load ang mga setting ng awtomatikong backup.",
+  "Certificate trust could not be established.": "Hindi matiyak kung mapagkakatiwalaan ang sertipiko.",
+  "A backup passphrase of 1 to 1024 bytes is required.": "Kailangan ng passphrase na 1 hanggang 1024 byte para sa backup."
 }

@@ -60,9 +60,17 @@ export function filterSubscriptions(items, query) {
 
 // Only https: and mailto: targets without credentials may be opened.
 export function safeUnsubscribeUrl(value) {
+    if (typeof value !== 'string' || /[\t\r\n\u200B-\u200D\uFEFF]/u.test(value)) return null
     try {
         const url = new URL(value)
-        if (!['https:', 'mailto:'].includes(url.protocol) || url.username || url.password) return null
+        if (url.username || url.password) return null
+        if (url.protocol === 'https:') return /^https:\/\//i.test(value.trim()) ? url : null
+        if (url.protocol !== 'mailto:') return null
+        const recipient = decodeURIComponent(url.pathname)
+        if (!/^[^@]+@[^@]+$/.test(recipient) || /[\s\p{C}/?#<>\\]/u.test(recipient) || url.host || url.hash) return null
+        for (const [name, content] of url.searchParams) {
+            if (!/^(subject|body)$/i.test(name) || (/^subject$/i.test(name) && /[\r\n]/u.test(content))) return null
+        }
         return url
     } catch {
         return null

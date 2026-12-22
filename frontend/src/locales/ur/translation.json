@@ -1756,5 +1756,7 @@
   "Choose an absolute folder path for automatic backups.": "خودکار بیک اپ کے لیے فولڈر کا مکمل راستہ منتخب کریں۔",
   "Could not write the backup file to the backup folder.": "بیک اپ فائل بیک اپ فولڈر میں نہیں لکھی جا سکی۔",
   "The backup operation failed.": "بیک اپ کا عمل ناکام رہا۔",
-  "Could not load the automatic backup settings.": "خودکار بیک اپ کی ترتیبات لوڈ نہیں ہو سکیں۔"
+  "Could not load the automatic backup settings.": "خودکار بیک اپ کی ترتیبات لوڈ نہیں ہو سکیں۔",
+  "Certificate trust could not be established.": "سرٹیفکیٹ کے قابلِ اعتماد ہونے کی تصدیق نہیں ہو سکی۔",
+  "A backup passphrase of 1 to 1024 bytes is required.": "بیک اپ کے لیے ۱ سے ۱۰۲۴ بائٹ تک کا پاس فریز ضروری ہے۔"
 }

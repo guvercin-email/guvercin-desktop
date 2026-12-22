@@ -1756,5 +1756,7 @@
   "Choose an absolute folder path for automatic backups.": "Alegeți o cale absolută de dosar pentru copiile automate.",
   "Could not write the backup file to the backup folder.": "Fișierul copiei de rezervă nu a putut fi scris în dosarul copiilor.",
   "The backup operation failed.": "Operațiunea de copiere de rezervă a eșuat.",
-  "Could not load the automatic backup settings.": "Setările copiilor de rezervă automate nu au putut fi încărcate."
+  "Could not load the automatic backup settings.": "Setările copiilor de rezervă automate nu au putut fi încărcate.",
+  "Certificate trust could not be established.": "Nu s-a putut stabili dacă certificatul este de încredere.",
+  "A backup passphrase of 1 to 1024 bytes is required.": "Pentru copia de rezervă este necesară o frază de acces de 1 până la 1024 de octeți."
 }

@@ -1756,5 +1756,7 @@
   "Choose an absolute folder path for automatic backups.": "Dooro waddo gal oo dhammaystiran oo loogu talagalay kaydinta tooska ah.",
   "Could not write the backup file to the backup folder.": "Faylka kaydka laguma qori karin galka kaydka.",
   "The backup operation failed.": "Hawlgalka kaydintu wuu fashilmay.",
-  "Could not load the automatic backup settings.": "Lama soo dejin karin dejinta kaydka tooska ah."
+  "Could not load the automatic backup settings.": "Lama soo dejin karin dejinta kaydka tooska ah.",
+  "Certificate trust could not be established.": "Lama xaqiijin in shahaadadu tahay mid lagu kalsoonaan karo.",
+  "A backup passphrase of 1 to 1024 bytes is required.": "Kaydka waxaa loo baahan yahay weedh sir ah oo u dhexaysa 1 iyo 1024 bayt."
 }

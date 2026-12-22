@@ -1756,5 +1756,7 @@
   "Choose an absolute folder path for automatic backups.": "Pilih jalur folder absolut untuk pencadangan otomatis.",
   "Could not write the backup file to the backup folder.": "Tidak dapat menulis file cadangan ke folder cadangan.",
   "The backup operation failed.": "Operasi pencadangan gagal.",
-  "Could not load the automatic backup settings.": "Tidak dapat memuat pengaturan pencadangan otomatis."
+  "Could not load the automatic backup settings.": "Tidak dapat memuat pengaturan pencadangan otomatis.",
+  "Certificate trust could not be established.": "Sertifikat tidak dapat dipastikan tepercaya.",
+  "A backup passphrase of 1 to 1024 bytes is required.": "Cadangan memerlukan frasa sandi sepanjang 1 hingga 1024 byte."
 }

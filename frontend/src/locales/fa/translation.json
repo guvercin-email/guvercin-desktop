@@ -1756,5 +1756,7 @@
   "Choose an absolute folder path for automatic backups.": "یک مسیر پوشه مطلق برای پشتیبان‌گیری خودکار انتخاب کنید.",
   "Could not write the backup file to the backup folder.": "نوشتن فایل پشتیبان در پوشه پشتیبان ممکن نشد.",
   "The backup operation failed.": "عملیات پشتیبان‌گیری ناموفق بود.",
-  "Could not load the automatic backup settings.": "بارگیری تنظیمات پشتیبان‌گیری خودکار ممکن نشد."
+  "Could not load the automatic backup settings.": "بارگیری تنظیمات پشتیبان‌گیری خودکار ممکن نشد.",
+  "Certificate trust could not be established.": "قابل اعتماد بودن گواهی تأیید نشد.",
+  "A backup passphrase of 1 to 1024 bytes is required.": "عبارت عبور پشتیبان باید بین ۱ تا ۱۰۲۴ بایت باشد."
 }

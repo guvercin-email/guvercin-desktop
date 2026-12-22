@@ -1756,5 +1756,7 @@
   "Choose an absolute folder path for automatic backups.": "Awtomatik ätiýaçlyk nusgalary üçin doly bukja ýoluny saýlaň.",
   "Could not write the backup file to the backup folder.": "Ätiýaçlyk faýlyny bukja ýazyp bolmady.",
   "The backup operation failed.": "Ätiýaçlyk nusgasyny almak şowsuz boldy.",
-  "Could not load the automatic backup settings.": "Awtomatik ätiýaçlyk nusgasynyň sazlamalaryny ýükläp bolmady."
+  "Could not load the automatic backup settings.": "Awtomatik ätiýaçlyk nusgasynyň sazlamalaryny ýükläp bolmady.",
+  "Certificate trust could not be established.": "Şahadatnamanyň ygtybarlydygyny tassyklap bolmady.",
+  "A backup passphrase of 1 to 1024 bytes is required.": "Ätiýaçlyk nusgasy üçin 1–1024 baýtlyk parol söz düzümi gerek."
 }

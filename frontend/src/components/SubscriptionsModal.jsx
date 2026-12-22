@@ -19,20 +19,26 @@ const DEFAULT_API = { listSubscriptions, unsubscribeSender, bulkSenderAction, op
 // onOpenMessage({ mailbox, uid }) shows the sender's newest message;
 // onChanged() runs after messages were queued to move.
 export default function SubscriptionsModal({ open, accountId, ...props }) {
-    return open && accountId != null && <SubscriptionsDialog key={accountId} accountId={accountId} {...props} />
+    const [pendingActions] = useState(() => new Map())
+    return open && accountId != null && (
+        <SubscriptionsDialog key={accountId} accountId={accountId} pendingActions={pendingActions} {...props} />
+    )
 }
 
-function SubscriptionsDialog({ accountId, onClose, onOpenMessage, onChanged, api = DEFAULT_API }) {
+function SubscriptionsDialog({ accountId, onClose, onOpenMessage, onChanged, returnFocusRef, pendingActions, api = DEFAULT_API }) {
     const { t, i18n } = useTranslation()
     const titleId = useId()
     const dialogRef = useRef(null)
+    const searchRef = useRef(null)
+    const confirmCancelRef = useRef(null)
+    const confirmTriggerRef = useRef(null)
     const loadRef = useRef(null)
     const actionRef = useRef(null)
     const [items, setItems] = useState([])
     const [loading, setLoading] = useState(true)
     const [error, setError] = useState('')
     const [query, setQuery] = useState('')
-    const [busySender, setBusySender] = useState(null)
+    const [busyAction, setBusyAction] = useState(null)
     // { sender, kind: 'trash' } or { sender, kind: 'link', url }
     const [confirming, setConfirming] = useState(null)
     const [notice, setNotice] = useState(null)
@@ -40,9 +46,10 @@ function SubscriptionsDialog({ accountId, onClose, onOpenMessage, onChanged, api
     const closeOnEscape = useEffectEvent(() => onClose?.())
     useLayoutEffect(() => {
         const dialog = dialogRef.current
-        const previousFocus = dialog.ownerDocument.activeElement
+        const previousFocus = returnFocusRef?.current || dialog.ownerDocument.activeElement
         if (!dialog.open) dialog.showModal?.()
         const releaseTrap = createFocusTrap(dialog, { onEscape: closeOnEscape })
+        searchRef.current?.focus({ preventScroll: true })
         return () => {
             loadRef.current?.abort()
             actionRef.current?.abort()
@@ -50,26 +57,35 @@ function SubscriptionsDialog({ accountId, onClose, onOpenMessage, onChanged, api
             if (dialog.open) dialog.close?.()
             if (previousFocus?.isConnected) previousFocus.focus({ preventScroll: true })
         }
-    }, [])
+    }, [returnFocusRef])
+
+    useLayoutEffect(() => {
+        if (confirming) confirmCancelRef.current?.focus()
+    }, [confirming])
 
     const load = useCallback(async () => {
         loadRef.current?.abort()
         const controller = new AbortController()
         loadRef.current = controller
         setLoading(true)
+        setError('')
         try {
+            await pendingActions.get(accountId)
+            if (controller.signal.aborted) return
             const next = await api.listSubscriptions(accountId, { signal: controller.signal })
             if (controller.signal.aborted) return
             setItems(next)
-            setError('')
         } catch (err) {
             if (controller.signal.aborted) return
             console.warn('[Subscriptions] Failed to load subscriptions:', err)
             setError(err?.message || t('Something went wrong'))
         } finally {
-            if (!controller.signal.aborted) setLoading(false)
+            if (!controller.signal.aborted) {
+                loadRef.current = null
+                setLoading(false)
+            }
         }
-    }, [accountId, api, t])
+    }, [accountId, api, pendingActions, t])
 
     useEffect(() => {
         void load()
@@ -81,12 +97,19 @@ function SubscriptionsDialog({ accountId, onClose, onOpenMessage, onChanged, api
             : item
     )))
 
-    // One action at a time; the row stays busy until the server answers.
-    const run = async (item, action) => {
-        if (actionRef.current) return
+    // Keep issued mutations locked until they settle, even if the dialog closes.
+    const run = async (item, kind, action) => {
+        if (loadRef.current || pendingActions.has(accountId)) return
         const controller = new AbortController()
+        let finish
+        const pending = new Promise((resolve) => { finish = resolve })
+        pendingActions.set(accountId, pending)
         actionRef.current = controller
-        setBusySender(item.sender_address)
+        const focused = dialogRef.current.ownerDocument.activeElement
+        if (dialogRef.current.contains(focused) && focused.matches('button')) {
+            searchRef.current?.focus({ preventScroll: true })
+        }
+        setBusyAction({ sender: item.sender_address, kind })
         setConfirming(null)
         setNotice(null)
         try {
@@ -96,15 +119,17 @@ function SubscriptionsDialog({ accountId, onClose, onOpenMessage, onChanged, api
             console.warn('[Subscriptions] Action failed:', err)
             setNotice({ variant: 'error', text: err?.message || t('Something went wrong') })
         } finally {
+            pendingActions.delete(accountId)
+            finish()
             if (!controller.signal.aborted) {
                 actionRef.current = null
-                setBusySender(null)
+                setBusyAction(null)
             }
         }
     }
 
-    const handleUnsubscribe = (item) => run(item, async (signal) => {
-        const result = await api.unsubscribeSender(accountId, item.sender_address, { signal })
+    const handleUnsubscribe = (item, trigger) => run(item, 'unsubscribe', async (signal) => {
+        const result = await api.unsubscribeSender(accountId, item.sender_address)
         if (signal.aborted) return
         if (result?.status === 'unsubscribed') {
             markUnsubscribed(item.sender_address, result.unsubscribed_at)
@@ -112,21 +137,25 @@ function SubscriptionsDialog({ accountId, onClose, onOpenMessage, onChanged, api
             return
         }
         const url = safeUnsubscribeUrl(result?.url)
-        if (!url) throw new Error(t('Could not unsubscribe.'))
+        if (result?.status !== 'confirm' || !url) throw new Error(t('Could not unsubscribe.'))
+        confirmTriggerRef.current = trigger
         setConfirming({ sender: item.sender_address, kind: 'link', url: url.href })
     })
 
-    const handleOpenLink = (item, href) => run(item, async (signal) => {
+    const handleOpenLink = (item, href) => run(item, 'unsubscribe', async (signal) => {
         const url = safeUnsubscribeUrl(href)
         if (!url) throw new Error(t('Could not unsubscribe.'))
-        await api.openExternalUrl(url.href)
-        const result = await api.unsubscribeSender(accountId, item.sender_address, { confirmed: true, signal })
+        await api.openExternalUrl(url.href, { throwOnError: true, preserveUrl: true })
         if (signal.aborted) return
-        markUnsubscribed(item.sender_address, result?.unsubscribed_at)
+        const result = await api.unsubscribeSender(accountId, item.sender_address, { confirmed: true })
+        if (signal.aborted) return
+        if (result?.status !== 'unsubscribed') throw new Error(t('Could not unsubscribe.'))
+        markUnsubscribed(item.sender_address, result.unsubscribed_at)
     })
 
-    const handleBulk = (item, action) => run(item, async (signal) => {
-        const result = await api.bulkSenderAction(accountId, item.sender_address, action, { signal })
+    const handleBulk = (item, action) => run(item, action, async (signal) => {
+        const result = await api.bulkSenderAction(accountId, item.sender_address, action)
+        onChanged?.(accountId)
         if (signal.aborted) return
         setNotice({
             variant: 'success',
@@ -135,7 +164,6 @@ function SubscriptionsDialog({ accountId, onClose, onOpenMessage, onChanged, api
                 folder: result?.destination || '',
             }),
         })
-        onChanged?.()
         void load()
     })
 
@@ -146,22 +174,26 @@ function SubscriptionsDialog({ accountId, onClose, onOpenMessage, onChanged, api
     }
 
     const visible = filterSubscriptions(items, query)
-    const actionsLocked = busySender !== null
+    const actionsLocked = loading || busyAction !== null
 
     const renderConfirmation = (item) => {
         if (confirming?.sender !== item.sender_address) return null
         const url = confirming.kind === 'link' ? safeUnsubscribeUrl(confirming.url) : null
         const message = confirming.kind === 'trash'
             ? t('Move all messages from {{sender}} to Trash?', { sender: item.sender_name || item.sender_address })
-            : `${t('Open unsubscribe link?')} · ${url?.protocol === 'mailto:' ? url.pathname : url?.host}`
+            : t('Open unsubscribe link?')
         return (
             <div className="subs-modal__confirm" role="group" aria-label={message}>
-                <span className="subs-modal__confirm-text">{message}</span>
+                <span className="subs-modal__confirm-text">
+                    {message}
+                    {url && <> · <bdi>{url.protocol === 'mailto:' ? url.pathname : url.host}</bdi></>}
+                </span>
                 <div className="subs-modal__confirm-actions">
                     {confirming.kind === 'trash' ? (
                         <button
                             type="button"
                             className="subs-modal__btn subs-modal__btn--danger"
+                            disabled={actionsLocked}
                             onClick={() => void handleBulk(item, 'trash')}
                         >
                             {t('Move to Trash')}
@@ -170,12 +202,16 @@ function SubscriptionsDialog({ accountId, onClose, onOpenMessage, onChanged, api
                         <button
                             type="button"
                             className="subs-modal__btn subs-modal__btn--primary"
+                            disabled={actionsLocked}
                             onClick={() => void handleOpenLink(item, confirming.url)}
                         >
                             {t('Open link')}
                         </button>
                     )}
-                    <button type="button" className="subs-modal__btn" onClick={() => setConfirming(null)}>
+                    <button ref={confirmCancelRef} type="button" className="subs-modal__btn" onClick={() => {
+                        confirmTriggerRef.current?.focus()
+                        setConfirming(null)
+                    }}>
                         {t('Cancel')}
                     </button>
                 </div>
@@ -187,8 +223,9 @@ function SubscriptionsDialog({ accountId, onClose, onOpenMessage, onChanged, api
         const name = item.sender_name || item.sender_address
         const unread = Number(item.unread_count) || 0
         const count = Number(item.message_count) || 0
-        const busy = busySender === item.sender_address
-        const canUnsubscribe = !item.unsubscribed_at && Boolean(item.unsubscribe_url || item.unsubscribe_mailto)
+        const busy = busyAction?.sender === item.sender_address
+        const canUnsubscribe = !item.unsubscribed_at
+            && Boolean(safeUnsubscribeUrl(item.unsubscribe_url) || safeUnsubscribeUrl(item.unsubscribe_mailto))
         const canOpen = typeof onOpenMessage === 'function' && item.sample_uid && item.sample_folder
         return (
             <li
@@ -204,12 +241,12 @@ function SubscriptionsDialog({ accountId, onClose, onOpenMessage, onChanged, api
                             title={name}
                             onClick={() => onOpenMessage({ mailbox: item.sample_folder, uid: item.sample_uid })}
                         >
-                            {name}
+                            <bdi>{name}</bdi>
                         </button>
                     ) : (
-                        <strong className="subs-modal__name" title={name}>{name}</strong>
+                        <strong className="subs-modal__name" title={name}><bdi>{name}</bdi></strong>
                     )}
-                    <span className="subs-modal__address" title={item.sender_address}>{item.sender_address}</span>
+                    <bdi className="subs-modal__address" title={item.sender_address}>{item.sender_address}</bdi>
                 </div>
                 <div className="subs-modal__stats">
                     <span className="subs-modal__count">{t('{{count}} messages', { count })}</span>
@@ -233,9 +270,9 @@ function SubscriptionsDialog({ accountId, onClose, onOpenMessage, onChanged, api
                             type="button"
                             className="subs-modal__btn subs-modal__btn--primary"
                             disabled={actionsLocked}
-                            onClick={() => void handleUnsubscribe(item)}
+                            onClick={(event) => void handleUnsubscribe(item, event.currentTarget)}
                         >
-                            {busy ? t('Unsubscribing…') : t('Unsubscribe')}
+                            {busy && busyAction.kind === 'unsubscribe' ? t('Unsubscribing…') : t('Unsubscribe')}
                         </button>
                     )}
                     <button
@@ -251,7 +288,10 @@ function SubscriptionsDialog({ accountId, onClose, onOpenMessage, onChanged, api
                         className="subs-modal__btn subs-modal__btn--quiet-danger"
                         disabled={actionsLocked}
                         aria-expanded={confirming?.sender === item.sender_address && confirming.kind === 'trash'}
-                        onClick={() => setConfirming({ sender: item.sender_address, kind: 'trash' })}
+                        onClick={(event) => {
+                            confirmTriggerRef.current = event.currentTarget
+                            setConfirming({ sender: item.sender_address, kind: 'trash' })
+                        }}
                     >
                         {t('Move to Trash')}
                     </button>
@@ -284,15 +324,19 @@ function SubscriptionsDialog({ accountId, onClose, onOpenMessage, onChanged, api
                         <img alt="" src="/img/icons/close.svg" className="svg-icon-inline" />
                     </button>
                 </div>
-                <div className="db-sidebar-dialog__body subs-modal__body" aria-busy={loading}>
+                <div className="db-sidebar-dialog__body subs-modal__body">
                     <div className="subs-modal__toolbar">
                         <input
+                            ref={searchRef}
                             type="search"
                             className="subs-modal__search"
                             value={query}
                             placeholder={t('Search...')}
                             aria-label={t('Search')}
-                            onChange={(event) => setQuery(event.target.value)}
+                            onChange={(event) => {
+                                setQuery(event.target.value)
+                                setConfirming(null)
+                            }}
                         />
                         <span className="subs-modal__summary" aria-live="polite">
                             {t('Subscriptions: {{count}}', { count: visible.length })}
@@ -339,7 +383,7 @@ function SubscriptionsDialog({ accountId, onClose, onOpenMessage, onChanged, api
                     )}
 
                     {!error && visible.length > 0 && (
-                        <ul className="subs-modal__list" aria-label={t('Subscriptions')}>
+                        <ul className="subs-modal__list" aria-label={t('Subscriptions')} aria-busy={loading}>
                             {visible.map(renderItem)}
                         </ul>
                     )}

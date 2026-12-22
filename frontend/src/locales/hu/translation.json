@@ -1756,5 +1756,7 @@
   "Choose an absolute folder path for automatic backups.": "Adjon meg abszolút mappaútvonalat az automatikus mentésekhez.",
   "Could not write the backup file to the backup folder.": "Nem sikerült a mentésfájlt a biztonsági mentések mappájába írni.",
   "The backup operation failed.": "A biztonsági mentés sikertelen.",
-  "Could not load the automatic backup settings.": "Nem sikerült betölteni az automatikus biztonsági mentés beállításait."
+  "Could not load the automatic backup settings.": "Nem sikerült betölteni az automatikus biztonsági mentés beállításait.",
+  "Certificate trust could not be established.": "A tanúsítvány megbízhatóságát nem sikerült megállapítani.",
+  "A backup passphrase of 1 to 1024 bytes is required.": "A biztonsági mentéshez 1–1024 bájt hosszú jelmondat szükséges."
 }

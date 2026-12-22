@@ -1756,5 +1756,7 @@
   "Choose an absolute folder path for automatic backups.": "Автоматтык көчүрмөлөр үчүн папканын толук жолун тандаңыз.",
   "Could not write the backup file to the backup folder.": "Камдык көчүрмө файлын папкага жазуу мүмкүн болбоду.",
   "The backup operation failed.": "Камдык көчүрмө жасоо ийгиликсиз болду.",
-  "Could not load the automatic backup settings.": "Автоматтык камдык көчүрмө жөндөөлөрүн жүктөө мүмкүн болбоду."
+  "Could not load the automatic backup settings.": "Автоматтык камдык көчүрмө жөндөөлөрүн жүктөө мүмкүн болбоду.",
+  "Certificate trust could not be established.": "Тастыктаманын ишенимдүүлүгүн ырастоо мүмкүн болгон жок.",
+  "A backup passphrase of 1 to 1024 bytes is required.": "Камдык көчүрмө үчүн 1–1024 байттык сырсөз сөз айкашы керек."
 }

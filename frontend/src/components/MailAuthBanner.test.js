@@ -75,7 +75,7 @@ test('warns when the signer is someone else or the certificate is out of date', 
   })
   assert.match(markup, /role="alert"/)
   assert.match(markup, /signer certificate does not match the sender address/)
-  assert.match(markup, /outside its validity period/)
+  assert.match(markup, /role="alert"[^>]*>.*outside its validity period.*<details/)
 })
 
 test('reports a missing certificate and encrypted messages', () => {
@@ -107,4 +107,41 @@ test('displays cryptographic S/MIME verification status for valid and tampered s
   assert.match(invalid, /mail-smime__badge--invalid/)
   assert.match(invalid, /Signature could not be verified/)
   assert.match(invalid, /digest failure/)
+})
+
+test('shows unresolved chain trust before expansion, without a positive trust badge', () => {
+  for (const chain_trusted of [false, undefined, null]) {
+    const markup = render({
+      smime: { kind: 'signed', signer, matches_sender: true, signature_verified: true, chain_trusted },
+    })
+    assert.match(markup, /role="alert"[^>]*>.*Certificate trust could not be established.*<details/)
+    assert.match(markup, /Valid signature/)
+    assert.doesNotMatch(markup, /mail-smime__badge--valid/)
+  }
+})
+
+test('never endorses a mismatched, expired or unavailable signer even if the signature and chain pass', () => {
+  const verified = { kind: 'signed', signer, signature_verified: true, chain_trusted: true, matches_sender: true }
+  for (const override of [
+    { matches_sender: false },
+    { signer: { ...signer, not_after: '2020-01-01T00:00:00Z' } },
+    { signer: undefined },
+  ]) {
+    const markup = render({ smime: { ...verified, ...override } })
+    assert.match(markup, /role="alert"/)
+    assert.doesNotMatch(markup, /mail-smime__badge--valid/)
+  }
+  assert.doesNotMatch(render({ smime: { ...verified, kind: 'encrypted', signature_verified: false } }), /role="alert"/)
+})
+
+test('escapes diagnostic text and keeps the signing timestamp when the certificate is missing', () => {
+  const markup = render({
+    signals: [null],
+    smime: { kind: 'signed', signed_at: '2026-12-22T08:00:00Z', signature_verified: false,
+      verification_error: '<img src=x onerror=alert(1)>' },
+  })
+  assert.match(markup, /&lt;img src=x onerror=alert\(1\)&gt;/)
+  assert.match(markup, /Signing time/)
+  assert.doesNotMatch(markup, /<img/)
+  assert.match(render({ smime: { kind: 'signed', signer, signature_verified: null } }), /not verified/)
 })

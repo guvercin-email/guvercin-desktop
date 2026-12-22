@@ -1756,5 +1756,7 @@
   "Choose an absolute folder path for automatic backups.": "Автомат нөөцлөлтөд зориулж хавтасны бүтэн замыг сонгоно уу.",
   "Could not write the backup file to the backup folder.": "Нөөцийн файлыг нөөцийн хавтсанд бичиж чадсангүй.",
   "The backup operation failed.": "Нөөцлөх үйлдэл амжилтгүй боллоо.",
-  "Could not load the automatic backup settings.": "Автомат нөөцлөлтийн тохиргоог ачаалж чадсангүй."
+  "Could not load the automatic backup settings.": "Автомат нөөцлөлтийн тохиргоог ачаалж чадсангүй.",
+  "Certificate trust could not be established.": "Гэрчилгээ найдвартай эсэхийг тогтоож чадсангүй.",
+  "A backup passphrase of 1 to 1024 bytes is required.": "Нөөц хуулбарт 1–1024 байтын нууц үг хэллэг шаардлагатай."
 }

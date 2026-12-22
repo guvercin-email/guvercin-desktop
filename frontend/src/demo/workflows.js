@@ -1,4 +1,5 @@
 import { effectiveStatus, daysWaiting } from '../utils/waitingApi.js'
+import { BACKUP_INTERVALS, BACKUP_PASSPHRASE_MAX_BYTES, clampBackupRetention } from '../utils/backupApi.js'
 import { store, newId } from './store.js'
 
 const DAY = 86_400_000
@@ -422,32 +423,44 @@ function registerBackupSchedule(add, { json }) {
     enabled: false, interval: 'daily', retention_count: 5, backup_dir: '', mode: 'lightweight',
     last_run_at: null, last_status: null, last_error: null, last_file: null, has_passphrase: false,
   }
-  const intervalMs = { daily: 864e5, weekly: 7 * 864e5, monthly: 30 * 864e5 }
+  const nextAfterRun = () => {
+    const last = new Date(schedule.last_run_at)
+    if (schedule.last_status === 'failed') return new Date(last.getTime() + 60 * MINUTE)
+    if (schedule.interval !== 'monthly') return new Date(last.getTime() + (schedule.interval === 'weekly' ? 7 : 1) * DAY)
+    const day = last.getUTCDate()
+    last.setUTCMonth(last.getUTCMonth() + 2, 0)
+    last.setUTCDate(Math.min(day, last.getUTCDate()))
+    return last
+  }
   const view = () => {
     let next = null
     if (schedule.enabled) {
-      next = schedule.last_run_at
-        ? new Date(Date.parse(schedule.last_run_at) + (schedule.last_status === 'failed' ? 36e5 : intervalMs[schedule.interval])).toISOString()
-        : nowIso()
+      next = schedule.last_run_at ? nextAfterRun().toISOString() : nowIso()
     }
     return { ...schedule, backup_dir: schedule.backup_dir || defaultDir, default_backup_dir: defaultDir, next_run_at: next }
   }
   add('GET', '/api/backup/schedule', () => json(view()))
   add('PUT', '/api/backup/schedule', (_m, _p, body) => {
     const dir = String(body?.backup_dir ?? '').trim()
-    if (dir && !dir.startsWith('/') && !dir.startsWith('~') && !/^[a-z]:[\\/]/i.test(dir)) {
+    const passphrase = body?.passphrase
+    const absolute = dir.startsWith('/') || /^(?:[a-z]:[\\/]|\\\\[^\\]+\\[^\\]+)/i.test(dir)
+    if (dir && (!absolute || dir.includes('\0') || new TextEncoder().encode(dir).length > 4096)) {
       return json({ message: 'Choose an absolute folder path for automatic backups.' }, 400)
     }
-    if (body?.enabled && !body.passphrase && !schedule.has_passphrase) {
+    if (passphrase != null && (typeof passphrase !== 'string' || !passphrase
+      || new TextEncoder().encode(passphrase).length > BACKUP_PASSPHRASE_MAX_BYTES)) {
+      return json({ message: 'A backup passphrase of 1 to 1024 bytes is required.' }, 400)
+    }
+    if (body?.enabled && !passphrase && !schedule.has_passphrase) {
       return json({ message: 'Set a backup passphrase to turn on automatic backups.' }, 400)
     }
     Object.assign(schedule, {
       enabled: Boolean(body?.enabled),
-      interval: ['daily', 'weekly', 'monthly'].includes(body?.interval) ? body.interval : 'daily',
-      retention_count: Math.min(30, Math.max(1, Math.round(Number(body?.retention_count) || 5))),
+      interval: BACKUP_INTERVALS.includes(body?.interval) ? body.interval : 'daily',
+      retention_count: clampBackupRetention(body?.retention_count ?? 5),
       backup_dir: dir,
       mode: body?.mode === 'full' ? 'full' : 'lightweight',
-      has_passphrase: Boolean(body?.enabled) && (schedule.has_passphrase || Boolean(body?.passphrase)),
+      has_passphrase: Boolean(body?.enabled) && (schedule.has_passphrase || Boolean(passphrase)),
     })
     return json(view())
   })

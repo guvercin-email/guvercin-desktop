@@ -291,7 +291,8 @@ test('openExternalUrl opens the cleaned address', async () => {
   global.window = { open: (url) => opened.push(url) }
   try {
     await openExternalUrl('www.example.com/?v=1&utm_medium=mail')
-    assert.deepEqual(opened, ['https://www.example.com/?v=1'])
+    await openExternalUrl('https://www.example.com/?v=1&utm_medium=mail', { preserveUrl: true })
+    assert.deepEqual(opened, ['https://www.example.com/?v=1', 'https://www.example.com/?v=1&utm_medium=mail'])
   } finally {
     if (oldWindow === undefined) delete global.window
     else global.window = oldWindow

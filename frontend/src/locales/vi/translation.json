@@ -1756,5 +1756,7 @@
   "Choose an absolute folder path for automatic backups.": "Hãy chọn đường dẫn thư mục tuyệt đối cho sao lưu tự động.",
   "Could not write the backup file to the backup folder.": "Không thể ghi tệp sao lưu vào thư mục sao lưu.",
   "The backup operation failed.": "Thao tác sao lưu thất bại.",
-  "Could not load the automatic backup settings.": "Không thể tải cài đặt sao lưu tự động."
+  "Could not load the automatic backup settings.": "Không thể tải cài đặt sao lưu tự động.",
+  "Certificate trust could not be established.": "Không thể xác định chứng chỉ có đáng tin cậy hay không.",
+  "A backup passphrase of 1 to 1024 bytes is required.": "Bản sao lưu yêu cầu cụm mật khẩu dài từ 1 đến 1024 byte."
 }

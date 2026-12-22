@@ -101,10 +101,13 @@ export function registerSubscriptionRoutes(add, { json }) {
     return subscriptions().find((item) => item.sender_address === sender)
   }
 
-  add('GET', '/api/subscriptions/:id', () => json({ subscriptions: subscriptions() }))
+  const isDemoInbox = ([accountId]) => accountId === String(store.accountId)
+  add('GET', '/api/subscriptions/:id', (_m, params) => json({
+    subscriptions: isDemoInbox(params) ? subscriptions() : [],
+  }))
 
-  add('POST', '/api/subscriptions/:id/unsubscribe', (_m, _p, body) => {
-    const item = find(body)
+  add('POST', '/api/subscriptions/:id/unsubscribe', (_m, params, body) => {
+    const item = isDemoInbox(params) ? find(body) : null
     if (!item) return json({ status: 'error', message: 'No subscription from this sender.' }, 404)
     const record = (method) => {
       const unsubscribed_at = new Date().toISOString()
@@ -118,15 +121,21 @@ export function registerSubscriptionRoutes(add, { json }) {
     return body?.confirmed ? record(method) : json({ status: 'confirm', method, url })
   })
 
-  add('POST', '/api/subscriptions/:id/bulk-action', (_m, _p, body) => {
+  add('POST', '/api/subscriptions/:id/bulk-action', (_m, params, body) => {
     const action = body?.action
     if (!['archive', 'trash'].includes(action)) return json({ status: 'error', message: 'Unknown action.' }, 422)
-    const item = find(body)
     const role = action === 'archive' ? 'archive' : 'trash'
     const destination = Object.keys(store.roles).find((mailbox) => store.roles[mailbox] === role)
+    if (!destination) {
+      return json({ message: action === 'archive'
+        ? 'No archive folder was found for this account.'
+        : 'No trash folder was found for this account.' }, 400)
+    }
+    const item = isDemoInbox(params) ? find(body) : null
+    if (!item) return json({ status: 'queued', action, destination, queued: 0 })
     let queued = 0
     for (const mail of store.mails) {
-      if (!item || mail.preview.address.trim().toLowerCase() !== item.sender_address) continue
+      if (mail.preview.address?.trim().toLowerCase() !== item.sender_address) continue
       if (isHidden(mail.mailbox) || mail.mailbox === destination) continue
       mail.mailbox = destination
       queued += 1

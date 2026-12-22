@@ -6,6 +6,8 @@ import { JSDOM } from 'jsdom'
 import { createInstance } from 'i18next'
 import { I18nextProvider } from 'react-i18next'
 import { act, createElement } from 'react'
+import { registerSubscriptionRoutes } from '../demo/subscriptions.js'
+import { store } from '../demo/store.js'
 import {
   bulkSenderAction,
   filterSubscriptions,
@@ -278,10 +280,163 @@ test('API helpers send the documented requests and validate input', async (t) =>
 
   assert.equal(safeUnsubscribeUrl('https://example.com/u')?.host, 'example.com')
   assert.equal(safeUnsubscribeUrl('mailto:leave@example.com')?.protocol, 'mailto:')
-  for (const unsafe of ['http://example.com/u', 'javascript:alert(1)', 'https://user:pw@example.com/', 'not a url', null]) {
+  assert.ok(safeUnsubscribeUrl('mailto:leave@example.com?subject=unsubscribe&body=Please%0D%0Aunsubscribe'))
+  for (const unsafe of ['http://example.com/u', 'javascript:alert(1)', 'https://user:pw@example.com/',
+    'mailto://leave@example.com', 'mailto:?subject=unsubscribe', 'mailto:a@example.com?bcc=other@example.com',
+    'mailto:a@example.com?subject=leave%0d%0aBcc%3aother@example.com', 'not a url', null]) {
     assert.equal(safeUnsubscribeUrl(unsafe), null, String(unsafe))
   }
   assert.deepEqual(filterSubscriptions(ITEMS, 'weekly.example').map((item) => item.sender_name), ['Weekly Kernel'])
   assert.equal(filterSubscriptions(ITEMS, '  ').length, 3)
   assert.deepEqual(filterSubscriptions(null, 'x'), [])
+})
+
+function deferred() {
+  let resolve
+  const promise = new Promise((done) => { resolve = done })
+  return { promise, resolve }
+}
+
+test('ignores a late subscription list after switching accounts or closing', async (t) => {
+  const old = deferred()
+  const closing = deferred()
+  const signals = new Map()
+  const { api } = fakeApi({
+    listSubscriptions: async (accountId, { signal }) => {
+      signals.set(accountId, signal)
+      return accountId === 7 ? old.promise : accountId === 8 ? [ITEMS[1]] : closing.promise
+    },
+  })
+  const { page, render, row } = await mount(t, { api })
+  await render({ api, accountId: 8 })
+  assert.equal(signals.get(7).aborted, true)
+  await act(() => old.resolve([ITEMS[0]]))
+  assert.ok(row('Forum Digest'))
+  assert.equal(row('Weekly Kernel'), undefined)
+  await render({ api, accountId: 9 })
+  await render({ api, accountId: 9, open: false })
+  assert.equal(signals.get(9).aborted, true)
+  await act(() => closing.resolve(ITEMS))
+  assert.equal(page.querySelector('dialog'), null)
+  assert.equal(page.activeElement, page.querySelector('#opener'))
+})
+
+test('serializes mutations and reloads a reopened account only after its move finishes', async (t) => {
+  const release = deferred()
+  const mutations = []
+  const changed = []
+  const { api, calls } = fakeApi({
+    bulkSenderAction: async (accountId, sender, kind) => {
+      mutations.push([accountId, sender, kind])
+      await release.promise
+      return { queued: 1, destination: 'Archive' }
+    },
+  })
+  const props = { api, onChanged: (accountId) => changed.push(accountId) }
+  const { page, render, row, button } = await mount(t, props)
+  await act(() => {
+    button(row('Forum Digest'), 'Archive all').click()
+    button(row('Forum Digest'), 'Archive all').click()
+    button(row('Weekly Kernel'), 'Unsubscribe').click()
+    button(row('Weekly Kernel'), 'Move to Trash').click()
+  })
+  assert.equal(button(row('Forum Digest'), 'Unsubscribe').disabled, true)
+  assert.equal(calls.some(([kind]) => kind === 'unsubscribe'), false)
+  assert.deepEqual(mutations, [[7, ITEMS[1].sender_address, 'archive']])
+  await render({ ...props, open: false })
+  await render(props)
+  assert.match(page.querySelector('dialog').textContent, /Loading…/)
+  assert.deepEqual(calls, [['list', 7]])
+  await act(() => release.resolve())
+  assert.deepEqual(calls, [['list', 7], ['list', 7]])
+  assert.deepEqual(changed, [7])
+})
+
+test('a refresh locks actions before the disabled controls are rendered', async (t) => {
+  const refresh = deferred()
+  let reads = 0
+  const { api, calls } = fakeApi({
+    listSubscriptions: async () => ++reads === 1 ? ITEMS : refresh.promise,
+  })
+  const { page, row, button } = await mount(t, { api })
+  await act(() => {
+    button(page, 'Refresh').click()
+    button(row('Weekly Kernel'), 'Unsubscribe').click()
+  })
+  assert.deepEqual(calls, [])
+  await act(() => refresh.resolve(ITEMS))
+  await act(async () => button(row('Weekly Kernel'), 'Unsubscribe').click())
+  assert.equal(calls[0][0], 'unsubscribe')
+})
+
+test('only records confirmed unsubscribe if the opener succeeds and the same dialog is still open', async (t) => {
+  const launch = deferred()
+  let launches = 0
+  const confirmed = []
+  const url = 'https://forum.example.org/leave?utm_source=required-token'
+  const { api } = fakeApi({
+    unsubscribeSender: async (accountId, _sender, options) => {
+      if (options?.confirmed) confirmed.push(accountId)
+      return { status: 'confirm', url }
+    },
+    openExternalUrl: async (href, options) => {
+      assert.equal(href, url)
+      assert.deepEqual(options, { throwOnError: true, preserveUrl: true })
+      if (++launches === 1) throw new Error('Could not open link.')
+      await launch.promise
+    },
+  })
+  const { page, render, row, button } = await mount(t, { api })
+  const start = () => act(async () => button(row('Forum Digest'), 'Unsubscribe').click())
+  const open = () => act(async () => button(row('Forum Digest').querySelector('.subs-modal__confirm'), 'Open link').click())
+  await start()
+  await open()
+  assert.match(page.querySelector('[role="status"]').textContent, /Could not open link/)
+  assert.deepEqual(confirmed, [])
+  await start()
+  await open()
+  await render({ api, accountId: 8 })
+  await act(() => launch.resolve())
+  assert.deepEqual(confirmed, [])
+  assert.equal(row('Forum Digest').querySelector('.subs-modal__badge--done'), null)
+})
+
+test('renders sender and domain data as text and hides invalid unsubscribe targets', async (t) => {
+  const hostile = '<img src=x onerror=alert(1)>'
+  const { api } = fakeApi({
+    listSubscriptions: async () => [{
+      ...ITEMS[0], sender_name: hostile, sender_address: hostile, domain: hostile,
+      unsubscribe_url: 'data:text/html,<script>alert(1)</script>', unsubscribe_mailto: null,
+    }],
+  })
+  const { row, button } = await mount(t, { api })
+  assert.equal(row(hostile).querySelector('img'), null)
+  assert.equal(button(row(hostile), 'Unsubscribe'), undefined)
+  await act(() => button(row(hostile), 'Move to Trash').click())
+  assert.match(row(hostile).querySelector('.subs-modal__confirm').textContent, /<img src=x onerror=alert\(1\)>/)
+  assert.equal(row(hostile).querySelector('img'), null)
+})
+
+test('demo subscriptions isolate accounts and cannot move mail to a missing folder', async (t) => {
+  const handlers = new Map()
+  registerSubscriptionRoutes((method, path, handler) => handlers.set(`${method} ${path}`, handler), {
+    json: (value, status) => Response.json(value, { status }),
+  })
+  const account = String(store.accountId)
+  const other = String(Number(account) + 1)
+  const list = (id) => handlers.get('GET /api/subscriptions/:id')('GET', [id])
+  const bulk = (id, sender_address) => handlers.get('POST /api/subscriptions/:id/bulk-action')(
+    'POST', [id], { action: 'archive', sender_address },
+  )
+  const { subscriptions } = await list(account).json()
+  assert.ok(subscriptions.length > 0)
+  assert.deepEqual(await list(other).json(), { subscriptions: [] })
+  const sender = subscriptions[0].sender_address
+  const before = store.mails.map((mail) => mail.mailbox)
+  assert.equal((await bulk(other, sender).json()).queued, 0)
+  const archive = Object.keys(store.roles).find((mailbox) => store.roles[mailbox] === 'archive')
+  delete store.roles[archive]
+  t.after(() => { store.roles[archive] = 'archive' })
+  assert.equal(bulk(account, sender).status, 400)
+  assert.deepEqual(store.mails.map((mail) => mail.mailbox), before)
 })

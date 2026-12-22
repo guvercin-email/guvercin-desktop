@@ -36,16 +36,12 @@
 .subs-modal__summary {
     color: var(--c-text-2);
     font-size: 12px;
-    white-space: nowrap;
 }
 
 .subs-modal__notice {
     font-size: 12px;
     color: var(--c-success-text);
-}
-
-.subs-modal__notice:empty {
-    display: none;
+    overflow-wrap: anywhere;
 }
 
 .subs-modal__notice.is-error {
@@ -102,7 +98,6 @@
 }
 
 .subs-modal__name--link:hover {
-    color: var(--c-primary);
     text-decoration: underline;
 }
 
@@ -168,6 +163,7 @@
 
 .subs-modal__confirm-actions {
     display: flex;
+    flex-wrap: wrap;
     gap: 6px;
 }
 
@@ -189,8 +185,8 @@
 
 .subs-modal__btn:focus-visible,
 .subs-modal__name--link:focus-visible {
-    outline: none;
-    box-shadow: var(--focus-ring-primary);
+    outline: 2px solid var(--c-text-2);
+    outline-offset: 2px;
 }
 
 .subs-modal__btn:disabled {
@@ -215,12 +211,13 @@
 
 .subs-modal__btn--danger {
     border-color: var(--c-danger);
-    background: var(--c-danger);
-    color: var(--c-text-inverse);
+    background: var(--c-danger-bg);
+    color: var(--c-danger-text);
 }
 
 .subs-modal__btn--danger:hover:not(:disabled) {
-    background: var(--c-danger-hover);
+    background: var(--c-danger-bg);
+    text-decoration: underline;
 }
 
 @media (max-width: 640px) {

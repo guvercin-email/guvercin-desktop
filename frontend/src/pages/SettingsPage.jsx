@@ -4195,7 +4195,11 @@ function SettingsPage(props) {
             .map((cat) => {
                 const catMatches = textMatchesSearch(`${t(cat.label)} ${cat.label}`, searchQuery)
                 const filteredChildren = cat.children.filter((ch) => (
-                    panelMatchesSearch(ch.id, searchQuery, `${t(ch.label)} ${ch.label}`)
+                    panelMatchesSearch(ch.id, searchQuery, [
+                        t(ch.label), ch.label,
+                        ch.id === 'encryption' && t('Automatic backups'),
+                        ch.id === 'encryption' && t('Backup folder'),
+                    ].filter(Boolean).join(' '))
                 ))
                 if (catMatches || filteredChildren.length > 0) {
                     return { ...cat, children: catMatches ? cat.children : filteredChildren }

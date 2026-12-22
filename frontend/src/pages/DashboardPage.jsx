@@ -1,6 +1,6 @@
 // Renders nothing in the desktop build; the browser demo's "Demo" pill otherwise.
 import DemoBadge from 'guvercin:demo-badge'
-import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { useOfflineSync } from '../context/OfflineSyncContext.jsx'
@@ -130,6 +130,8 @@ const DashboardPage = () => {
     const attachmentsDialogRef = useRef(null)
     const [waitingOpen, setWaitingOpen] = useState(false)
     const [subscriptionsOpen, setSubscriptionsOpen] = useState(false)
+    const subscriptionsReturnFocusRef = useRef(null)
+    const commandPaletteReturnFocusRef = useRef(null)
     const [waitingCounts, setWaitingCounts] = useState(null)
     const [waitingRefreshKey, setWaitingRefreshKey] = useState(0)
     const [followUpRequest, setFollowUpRequest] = useState(null)
@@ -219,7 +221,7 @@ const DashboardPage = () => {
         activeSearchRef.current = activeSearch
     }, [activeSearch])
 
-    useEffect(() => {
+    useLayoutEffect(() => {
         accountIdRef.current = accountId
     }, [accountId])
 
@@ -472,11 +474,12 @@ const DashboardPage = () => {
             // A modal dialog would cover the palette.
             if (document.querySelector('dialog[open]') || matchShortcut(event, globalShortcutComboMap)) return
             event.preventDefault()
+            if (!commandPaletteOpen) commandPaletteReturnFocusRef.current = document.activeElement
             setCommandPaletteOpen((open) => !open)
         }
         window.addEventListener('keydown', onKeyDown)
         return () => window.removeEventListener('keydown', onKeyDown)
-    }, [settingsPageOpen, isAdvancedSearchOpen, externalLinkPromptUrl, globalShortcutComboMap])
+    }, [commandPaletteOpen, settingsPageOpen, isAdvancedSearchOpen, externalLinkPromptUrl, globalShortcutComboMap])
 
     // '?' opens the keyboard shortcut reference (ignored while typing).
     useEffect(() => {
@@ -2643,6 +2646,7 @@ const DashboardPage = () => {
             label: t('Subscriptions'),
             keywords: [t('Newsletters'), t('Unsubscribe'), t('Mailing list')],
             onSelect: () => {
+                subscriptionsReturnFocusRef.current = commandPaletteReturnFocusRef.current
                 setActiveSection('mail')
                 setSubscriptionsOpen(true)
             },
@@ -2671,7 +2675,10 @@ const DashboardPage = () => {
                                 onOpenAttachments={() => setAttachmentsOpen(true)}
                                 waitingCounts={activeWaitingCounts}
                                 onOpenWaiting={() => setWaitingOpen(true)}
-                                onOpenSubscriptions={accountId ? () => setSubscriptionsOpen(true) : undefined}
+                                onOpenSubscriptions={accountId ? (event) => {
+                                    subscriptionsReturnFocusRef.current = event.currentTarget
+                                    setSubscriptionsOpen(true)
+                                } : undefined}
                                 onWaitingChanged={handleWaitingChanged}
                                 followUpRequest={followUpRequest}
                                 onFollowUpHandled={() => setFollowUpRequest(null)}
@@ -2875,12 +2882,14 @@ const DashboardPage = () => {
             <SubscriptionsModal
                 open={subscriptionsOpen}
                 accountId={accountId}
+                returnFocusRef={subscriptionsReturnFocusRef}
                 onClose={() => setSubscriptionsOpen(false)}
                 onOpenMessage={(message) => {
                     setSubscriptionsOpen(false)
                     openMessageAt(message)
                 }}
-                onChanged={() => {
+                onChanged={(changedAccountId) => {
+                    if (changedAccountId !== accountIdRef.current) return
                     void loadMailsFromCache(selectedFolderRef.current)
                     void fetchMailboxCounts()
                     if (accountId) void refreshStatus(accountId)

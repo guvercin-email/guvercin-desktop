@@ -1756,5 +1756,7 @@
   "Choose an absolute folder path for automatic backups.": "Izberite absolutno pot do mape za samodejne varnostne kopije.",
   "Could not write the backup file to the backup folder.": "Datoteke varnostne kopije ni bilo mogoče zapisati v mapo varnostnih kopij.",
   "The backup operation failed.": "Izdelava varnostne kopije ni uspela.",
-  "Could not load the automatic backup settings.": "Nastavitev samodejnih varnostnih kopij ni bilo mogoče naložiti."
+  "Could not load the automatic backup settings.": "Nastavitev samodejnih varnostnih kopij ni bilo mogoče naložiti.",
+  "Certificate trust could not be established.": "Zaupanja v potrdilo ni bilo mogoče potrditi.",
+  "A backup passphrase of 1 to 1024 bytes is required.": "Za varnostno kopijo je zahtevana geselska fraza dolžine od 1 do 1024 bajtov."
 }

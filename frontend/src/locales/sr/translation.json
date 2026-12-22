@@ -1756,5 +1756,7 @@
   "Choose an absolute folder path for automatic backups.": "Изаберите апсолутну путању фасцикле за аутоматске копије.",
   "Could not write the backup file to the backup folder.": "Датотеку резервне копије није могуће уписати у фасциклу копија.",
   "The backup operation failed.": "Прављење резервне копије није успело.",
-  "Could not load the automatic backup settings.": "Подешавања аутоматских резервних копија није могуће учитати."
+  "Could not load the automatic backup settings.": "Подешавања аутоматских резервних копија није могуће учитати.",
+  "Certificate trust could not be established.": "Није било могуће утврдити поузданост сертификата.",
+  "A backup passphrase of 1 to 1024 bytes is required.": "За резервну копију је неопходна приступна фраза дужине од 1 до 1024 бајта."
 }
