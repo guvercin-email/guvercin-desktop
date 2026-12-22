@@ -12,14 +12,19 @@
  *   guvercin_<v>_amd64.AppImage     → linux-x86_64
  *
  * Each platform is also published under its `{os}-{arch}-{installer}` key, which
- * the plugin looks up first. Signed .deb/.rpm/.msi packages, if the bundler
- * produced any, only get their installer-specific key so they never shadow the
- * self-replacing bundle on the generic key.
+ * the plugin looks up first. Signed .deb/.rpm/.msi packages only get their
+ * installer-specific key so they never shadow the self-replacing bundle on the
+ * generic key.
+ *
+ * Every package the release ships must be signed, not just the generic bundles:
+ * an installed .deb/.rpm looks up `linux-x86_64-deb`/`-rpm` first and otherwise
+ * falls back to `linux-x86_64` — the AppImage, which the deb/rpm installer
+ * rejects, so those users would be offered an update that can never install.
  *
  * Outcomes:
  *   - no .sig files at all (e.g. a fork without the signing secret): nothing is
  *     written and the script exits 0, so the release still publishes;
- *   - a signature without its bundle, an updater bundle without a signature, two
+ *   - a signature without its bundle, a shipped package without a signature, two
  *     bundles for the same key, or a required platform missing: exit 1, because a
  *     half-signed manifest would strand some users on an old version.
  *
@@ -31,7 +36,7 @@
  */
 import { readdir, readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
-import { pathToFileURL } from 'node:url'
+import { isMainModule } from './is-main.mjs'
 
 export const DEFAULT_REQUIRED_PLATFORMS = ['darwin-aarch64', 'darwin-x86_64', 'windows-x86_64', 'linux-x86_64']
 
@@ -136,9 +141,12 @@ export function buildManifest({ files, signatures, tag, repo, notes, pubDate, re
 
   for (const name of files) {
     const kind = classifyBundle(name)
-    if (kind?.primary && !present.has(`${name}.sig`)) {
-      problems.push(`${name} is an updater bundle but ${name}.sig is missing`)
-    }
+    if (!kind || present.has(`${name}.sig`)) continue
+    problems.push(
+      kind.primary
+        ? `${name} is an updater bundle but ${name}.sig is missing`
+        : `${name} is shipped but ${name}.sig is missing, so ${kind.installer} installs would fall back to the ${kind.os}-${kind.arches.join('/')} bundle they cannot install`,
+    )
   }
 
   for (const key of required) {
@@ -216,6 +224,6 @@ async function main() {
   }
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) {
+if (isMainModule(import.meta.url)) {
   await main()
 }
