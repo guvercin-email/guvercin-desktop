@@ -216,7 +216,7 @@ function AccountWaitingPanel({
     const isEmpty = !overdue.length && !waiting.length
 
     return (
-        <div className="waiting-panel" aria-label={t('Waiting for reply')} aria-busy={loading}>
+        <div className="waiting-panel" role="region" aria-label={t('Waiting for reply')} aria-busy={loading}>
             <header className="waiting-panel__header">
                 <h2 className="waiting-panel__title">{t('Waiting for reply')}</h2>
                 <button

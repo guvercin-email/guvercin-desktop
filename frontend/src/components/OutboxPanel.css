@@ -327,3 +327,16 @@
 .outbox-panel__btn--danger:hover:not(:disabled) {
     background: var(--c-danger-bg, rgba(220, 38, 38, 0.12));
 }
+
+/* Read by screen readers, not shown. */
+.outbox-panel__visually-hidden {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+    border: 0;
+}

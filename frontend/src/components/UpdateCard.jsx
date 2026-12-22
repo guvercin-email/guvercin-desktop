@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   UPDATE_STATUS,
@@ -40,6 +40,8 @@ export default function UpdateCard({ api: apiOverride }) {
   const mountedRef = useRef(true)
   const foundRef = useRef(null)
   const installingRef = useRef(false)
+  const autoLabelId = useId()
+  const autoHintId = useId()
 
   useEffect(() => {
     mountedRef.current = true
@@ -194,14 +196,15 @@ export default function UpdateCard({ api: apiOverride }) {
       {supported ? (
         <div className="update-card__auto">
           <div className="update-card__auto-info">
-            <span className="update-card__label" id="update-card-auto-label">{t('Check for updates automatically')}</span>
-            <span className="update-card__hint">{t('Look for a new release once a day. Only a small file is requested from GitHub.')}</span>
+            <span className="update-card__label" id={autoLabelId}>{t('Check for updates automatically')}</span>
+            <span className="update-card__hint" id={autoHintId}>{t('Look for a new release once a day. Only a small file is requested from GitHub.')}</span>
           </div>
           <button
             type="button"
             role="switch"
             aria-checked={autoCheck}
-            aria-labelledby="update-card-auto-label"
+            aria-labelledby={autoLabelId}
+            aria-describedby={autoHintId}
             className={`update-card__switch${autoCheck ? ' is-on' : ''}`}
             onClick={toggleAutoCheck}
           >
