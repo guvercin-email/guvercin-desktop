@@ -67,11 +67,25 @@ test('the import dialog is translated, keeps its markup and translates import er
   assert.deepEqual(buttons, [tr.Close, tr.Import])
 
   const input = dialog.querySelector('input[type=file]')
+  const picker = dialog.querySelector('.settings-file-picker button')
+  assert.equal(picker.textContent, tr.Select)
+  assert.equal(input.tabIndex, -1)
+  assert.equal(input.getAttribute('aria-hidden'), 'true')
+  assert.equal(picker.type, 'button')
+  let pickerOpened = false
+  input.click = () => { pickerOpened = true }
+  picker.click()
+  assert.ok(pickerOpened)
+
   await chooseFile(window, input, new File(['x'], 'notes.zip'))
+  const filename = dialog.querySelector('.settings-file-picker [aria-live]')
+  assert.equal(filename.textContent, 'notes.zip')
+  assert.equal(picker.getAttribute('aria-describedby'), filename.id)
   await act(async () => { dialog.querySelector('form').dispatchEvent(new window.Event('submit', { bubbles: true, cancelable: true })) })
   assert.equal(dialog.querySelector('[role=alert]').textContent, tr['Choose an MBOX archive or an EML message.'])
 
   await chooseFile(window, input, new File(['Subject: Hi\n\nBody'], 'note.eml'))
+  assert.equal(filename.textContent, 'note.eml')
   await act(async () => {
     dialog.querySelector('form').dispatchEvent(new window.Event('submit', { bubbles: true, cancelable: true }))
     await new Promise((resolve) => setTimeout(resolve, 10))

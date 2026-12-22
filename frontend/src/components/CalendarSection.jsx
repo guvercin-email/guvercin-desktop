@@ -89,6 +89,7 @@ export default function CalendarSection({ accountId, toolbarStyle = 'icon_text_s
   const [events, setEvents] = useState([])
   const [loading, setLoading] = useState(false)
   const [view, setView] = useState(() => readStorage('calendar_view') || 'month')
+  const dayTabRef = useRef(null)
   const [weekStart, setWeekStart] = useState(() => readStorage('calendar_week_start') === '0' ? 0 : 1)
   const [cursor, setCursor] = useState(() => startOfDay(new Date()))
   // Search is driven entirely by the app navbar (searchQuery prop).
@@ -798,7 +799,7 @@ export default function CalendarSection({ accountId, toolbarStyle = 'icon_text_s
         <div className="cal-nav-right">
           <div className="cal-view-tabs">
             {VIEW_TABS.map((v) => (
-              <button key={v.key} className={`cal-view-tab ${view === v.key ? 'active' : ''}`} onClick={() => setView(v.key)}>{v.label}</button>
+              <button key={v.key} ref={v.key === 'day' ? dayTabRef : null} className={`cal-view-tab ${view === v.key ? 'active' : ''}`} onClick={() => setView(v.key)}>{v.label}</button>
             ))}
           </div>
         </div>
@@ -859,7 +860,11 @@ export default function CalendarSection({ accountId, toolbarStyle = 'icon_text_s
           {view === 'month' && (
             <MonthView weekStart={weekStart} cursor={cursor} events={events} locale={locale} t={t}
               onDayClick={(d) => startCreateAt(d, { allDay: false })}
-              onEventClick={openEvent} onEventMove={moveEventToDate} onMoreClick={(d) => { setCursor(startOfDay(d)); setView('day') }} />
+              onEventClick={openEvent} onEventMove={moveEventToDate} onMoreClick={(d) => {
+                setCursor(startOfDay(d))
+                setView('day')
+                dayTabRef.current?.focus()
+              }} />
           )}
           {(view === 'week' || view === 'day') && (
             <TimeGridView weekStart={weekStart} days={view === 'week' ? 7 : 1} cursor={cursor} events={events} locale={locale} t={t}
@@ -1159,10 +1164,27 @@ function eventEnd(ev) { return parseIsoLocal(ev.card.end) || new Date(ev.endMs) 
 
 function MonthView({ weekStart, cursor, events, locale, t, onDayClick, onEventClick, onEventMove, onMoreClick }) {
   const draggedEvent = useRef(null)
+  const firstEventList = useRef(null)
+  const [slots, setSlots] = useState(1)
   const first = new Date(cursor.getFullYear(), cursor.getMonth(), 1)
   const gridStart = startOfWeek(first, weekStart)
   const cells = Array.from({ length: 42 }, (_, i) => addDays(gridStart, i))
   const weekdayNames = Array.from({ length: 7 }, (_, i) => addDays(gridStart, i).toLocaleDateString(locale, { weekday: 'short' }))
+
+  useEffect(() => {
+    if (typeof ResizeObserver === 'undefined') return
+    // All cells have the same height. Observe one event list, whose size is
+    // controlled by the grid and stays independent of the chips inside it.
+    const list = firstEventList.current
+    const observer = new ResizeObserver(([{ contentRect }]) => {
+      const style = getComputedStyle(list)
+      const rowHeight = parseFloat(style.gridAutoRows)
+      const gap = parseFloat(style.rowGap)
+      setSlots(Math.max(1, Math.floor((contentRect.height + gap) / (rowHeight + gap))))
+    })
+    observer.observe(list)
+    return () => observer.disconnect()
+  }, [])
 
   const byDay = useMemo(() => {
     const map = new Map()
@@ -1197,7 +1219,7 @@ function MonthView({ weekStart, cursor, events, locale, t, onDayClick, onEventCl
           const key = formatIsoLocalDate(d)
           const dayEvents = (byDay.get(key) || []).slice().sort((a, b) => a.startMs - b.startMs)
           const dim = d.getMonth() !== cursor.getMonth()
-          const shown = dayEvents.slice(0, 3)
+          const shown = dayEvents.length > slots ? dayEvents.slice(0, slots - 1) : dayEvents
           const extra = dayEvents.length - shown.length
           return (
             <div key={i} className={`cal-month-cell ${dim ? 'dim' : ''} ${isToday(d) ? 'today' : ''} ${[0, 6].includes(d.getDay()) ? 'weekend' : ''}`}
@@ -1218,7 +1240,7 @@ function MonthView({ weekStart, cursor, events, locale, t, onDayClick, onEventCl
               <div className="cal-month-cell-head">
                 <span className={`cal-month-daynum ${isToday(d) ? 'today' : ''}`}>{d.getDate()}</span>
               </div>
-              <div className="cal-month-events">
+              <div className="cal-month-events" ref={i === 0 ? firstEventList : null}>
                 {shown.map((ev) => (
                   <button key={ev.instanceKey} className={ev.card.allDay ? 'cal-chip cal-chip--all-day' : 'cal-chip'}
                     draggable
@@ -1231,13 +1253,14 @@ function MonthView({ weekStart, cursor, events, locale, t, onDayClick, onEventCl
                     style={{ '--cal-event-color': eventColor(ev) }}
                     onClick={(e) => { e.stopPropagation(); onEventClick(ev) }} title={ev.card.title}>
                     {!ev.card.allDay && <span className="cal-chip-time">{eventStart(ev).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' })}</span>}
-                    <span className="cal-chip-title">{ev.card.title || t('(untitled event)')}</span>
+                    <span className="cal-chip-title" dir="auto">{ev.card.title || t('(untitled event)')}</span>
                     {ev.isRecurring && <RecurringBadge label={t('Repeating event')} />}
                   </button>
                 ))}
                 {extra > 0 && (
-                  <button className="cal-chip-more" onClick={(e) => { e.stopPropagation(); onMoreClick(d) }}>
-                    {t('+{{n}} more', { n: extra })}
+                  <button type="button" className="cal-chip-more" title={d.toLocaleDateString(locale, { dateStyle: 'full' })}
+                    onClick={(e) => { e.stopPropagation(); onMoreClick(d) }}>
+                    {t('+{{n}} more', { n: extra.toLocaleString(locale) })}
                   </button>
                 )}
               </div>
@@ -1320,7 +1343,7 @@ function TimeGridView({ weekStart, days, cursor, events, locale, t, onSlotClick,
               {allDayByCol[i].map((ev) => (
                 <button key={ev.instanceKey} className="cal-chip cal-chip--all-day" {...dragProps(ev)} style={{ '--cal-event-color': eventColor(ev) }}
                   onClick={(e) => { e.stopPropagation(); onEventClick(ev) }} title={ev.card.title}>
-                  <span className="cal-chip-title">{ev.card.title || t('(untitled event)')}</span>
+                  <span className="cal-chip-title" dir="auto">{ev.card.title || t('(untitled event)')}</span>
                   {ev.isRecurring && <RecurringBadge label={t('Repeating event')} />}
                 </button>
               ))}
@@ -1364,7 +1387,7 @@ function TimeGridView({ weekStart, days, cursor, events, locale, t, onSlotClick,
                       {s.toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' })}
                       {ev.isRecurring && <RecurringBadge label={t('Repeating event')} />}
                     </span>
-                    <span className="cal-event-title">{ev.card.title || t('(untitled event)')}</span>
+                    <span className="cal-event-title" dir="auto">{ev.card.title || t('(untitled event)')}</span>
                     {ev.card.location && <span className="cal-event-loc">{ev.card.location}</span>}
                   </button>
                 )
@@ -1448,7 +1471,7 @@ function AgendaView({ events, locale, t, onEventClick, onEmptyNew }) {
                   <span className="cal-agenda-time">
                     {ev.card.allDay ? t('All day') : eventStart(ev).toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' })}
                   </span>
-                  <span className="cal-agenda-title">
+                  <span className="cal-agenda-title" dir="auto">
                     {ev.isRecurring && <RecurringBadge label={t('Repeating event')} />}
                     {ev.card.title || t('(untitled event)')}
                   </span>

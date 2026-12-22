@@ -6,7 +6,7 @@ import {
     restoreBackup, runScheduledBackupNow, saveBackupSchedule, snapshotBackupSettings,
 } from '../../utils/backupApi.js'
 import { exportDiagnosticsBundle } from '../../utils/diagnosticsApi.js'
-import MailImportModal from '../../components/MailImportModal.jsx'
+import MailImportModal, { FilePicker } from '../../components/MailImportModal.jsx'
 import PgpKeyManager from '../../components/PgpKeyManager.jsx'
 import { LocalAiError } from '../../components/LocalAiPanel.jsx'
 import { getLocalAiPreferences, loadLocalAiModels, saveLocalAiPreferences, useLocalAiPreferences } from '../../utils/localAiApi.js'
@@ -31,6 +31,16 @@ async function loadBackupSettingsSnapshot(t, signal) {
     if (!response.ok) throw new Error(t('Unable to load accounts. Please try again.'))
     const { accounts } = await response.json()
     return snapshotBackupSettings(accounts)
+}
+
+function scheduledArchiveTime(path) {
+    // The API only exposes the latest attempt time. Its retained archive name
+    // includes the successful archive's UTC timestamp, with optional subseconds.
+    const match = /(?:^|[/\\])Guvercin-auto-(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})(\d{2})(?:_\d{9})?\.guvercin-backup$/.exec(path)
+    if (!match) return null
+    const [, year, month, day, hour, minute, second] = match
+    const timestamp = `${year}-${month}-${day}T${hour}:${minute}:${second}Z`
+    return Number.isNaN(Date.parse(timestamp)) ? null : timestamp
 }
 
 function AutomaticBackupSection({ searchQuery }) {
@@ -134,11 +144,13 @@ function AutomaticBackupSection({ searchQuery }) {
     })
 
     const failed = schedule?.last_status === 'failed'
+    const successAt = failed
+        ? scheduledArchiveTime(schedule.last_file)
+        : schedule?.last_run_at
 
     return (
-        <section aria-labelledby={`${id}-title`}
-            style={{ marginTop: 20, paddingTop: 16, borderTop: '1px solid var(--c-border-1)' }}>
-            <h4 id={`${id}-title`} style={{ margin: 0 }}>
+        <section className="sp-automatic-backup" aria-labelledby={`${id}-title`}>
+            <h4 id={`${id}-title`}>
                 <HighlightMatch text={t('Automatic backups')} query={searchQuery} />
             </h4>
             <p className="sp-section__desc">
@@ -150,7 +162,7 @@ function AutomaticBackupSection({ searchQuery }) {
             {loadFailed && (
                 <div>
                     <p role="alert">{t('Could not load the automatic backup settings.')}</p>
-                    <button type="button" className="sp-save-btn" onClick={() => {
+                    <button type="button" className="settings-secondary-button" onClick={() => {
                         setLoadFailed(false)
                         setLoadAttempt((attempt) => attempt + 1)
                     }}>{t('Try again')}</button>
@@ -158,10 +170,26 @@ function AutomaticBackupSection({ searchQuery }) {
             )}
             {!draft && !loadFailed && <div role="status">{t('Loading…')}</div>}
             {draft && schedule && <form className="sp-server-form" onSubmit={handleSave} aria-busy={busy}>
-                <div className="sp-toggle-row">
-                    <div className="sp-toggle-row__info">
-                        <span className="sp-toggle-row__label" id={`${id}-enabled`}>{t('Back up automatically')}</span>
-                    </div>
+                <div className="sp-automatic-backup__status" role="status">
+                    {!schedule.last_run_at && !schedule.last_file && <div>{t('No automatic backup has run yet.')}</div>}
+                    {(successAt || schedule.last_file) && (
+                        <div>
+                            {successAt && <div>{t('Last backup: {{date}}', { date: formatDate(successAt) })}</div>}
+                            {schedule.last_file && <code><bdi>{schedule.last_file}</bdi></code>}
+                        </div>
+                    )}
+                    {failed && (
+                        <div className="sp-automatic-backup__failure">
+                            <div>{t('Last backup failed: {{date}}', { date: formatDate(schedule.last_run_at) })}</div>
+                            {schedule.last_error && <div>{t(schedule.last_error)}</div>}
+                        </div>
+                    )}
+                    {schedule.enabled && schedule.next_run_at && (
+                        <div>{t('Next backup: {{date}}', { date: formatDate(schedule.next_run_at) })}</div>
+                    )}
+                </div>
+                <div className="sp-automatic-backup__toggle">
+                    <span className="sp-toggle-row__label" id={`${id}-enabled`}>{t('Back up automatically')}</span>
                     <button type="button" role="switch" aria-checked={draft.enabled} aria-labelledby={`${id}-enabled`}
                         className={`sp-toggle ${draft.enabled ? 'on' : ''}`} disabled={busy}
                         onClick={() => {
@@ -172,7 +200,7 @@ function AutomaticBackupSection({ searchQuery }) {
                     </button>
                 </div>
                 {draft.enabled && (
-                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 200px), 1fr))', gap: 16 }}>
+                    <div className="sp-automatic-backup__fields">
                         <div className="sp-form-field">
                             <label htmlFor={`${id}-interval`}>{t('Frequency')}</label>
                             <select id={`${id}-interval`} value={draft.interval} disabled={busy}
@@ -196,7 +224,7 @@ function AutomaticBackupSection({ searchQuery }) {
                                 min={BACKUP_RETENTION_MIN} max={BACKUP_RETENTION_MAX} step={1}
                                 value={draft.retentionCount} onChange={(event) => update({ retentionCount: event.target.value })} />
                         </div>
-                        <div className="sp-form-field" style={{ gridColumn: '1 / -1' }}>
+                        <div className="sp-form-field sp-automatic-backup__wide">
                             <label htmlFor={`${id}-dir`}>{t('Backup folder')}</label>
                             <input id={`${id}-dir`} type="text" spellCheck={false} autoComplete="off" disabled={busy}
                                 placeholder={schedule.default_backup_dir} aria-describedby={`${id}-dir-hint`}
@@ -225,7 +253,7 @@ function AutomaticBackupSection({ searchQuery }) {
                                 }} />
                         </div>
                         {schedule.has_passphrase && (
-                            <small id={`${id}-passphrase-hint`} style={{ gridColumn: '1 / -1' }}>
+                            <small id={`${id}-passphrase-hint`} className="sp-automatic-backup__wide">
                                 {t('A passphrase is saved in your system keychain. Enter a new one only to replace it.')}
                             </small>
                         )}
@@ -238,27 +266,10 @@ function AutomaticBackupSection({ searchQuery }) {
                             : t('The backup passphrases do not match.')}
                     </div>
                 )}
-                <div className={`sp-form-message${failed ? ' sp-form-message--error' : ''}`} role="status"
-                    style={failed ? undefined : { border: '1px solid var(--c-border-1)' }}>
-                    {!schedule.last_run_at && <div>{t('No automatic backup has run yet.')}</div>}
-                    {schedule.last_run_at && (
-                        <div>{failed
-                            ? t('Last backup failed: {{date}}', { date: formatDate(schedule.last_run_at) })
-                            : t('Last backup: {{date}}', { date: formatDate(schedule.last_run_at) })}
-                        </div>
-                    )}
-                    {failed && schedule.last_error && <div>{t(schedule.last_error)}</div>}
-                    {schedule.last_file && !failed && (
-                        <code style={{ overflowWrap: 'anywhere' }}>{schedule.last_file}</code>
-                    )}
-                    {schedule.enabled && schedule.next_run_at && (
-                        <div>{t('Next backup: {{date}}', { date: formatDate(schedule.next_run_at) })}</div>
-                    )}
-                </div>
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10 }}>
+                <div className="sp-automatic-backup__actions">
                     <button type="submit" className="sp-save-btn" disabled={busy}>{operation === 'save' ? t('Saving…') : t('Save')}</button>
                     {schedule.enabled && schedule.has_passphrase && (
-                        <button type="button" className="sp-save-btn" disabled={busy} onClick={handleRunNow}>{t('Back up now')}</button>
+                        <button type="button" className="settings-secondary-button" disabled={busy} onClick={handleRunNow}>{t('Back up now')}</button>
                     )}
                 </div>
             </form>}
@@ -355,10 +366,8 @@ function EncryptedBackupCard({ searchQuery }) {
     }
 
     return (
-        <section aria-labelledby={`${id}-title`} aria-busy={busy} style={{
-            marginTop: 24, padding: 16, border: '1px solid var(--c-border-1)', borderRadius: 12,
-        }}>
-            <h3 id={`${id}-title`} style={{ margin: 0 }}>
+        <section className="sp-backup-card" aria-labelledby={`${id}-title`} aria-busy={busy}>
+            <h3 id={`${id}-title`} tabIndex={-1}>
                 <HighlightMatch text={t('Encrypted Profile Backup (.guvercin-backup)')} query={searchQuery} />
             </h3>
             <p className="sp-section__desc">{t('Save an encrypted backup of your profile. Keep the passphrase to inspect or restore it later.')}</p>
@@ -388,21 +397,18 @@ function EncryptedBackupCard({ searchQuery }) {
                     <button type="submit" className="sp-save-btn" disabled={busy}>{t('Export backup')}</button>
                 </form>
                 <form className="sp-server-form" onSubmit={handleInspect}>
-                    <div className="sp-form-field">
-                        <label htmlFor={`${id}-file`}>{t('Backup file')}</label>
-                        <input id={`${id}-file`} type="file" accept=".guvercin-backup" required disabled={busy}
-                            style={{ maxWidth: '100%' }} onChange={(event) => {
-                                setFile(event.target.files[0] ?? null)
-                                setSummary(null)
-                                setImportPassphrase('')
-                            }} />
-                    </div>
+                    <FilePicker label={t('Backup file')} file={file} accept=".guvercin-backup" disabled={busy}
+                        onChange={(selectedFile) => {
+                            setFile(selectedFile)
+                            setSummary(null)
+                            setImportPassphrase('')
+                        }} />
                     <div className="sp-form-field">
                         <label htmlFor={`${id}-import`}>{t('Backup passphrase')}</label>
                         <input id={`${id}-import`} type="password" autoComplete="off" required disabled={busy}
                             value={importPassphrase} onChange={(event) => setImportPassphrase(event.target.value)} />
                     </div>
-                    <button type="submit" className="sp-save-btn" disabled={busy || !file}>{t('Inspect backup')}</button>
+                    <button type="submit" className="settings-secondary-button" disabled={busy || !file}>{t('Inspect backup')}</button>
                     {summary && (
                         <div className="sp-form-message" style={{ border: '1px solid var(--c-border-1)' }}>
                             <div role="status">
