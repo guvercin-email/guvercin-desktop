@@ -28,7 +28,15 @@
   display: flex;
   flex-direction: column;
   gap: 10px;
-  z-index: 9000;
+  /* Under the Settings dialog (8000): an undo notice never covers a modal. */
+  z-index: 7500;
+}
+
+/* Toasts float over the bottom-start corner. While one is up, the panes
+   under that corner get scroll room, so the last rows, the Save search field
+   and the end of a draft can always be scrolled out from under it. */
+body:has(:is(.notify-host, .db-action-notices)) :is(.db-mail-list, .db-folder-scroll-area, .ce-editor-area .ProseMirror) {
+  padding-bottom: 104px;
 }
 
 .db-action-notice {
@@ -40,6 +48,13 @@
   border-radius: 8px;
   box-shadow: 0 8px 24px var(--shadow-color-4);
   overflow: hidden;
+}
+
+@media (max-width: 900px) {
+  .db-action-notice {
+    min-width: 0;
+    max-width: min(320px, calc(100vw - 32px));
+  }
 }
 
 .db-action-notice__body {
@@ -298,8 +313,8 @@ body.resizing * {
 }
 
 .db-search:focus-within {
-  border-color: var(--c-primary);
-  box-shadow: 0 0 0 3px var(--c-primary-soft);
+  border-color: var(--c-accent-2);
+  box-shadow: 0 0 0 1px var(--c-accent-2);
 }
 
 .db-search input {
@@ -1861,11 +1876,12 @@ body.resizing * {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 0 14px 6px;
-  font-size: 16px;
-  font-weight: 700;
+  height: 28px;
+  padding-inline: 10px 2px;
+  margin-bottom: 2px;
+  font-size: 12px;
+  font-weight: 600;
   color: var(--c-text-2);
-  text-transform: uppercase;
 }
 
 .db-label-add-btn {
@@ -1930,6 +1946,40 @@ body.resizing * {
   white-space: nowrap;
   unicode-bidi: plaintext;
   text-align: start;
+}
+
+.db-list-title--selection {
+  display: flex;
+  align-items: center;
+}
+
+.db-list-selection-count {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  max-width: 100%;
+  height: 24px;
+  padding-inline: 4px 10px;
+  border-radius: 999px;
+  background: var(--c-primary-soft);
+  color: var(--c-text-1);
+  font-family: var(--font-sans);
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0;
+  font-variant-numeric: tabular-nums;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.db-mail-toolbar .db-list-selection-count .svg-icon-inline {
+  width: 16px;
+  height: 16px;
+  min-width: 16px;
+  min-height: 16px;
+  opacity: 1;
 }
 
 .db-mail-toolbar > .db-mail-toolbar-btn + .db-list-title {
@@ -2347,10 +2397,15 @@ body.resizing * {
   padding: 4px 8px 12px;
   gap: 4px;
   margin: 0;
-  --db-row-height: 60px;
+  /* Normal: sender line, subject line and one preview line (17 + 17 + 15px
+     with 1px gaps) inside 62px. Rows without a preview keep the same height,
+     so the windowed list's shared row height never changes. */
+  --db-row-height: 62px;
   --db-row-hover-bg: color-mix(in srgb, var(--c-surface-2), var(--c-text-1) 5%);
   --db-row-selected-bg: color-mix(in srgb, var(--c-surface-2), var(--c-primary) 10%);
-  --db-row-padding: 8px;
+  --db-row-padding: 4px;
+  --db-row-line: 17px;
+  --db-row-line-gap: 1px;
   --db-row-avatar: 32px;
 }
 
@@ -2368,6 +2423,9 @@ body.resizing * {
 
 .db-mail-list[data-density="comfortable"] {
   --db-row-height: 74px;
+  --db-row-padding: 8px;
+  --db-row-line: 18px;
+  --db-row-line-gap: 2px;
 }
 
 .db-mail-list:is([data-cols="2"], [data-cols="3"], [data-cols="4"]) {
@@ -2525,13 +2583,32 @@ body.resizing * {
   line-height: 1;
 }
 
+/* The check sits on the gold fill: always dark, in either theme. */
+.dashboard-page .db-mail-avatar-toggle.checked img.db-mail-avatar-toggle__icon {
+  filter: brightness(0);
+  opacity: 0.86;
+}
+
+.db-mail-avatar-toggle__partial {
+  width: 10px;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--c-text-1);
+}
+
 .db-mail-item-content {
   display: flex;
   flex-direction: column;
   justify-content: center;
   flex: 1;
   min-width: 0;
-  gap: 2px;
+  gap: var(--db-row-line-gap);
+}
+
+/* index.css spaces the two lines 3px apart; a row with a preview line needs
+   that space for the third line. */
+.dashboard-page .db-mail-list:not([data-density='compact']) .db-mail-item-content:has(> .db-mail-snippet) {
+  gap: var(--db-row-line-gap);
 }
 
 .db-mail-item-head {
@@ -2539,7 +2616,7 @@ body.resizing * {
   align-items: center;
   gap: 6px;
   min-width: 0;
-  line-height: 18px;
+  line-height: var(--db-row-line);
 }
 
 .db-mail-item-line {
@@ -2547,7 +2624,7 @@ body.resizing * {
   align-items: center;
   gap: 6px;
   min-width: 0;
-  line-height: 18px;
+  line-height: var(--db-row-line);
 }
 
 /* Laid over the end of the row, so revealing them never moves the text. */
@@ -2673,17 +2750,29 @@ body.resizing * {
   color: var(--c-primary);
 }
 
+/* Chips sit inside the 17px subject line instead of stretching it. */
+.db-mail-list:not([data-density='comfortable']) .db-mail-item-line .db-mail-label-chip {
+  line-height: 16px;
+}
+
 .db-mail-snippet {
-  font-size: 12.5px;
-  line-height: 17px;
-  color: var(--c-text-3, var(--c-text-2));
+  min-width: 0;
+  font-size: 12px;
+  line-height: 15px;
+  color: var(--c-text-3);
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
   unicode-bidi: plaintext;
+  text-align: start;
 }
 
-.db-mail-list:not([data-density="comfortable"]) .db-mail-snippet {
+.db-mail-list[data-density="comfortable"] .db-mail-snippet {
+  font-size: 12.5px;
+  line-height: 16px;
+}
+
+.db-mail-list[data-density="compact"] .db-mail-snippet {
   display: none;
 }
 
@@ -3093,16 +3182,54 @@ body.resizing * {
 
 .db-reader-notices {
   display: flex;
-  align-items: flex-start;
+  flex-direction: column;
   flex-shrink: 0;
-  gap: 8px;
+  gap: 6px;
   margin: 0 -28px 8px;
   padding: 2px 28px;
   border-bottom: 1px solid var(--c-border-1);
 }
 
-.db-reader-notices[hidden] {
+.db-reader-notices[hidden],
+.db-reader-notices__trust[hidden],
+.db-reader-notices__info[hidden] {
   display: none;
+}
+
+/* Trust tier: sender authentication and S/MIME keep their own card, colours
+   and layout, always visible and full width. The certificate details open
+   below the summary, never beside it. */
+.db-reader-notices__trust {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  padding-block: 6px 4px;
+}
+
+.db-reader-notices__trust > * {
+  margin-block: 0;
+}
+
+.db-reader-notices__trust details.mail-smime {
+  display: block;
+}
+
+.db-reader-notices__trust .mail-auth-banner,
+.db-reader-notices__trust .mail-smime {
+  font-size: 12.5px;
+}
+
+.db-reader-notices__trust .mail-smime__summary {
+  padding-block: 4px;
+}
+
+/* Info tier: one quiet line, the rest behind a labelled counter. */
+.db-reader-notices__info {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
 }
 
 .db-reader-notices__list {
@@ -3117,7 +3244,7 @@ body.resizing * {
   display: none;
 }
 
-/* The banners keep their own markup; here they are one quiet line each. */
+/* The info banners keep their own markup; here they are one quiet line each. */
 .db-reader-notices__list > * {
   display: flex;
   flex-direction: row;
@@ -3133,11 +3260,6 @@ body.resizing * {
   font-size: 12px;
   line-height: 16px;
   color: var(--c-text-2);
-}
-
-.db-reader-notices .mail-auth-banner strong {
-  color: var(--c-warm-text-1);
-  white-space: nowrap;
 }
 
 .db-reader-notices .screener-banner p,
@@ -4472,8 +4594,14 @@ summary.db-attachments__link {
   inset-inline-end: 0;
 }
 .dashboard-page :is(button, a, input, select, textarea, [role="button"], [tabindex]):focus-visible {
-    outline: 2px solid var(--c-primary, #4f46e5);
+    outline: 2px solid var(--c-focus-ring);
     outline-offset: 2px;
+}
+
+/* The search box draws the ring on its frame (:focus-within); an outline on
+   the input inside it as well would make a doubled, 5px slab. */
+.dashboard-page .db-search input:focus-visible {
+    outline: none;
 }
 
 .db-mailbox-display {

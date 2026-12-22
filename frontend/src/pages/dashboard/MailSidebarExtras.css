@@ -9,7 +9,7 @@
 }
 
 .db-outbox-dialog::backdrop {
-    background: rgba(15, 23, 42, 0.45);
+    background: var(--overlay-1);
 }
 
 /* The folder menu button takes the count's place while the row is in use. */
@@ -47,10 +47,10 @@
     flex-direction: column;
     max-block-size: calc(100vh - 48px);
     border-radius: 12px;
-    border: 1px solid var(--c-border-1, rgba(148, 163, 184, 0.3));
-    background: var(--c-surface-2, #ffffff);
-    color: var(--c-text-1, #111827);
-    box-shadow: 0 20px 48px rgba(15, 23, 42, 0.25);
+    border: 1px solid var(--c-border-1);
+    background: var(--c-surface-2);
+    color: var(--c-text-1);
+    box-shadow: var(--shadow-3);
     overflow: hidden;
 }
 
@@ -60,7 +60,7 @@
     justify-content: space-between;
     gap: 12px;
     padding: 12px 16px;
-    border-block-end: 1px solid var(--c-border-1, rgba(148, 163, 184, 0.3));
+    border-block-end: 1px solid var(--c-border-1);
 }
 
 .db-sidebar-dialog__title {
@@ -83,9 +83,8 @@
     cursor: pointer;
 }
 
-.db-sidebar-dialog__close:hover,
-.db-sidebar-dialog__close:focus-visible {
-    background: var(--overlay-hover-1, rgba(148, 163, 184, 0.14));
+.db-sidebar-dialog__close:hover {
+    background: var(--overlay-hover-1);
 }
 
 .db-sidebar-dialog__body {
@@ -95,10 +94,13 @@
 }
 
 /* The dialog header names the panel; the embedded view must not repeat it. */
-.db-sidebar-dialog__body > .waiting-panel {
+.db-sidebar-dialog__body > .waiting-panel,
+.db-sidebar-dialog__body > .attachments-hub {
     padding: 0;
     border: none;
     border-radius: 0;
+    background: transparent;
+    box-shadow: none;
 }
 
 .db-sidebar-dialog__body .waiting-panel__title,
@@ -112,8 +114,8 @@
 
 /* Reading pane: cross-folder conversation strip and Track reply. */
 .db-mail-action-btn.is-active {
-  background: var(--c-primary-soft);
-  color: var(--c-text-1);
+    background: var(--c-primary-soft);
+    color: var(--c-text-1);
 }
 
 .db-mail-action-btn--text {
@@ -127,9 +129,9 @@
 
 .db-conversation-strip {
     margin-block: 8px 16px;
-    border: 1px solid var(--c-border-1, rgba(148, 163, 184, 0.3));
+    border: 1px solid var(--c-border-1);
     border-radius: 12px;
-    background: var(--c-surface-1, rgba(148, 163, 184, 0.08));
+    background: var(--c-surface-1);
     max-block-size: min(60vh, 560px);
     overflow: auto;
     scrollbar-gutter: stable;
@@ -146,11 +148,11 @@
     gap: 8px;
     padding-block: 6px;
     padding-inline: 16px 8px;
-    background: var(--c-surface-1, rgba(148, 163, 184, 0.08));
+    background: var(--c-surface-1);
     font-size: 12px;
     font-weight: 600;
     letter-spacing: 0.01em;
-    color: var(--c-text-2, #475569);
+    color: var(--c-text-2);
 }
 
 .db-conversation-strip__body {

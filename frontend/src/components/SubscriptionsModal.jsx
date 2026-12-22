@@ -42,6 +42,11 @@ function SubscriptionsDialog({ accountId, onClose, onOpenMessage, onChanged, ret
     // { sender, kind: 'trash' } or { sender, kind: 'link', url }
     const [confirming, setConfirming] = useState(null)
     const [notice, setNotice] = useState(null)
+    // Senders whose unsubscribe was handed to a web page or a mail draft in
+    // this session: sender address -> { method: 'link' | 'mailto', target }.
+    // Only the sender's side can finish those, so they read as waiting rather
+    // than as a confirmed one-click unsubscribe.
+    const [handoffs, setHandoffs] = useState(() => new Map())
 
     const closeOnEscape = useEffectEvent(() => onClose?.())
     useLayoutEffect(() => {
@@ -151,6 +156,11 @@ function SubscriptionsDialog({ accountId, onClose, onOpenMessage, onChanged, ret
         if (signal.aborted) return
         if (result?.status !== 'unsubscribed') throw new Error(t('Could not unsubscribe.'))
         markUnsubscribed(item.sender_address, result.unsubscribed_at)
+        const handoff = url.protocol === 'mailto:'
+            ? { method: 'mailto', target: url.pathname }
+            : { method: 'link', target: url.host }
+        setHandoffs((prev) => new Map(prev).set(item.sender_address, handoff))
+        setNotice({ variant: 'info', text: t('Waiting'), target: handoff.target })
     })
 
     const handleBulk = (item, action) => run(item, action, async (signal) => {
@@ -167,7 +177,15 @@ function SubscriptionsDialog({ accountId, onClose, onOpenMessage, onChanged, ret
         void load()
     })
 
-    const dateFormat = new Intl.DateTimeFormat(i18n.resolvedLanguage || i18n.language || undefined, { dateStyle: 'medium' })
+    // The UI language, not the resolved catalogue: a locale that falls back to
+    // English strings still reads its own dates ("20 كانون الأول 2026").
+    const dateFormat = (() => {
+        try {
+            return new Intl.DateTimeFormat(i18n.language || undefined, { dateStyle: 'medium' })
+        } catch {
+            return new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' })
+        }
+    })()
     const formatDate = (value) => {
         const date = new Date(value)
         return Number.isNaN(date.getTime()) ? '' : dateFormat.format(date)
@@ -201,7 +219,7 @@ function SubscriptionsDialog({ accountId, onClose, onOpenMessage, onChanged, ret
                     ) : (
                         <button
                             type="button"
-                            className="subs-modal__btn subs-modal__btn--primary"
+                            className="subs-modal__btn subs-modal__btn--outline"
                             disabled={actionsLocked}
                             onClick={() => void handleOpenLink(item, confirming.url)}
                         >
@@ -227,12 +245,15 @@ function SubscriptionsDialog({ accountId, onClose, onOpenMessage, onChanged, ret
         const canUnsubscribe = !item.unsubscribed_at
             && Boolean(safeUnsubscribeUrl(item.unsubscribe_url) || safeUnsubscribeUrl(item.unsubscribe_mailto))
         const canOpen = typeof onOpenMessage === 'function' && item.sample_uid && item.sample_folder
+        const handoff = item.unsubscribed_at ? handoffs.get(item.sender_address) : null
+        const initial = Array.from(name.trim())[0]?.toLocaleUpperCase(i18n.language || undefined) || '?'
         return (
             <li
                 key={item.sender_address}
-                className={`subs-modal__item${item.unsubscribed_at ? ' is-unsubscribed' : ''}`}
+                className={`subs-modal__item${item.unsubscribed_at ? (handoff ? ' is-pending' : ' is-unsubscribed') : ''}`}
                 aria-busy={busy}
             >
+                <span className="subs-modal__avatar" aria-hidden="true">{initial}</span>
                 <div className="subs-modal__sender">
                     {canOpen ? (
                         <button
@@ -258,17 +279,24 @@ function SubscriptionsDialog({ accountId, onClose, onOpenMessage, onChanged, ret
                     {item.latest_date && (
                         <time className="subs-modal__date" dateTime={item.latest_date}>{formatDate(item.latest_date)}</time>
                     )}
-                    {item.unsubscribed_at && (
+                    {item.unsubscribed_at && (handoff ? (
+                        <span
+                            className={`subs-modal__badge subs-modal__badge--pending subs-modal__badge--${handoff.method}`}
+                            title={handoff.target}
+                        >
+                            {t('Waiting')}
+                        </span>
+                    ) : (
                         <span className="subs-modal__badge subs-modal__badge--done" title={formatDate(item.unsubscribed_at)}>
                             {t('Unsubscribed')}
                         </span>
-                    )}
+                    ))}
                 </div>
                 <div className="subs-modal__actions">
                     {canUnsubscribe && (
                         <button
                             type="button"
-                            className="subs-modal__btn subs-modal__btn--primary"
+                            className="subs-modal__btn subs-modal__btn--outline"
                             disabled={actionsLocked}
                             onClick={(event) => void handleUnsubscribe(item, event.currentTarget)}
                         >
@@ -351,8 +379,9 @@ function SubscriptionsDialog({ accountId, onClose, onOpenMessage, onChanged, ret
                         </button>
                     </div>
 
-                    <div className={`subs-modal__notice${notice?.variant === 'error' ? ' is-error' : ''}`} role="status">
+                    <div className={`subs-modal__notice${notice?.variant ? ` is-${notice.variant}` : ''}`} role="status">
                         {notice?.text}
+                        {notice?.target && <> · <bdi>{notice.target}</bdi></>}
                     </div>
 
                     {error && (

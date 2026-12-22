@@ -283,11 +283,38 @@
     margin: 0 0 10px;
 }
 
+/* Bidirectional text: every block resolves its own direction from its first
+   strong character, so a Latin line in an Arabic UI (or the other way round)
+   keeps its punctuation at the correct end. */
+.ce-editor-area .ProseMirror :is(p, li, blockquote, h1, h2, h3, h4, h5, h6, pre) {
+    unicode-bidi: plaintext;
+}
+
 .ce-editor-area .ProseMirror blockquote {
     border-inline-start: 2px solid var(--c-border-2);
     margin: 10px 0;
     padding: 4px 14px;
     color: var(--c-text-2);
+}
+
+/* The quoted original of a reply (decorated by ComposeEditor.jsx). */
+.ce-editor-area .ProseMirror .ce-quoted {
+    margin: 0;
+    padding-block: 0 10px;
+    padding-inline-start: 14px;
+    border-inline-start: 2px solid var(--c-border-2);
+    color: var(--c-text-2);
+}
+
+.ce-editor-area .ProseMirror .ce-quoted--header {
+    margin-block-start: 14px;
+    padding-block-start: 2px;
+    font-size: 13px;
+    color: var(--c-text-3);
+}
+
+.ce-editor-area .ProseMirror > .ce-quoted--header:first-child {
+    margin-block-start: 0;
 }
 
 .ce-editor-area .ProseMirror ul,

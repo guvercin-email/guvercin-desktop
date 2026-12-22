@@ -1,5 +1,12 @@
 /* Newsletter & subscription hub. The dialog frame, header and close button
-   come from the shared .db-sidebar-dialog styles (MailSidebarExtras.css). */
+   come from the shared .db-sidebar-dialog styles (MailSidebarExtras.css).
+   Every row action is calm and secondary: the hub is a list of decisions, not
+   a wall of gold call-to-action buttons. */
+
+.subs-modal {
+    color: var(--c-text-1);
+    font-family: var(--font-sans);
+}
 
 .subs-modal__body {
     display: flex;
@@ -18,30 +25,47 @@
 .subs-modal__search {
     flex: 1 1 240px;
     min-inline-size: 0;
+    min-block-size: 32px;
+    box-sizing: border-box;
     padding-block: 6px;
     padding-inline: 10px;
-    border: 1px solid var(--c-border-1);
+    border: 1px solid var(--c-border-2);
     border-radius: 8px;
     background: var(--c-surface-2);
     color: var(--c-text-1);
     font: inherit;
 }
 
-.subs-modal__search:focus-visible {
+.subs-modal__search::placeholder {
+    color: var(--c-text-3);
+}
+
+/* One crisp ring on the field itself. The dashboard's generic focus outline
+   would otherwise stack on top of it into a doubled slab. */
+.subs-modal .subs-modal__search:focus-visible {
     outline: none;
-    border-color: var(--c-primary);
-    box-shadow: var(--focus-ring-primary);
+    border-color: var(--c-accent-2);
+    box-shadow: 0 0 0 1px var(--c-accent-2);
 }
 
 .subs-modal__summary {
     color: var(--c-text-2);
     font-size: 12px;
+    font-variant-numeric: tabular-nums;
 }
 
 .subs-modal__notice {
     font-size: 12px;
     color: var(--c-success-text);
     overflow-wrap: anywhere;
+}
+
+.subs-modal__notice:empty {
+    display: none;
+}
+
+.subs-modal__notice.is-info {
+    color: var(--c-text-2);
 }
 
 .subs-modal__notice.is-error {
@@ -51,31 +75,57 @@
 .subs-modal__list {
     display: flex;
     flex-direction: column;
-    gap: 6px;
     margin: 0;
     padding: 0;
+    border: 1px solid var(--c-border-1);
+    border-radius: 10px;
+    background: var(--c-surface-2);
     list-style: none;
+    overflow: hidden;
 }
 
 .subs-modal__item {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-columns: 32px minmax(0, 1fr) auto;
     align-items: center;
     gap: 6px 12px;
-    padding-block: 8px;
-    padding-inline: 10px;
-    border: 1px solid var(--c-border-1);
-    border-radius: 8px;
+    padding-block: 10px;
+    padding-inline: 12px;
     background: var(--c-surface-2);
 }
 
-.subs-modal__item.is-unsubscribed {
+.subs-modal__item + .subs-modal__item {
+    border-block-start: 1px solid var(--c-border-1);
+}
+
+.subs-modal__item.is-unsubscribed,
+.subs-modal__item.is-pending {
+    background: var(--c-surface-1);
+}
+
+.subs-modal__avatar {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    inline-size: 32px;
+    block-size: 32px;
+    border-radius: 50%;
+    background: var(--c-surface-3);
+    color: var(--c-text-2);
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 1;
+}
+
+.subs-modal__item.is-unsubscribed .subs-modal__avatar,
+.subs-modal__item.is-pending .subs-modal__avatar {
     background: var(--c-bg-alt);
 }
 
 .subs-modal__sender {
     display: flex;
     flex-direction: column;
+    gap: 1px;
     min-inline-size: 0;
 }
 
@@ -83,6 +133,7 @@
     overflow: hidden;
     white-space: nowrap;
     text-overflow: ellipsis;
+    color: var(--c-text-1);
     font-weight: 600;
     text-align: start;
 }
@@ -91,7 +142,7 @@
     padding: 0;
     border: 0;
     background: none;
-    color: inherit;
+    color: var(--c-text-1);
     font: inherit;
     font-weight: 600;
     cursor: pointer;
@@ -117,6 +168,7 @@
     gap: 6px;
     color: var(--c-text-2);
     font-size: 12px;
+    font-variant-numeric: tabular-nums;
 }
 
 .subs-modal__badge {
@@ -129,7 +181,7 @@
 }
 
 .subs-modal__badge--unread {
-    background: var(--c-primary-soft);
+    background: var(--c-surface-3);
     color: var(--c-text-1);
 }
 
@@ -138,9 +190,15 @@
     color: var(--c-success-text);
 }
 
+/* Handed to a web page or a mail draft: finished on the sender's side. */
+.subs-modal__badge--pending {
+    background: var(--c-warning-bg);
+    color: var(--c-warning-text);
+}
+
 .subs-modal__actions,
 .subs-modal__confirm {
-    grid-column: 1 / -1;
+    grid-column: 2 / -1;
     display: flex;
     flex-wrap: wrap;
     align-items: center;
@@ -150,8 +208,8 @@
 .subs-modal__confirm {
     justify-content: space-between;
     padding-block: 6px;
-    padding-inline: 8px;
-    border-radius: 6px;
+    padding-inline: 10px;
+    border-radius: 8px;
     background: var(--c-warning-bg);
     color: var(--c-warning-text);
 }
@@ -168,44 +226,62 @@
 }
 
 .subs-modal__btn {
+    display: inline-flex;
+    align-items: center;
+    min-block-size: 28px;
+    box-sizing: border-box;
     padding-block: 4px;
     padding-inline: 10px;
-    border: 1px solid var(--c-border-1);
-    border-radius: 6px;
-    background: var(--c-surface-1);
-    color: var(--c-text-1);
+    border: 1px solid transparent;
+    border-radius: 7px;
+    background: transparent;
+    color: var(--c-text-2);
     font: inherit;
     font-size: 12px;
+    font-weight: 500;
     cursor: pointer;
+    transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
 }
 
 .subs-modal__btn:hover:not(:disabled) {
     background: var(--overlay-hover-1);
+    color: var(--c-text-1);
 }
 
 .subs-modal__btn:focus-visible,
 .subs-modal__name--link:focus-visible {
-    outline: 2px solid var(--c-text-2);
+    outline: 2px solid var(--c-focus-ring, var(--c-text-2));
     outline-offset: 2px;
 }
 
 .subs-modal__btn:disabled {
-    background: var(--c-disabled-bg);
     color: var(--c-disabled-text);
     cursor: default;
 }
 
-.subs-modal__btn--primary {
-    border-color: var(--c-primary);
-    background: var(--c-primary);
-    color: var(--c-primary-contrast);
+/* The one action per row that matters gets a frame, not a fill. */
+.subs-modal__btn--outline {
+    border-color: var(--c-border-2);
+    background: var(--c-surface-2);
+    color: var(--c-text-1);
 }
 
-.subs-modal__btn--primary:hover:not(:disabled) {
-    background: var(--c-primary-hover);
+.subs-modal__btn--outline:hover:not(:disabled) {
+    border-color: var(--c-border-strong);
+    background: var(--c-surface-3);
+}
+
+.subs-modal__btn--outline:disabled {
+    border-color: var(--c-border-1);
+    background: transparent;
 }
 
 .subs-modal__btn--quiet-danger {
+    color: var(--c-danger-text);
+}
+
+.subs-modal__btn--quiet-danger:hover:not(:disabled) {
+    background: var(--c-danger-bg);
     color: var(--c-danger-text);
 }
 
@@ -217,15 +293,22 @@
 
 .subs-modal__btn--danger:hover:not(:disabled) {
     background: var(--c-danger-bg);
+    color: var(--c-danger-text);
     text-decoration: underline;
+}
+
+.subs-modal__toolbar > .subs-modal__btn {
+    border-color: var(--c-border-2);
+    color: var(--c-text-1);
 }
 
 @media (max-width: 640px) {
     .subs-modal__item {
-        grid-template-columns: minmax(0, 1fr);
+        grid-template-columns: 32px minmax(0, 1fr);
     }
 
     .subs-modal__stats {
+        grid-column: 2;
         justify-content: flex-start;
     }
 }

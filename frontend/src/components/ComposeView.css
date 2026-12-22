@@ -332,6 +332,14 @@
     color: var(--c-text-3);
 }
 
+/* What dir="auto" does for a text field: the subject (and a recipient being
+   typed) takes its direction from its own text, so a Latin subject in an
+   Arabic UI keeps "?" and "." at its end. */
+.cv-input[type="text"],
+.cv-recipient-input {
+    unicode-bidi: plaintext;
+}
+
 .cv-from-value {
     font-size: 14px;
     line-height: 1.5;

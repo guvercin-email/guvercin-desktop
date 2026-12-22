@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, useCallback, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
-import { EditorState, TextSelection } from 'prosemirror-state'
-import { EditorView } from 'prosemirror-view'
+import { EditorState, Plugin, TextSelection } from 'prosemirror-state'
+import { Decoration, DecorationSet, EditorView } from 'prosemirror-view'
 import { Schema, DOMParser as PmDOMParser, DOMSerializer } from 'prosemirror-model'
 import { schema as basicSchema } from 'prosemirror-schema-basic'
 import { addListNodes } from 'prosemirror-schema-list'
@@ -14,6 +14,51 @@ import { wrapInList, splitListItem, liftListItem, sinkListItem } from 'prosemirr
 import { useComposeEditorContext } from '../context/ComposeEditorContext.jsx'
 import ComposeIcon from './ComposeIcon.jsx'
 import './ComposeEditor.css'
+
+/* ─── Quoted original in a reply ───
+ * A reply's quoted message arrives as plain paragraphs that start with the
+ * "From: … / Date: … / Subject: …" header written by the mail section. The
+ * plugin notes the text of those paragraphs when the draft loads and keeps
+ * them marked as quoted (an inline-start rule, muted text) while the user
+ * writes above or below them; anything the user types is never marked.
+ * Decorations are display only: the saved and sent text is unchanged. */
+const QUOTE_HEADER = /^From: .+Date: .+Subject: /s
+
+function topLevelBlocks(doc) {
+    const blocks = []
+    doc.forEach((node, offset) => blocks.push({ node, offset }))
+    return blocks
+}
+
+function findQuoteHeader(blocks) {
+    return blocks.findIndex(({ node }) => node.isTextblock && QUOTE_HEADER.test(node.textContent))
+}
+
+function quotedReplyState(doc, quotedTexts = null) {
+    const blocks = topLevelBlocks(doc)
+    const header = findQuoteHeader(blocks)
+    if (header < 0) return { quotedTexts, decorations: DecorationSet.empty }
+    const texts = quotedTexts ?? new Set(blocks.slice(header + 1).map(({ node }) => node.textContent).filter(Boolean))
+    const decorations = blocks.slice(header).flatMap(({ node, offset }, index) => {
+        if (index > 0 && !texts.has(node.textContent)) return []
+        const className = index === 0 ? 'ce-quoted ce-quoted--header' : 'ce-quoted'
+        // dir="auto": the rule sits on the quote's own start side.
+        return [Decoration.node(offset, offset + node.nodeSize, { class: className, dir: 'auto' })]
+    })
+    return { quotedTexts: texts, decorations: DecorationSet.create(doc, decorations) }
+}
+
+const quotedReplyPlugin = () => new Plugin({
+    state: {
+        init: (_config, state) => quotedReplyState(state.doc),
+        apply: (tr, value) => (tr.docChanged ? quotedReplyState(tr.doc, value.quotedTexts) : value),
+    },
+    props: {
+        decorations(state) {
+            return this.getState(state).decorations
+        },
+    },
+})
 
 /* ─── Emoji palette ─── */
 const EMOJIS = [
@@ -383,11 +428,16 @@ export default function ComposeEditor({
                 keymap(baseKeymap),
                 history(),
                 gapCursor(),
+                quotedReplyPlugin(),
             ],
         })
 
         const view = new EditorView(editorRef.current, {
             state,
+            // Each paragraph takes its direction from its own text (see
+            // ComposeEditor.css), so English typed in an Arabic UI, or an
+            // English quote, keeps its punctuation at the right end.
+            attributes: { dir: 'auto' },
             dispatchTransaction(tr) {
                 const newState = view.state.apply(tr)
                 view.updateState(newState)

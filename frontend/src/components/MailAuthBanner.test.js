@@ -145,3 +145,47 @@ test('escapes diagnostic text and keeps the signing timestamp when the certifica
   assert.doesNotMatch(markup, /<img/)
   assert.match(render({ smime: { kind: 'signed', signer, signature_verified: null } }), /not verified/)
 })
+
+test('lists each warning reason as its own item, so sentences never run together', () => {
+  const markup = render({
+    spf: 'fail',
+    smime: { kind: 'signed', signer, matches_sender: false, signature_verified: false, chain_trusted: false },
+  })
+  const reasons = [...markup.matchAll(/<li>(.*?)<\/li>/g)].map(([, text]) => text)
+  assert.deepEqual(reasons, [
+    'Message headers report authentication problems for SPF.',
+    'Signature could not be verified',
+    'The signer certificate does not match the sender address.',
+    'Certificate trust could not be established.',
+  ])
+  assert.doesNotMatch(markup, /verified The signer|verified Certificate/)
+  assert.match(markup, /<strong class="mail-auth-banner__title">Sender warning<\/strong>/)
+})
+
+test('fingerprints and serials are isolated left-to-right code, also in an RTL language', async () => {
+  const arabic = createInstance()
+  await arabic.init({ lng: 'ar', resources: { ar: { translation: {} } } })
+  const markup = renderToStaticMarkup(createElement(I18nextProvider, { i18n: arabic },
+    createElement(MailAuthBanner, { authStatus: { smime: { kind: 'signed', signer, matches_sender: true } } })))
+  assert.match(markup, /<code dir="ltr">9C:26:C4<\/code>/)
+  assert.match(markup, /<code dir="ltr">0A:1B:2C<\/code>/)
+})
+
+test('certificate validity dates use the UI language with a medium date style', async () => {
+  for (const lng of ['en', 'de', 'ar']) {
+    const instance = createInstance()
+    await instance.init({ lng, resources: { [lng]: { translation: {} } } })
+    const markup = renderToStaticMarkup(createElement(I18nextProvider, { i18n: instance },
+      createElement(MailAuthBanner, { authStatus: { smime: { kind: 'signed', signer, matches_sender: true } } })))
+    const expected = new Intl.DateTimeFormat(lng, { dateStyle: 'medium' }).format(new Date(signer.not_before))
+    assert.ok(markup.includes(`<dd><bdi>${expected}</bdi></dd>`), `${lng}: ${expected}`)
+    assert.doesNotMatch(markup, /2026-01-01T00:00:00Z|:00:00/, 'no ISO strings or seconds')
+  }
+})
+
+test('trust state is a modifier on the S/MIME card: valid, invalid or neutral', () => {
+  const verified = { kind: 'signed', signer, matches_sender: true, signature_verified: true, chain_trusted: true }
+  assert.match(render({ smime: verified }), /<details class="mail-smime mail-smime--valid">/)
+  assert.match(render({ smime: { ...verified, signature_verified: false } }), /<details class="mail-smime mail-smime--invalid">/)
+  assert.match(render({ smime: { kind: 'signed', signer, matches_sender: true } }), /<details class="mail-smime">/)
+})

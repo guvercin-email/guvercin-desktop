@@ -6,42 +6,70 @@ import { normalizeSenderAddress } from '../../utils/senderScreener.js'
 import { ActionMenu } from './MailToolbar.jsx'
 
 /**
- * At most one notice line above the message. The banners decide for themselves
- * whether they render, so their order here is their priority and CSS shows the
- * first one; the rest open behind a small counter.
+ * The notice lines above the message, in two tiers.
+ *
+ * `trust` holds the security banners (sender authentication and S/MIME). They
+ * keep their own markup and colours and are always shown in full: a failed
+ * signature or a spoofed sender is never folded away behind a counter.
+ *
+ * `children` are the low-priority notices (screener, follow-up, unsubscribe).
+ * They decide for themselves whether they render, so their order is their
+ * priority; CSS shows the first as one quiet line and the rest open behind a
+ * labelled counter. `resetKey` (the message id) folds them again whenever a
+ * different message opens.
  */
-export function ReaderNotices({ children }) {
+export function ReaderNotices({ trust = null, resetKey = null, children }) {
     const { t } = useTranslation()
+    const trustRef = useRef(null)
     const listRef = useRef(null)
-    const [count, setCount] = useState(0)
+    const [counts, setCounts] = useState({ trust: 0, info: 0 })
     const [expanded, setExpanded] = useState(false)
 
     useEffect(() => {
-        const list = listRef.current
-        if (!list) return undefined
-        const update = () => setCount(list.childElementCount)
+        setExpanded(false)
+    }, [resetKey])
+
+    useEffect(() => {
+        const lists = [trustRef.current, listRef.current].filter(Boolean)
+        if (lists.length === 0) return undefined
+        const update = () => {
+            const next = {
+                trust: trustRef.current?.childElementCount ?? 0,
+                info: listRef.current?.childElementCount ?? 0,
+            }
+            setCounts((prev) => (prev.trust === next.trust && prev.info === next.info ? prev : next))
+        }
         update()
         if (typeof MutationObserver === 'undefined') return undefined
         const observer = new MutationObserver(update)
-        observer.observe(list, { childList: true })
+        for (const list of lists) observer.observe(list, { childList: true })
         return () => observer.disconnect()
     }, [])
 
+    const hiddenCount = Math.max(0, counts.info - 1)
+    const moreLabel = expanded ? t('Collapse') : t('…and {{count}} more', { count: hiddenCount })
+
     return (
-        <div className={`db-reader-notices${expanded ? ' is-expanded' : ''}`} hidden={count === 0}>
-            <div className="db-reader-notices__list" ref={listRef}>{children}</div>
-            {count > 1 && (
-                <button
-                    type="button"
-                    className="db-reader-notices__more"
-                    aria-expanded={expanded}
-                    aria-label={t('More')}
-                    title={t('More')}
-                    onClick={() => setExpanded((value) => !value)}
-                >
-                    {expanded ? '−' : `+${count - 1}`}
-                </button>
-            )}
+        <div
+            className={`db-reader-notices${expanded ? ' is-expanded' : ''}`}
+            hidden={counts.trust === 0 && counts.info === 0}
+        >
+            <div className="db-reader-notices__trust" ref={trustRef} hidden={counts.trust === 0}>{trust}</div>
+            <div className="db-reader-notices__info" hidden={counts.info === 0}>
+                <div className="db-reader-notices__list" ref={listRef}>{children}</div>
+                {hiddenCount > 0 && (
+                    <button
+                        type="button"
+                        className="db-reader-notices__more"
+                        aria-expanded={expanded}
+                        aria-label={moreLabel}
+                        title={moreLabel}
+                        onClick={() => setExpanded((value) => !value)}
+                    >
+                        {expanded ? '−' : `+${hiddenCount}`}
+                    </button>
+                )}
+            </div>
         </div>
     )
 }
