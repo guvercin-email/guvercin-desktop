@@ -80,6 +80,14 @@ const defaultLabelColor = (label) => {
     return DEFAULT_LABEL_COLORS[(hash >>> 0) % DEFAULT_LABEL_COLORS.length]
 }
 
+// The cached plain-text opening of a message, as one line (whitespace and
+// line breaks collapsed). Search results from the demo carry it as `snippet`.
+const mailPreviewSnippet = (mail) => {
+    const raw = typeof mail?.preview_snippet === 'string' ? mail.preview_snippet
+        : typeof mail?.snippet === 'string' ? mail.snippet : ''
+    return raw.replace(/\s+/g, ' ').trim()
+}
+
 // A short type badge for an attachment card: the extension, tinted by kind.
 const ATTACHMENT_KINDS = [
     ['pdf', /^pdf$/],
@@ -4133,13 +4141,15 @@ export function MailSection({
                 aria-label={isChecked ? t('Unselect mail') : t('Select mail')}
                 title={selectMode ? t('Select mail') : t('Enter selection mode')}
             >
-                <img alt="" src="/img/icons/choice-choosen.svg" className="svg-icon-inline db-mail-avatar-toggle__icon" />
+                {/* An unchecked row is an empty ring; only a checked row shows the check. */}
+                {isChecked && <img alt="" src="/img/icons/choice-choosen.svg" className="svg-icon-inline db-mail-avatar-toggle__icon" />}
             </button>
         </div>
     )
     const renderRowContent = (mail, row = {}) => {
         const labelsForRow = row.labels || (mail ? getMailLabels(mail) : [])
         const hiddenLabelCount = Math.max(0, labelsForRow.length - 2)
+        const snippet = messageListDensity === 'compact' ? '' : mailPreviewSnippet(mail)
         return (
             <div className="db-mail-item-content">
                 <div className="db-mail-item-head">
@@ -4177,10 +4187,9 @@ export function MailSection({
                         </span>
                     )}
                 </div>
-                {/* Only the roomy density has a line to spare for a preview. */}
-                {messageListDensity === 'comfortable' && typeof mail?.snippet === 'string' && mail.snippet.trim() && (
-                    <div className="db-mail-snippet">{mail.snippet.trim()}</div>
-                )}
+                {/* Normal and Comfortable show one line of plain-text preview;
+                    Compact stays a single scan line. */}
+                {snippet && <div className="db-mail-snippet" dir="auto">{snippet}</div>}
             </div>
         )
     }
@@ -4285,8 +4294,10 @@ export function MailSection({
                                     [{ key: 'close', icon: 'close', label: t('Close tab'), onSelect: () => closeTab({ stopPropagation: () => { } }, activeTabId) }],
                                 ]}
                             >
-                                <ReaderNotices key={activeTabContent?.id}>
-                                    <MailAuthBanner authStatus={activeTabContent?.auth_status} />
+                                <ReaderNotices
+                                    resetKey={activeTabContent?.id}
+                                    trust={<MailAuthBanner authStatus={activeTabContent?.auth_status} />}
+                                >
                                     <ListUnsubscribeBanner key={activeTabContent?.id} unsubscribe={activeTabContent?.list_unsubscribe} />
                                 </ReaderNotices>
                             </ReaderHeader>
@@ -4486,6 +4497,8 @@ export function MailSection({
     )
 
     const listTitle = listMode === 'search' ? t('Search results') : activeFolderTitle
+    // While messages are checked, the list title says how many.
+    const selectedCount = isBulkSelection ? actionableMails.length : 0
     const maillistBarNode = (
         <React.Fragment>
                         {showListPane && (
@@ -4524,7 +4537,16 @@ export function MailSection({
                                                     <img alt="" src="/img/icons/folder.svg" className="svg-icon-inline" />
                                                 </button>
                                             )}
-                                    <h2 className="db-list-title" title={listTitle}>{listTitle}</h2>
+                                    {selectedCount > 0 ? (
+                                        <h2 className="db-list-title db-list-title--selection" title={listTitle} aria-live="polite">
+                                            <span className="db-list-selection-count">
+                                                <img alt="" src="/img/icons/choice-choosen.svg" className="svg-icon-inline" />
+                                                {t('{{count}} messages', { count: selectedCount })}
+                                            </span>
+                                        </h2>
+                                    ) : (
+                                        <h2 className="db-list-title" title={listTitle}>{listTitle}</h2>
+                                    )}
                                     <div className="db-mail-toolbar-split" ref={selectionMenuRef}>
                                         <button
                                             type="button"
@@ -4911,7 +4933,8 @@ export function MailSection({
                                                                         aria-label={allSelected ? t('Unselect conversation') : t('Select conversation')}
                                                                         title={selectMode ? t('Select conversation') : t('Enter selection mode')}
                                                                     >
-                                                                        <img alt="" src="/img/icons/choice-choosen.svg" className="svg-icon-inline db-mail-avatar-toggle__icon" />
+                                                                        {allSelected && <img alt="" src="/img/icons/choice-choosen.svg" className="svg-icon-inline db-mail-avatar-toggle__icon" />}
+                                                                        {anySelected && !allSelected && <span className="db-mail-avatar-toggle__partial" aria-hidden="true" />}
                                                                     </button>
                                                                 </div>
                                                                 {renderRowContent(latestMail, {
@@ -5260,8 +5283,10 @@ export function MailSection({
                                                 !isNarrow && [{ key: 'close', icon: 'close', label: t('Close'), onSelect: closeReader }],
                                             ]}
                                         >
-                                            <ReaderNotices key={mailContent?.id}>
-                                                <MailAuthBanner authStatus={mailContent?.auth_status} />
+                                            <ReaderNotices
+                                                resetKey={mailContent?.id}
+                                                trust={<MailAuthBanner authStatus={mailContent?.auth_status} />}
+                                            >
                                                 {renderScreenerBanner()}
                                                 <FollowUpBanner
                                                     key={`${mailKey(selectedMail, selectedFolder)}:${reminderVersion}`}

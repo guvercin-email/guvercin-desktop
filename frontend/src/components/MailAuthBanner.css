@@ -1,20 +1,36 @@
+/* Sender authentication and S/MIME. Trust state is carried by the semantic
+   danger / success ramps only, never by the brand gold: a warning must not
+   look like a selection or a call to action. */
+
 .mail-auth-banner {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
   flex-shrink: 0;
-  gap: 4px 8px;
+  gap: 2px 10px;
   margin-block: 8px;
   padding: 8px 12px;
-  border: 1px solid var(--c-warm-border-3);
+  border: 1px solid var(--c-danger-bg);
+  border-inline-start: 3px solid var(--c-danger);
   border-radius: 8px;
-  background: var(--c-surface-2);
-  color: var(--c-text-2);
+  background: var(--c-danger-bg);
+  color: var(--c-text-1);
   font-size: 13px;
+  line-height: 1.45;
 }
 
-.mail-auth-banner strong {
+.mail-auth-banner__title {
+  flex: 0 0 auto;
   color: var(--c-danger-text);
+  font-weight: 650;
+}
+
+.mail-auth-banner__reasons {
+  flex: 1 1 16rem;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
 }
 
 .mail-auth-banner,
@@ -30,6 +46,14 @@
   background: var(--c-surface-2);
   color: var(--c-text-2);
   font-size: 13px;
+}
+
+.mail-smime--valid {
+  border-inline-start: 3px solid var(--c-success);
+}
+
+.mail-smime--invalid {
+  border-inline-start: 3px solid var(--c-danger);
 }
 
 .mail-smime__summary {
@@ -50,7 +74,7 @@ details.mail-smime > .mail-smime__summary::-webkit-details-marker {
 }
 
 details.mail-smime > .mail-smime__summary:focus-visible {
-  outline: 2px solid var(--c-text-2);
+  outline: 2px solid var(--c-focus-ring, var(--c-text-2));
   outline-offset: 2px;
   border-radius: 8px;
 }
@@ -58,9 +82,10 @@ details.mail-smime > .mail-smime__summary:focus-visible {
 .mail-smime__badge {
   padding: 1px 8px;
   border-radius: 999px;
-  background: var(--c-primary-soft);
+  background: var(--c-surface-3);
   color: var(--c-text-1);
   font-weight: 600;
+  white-space: nowrap;
 }
 
 .mail-smime__badge--valid {
@@ -87,10 +112,15 @@ details.mail-smime > .mail-smime__summary:focus-visible {
 .mail-smime__toggle {
   margin-inline-start: auto;
   color: var(--c-text-2);
+  white-space: nowrap;
 }
 
 .mail-smime__toggle::after {
   content: " \25B8";
+}
+
+[dir='rtl'] .mail-smime__toggle::after {
+  content: " \25C2";
 }
 
 details[open].mail-smime .mail-smime__toggle::after {
@@ -125,11 +155,21 @@ details[open].mail-smime .mail-smime__toggle::after {
 .mail-smime__field dd {
   margin: 0;
   color: var(--c-text-1);
+  font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
 }
 
-.mail-smime__field code {
+/* Serial numbers and fingerprints are hex in left-to-right order in every
+   language, so an RTL layout never moves a ":" to the start of a line. */
+.mail-smime code {
+  font-family: var(--font-mono);
   font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  unicode-bidi: isolate;
+}
+
+.mail-smime__field code {
+  direction: ltr;
 }
 
 .mail-smime__warning {

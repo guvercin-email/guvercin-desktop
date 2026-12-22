@@ -4211,6 +4211,8 @@ function SettingsPage(props) {
     const [expanded, setExpanded] = useState({ accounts: false, general: false, appearance: false, email: false, security: false })
     const [selected, setSelected] = useState('appearance')
     const searchRef = useRef(null)
+    const contentRef = useRef(null)
+    const scrollToBackupRef = useRef(false)
     const settingsDialogRef = useRef(null)
     const quitDialogRef = useRef(null)
     const draftsRef = useRef(new Map())
@@ -4478,6 +4480,21 @@ function SettingsPage(props) {
         }
     }, [searchQuery])
 
+    useLayoutEffect(() => {
+        const content = contentRef.current
+        if (!content) return
+        if (scrollToBackupRef.current) {
+            scrollToBackupRef.current = false
+            const backup = content.querySelector('.sp-backup-card')
+            if (backup) {
+                backup.querySelector('h3')?.focus({ preventScroll: true })
+                backup.scrollIntoView({ block: 'start', inline: 'nearest' })
+                return
+            }
+        }
+        content.scrollTop = 0
+    }, [selected, searchQuery])
+
     const handleSelectSearchResults = useCallback(() => {
         setSelected('search_results')
     }, [])
@@ -4487,8 +4504,12 @@ function SettingsPage(props) {
         if (parent) {
             setExpanded((prev) => ({ ...prev, [parent.id]: true }))
         }
+        scrollToBackupRef.current = panelId === 'encryption' && textMatchesSearch([
+            t('Automatic backups'), t('Backup folder'), t('Backup file'),
+            t('Encrypted Profile Backup (.guvercin-backup)'), 'automatic scheduled backups backup restore',
+        ].join(' '), searchQuery)
         setSelected(panelId)
-    }, [])
+    }, [searchQuery, t])
 
     const toggleExpand = (id, e) => {
         e.stopPropagation()
@@ -4612,7 +4633,7 @@ function SettingsPage(props) {
                         </aside>
 
                         {/* ── Content ── */}
-                        <main className="sp-content">
+                        <main className="sp-content" ref={contentRef}>
                             <div className="sp-content__inner">
                                 {selected === 'search_results' ? (
                                     <SearchResultsPage

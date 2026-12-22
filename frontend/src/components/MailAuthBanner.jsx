@@ -3,6 +3,16 @@ import './MailAuthBanner.css'
 
 const AUTH_METHODS = ['SPF', 'DKIM', 'DMARC']
 
+// Certificate dates read as dates in the app's language ("12 Mar 2026"), not
+// as raw ISO strings or a timestamp with seconds.
+function dateFormatter(language, options) {
+  try {
+    return new Intl.DateTimeFormat(language || undefined, options)
+  } catch {
+    return new Intl.DateTimeFormat(undefined, options)
+  }
+}
+
 function isOutsideValidity(signer, now = Date.now()) {
   const from = Date.parse(signer?.not_before ?? '')
   const until = Date.parse(signer?.not_after ?? '')
@@ -13,9 +23,11 @@ function isOutsideValidity(signer, now = Date.now()) {
 // offline cryptographic CMS verification from the backend when available.
 function SmimeDetails({ smime, warning, trusted }) {
   const { t, i18n } = useTranslation()
-  const formatDate = (value) => {
+  const dayFormat = dateFormatter(i18n.language, { dateStyle: 'medium' })
+  const momentFormat = dateFormatter(i18n.language, { dateStyle: 'medium', timeStyle: 'short' })
+  const formatDate = (value, format = dayFormat) => {
     const time = Date.parse(value ?? '')
-    return Number.isFinite(time) ? new Date(time).toLocaleString(i18n.language) : null
+    return Number.isFinite(time) ? format.format(new Date(time)) : null
   }
 
   if (smime.kind === 'encrypted') {
@@ -31,9 +43,8 @@ function SmimeDetails({ smime, warning, trusted }) {
 
   const signer = smime.signer
   const sigVerified = smime.signature_verified
-  const badgeClass = trusted
-    ? 'mail-smime__badge mail-smime__badge--valid'
-    : warning ? 'mail-smime__badge mail-smime__badge--invalid' : 'mail-smime__badge'
+  const state = trusted ? 'valid' : warning ? 'invalid' : null
+  const badgeClass = state ? `mail-smime__badge mail-smime__badge--${state}` : 'mail-smime__badge'
   const diagnostic = typeof smime.verification_error === 'string' ? smime.verification_error : ''
   const statusLabel = sigVerified === true
     ? t('Valid signature')
@@ -47,13 +58,13 @@ function SmimeDetails({ smime, warning, trusted }) {
     [t('Issuer'), signer?.issuer],
     [t('Valid from'), formatDate(signer?.not_before)],
     [t('Valid until'), formatDate(signer?.not_after)],
-    [t('Signing time'), formatDate(smime.signed_at)],
+    [t('Signing time'), formatDate(smime.signed_at, momentFormat)],
     [t('Serial number'), signer?.serial, true],
     [t('Fingerprint'), signer?.fingerprint_sha256, true],
   ].filter(([, value]) => typeof value === 'string' && value)
 
   return (
-    <details className="mail-smime">
+    <details className={state ? `mail-smime mail-smime--${state}` : 'mail-smime'}>
       <summary className="mail-smime__summary">
         <span className={badgeClass}>{t('S/MIME signed')}</span>
         {statusLabel && <span className="mail-smime__status">{statusLabel}</span>}
@@ -64,14 +75,14 @@ function SmimeDetails({ smime, warning, trusted }) {
       </summary>
       <div className="mail-smime__body">
         {diagnostic && !trusted && (
-          <p className="mail-smime__warning"><bdi><code>{diagnostic}</code></bdi></p>
+          <p className="mail-smime__warning"><code dir="auto">{diagnostic}</code></p>
         )}
         {rows.length > 0 && (
           <dl className="mail-smime__fields">
             {rows.map(([label, value, mono]) => (
               <div key={label} className="mail-smime__field">
                 <dt>{label}</dt>
-                <dd><bdi>{mono ? <code>{value}</code> : value}</bdi></dd>
+                <dd>{mono ? <code dir="ltr">{value}</code> : <bdi>{value}</bdi>}</dd>
               </div>
             ))}
           </dl>
@@ -135,8 +146,12 @@ export default function MailAuthBanner({ authStatus }) {
     <>
       {reasons.length > 0 && (
         <div className="mail-auth-banner" role="alert">
-          <strong>{t('Sender warning')}</strong>
-          <span>{reasons.join(' ')}</span>
+          <strong className="mail-auth-banner__title">{t('Sender warning')}</strong>
+          {/* One reason per line: the sentences come from different keys and
+              are never run together into one unpunctuated string. */}
+          <ul className="mail-auth-banner__reasons">
+            {reasons.map((reason) => <li key={reason}>{reason}</li>)}
+          </ul>
         </div>
       )}
       {smime && <SmimeDetails

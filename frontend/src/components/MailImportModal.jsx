@@ -5,10 +5,35 @@ import { formatAttachmentSize } from '../utils/composeAttachments.js'
 import { createFocusTrap } from '../utils/focusTrap.js'
 import { IMPORT_ERROR_MESSAGES, importMailFile } from '../utils/importApi.js'
 import './MailImportModal.css'
+import '../pages/SettingsPage.css'
 
 export default function MailImportModal({ open, accountId, mailboxes = [], onClose }) {
   return open && (
     <ImportDialog key={accountId} accountId={accountId} mailboxes={mailboxes} onClose={onClose} />
+  )
+}
+
+export function FilePicker({ label, file, onChange, accept, disabled }) {
+  const { t } = useTranslation()
+  const id = useId()
+  const input = useRef(null)
+
+  return (
+    <div className="settings-file-picker">
+      <label id={`${id}-label`} htmlFor={id}>{label}</label>
+      <div className="settings-file-picker__control">
+        <input ref={input} id={id} type="file" className="sr-only" tabIndex={-1} aria-hidden="true"
+          accept={accept} disabled={disabled} onChange={(event) => onChange(event.target.files[0] ?? null)} />
+        <button type="button" id={`${id}-button`} className="settings-secondary-button" disabled={disabled}
+          aria-labelledby={`${id}-button ${id}-label`} aria-describedby={file ? `${id}-filename` : undefined}
+          onClick={() => input.current?.click()}>
+          {t('Select')}
+        </button>
+        <span id={`${id}-filename`} className="settings-file-picker__filename" aria-live="polite">
+          {file && <bdi>{file.name}</bdi>}
+        </span>
+      </div>
+    </div>
   )
 }
 
@@ -130,9 +155,8 @@ function ImportDialog({ accountId, mailboxes, onClose }) {
         </ul>
       </details>
       <form onSubmit={submit}>
-        <label htmlFor={`${id}-file`}>{t('Mail file (.mbox or .eml)')}</label>
-        <input id={`${id}-file`} type="file" disabled={busy} required onChange={(event) => {
-          setFile(event.target.files[0] ?? null)
+        <FilePicker label={t('Mail file (.mbox or .eml)')} file={file} disabled={busy} onChange={(selectedFile) => {
+          setFile(selectedFile)
           setResult(null)
           setError('')
         }} />

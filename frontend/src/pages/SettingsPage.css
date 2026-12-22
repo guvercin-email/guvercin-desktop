@@ -231,8 +231,7 @@
   border-radius: 8px;
   border: 1px solid var(--c-border-1);
   background: var(--c-surface-1);
-  overflow: auto;
-  max-height: min(133vh, 1632px);
+  min-width: 0;
 }
 
 .sp-search-results__item-body .sp-section {
@@ -406,6 +405,10 @@ button.sp-tree__parent-label {
 .sp-content__inner {
   padding: 32px 44px 48px;
   max-width: 920px;
+}
+
+.sp-content :is(.sp-section, .sp-search-results__item, .sp-backup-card, .sp-automatic-backup) {
+  scroll-margin-block-start: 96px;
 }
 
 /* ─── Section generic ───────────────────────────────────────────── */
@@ -890,6 +893,134 @@ button.sp-tree__parent-label {
 .sp-save-btn:disabled {
   opacity: 0.5;
   cursor: not-allowed;
+}
+
+button.settings-secondary-button {
+  align-self: flex-start;
+  min-height: 36px;
+  max-width: 100%;
+  padding: 6px 12px;
+  border: 1px solid var(--c-border-2);
+  border-radius: var(--radius-md, 8px);
+  background: var(--c-surface-2);
+  color: var(--c-text-1);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+button.settings-secondary-button:hover:not(:disabled) {
+  background: var(--c-surface-3);
+}
+
+button.settings-secondary-button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.settings-file-picker {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+
+.settings-file-picker > label {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--c-text-2);
+}
+
+.settings-file-picker__control {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+}
+
+.settings-file-picker input.sr-only {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.settings-file-picker__filename {
+  min-width: 0;
+  color: var(--c-text-2);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.sp-backup-card {
+  margin-block-start: 24px;
+  padding: 20px;
+  border: 1px solid var(--c-border-1);
+  border-radius: 12px;
+}
+
+.sp-backup-card h3,
+.sp-automatic-backup h4 {
+  margin: 0 0 6px;
+}
+
+.sp-automatic-backup {
+  margin-block-start: 24px;
+  padding-block-start: 20px;
+  border-block-start: 1px solid var(--c-border-1);
+}
+
+.sp-automatic-backup .sp-section__desc {
+  margin-block-end: 16px;
+}
+
+.sp-automatic-backup__status {
+  display: grid;
+  gap: 6px;
+  padding-block-end: 14px;
+  border-block-end: 1px solid var(--c-border-1);
+  color: var(--c-text-2);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.sp-automatic-backup__failure {
+  color: var(--c-danger-text);
+}
+
+.sp-automatic-backup__toggle,
+.sp-automatic-backup__actions {
+  display: flex;
+  gap: 10px;
+}
+
+.sp-automatic-backup__toggle {
+  align-items: center;
+  justify-content: space-between;
+}
+
+.sp-automatic-backup__actions {
+  flex-wrap: wrap;
+}
+
+.sp-automatic-backup__fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
+  gap: 16px;
+}
+
+.sp-automatic-backup__wide {
+  grid-column: 1 / -1;
+}
+
+.sp-automatic-backup__fields small {
+  color: var(--c-text-2);
+  font-size: 12px;
 }
 
 /* ─── Form message ──────────────────────────────────────────────── */

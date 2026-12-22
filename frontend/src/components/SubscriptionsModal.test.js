@@ -73,7 +73,7 @@ function fakeApi(overrides = {}) {
   return { api, calls }
 }
 
-async function mount(t, props) {
+async function mount(t, props, instance = i18n) {
   const { window } = new JSDOM('<!doctype html><html><body><button id="opener">open</button><div id="root"></div></body></html>', {
     url: 'http://localhost/',
   })
@@ -91,7 +91,7 @@ async function mount(t, props) {
     window.close()
     Object.assign(globalThis, previous)
   })
-  const render = (next) => act(async () => root.render(createElement(I18nextProvider, { i18n },
+  const render = (next) => act(async () => root.render(createElement(I18nextProvider, { i18n: instance },
     createElement(SubscriptionsModal, { open: true, accountId: 7, onClose: () => {}, ...next }))))
   window.document.querySelector('#opener').focus()
   await render(props)
@@ -156,7 +156,7 @@ test('one-click unsubscribe marks the sender as unsubscribed', async (t) => {
   assert.equal(calls.some(([kind]) => kind === 'open'), false)
 })
 
-test('manual unsubscribe opens the link only after confirmation, then records it', async (t) => {
+test('manual unsubscribe opens the link only after confirmation, then shows it as waiting', async (t) => {
   const { api, calls } = fakeApi({
     unsubscribeSender: async (accountId, sender, { confirmed = false } = {}) => {
       calls.push(['unsubscribe', accountId, sender, confirmed])
@@ -165,7 +165,7 @@ test('manual unsubscribe opens the link only after confirmation, then records it
         : { status: 'confirm', method: 'link', url: 'https://forum.example.org/leave' }
     },
   })
-  const { row, button } = await mount(t, { api })
+  const { page, row, button } = await mount(t, { api })
   await act(async () => button(row('Forum Digest'), 'Unsubscribe').click())
   await flush()
   assert.equal(calls.some(([kind]) => kind === 'open'), false)
@@ -184,7 +184,64 @@ test('manual unsubscribe opens the link only after confirmation, then records it
     ['open', 'https://forum.example.org/leave'],
     ['unsubscribe', 7, 'digest@forum.example.org', true],
   ])
-  assert.equal(row('Forum Digest').querySelector('.subs-modal__badge--done').textContent, 'Unsubscribed')
+  // Opening a page is a handoff, not a confirmed unsubscribe: the row waits
+  // for the sender's side and never claims "Unsubscribed".
+  const forum = row('Forum Digest')
+  assert.equal(forum.querySelector('.subs-modal__badge--done'), null)
+  const pending = forum.querySelector('.subs-modal__badge--pending')
+  assert.equal(pending.textContent, 'Waiting')
+  assert.equal(pending.getAttribute('title'), 'forum.example.org')
+  assert.ok(forum.classList.contains('is-pending'))
+  assert.equal(button(forum, 'Unsubscribe'), undefined)
+  const notice = page.querySelector('.subs-modal__notice')
+  assert.ok(notice.classList.contains('is-info'))
+  assert.equal(notice.textContent, 'Waiting · forum.example.org')
+  assert.doesNotMatch(notice.textContent, /accepted/)
+})
+
+test('a mailto unsubscribe is a handoff to a draft, distinct from one-click', async (t) => {
+  const { api, calls } = fakeApi({
+    listSubscriptions: async () => [{
+      ...ITEMS[1], unsubscribe_url: null, unsubscribe_mailto: 'mailto:leave@forum.example.org?subject=unsubscribe',
+    }],
+    unsubscribeSender: async (accountId, sender, { confirmed = false } = {}) => {
+      calls.push(['unsubscribe', accountId, sender, confirmed])
+      return confirmed
+        ? { status: 'unsubscribed', method: 'mailto', unsubscribed_at: '2026-12-22T08:00:00Z' }
+        : { status: 'confirm', method: 'mailto', url: 'mailto:leave@forum.example.org?subject=unsubscribe' }
+    },
+  })
+  const { row, button } = await mount(t, { api })
+  await act(async () => button(row('Forum Digest'), 'Unsubscribe').click())
+  await flush()
+  await act(async () => button(row('Forum Digest').querySelector('.subs-modal__confirm'), 'Open link').click())
+  await flush()
+  const pending = row('Forum Digest').querySelector('.subs-modal__badge--pending')
+  assert.ok(pending.classList.contains('subs-modal__badge--mailto'))
+  assert.equal(pending.getAttribute('title'), 'leave@forum.example.org')
+  assert.equal(row('Forum Digest').querySelector('.subs-modal__badge--done'), null)
+})
+
+test('row actions stay calm: no gold primary button anywhere in the list', async (t) => {
+  const { api } = fakeApi()
+  const { page, row, button } = await mount(t, { api })
+  assert.equal(page.querySelectorAll('.subs-modal__btn--primary').length, 0)
+  const unsubscribe = button(row('Weekly Kernel'), 'Unsubscribe')
+  assert.ok(unsubscribe.classList.contains('subs-modal__btn--outline'))
+  await act(async () => button(row('Forum Digest'), 'Move to Trash').click())
+  assert.equal(page.querySelectorAll('.subs-modal__btn--primary').length, 0)
+  assert.equal(page.querySelector('.subs-modal__notice').textContent, '')
+})
+
+test('sender dates follow the UI language even when its strings fall back to English', async (t) => {
+  const german = createInstance()
+  await german.init({ lng: 'de', fallbackLng: 'en', resources: { en: { translation: en } },
+    interpolation: { escapeValue: false } })
+  const { api } = fakeApi()
+  const { row } = await mount(t, { api }, german)
+  const expected = new Intl.DateTimeFormat('de', { dateStyle: 'medium' }).format(new Date('2026-12-20T09:00:00Z'))
+  assert.equal(row('Weekly Kernel').querySelector('time').textContent, expected)
+  assert.notEqual(expected, new Intl.DateTimeFormat('en', { dateStyle: 'medium' }).format(new Date('2026-12-20T09:00:00Z')))
 })
 
 test('an unsafe link from the server is never opened', async (t) => {

@@ -45,8 +45,10 @@ const Row = function Row({ row, index, id, top, height, active, selected, onPick
     const from = row.name || row.address || ''
     const subject = row.subject || t('(no subject)')
     const date = dateLabel(row.date_ms)
+    // Plain text from the cache; one line, never fetched to fill the row.
+    const snippet = typeof row.preview_snippet === 'string' ? row.preview_snippet.replace(/\s+/g, ' ').trim() : ''
     const className = ['vml-row', !row.seen && 'is-unread', row.flagged && 'is-flagged',
-        selected && 'is-selected', active && 'is-active'].filter(Boolean).join(' ')
+        selected && 'is-selected', active && 'is-active', snippet && 'has-snippet'].filter(Boolean).join(' ')
     return (
         <div id={id} role="option" aria-selected={selected} aria-posinset={index + 1}
             className={className} style={{ transform: `translateY(${top}px)`, height }}
@@ -57,6 +59,7 @@ const Row = function Row({ row, index, id, top, height, active, selected, onPick
                 title={date.full}>{date.short}</time>
             <span className="vml-subject">{subject}</span>
             {row.flagged && <span className="vml-flag" aria-hidden="true">★</span>}
+            {snippet && <span className="vml-snippet" dir="auto">{snippet}</span>}
             <span className="vml-sr">
                 {[!row.seen && t('Unread'), row.flagged && t('Starred')].filter(Boolean).join(', ')}
             </span>
