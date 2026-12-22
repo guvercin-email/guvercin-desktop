@@ -20,7 +20,7 @@ use crate::{
     error::AppError,
     mail_models::{mailbox_identity, merge_mailbox_label_into_preview, MailPreview},
     mail_routes::MailAppState,
-    offline_routes::{decode_header_value, VISIBLE_CACHED_MAIL},
+    offline_routes::{decode_header_value, row_preview_snippets, VISIBLE_CACHED_MAIL},
 };
 
 pub const DEFAULT_LIMIT: u32 = 100;
@@ -207,10 +207,10 @@ pub async fn list_messages(pool: &SqlitePool, query: &ListQuery) -> Result<ListP
     };
 
     let mut select = QueryBuilder::<Sqlite>::new(format!(
-        "SELECT uid, uid_validity, message_id, in_reply_to, references_value,
+        "SELECT id AS row_id, uid, uid_validity, message_id, in_reply_to, references_value,
                 sender_name, sender_address, recipient_to, subject, date_value,
                 {SORT_DATE} AS sort_ms, seen, flagged, size_bytes, importance_value,
-                content_type, category, labels_json
+                content_type, category, labels_json, preview_snippet
          FROM local_mail_cache INDEXED BY idx_messages_mailbox_date_uid"
     ));
     push_filters(&mut select, &filters);
@@ -230,9 +230,13 @@ pub async fn list_messages(pool: &SqlitePool, query: &ListQuery) -> Result<ListP
 
     let has_more = raw_rows.len() > limit as usize;
     raw_rows.truncate(limit as usize);
+    // Stored previews come with the page; missing ones are computed in one
+    // batch for the whole page and saved in the background.
+    let snippets = row_preview_snippets(pool, &raw_rows).await;
     let rows: Vec<ListRow> = raw_rows
         .iter()
-        .map(|row| to_list_row(row, &filters.mailbox))
+        .zip(snippets)
+        .map(|(row, preview_snippet)| to_list_row(row, &filters.mailbox, preview_snippet))
         .collect();
     let next_cursor = if has_more {
         rows.last().map(|row| Cursor {
@@ -277,7 +281,11 @@ fn parse_labels(raw: &str) -> Vec<String> {
     labels
 }
 
-fn to_list_row(row: &sqlx::sqlite::SqliteRow, mailbox: &str) -> ListRow {
+fn to_list_row(
+    row: &sqlx::sqlite::SqliteRow,
+    mailbox: &str,
+    preview_snippet: Option<String>,
+) -> ListRow {
     let mut preview = MailPreview {
         uid_validity: row.try_get::<Option<u32>, _>("uid_validity").ok().flatten(),
         id: row.try_get::<String, _>("uid").unwrap_or_default(),
@@ -296,7 +304,7 @@ fn to_list_row(row: &sqlx::sqlite::SqliteRow, mailbox: &str) -> ListRow {
         content_type: text(row, "content_type"),
         category: text(row, "category"),
         labels: parse_labels(&text(row, "labels_json")),
-        preview_snippet: None,
+        preview_snippet,
     };
     merge_mailbox_label_into_preview(&mut preview, mailbox);
     ListRow {
@@ -651,6 +659,99 @@ mod tests {
         let page = list_messages(&pool, &ListQuery::default()).await.unwrap();
         assert_eq!(page.rows.len(), 1);
         assert_eq!(page.rows[0].preview.id, "42");
+    }
+
+    #[tokio::test]
+    async fn rows_carry_clean_previews_and_store_computed_ones() {
+        let pool = pool().await;
+        sqlx::query(
+            "INSERT INTO local_mail_cache
+                 (uid, folder, date_ms, plain_body, html_body, preview_snippet) VALUES
+             ('1', 'INBOX', 60, 'Görüşürüz,\nAyşe\n\nOn Mon, Bob wrote:\n> önceki ileti', NULL, NULL),
+             ('2', 'INBOX', 50, NULL,
+              '<p>Fatura&nbsp;<b>ektedir</b></p><blockquote>eski</blockquote>', NULL),
+             ('3', 'INBOX', 40, NULL, NULL, NULL),
+             ('4', 'INBOX', 30, '', '', NULL),
+             ('5', 'INBOX', 20, '> only quoted', NULL, NULL),
+             ('6', 'INBOX', 10, 'Ignored body', NULL, 'Stored preview')",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        let page = list_messages(&pool, &ListQuery::default()).await.unwrap();
+        let previews: Vec<_> = page
+            .rows
+            .iter()
+            .map(|row| {
+                (
+                    row.preview.id.as_str(),
+                    row.preview.preview_snippet.as_deref(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            previews,
+            [
+                ("1", Some("Görüşürüz, Ayşe")),
+                ("2", Some("Fatura ektedir")),
+                ("3", None),
+                ("4", None),
+                ("5", None),
+                ("6", Some("Stored preview")),
+            ]
+        );
+
+        let payload = serde_json::to_value(&page).unwrap();
+        assert_eq!(payload["rows"][0]["preview_snippet"], "Görüşürüz, Ayşe");
+        assert_eq!(payload["rows"][0]["date_ms"], 60);
+        for empty in 2..5 {
+            assert!(
+                payload["rows"][empty].get("preview_snippet").is_none(),
+                "row {empty} should omit preview_snippet"
+            );
+        }
+
+        // Computed previews are written back so later pages read them stored.
+        let mut stored = Vec::new();
+        for _ in 0..100 {
+            stored = sqlx::query_as::<_, (String, Option<String>)>(
+                "SELECT uid, preview_snippet FROM local_mail_cache ORDER BY uid",
+            )
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+            if stored[0].1.is_some() && stored[1].1.is_some() {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        assert_eq!(stored[0].1.as_deref(), Some("Görüşürüz, Ayşe"));
+        assert_eq!(stored[1].1.as_deref(), Some("Fatura ektedir"));
+        assert_eq!(stored[2].1, None, "no body, nothing to store");
+        assert_eq!(
+            stored[4].1.as_deref(),
+            Some(""),
+            "quote-only body stores empty"
+        );
+
+        let again = list_messages(&pool, &ListQuery::default()).await.unwrap();
+        let again: Vec<_> = again
+            .rows
+            .iter()
+            .map(|row| row.preview.preview_snippet.as_deref())
+            .collect();
+        assert_eq!(
+            again,
+            [
+                Some("Görüşürüz, Ayşe"),
+                Some("Fatura ektedir"),
+                None,
+                None,
+                None,
+                Some("Stored preview"),
+            ]
+        );
     }
 
     #[tokio::test]

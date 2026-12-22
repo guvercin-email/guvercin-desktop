@@ -393,7 +393,7 @@ fn cache_page_offset(page: usize, per_page: usize) -> i64 {
 
 /// The list preview of each row, computing any that are missing. Rows must
 /// select `id AS row_id` and `preview_snippet`.
-async fn row_preview_snippets(
+pub(crate) async fn row_preview_snippets(
     pool: &SqlitePool,
     rows: &[sqlx::sqlite::SqliteRow],
 ) -> Vec<Option<String>> {
