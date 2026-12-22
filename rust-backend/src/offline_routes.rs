@@ -4866,7 +4866,9 @@ fn policy_cutoff(policy: &SyncPolicy) -> Option<DateTime<Utc>> {
     if days <= 0 {
         return None;
     }
-    Some(Utc::now() - Duration::days(days))
+    // The value is stored unchecked. A window reaching past chrono's range
+    // covers all mail, so it means no cutoff rather than a panic.
+    Duration::try_days(days).and_then(|window| Utc::now().checked_sub_signed(window))
 }
 
 fn mail_date_before_threshold(date_value: &str, threshold: &DateTime<Utc>) -> bool {
@@ -5398,6 +5400,22 @@ mod tests {
     use crate::offline_send::header_value;
     use crate::rules_engine::load_rules;
     use sqlx::sqlite::SqlitePoolOptions;
+
+    #[test]
+    fn day_policy_cutoff_survives_out_of_range_values() {
+        let policy = |value| SyncPolicy {
+            enabled: true,
+            mode: "by_days".into(),
+            value: Some(value),
+            cache_raw_rfc822: true,
+        };
+        let week = policy_cutoff(&policy(7)).unwrap();
+        let expected = Utc::now() - Duration::days(7);
+        assert!((week - expected).num_seconds().abs() < 60);
+        for value in [0, -5, 1_000_000_000, i64::MAX / 86_400_000 + 1, i64::MAX] {
+            assert_eq!(policy_cutoff(&policy(value)), None, "{value}");
+        }
+    }
 
     #[tokio::test]
     async fn retry_outbox_item_only_resets_its_linked_send() {

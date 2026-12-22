@@ -1358,7 +1358,7 @@ fn apply_prop(card: &mut ContactCard, prop: &VProp) {
         }
         "NICKNAME" => card.name.nickname = unescape_text(&value),
         "EMAIL" => {
-            let v = value.trim().to_string();
+            let v = unescape_text(value.trim()).trim().to_string();
             if !v.is_empty() {
                 card.emails.push(LabeledValue {
                     label: label_from_types(prop, "email"),
@@ -1367,7 +1367,7 @@ fn apply_prop(card: &mut ContactCard, prop: &VProp) {
             }
         }
         "TEL" => {
-            let v = value.trim().to_string();
+            let v = unescape_text(value.trim()).trim().to_string();
             if !v.is_empty() {
                 card.phones.push(LabeledValue {
                     label: label_from_types(prop, "tel"),
@@ -1421,7 +1421,7 @@ fn apply_prop(card: &mut ContactCard, prop: &VProp) {
             }
         }
         "URL" => {
-            let v = value.trim().to_string();
+            let v = unescape_text(value.trim()).trim().to_string();
             if !v.is_empty() {
                 card.websites.push(LabeledValue {
                     label: label_from_types(prop, "email"),
@@ -1476,8 +1476,12 @@ fn apply_prop(card: &mut ContactCard, prop: &VProp) {
             card.organization.assistant_name = unescape_text(&value)
         }
         "X-MS-IMADDRESS" | "IMPP" | "X-JABBER" | "X-SKYPE" => {
-            let v = value.trim().trim_start_matches("xmpp:").to_string();
-            if !v.is_empty() {
+            let v = unescape_text(value.trim())
+                .trim()
+                .trim_start_matches("xmpp:")
+                .to_string();
+            // Export writes each address as both IMPP and X-MS-IMADDRESS.
+            if !v.is_empty() && !card.im.iter().any(|im| im.value == v) {
                 card.im.push(LabeledValue {
                     label: "im".into(),
                     value: v,
@@ -2156,6 +2160,29 @@ mod tests {
         assert_eq!(p.phones[0].label, "mobile");
         assert_eq!(p.addresses[0].city, "Town");
         assert_eq!(p.addresses[0].country, "USA");
+    }
+
+    #[test]
+    fn escaped_values_and_im_addresses_survive_export_and_import() {
+        let labeled = |label: &str, value: &str| LabeledValue {
+            label: label.into(),
+            value: value.into(),
+        };
+        let card = ContactCard {
+            display_name: "Ayşe".into(),
+            emails: vec![labeled("work", "\"Ayşe, Y\"@example.test")],
+            phones: vec![labeled("work", "+90 212 555 0000;ext=12")],
+            websites: vec![labeled("other", "https://example.test/a,b;c")],
+            im: vec![labeled("im", "ayse@chat.example.test")],
+            ..Default::default()
+        };
+        let vcf = card_to_vcard(&card);
+        let p = &parse_vcards(&vcf)[0];
+        assert_eq!(p.emails[0].value, "\"Ayşe, Y\"@example.test");
+        assert_eq!(p.phones[0].value, "+90 212 555 0000;ext=12");
+        assert_eq!(p.websites[0].value, "https://example.test/a,b;c");
+        let im: Vec<_> = p.im.iter().map(|im| im.value.as_str()).collect();
+        assert_eq!(im, ["ayse@chat.example.test"]);
     }
 
     #[tokio::test]

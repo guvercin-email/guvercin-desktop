@@ -1982,15 +1982,19 @@ fn push_vevent(out: &mut String, card: &EventCard, extra: &[String]) {
         _ => {}
     }
     for a in &card.attendees {
-        if a.email.trim().is_empty() {
+        // A line break in the address would start a new property.
+        let email: String = a.email.trim().chars().filter(|c| !c.is_control()).collect();
+        if email.is_empty() {
             continue;
         }
         let cn = if a.name.trim().is_empty() {
             String::new()
         } else {
-            format!(";CN={}", escape_text(&a.name))
+            // Parameter values take no backslash escapes. Quote the name so
+            // `:`, `;` and `,` stay inside it.
+            format!(";CN=\"{}\"", encode_param_value(&a.name))
         };
-        fold_line(out, &format!("ATTENDEE{cn}:mailto:{}", a.email.trim()));
+        fold_line(out, &format!("ATTENDEE{cn}:mailto:{email}"));
     }
     if let Some(rrule) = build_rrule(card) {
         fold_line(out, &format!("RRULE:{rrule}"));
@@ -2104,6 +2108,52 @@ pub(crate) fn escape_text(s: &str) -> String {
         .replace('\r', "")
         .replace(',', "\\,")
         .replace(';', "\\;")
+}
+
+/// RFC 6868 encoding for a quoted parameter value: `^` → `^^`, `"` → `^'`,
+/// line break → `^n`. Other control characters are dropped.
+fn encode_param_value(value: &str) -> String {
+    let mut out = String::with_capacity(value.len());
+    for c in value.replace("\r\n", "\n").chars() {
+        match c {
+            '^' => out.push_str("^^"),
+            '"' => out.push_str("^'"),
+            '\n' | '\r' => out.push_str("^n"),
+            c if c.is_control() => {}
+            c => out.push(c),
+        }
+    }
+    out
+}
+
+/// Reads a parameter value. A quoted value uses RFC 6868 escapes; an
+/// unquoted one may carry the backslash escapes older exports wrote.
+fn decode_param_value(raw: &str) -> String {
+    let Some(inner) = raw
+        .strip_prefix('"')
+        .and_then(|rest| rest.strip_suffix('"'))
+    else {
+        return unescape_text(raw);
+    };
+    let mut out = String::with_capacity(inner.len());
+    let mut chars = inner.chars();
+    while let Some(c) = chars.next() {
+        if c != '^' {
+            out.push(c);
+            continue;
+        }
+        match chars.next() {
+            Some('^') => out.push('^'),
+            Some('\'') => out.push('"'),
+            Some('n') => out.push('\n'),
+            Some(other) => {
+                out.push('^');
+                out.push(other);
+            }
+            None => out.push('^'),
+        }
+    }
+    out
 }
 
 pub(crate) fn unescape_text(s: &str) -> String {
@@ -2504,7 +2554,7 @@ pub fn parse_ics(input: &str) -> Vec<EventCard> {
                     .params
                     .iter()
                     .find(|(k, _)| k == "CN")
-                    .map(|(_, v)| unescape_text(v.trim_matches('"')))
+                    .map(|(_, v)| decode_param_value(v.trim()))
                     .unwrap_or_default();
                 if !email.is_empty() {
                     card.attendees.push(Attendee {
@@ -2840,6 +2890,59 @@ mod tests {
         let from = parse_iso_ms("2026-07-01T00:00").unwrap();
         let to = parse_iso_ms("2026-07-08T00:00").unwrap();
         assert_eq!(expand_occurrences(&c, from, to).len(), 7);
+    }
+
+    #[test]
+    fn exported_attendee_names_with_delimiters_round_trip() {
+        let mut c = ev("2026-07-23T09:00", "2026-07-23T10:30", false);
+        c.uid = "attendees".into();
+        for name in [
+            "Doe: Ada; Lead",
+            "Smith, J.",
+            "Ayşe \"Boss\" ^Yılmaz",
+            "Back\\slash",
+        ] {
+            c.attendees.push(Attendee {
+                name: name.into(),
+                email: "ada@example.test".into(),
+                status: String::new(),
+            });
+        }
+        c.attendees.push(Attendee {
+            name: String::new(),
+            email: "x@example.test\r\nBEGIN:VALARM".into(),
+            status: String::new(),
+        });
+        let ics = build_ics(std::slice::from_ref(&c));
+        assert!(!ics.contains("\r\nBEGIN:VALARM"), "{ics}");
+        let parsed = parse_ics(&ics);
+        let names: Vec<_> = parsed[0]
+            .attendees
+            .iter()
+            .map(|a| a.name.as_str())
+            .collect();
+        assert_eq!(
+            names,
+            [
+                "Doe: Ada; Lead",
+                "Smith, J.",
+                "Ayşe \"Boss\" ^Yılmaz",
+                "Back\\slash",
+                ""
+            ]
+        );
+        assert!(parsed[0].attendees[..4]
+            .iter()
+            .all(|a| a.email == "ada@example.test"));
+        assert_eq!(parsed[0].attendees[4].email, "x@example.testBEGIN:VALARM");
+
+        // Older exports wrote backslash escapes into an unquoted CN.
+        let legacy = parse_ics(concat!(
+            "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nDTSTART:20260101T100000\r\n",
+            "ATTENDEE;CN=Smith\\, J.:mailto:j@example.test\r\n",
+            "END:VEVENT\r\nEND:VCALENDAR\r\n"
+        ));
+        assert_eq!(legacy[0].attendees[0].name, "Smith, J.");
     }
 
     #[test]
