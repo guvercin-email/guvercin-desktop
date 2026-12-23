@@ -99,7 +99,7 @@
 .update-card__secondary:focus-visible,
 .update-card__switch:focus-visible {
   outline: none;
-  box-shadow: 0 0 0 2px var(--c-surface-2), 0 0 0 4px var(--c-accent-2);
+  box-shadow: 0 0 0 2px var(--c-surface-2), 0 0 0 4px var(--c-focus-ring);
 }
 
 .update-card__status {
@@ -178,7 +178,7 @@
   border-radius: 999px;
   background: var(--overlay-hover-2);
   overflow: hidden;
-  accent-color: var(--c-primary);
+  accent-color: var(--c-accent-2);
 }
 
 .update-card__bar::-webkit-progress-bar {
@@ -187,12 +187,12 @@
 }
 
 .update-card__bar::-webkit-progress-value {
-  background: var(--c-primary);
+  background: var(--c-accent-2);
   border-radius: 999px;
 }
 
 .update-card__bar::-moz-progress-bar {
-  background: var(--c-primary);
+  background: var(--c-accent-2);
   border-radius: 999px;
 }
 

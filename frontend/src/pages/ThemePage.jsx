@@ -2,6 +2,7 @@ import { useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { useTheme } from '../context/ThemeContext.jsx'
+import { getTempAccountForm } from '../utils/setupSession'
 import { importThemeFromFile } from '../theme/importThemeFile.js'
 import LanguageSelector from '../components/LanguageSelector.jsx'
 import './ThemePage.css'
@@ -14,7 +15,7 @@ const BUILTIN = [
 function ThemePage() {
   const { t } = useTranslation()
   const navigate = useNavigate()
-  const { setThemeMode, setThemeName, themeMode, themeName, refreshThemes } = useTheme()
+  const { setThemeMode, setThemeName, themeMode, themeName, availableThemes, refreshThemes } = useTheme()
   const themeImportInputRef = useRef(null)
   const [importBusy, setImportBusy] = useState(false)
   const [importMsg, setImportMsg] = useState(null)
@@ -27,6 +28,7 @@ function ThemePage() {
 
   const [mode, setMode] = useState(initial.storedMode)
   const [selected, setSelected] = useState(initial.storedName)
+  const customThemes = availableThemes.filter((name) => !BUILTIN.some((theme) => theme.name === name))
 
   const chooseManual = async (name) => {
     setMode('manual')
@@ -42,6 +44,10 @@ function ThemePage() {
     localStorage.setItem('temp_theme_mode', 'system')
     localStorage.removeItem('temp_theme_name')
     await setThemeMode('system')
+  }
+
+  const handleBack = () => {
+    navigate('/login', { replace: true, state: { formData: { ...getTempAccountForm(), password: '' } } })
   }
 
   const handleContinue = () => {
@@ -90,7 +96,7 @@ function ThemePage() {
       <div className="theme-container">
         <LanguageSelector />
         <div className="onboarding-header">
-          <button type="button" className="onboarding-back-btn" onClick={() => navigate('/font')}>
+          <button type="button" className="onboarding-back-btn" onClick={handleBack}>
             {t('Back')}
           </button>
           <h2 className="sticky-title">{t('Theme')}</h2>
@@ -103,6 +109,7 @@ function ThemePage() {
               key={theme.name}
               type="button"
               className={`theme-card ${mode === 'manual' && selected === theme.name ? 'active' : ''}`}
+              aria-pressed={mode === 'manual' && selected === theme.name}
               onClick={() => chooseManual(theme.name)}
             >
               <div className="theme-card__label">{t(theme.labelKey)}</div>
@@ -115,8 +122,25 @@ function ThemePage() {
           ))}
         </div>
 
+        {customThemes.length > 0 && (
+          <div className="theme-grid">
+            {customThemes.map((name) => (
+              <button
+                key={name}
+                type="button"
+                className={`theme-card theme-card--custom ${mode === 'manual' && selected === name ? 'active' : ''}`}
+                aria-pressed={mode === 'manual' && selected === name}
+                disabled={importBusy}
+                onClick={() => chooseManual(name)}
+              >
+                <bdi>{name}</bdi>
+              </button>
+            ))}
+          </div>
+        )}
+
         <div className="theme-actions">
-          <button type="button" className={`theme-system ${mode === 'system' ? 'active' : ''}`} onClick={chooseSystem}>
+          <button type="button" className={`theme-system ${mode === 'system' ? 'active' : ''}`} aria-pressed={mode === 'system'} onClick={chooseSystem}>
             {t('System')}
           </button>
           <input
@@ -129,7 +153,7 @@ function ThemePage() {
             onChange={handleImportFile}
           />
           <button type="button" className="theme-others" onClick={handleOthersClick} disabled={importBusy}>
-            {t('Others')}
+            {t('Import Theme')}
           </button>
         </div>
 
@@ -144,7 +168,7 @@ function ThemePage() {
           </div>
         )}
 
-        <button type="button" className="continue-button" onClick={handleContinue}>
+        <button type="button" className="continue-button" onClick={handleContinue} disabled={importBusy}>
           {t('Continue')}
         </button>
       </div>

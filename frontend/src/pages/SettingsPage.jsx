@@ -6,7 +6,7 @@ import React, {
     useCallback,
     useLayoutEffect,
 } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useLocation, useNavigate } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import RulesEditor from '../components/RulesEditor.jsx'
 import UpdateCard from '../components/UpdateCard.jsx'
@@ -193,55 +193,21 @@ const PANEL_SEARCH_INDEX = {
     uninstall: 'uninstall remove delete app application data local data wipe erase clean reset kaldır sil',
 }
 
-function SearchResultsPage({ filteredCategories, searchQuery, onSelectPanel, onSelectCategory, onClearSearch, accountId, onClose, onRefreshAccount, appearance }) {
+function EmptySettingsSearch({ query, onClearSearch }) {
     const { t } = useTranslation()
-    const q = searchQuery.trim().toLowerCase()
-    if (!q || filteredCategories.length === 0) {
-        return (
-            <div className="sp-section">
-                <h2 className="sp-search-results__main-title">{t('Search Results')}</h2>
-                <EmptyState
-                    icon={(
-                        <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
-                            <circle cx="11" cy="11" r="8" /><line x1="21" y1="21" x2="16.65" y2="16.65" />
-                        </svg>
-                    )}
-                    title={t('No results found.')}
-                    description={q ? t('No settings match “{{query}}”. Try another word, such as backup, rules, signature or theme.', { query: searchQuery.trim() }) : ''}
-                    actionLabel={q && onClearSearch ? t('Clear search') : ''}
-                    onAction={q ? onClearSearch : null}
-                />
-            </div>
-        )
-    }
     return (
-        <div className="sp-section sp-search-results">
-            <h2 className="sp-search-results__main-title">{t('Search Results')}</h2>
-            {filteredCategories.map((cat) => (
-                <div key={cat.id} className="sp-search-results__category">
-                    <button
-                        type="button"
-                        className="sp-search-results__category-title"
-                        onClick={() => onSelectCategory(cat.id)}
-                    >
-                        <HighlightMatch text={t(cat.label)} query={q} />
-                    </button>
-                    {cat.children.map((child) => (
-                        <div key={child.id} className="sp-search-results__item">
-                            <button
-                                type="button"
-                                className="sp-search-results__item-title"
-                                onClick={() => onSelectPanel(child.id)}
-                            >
-                                <HighlightMatch text={t(child.label)} query={q} />
-                            </button>
-                            <div className="sp-search-results__item-body">
-                                {renderSinglePanel(child.id, accountId, onClose, onRefreshAccount, searchQuery, appearance)}
-                            </div>
-                        </div>
-                    ))}
-                </div>
-            ))}
+        <div className="sp-section">
+            <EmptyState
+                icon={(
+                    <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round">
+                        <circle cx="11" cy="11" r="8" /><line x1="21" y1="21" x2="16.65" y2="16.65" />
+                    </svg>
+                )}
+                title={t('No results found.')}
+                description={t('No settings match “{{query}}”. Try another word, such as backup, rules, signature or theme.', { query })}
+                actionLabel={t('Clear search')}
+                onAction={onClearSearch}
+            />
         </div>
     )
 }
@@ -265,8 +231,8 @@ function panelMatchesSearch(panelId, query, label = '') {
 
 /* ─── Theme settings panel ──────────────────────────────────────── */
 const BUILTIN_THEMES = [
-    { name: 'light', label: 'Light', swatches: ['#f3f4f6', '#1d6ce0', '#18181b'] },
-    { name: 'dark', label: 'Dark', swatches: ['#111215', '#2563eb', '#f1f2f4'] },
+    { name: 'light', label: 'Light', swatches: ['#f4f4f2', '#ffffff', '#f2c200'] },
+    { name: 'dark', label: 'Dark', swatches: ['#141517', '#202225', '#f5c518'] },
 ]
 
 const FONT_FALLBACK_OPTIONS = [
@@ -959,8 +925,8 @@ function ThemeSettings({
                                 onClick={() => chooseManual(name)}
                             >
                                 <div className="sp-theme-card__swatches">
-                                    <span className="sp-theme-swatch" style={{ background: 'var(--bg-primary)' }} />
-                                    <span className="sp-theme-swatch" style={{ background: 'var(--brand-accent)' }} />
+                                    <span className="sp-theme-swatch" style={{ background: 'var(--c-bg)' }} />
+                                    <span className="sp-theme-swatch" style={{ background: 'var(--c-primary)' }} />
                                 </div>
                                 <div className="sp-theme-card__label"><HighlightMatch text={name} query={searchQuery} /></div>
                                 {themeDraft.mode === 'manual' && themeDraft.name === name && (
@@ -1280,9 +1246,9 @@ function OfflineSettings({ accountId, searchQuery = '' }) {
         const open = expanded.has(node.key)
         return (
             <div key={node.key} className="sp-off-node">
-                <div className="sp-off-node__row" style={{ paddingLeft: `${depth * 14}px` }}>
+                <div className="sp-off-node__row" style={{ paddingInlineStart: `${depth * 14}px` }}>
                     {hasChildren ? (
-                        <button type="button" className={`sp-off-chevron ${open ? 'open' : ''}`} onClick={() => toggleExpand(node.key)}>❯</button>
+                        <button type="button" className={`sp-off-chevron ${open ? 'open' : ''}`} aria-expanded={open} aria-label={node.name} onClick={() => toggleExpand(node.key)}>❯</button>
                     ) : (
                         <span className="sp-off-chevron-placeholder" />
                     )}
@@ -1510,13 +1476,13 @@ function LinksSettings({ searchQuery = '' }) {
 
     const handleAddDomainRule = useCallback(() => {
         const d = newDomain.trim().toLowerCase()
-        if (!d) return
+        if (!d || saving) return
         setDomainBehaviors(prev => ({
             ...prev,
             [d]: newDomainBehavior
         }))
         setNewDomain('')
-    }, [newDomain, newDomainBehavior])
+    }, [newDomain, newDomainBehavior, saving])
 
     const handleUpdateDomainRule = useCallback((domain, val) => {
         setDomainBehaviors(prev => ({
@@ -1574,125 +1540,59 @@ function LinksSettings({ searchQuery = '' }) {
                 </div>
             )}
 
-            <div className="sp-domain-add-form" style={{ 
-                marginTop: 32, 
-                padding: '24px', 
-                background: 'rgba(0,0,0,0.02)', 
-                borderRadius: 12,
-                border: '1px solid rgba(0,0,0,0.08)'
+            <form className="sp-domain-add-form" onSubmit={(event) => {
+                event.preventDefault()
+                handleAddDomainRule()
             }}>
-                <h3 className="sp-section__subtitle" style={{ fontSize: '0.9rem', fontWeight: 600, marginBottom: 16 }}>{t('Add Website Exception')}</h3>
-                <div style={{ display: 'flex', gap: 12, alignItems: 'flex-end', flexWrap: 'wrap' }}>
-                    <div className="sp-form-field" style={{ margin: 0, flex: 1, minWidth: 200 }}>
-                        <label style={{ fontSize: '0.75rem', textTransform: 'uppercase', opacity: 0.6, marginBottom: 6, fontWeight: 600 }}>{t('Domain')}</label>
-                        <input 
-                            type="text" 
-                            className="sp-input" 
+                <h3 className="sp-section__subtitle">{t('Add Website Exception')}</h3>
+                <div className="sp-domain-fields">
+                    <div className="sp-form-field">
+                        <label htmlFor="sp-link-domain">{t('Domain')}</label>
+                        <input
+                            id="sp-link-domain"
+                            type="text"
+                            dir="ltr"
                             placeholder={t('e.g. example.com')}
                             value={newDomain}
                             onChange={(e) => setNewDomain(e.target.value)}
-                            onKeyDown={(e) => e.key === 'Enter' && handleAddDomainRule()}
+                            disabled={saving}
+                            required
                         />
                     </div>
-                    <div className="sp-form-field" style={{ margin: 0 }}>
-                        <label style={{ fontSize: '0.75rem', textTransform: 'uppercase', opacity: 0.6, marginBottom: 6, fontWeight: 600 }}>{t('Action')}</label>
-                        <select 
-                            value={newDomainBehavior}
-                            onChange={(e) => setNewDomainBehavior(e.target.value)}
-                            style={{ 
-                                height: 40, 
-                                minWidth: 160,
-                                padding: '0 12px',
-                                display: 'flex',
-                                alignItems: 'center',
-                                fontSize: '0.85rem'
-                            }}
-                        >
+                    <div className="sp-form-field">
+                        <label htmlFor="sp-link-action">{t('Action')}</label>
+                        <select id="sp-link-action" value={newDomainBehavior}
+                            onChange={(e) => setNewDomainBehavior(e.target.value)} disabled={saving}>
                             <option value="open">{t('Always Open')}</option>
                             <option value="copy">{t('Always Copy')}</option>
                         </select>
                     </div>
-                    <button 
-                        type="button" 
-                        className="sp-btn sp-btn-primary" 
-                        onClick={handleAddDomainRule}
-                        disabled={saving || !newDomain.trim()}
-                        style={{ 
-                            height: 40, 
-                            padding: '0 24px', 
-                            fontWeight: 600,
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'center'
-                        }}
-                    >
-                        {t('Add')}
-                    </button>
+                    <button type="submit" className="sp-ghost-btn" disabled={saving || !newDomain.trim()}>{t('Add')}</button>
                 </div>
-            </div>
+            </form>
 
             {domainEntries.length > 0 && (
-                <div className="sp-domain-behaviors-section" style={{ marginTop: 32 }}>
-                    <h3 className="sp-section__subtitle" style={{ fontSize: '0.9rem', fontWeight: 600, marginBottom: 16 }}>{t('Customized Website Behaviors')}</h3>
-                    <div className="sp-domain-list" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                        {domainEntries.map(([domain, db]) => (
-                            <div key={domain} className="sp-domain-item" style={{ 
-                                display: 'flex', 
-                                alignItems: 'center', 
-                                justifyContent: 'space-between',
-                                padding: '12px 16px',
-                                background: 'rgba(0,0,0,0.03)',
-                                borderRadius: 10,
-                                border: '1px solid rgba(0,0,0,0.05)'
-                            }}>
-                                <div className="sp-domain-info" style={{ flex: 1 }}>
-                                    <div className="sp-domain-name" style={{ fontWeight: 500, fontSize: '0.9rem' }}>{domain}</div>
-                                </div>
-                                <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                                    <select 
-                                        value={db} 
-                                        onChange={(e) => handleUpdateDomainRule(domain, e.target.value)}
-                                        disabled={saving}
-                                        style={{ 
-                                            fontSize: '0.8rem', 
-                                            padding: '6px 12px', 
-                                            borderRadius: 6,
-                                            background: 'var(--sp-bg-secondary, white)',
-                                            color: 'inherit',
-                                            border: '1px solid rgba(0,0,0,0.15)',
-                                            cursor: 'pointer'
-                                        }}
-                                    >
+                <div className="sp-domain-behaviors-section">
+                    <h3 className="sp-section__subtitle">{t('Customized Website Behaviors')}</h3>
+                    <ul className="sp-domain-list">
+                        {domainEntries.map(([domain, action]) => (
+                            <li key={domain} className="sp-domain-item">
+                                <bdi>{domain}</bdi>
+                                <div className="sp-form-field">
+                                    <select value={action} aria-label={`${t('Action')}: ${domain}`}
+                                        onChange={(e) => handleUpdateDomainRule(domain, e.target.value)} disabled={saving}>
                                         <option value="open">{t('Open in browser')}</option>
                                         <option value="copy">{t('Copy to clipboard')}</option>
                                         <option value="ask">{t('Ask every time')}</option>
                                     </select>
-                                    <button
-                                        type="button"
-                                        className="sp-btn-icon"
-                                        onClick={() => handleRemoveDomainRule(domain)}
-                                        title={t('Remove exception')}
-                                        style={{ 
-                                            padding: 8,
-                                            background: 'transparent',
-                                            border: 'none',
-                                            cursor: 'pointer',
-                                            opacity: 0.4,
-                                            fontSize: '1.1rem',
-                                            display: 'flex',
-                                            alignItems: 'center',
-                                            justifyContent: 'center',
-                                            transition: 'opacity 0.2s'
-                                        }}
-                                        onMouseEnter={(e) => e.currentTarget.style.opacity = '0.8'}
-                                        onMouseLeave={(e) => e.currentTarget.style.opacity = '0.4'}
-                                    >
-                                        ✕
-                                    </button>
                                 </div>
-                            </div>
+                                <button type="button" className="sp-ghost-btn gv-danger-outline" disabled={saving}
+                                    onClick={() => handleRemoveDomainRule(domain)} aria-label={`${t('Remove exception')}: ${domain}`}>
+                                    {t('Remove')}
+                                </button>
+                            </li>
                         ))}
-                    </div>
+                    </ul>
                 </div>
             )}
 
@@ -1701,7 +1601,7 @@ function LinksSettings({ searchQuery = '' }) {
                 className="sp-save-btn"
                 style={{ marginTop: 32 }}
                 disabled={saving || !isDirty}
-                onClick={handleSave}
+                onClick={() => void handleSave().catch(() => {})}
             >
                 {saving ? t('Saving…') : t('Save Link Settings')}
             </button>
@@ -1858,11 +1758,11 @@ function BlockedSendersSettings({ accountId, searchQuery = '' }) {
     const selectStyle = {
         minWidth: '140px',
         width: 'auto',
-        border: '1px solid var(--border-color)',
+        border: '1px solid var(--c-border-1)',
         padding: '0 12px',
         borderRadius: '6px',
-        backgroundColor: 'var(--bg-secondary)',
-        color: 'var(--text-color)',
+        backgroundColor: 'var(--c-surface-1)',
+        color: 'var(--c-text-1)',
     }
 
     return (
@@ -1877,7 +1777,7 @@ function BlockedSendersSettings({ accountId, searchQuery = '' }) {
                     placeholder="example@spam.com"
                     value={newSender}
                     onChange={(e) => setNewSender(e.target.value)}
-                    style={{ flex: '1 1 180px', border: '1px solid var(--border-color)', padding: '0 12px', borderRadius: '6px', backgroundColor: 'var(--bg-secondary)', color: 'var(--text-color)' }}
+                    style={{ flex: '1 1 180px', border: '1px solid var(--c-border-1)', padding: '0 12px', borderRadius: '6px', backgroundColor: 'var(--c-surface-1)', color: 'var(--c-text-1)' }}
                     required
                 />
                 <select
@@ -1910,9 +1810,9 @@ function BlockedSendersSettings({ accountId, searchQuery = '' }) {
                 <button type="submit" className="sp-save-btn" disabled={actioning} style={{ padding: '0 16px', margin: 0, height: '36px' }}>{t('Add')}</button>
             </form>
 
-            <div className="sp-block-list" style={{ border: '1px solid var(--border-color)', borderRadius: '6px', overflow: 'hidden' }}>
+            <div className="sp-block-list" style={{ border: '1px solid var(--c-border-1)', borderRadius: '6px', overflow: 'hidden' }}>
                 {rules.length === 0 ? (
-                    <div style={{ padding: '16px', textAlign: 'center', color: 'var(--text-muted)', fontSize: '13px' }}>
+                    <div style={{ padding: '16px', textAlign: 'center', color: 'var(--c-text-3)', fontSize: '13px' }}>
                         {t('No blocked senders.')}
                     </div>
                 ) : (
@@ -1929,13 +1829,13 @@ function BlockedSendersSettings({ accountId, searchQuery = '' }) {
                                     alignItems: 'center',
                                     gap: '10px',
                                     padding: '10px 16px',
-                                    borderBottom: '1px solid var(--border-color)',
+                                    borderBottom: '1px solid var(--c-border-1)',
                                     fontSize: '13px',
                                 }}
                             >
                                 <div style={{ flex: '1 1 160px', minWidth: 0 }}>
-                                    <div style={{ fontWeight: 500, color: 'var(--text-color)' }}>{r.sender}</div>
-                                    <div style={{ color: 'var(--text-muted)', fontSize: '12px', marginTop: '2px' }}>
+                                    <div style={{ fontWeight: 500, color: 'var(--c-text-1)' }}>{r.sender}</div>
+                                    <div style={{ color: 'var(--c-text-3)', fontSize: '12px', marginTop: '2px' }}>
                                         {r.action_type === 'delete' ? t('Delete immediately') : `Move to ${r.target_folder || '—'}`}
                                     </div>
                                 </div>
@@ -2261,7 +2161,7 @@ function MailboxOrderSettings({ accountId, onRefreshAccount, searchQuery = '' })
             {message && <div className={`sp-form-message sp-form-message--${message.type}`} style={{marginTop: 16}}>{message.text}</div>}
             <div style={{display: 'flex', gap: 12, marginTop: 20}}>
                 <button className="sp-save-btn" onClick={handleSave} disabled={saving || !orderDirty}>{t('Save Order')}</button>
-                <button className="sp-save-btn" style={{background: 'var(--c-surface-3)', color: 'var(--c-text-1)'}} onClick={handleReset} disabled={saving}>{t('Reset to Default')}</button>
+                <button type="button" className="sp-ghost-btn" onClick={handleReset} disabled={saving}>{t('Reset to Default')}</button>
             </div>
         </div>
     )
@@ -2381,7 +2281,7 @@ function LabelOrderSettings({ accountId, onRefreshAccount, searchQuery = '' }) {
             {message && <div className={`sp-form-message sp-form-message--${message.type}`} style={{marginTop: 16}}>{message.text}</div>}
             <div style={{display: 'flex', gap: 12, marginTop: 20}}>
                 <button className="sp-save-btn" onClick={handleSave} disabled={saving || !labelOrderDirty}>{t('Save Order')}</button>
-                <button className="sp-save-btn" style={{background: 'var(--c-surface-3)', color: 'var(--c-text-1)'}} onClick={handleReset} disabled={saving}>{t('Reset to Default')}</button>
+                <button type="button" className="sp-ghost-btn" onClick={handleReset} disabled={saving}>{t('Reset to Default')}</button>
             </div>
         </div>
     )
@@ -4012,7 +3912,7 @@ function UninstallSettings({ searchQuery = '' }) {
                             </p>
 
                             {deleteData && dataPaths.length > 0 && (
-                                <ul className="sp-section__desc" style={{ marginTop: 8, marginLeft: 18 }}>
+                                <ul className="sp-section__desc" style={{ marginTop: 8, marginInlineStart: 18 }}>
                                     {dataPaths.map((p) => <li key={p}><code>{p}</code></li>)}
                                 </ul>
                             )}
@@ -4061,20 +3961,13 @@ function UninstallSettings({ searchQuery = '' }) {
     )
 }
 
-function renderContent(selection, accountId, onClose, onRefreshAccount, searchQuery = '', appearance) {
-    if (!selection) return null
+function SettingsPanel({ id, registerDraft, unregisterDraft, children }) {
+    const context = useMemo(() => ({
+        register: (draftId, entry) => registerDraft(draftId, { ...entry, panelId: id }),
+        unregister: unregisterDraft,
+    }), [id, registerDraft, unregisterDraft])
 
-    const parentCat = CATEGORIES.find((c) => c.id === selection)
-    if (parentCat) {
-        return parentCat.children.map((child, idx) => (
-            <React.Fragment key={child.id}>
-                {renderSinglePanel(child.id, accountId, onClose, onRefreshAccount, searchQuery, appearance)}
-                {idx < parentCat.children.length - 1 && <div className="sp-section-divider" />}
-            </React.Fragment>
-        ))
-    }
-
-    return renderSinglePanel(selection, accountId, onClose, onRefreshAccount, searchQuery, appearance)
+    return <SettingsDraftContext.Provider value={context}>{children}</SettingsDraftContext.Provider>
 }
 
 function RulesSettings({ accountId }) {
@@ -4209,7 +4102,20 @@ function SettingsPage(props) {
             .filter(Boolean)
     }, [searchQuery, t])
     const [expanded, setExpanded] = useState({ accounts: false, general: false, appearance: false, email: false, security: false })
-    const [selected, setSelected] = useState('appearance')
+    const { pathname, search: locationSearch } = useLocation()
+    const navigate = useNavigate()
+    const closeSettings = useCallback(() => {
+        if (pathname === '/settings' && !window.history.state?.idx) {
+            navigate(localStorage.getItem('current_account_id') ? '/dashboard' : '/account-select', { replace: true })
+        } else {
+            onClose()
+        }
+    }, [navigate, onClose, pathname])
+    const [selected, setSelected] = useState(() => (
+        pathname === '/settings' && new URLSearchParams(locationSearch).get('panel') === 'uninstall'
+            ? 'uninstall'
+            : 'appearance'
+    ))
     const searchRef = useRef(null)
     const contentRef = useRef(null)
     const scrollToBackupRef = useRef(false)
@@ -4230,10 +4136,6 @@ function SettingsPage(props) {
             if (draftsRef.current.delete(id)) bumpDrafts()
         },
         [bumpDrafts],
-    )
-    const draftContextValue = useMemo(
-        () => ({ register: registerDraft, unregister: unregisterDraft }),
-        [registerDraft, unregisterDraft],
     )
 
     // draftsRef is a ref, so it never triggers a recompute on its own; draftTick
@@ -4265,8 +4167,8 @@ function SettingsPage(props) {
 
     const finalizeClose = useCallback(() => {
         setQuitOpen(false)
-        onClose()
-    }, [onClose])
+        closeSettings()
+    }, [closeSettings])
 
     const requestClose = useCallback(() => {
         if (quitOpen) {
@@ -4277,8 +4179,8 @@ function SettingsPage(props) {
             setQuitOpen(true)
             return
         }
-        onClose()
-    }, [onClose, quitOpen])
+        closeSettings()
+    }, [closeSettings, quitOpen])
 
     const runSaveAll = useCallback(async () => {
         const entries = Array.from(draftsRef.current.values())
@@ -4485,7 +4387,7 @@ function SettingsPage(props) {
         if (!content) return
         if (scrollToBackupRef.current) {
             scrollToBackupRef.current = false
-            const backup = content.querySelector('.sp-backup-card')
+            const backup = [...content.querySelectorAll('.sp-backup-card')].find((card) => !card.closest('[hidden]'))
             if (backup) {
                 backup.querySelector('h3')?.focus({ preventScroll: true })
                 backup.scrollIntoView({ block: 'start', inline: 'nearest' })
@@ -4499,7 +4401,7 @@ function SettingsPage(props) {
         setSelected('search_results')
     }, [])
 
-    const handleSelectPanelFromSearch = useCallback((panelId) => {
+    const handleSelectPanel = useCallback((panelId) => {
         const parent = CATEGORIES.find((c) => c.children.some((ch) => ch.id === panelId))
         if (parent) {
             setExpanded((prev) => ({ ...prev, [parent.id]: true }))
@@ -4531,132 +4433,154 @@ function SettingsPage(props) {
                 aria-label={t('Settings')}
                 onClick={(e) => e.stopPropagation()}
             >
-                <SettingsDraftContext.Provider value={draftContextValue}>
-                    <div className="sp-modal__body">
-                        {/* ── Sidebar ── */}
-                        <aside className="sp-sidebar">
-                            <div className="sp-sidebar__header">
-                                <span className="sp-sidebar__title">{t('Settings')}</span>
-                                <button
-                                    type="button"
-                                    className="sp-close-btn"
-                                    onClick={requestClose}
-                                    aria-label={t('Close settings')}
-                                >
-                                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round">
+                <div className="sp-modal__body">
+                    {/* ── Sidebar ── */}
+                    <aside className="sp-sidebar">
+                        <div className="sp-sidebar__header">
+                            <span className="sp-sidebar__title">{t('Settings')}</span>
+                            <button
+                                type="button"
+                                className="sp-close-btn"
+                                onClick={requestClose}
+                                aria-label={t('Close settings')}
+                            >
+                                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round">
+                                    <line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" />
+                                </svg>
+                            </button>
+                        </div>
+
+                        {/* Search */}
+                        <div className="sp-search-wrap">
+                            <span className="sp-search-icon" aria-hidden="true">
+                                <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round">
+                                    <circle cx="11" cy="11" r="8" /><line x1="21" y1="21" x2="16.65" y2="16.65" />
+                                </svg>
+                            </span>
+                            <input
+                                ref={searchRef}
+                                type="text"
+                                className="sp-search-input"
+                                aria-label={t('Search settings…')}
+                                placeholder={t('Search settings…')}
+                                value={search}
+                                onChange={(e) => setSearch(e.target.value)}
+                            />
+                            {search && (
+                                <button type="button" className="sp-search-clear" onClick={() => setSearch('')} aria-label={t('Clear')}>
+                                    <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round">
                                         <line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" />
                                     </svg>
                                 </button>
-                            </div>
+                            )}
+                        </div>
 
-                            {/* Search */}
-                            <div className="sp-search-wrap">
-                                <span className="sp-search-icon" aria-hidden="true">
-                                    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round">
-                                        <circle cx="11" cy="11" r="8" /><line x1="21" y1="21" x2="16.65" y2="16.65" />
-                                    </svg>
-                                </span>
-                                <input
-                                    ref={searchRef}
-                                    type="text"
-                                    className="sp-search-input"
-                                    aria-label={t('Search settings…')}
-                                    placeholder={t('Search settings…')}
-                                    value={search}
-                                    onChange={(e) => setSearch(e.target.value)}
-                                />
-                                {search && (
-                                    <button type="button" className="sp-search-clear" onClick={() => setSearch('')} aria-label={t('Clear')}>
-                                        <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round">
-                                            <line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" />
-                                        </svg>
-                                    </button>
-                                )}
-                            </div>
-
-                            {/* Tree */}
-                            <nav className="sp-tree">
-                                {searchQuery.trim() && (
-                                    <div className="sp-tree__group">
-                                        <div
-                                            className={`sp-tree__parent ${selected === 'search_results' ? 'active' : ''}`}
-                                            onClick={handleSelectSearchResults}
-                                            role="button"
-                                            tabIndex={0}
-                                            onKeyDown={(e) => e.key === 'Enter' && handleSelectSearchResults()}
+                        {/* Tree */}
+                        <nav className="sp-tree">
+                            {searchQuery.trim() && (
+                                <div className="sp-tree__group">
+                                    <div className={`sp-tree__parent ${selected === 'search_results' ? 'active' : ''}`}>
+                                        <button type="button" className="sp-tree__parent-label" aria-current={selected === 'search_results' || undefined}
+                                            onClick={handleSelectSearchResults}>{t('Search Results')}</button>
+                                    </div>
+                                </div>
+                            )}
+                            {filteredCategories.length === 0 && searchQuery.trim() && (
+                                <div className="sp-tree__empty" role="status">{t('No results')}</div>
+                            )}
+                            {filteredCategories.map((cat) => (
+                                <div key={cat.id} className="sp-tree__group">
+                                    <div className={`sp-tree__parent sp-tree__parent--expandable ${selected === cat.id ? 'active' : ''}`}>
+                                        <button type="button" className="sp-tree__parent-label" aria-current={selected === cat.id || undefined} onClick={() => handleSelectParent(cat.id)}>
+                                            <HighlightMatch text={t(cat.label)} query={searchQuery} />
+                                        </button>
+                                        <button
+                                            type="button"
+                                            className={`sp-tree__chevron ${expanded[cat.id] ? 'expanded' : ''}`}
+                                            onClick={(e) => toggleExpand(cat.id, e)}
+                                            aria-expanded={Boolean(expanded[cat.id])}
+                                            aria-label={expanded[cat.id] ? t('Collapse') : t('Expand')}
                                         >
-                                            <span className="sp-tree__parent-label">{t('Search Results')}</span>
-                                        </div>
+                                            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+                                                <polyline points="9 18 15 12 9 6" />
+                                            </svg>
+                                        </button>
                                     </div>
-                                )}
-                                {filteredCategories.length === 0 && searchQuery.trim() && (
-                                    <div className="sp-tree__empty" role="status">{t('No results')}</div>
-                                )}
-                                {filteredCategories.map((cat) => (
-                                    <div key={cat.id} className="sp-tree__group">
-                                        <div className={`sp-tree__parent sp-tree__parent--expandable ${selected === cat.id ? 'active' : ''}`}>
-                                            <button type="button" className="sp-tree__parent-label" onClick={() => handleSelectParent(cat.id)}>
-                                                <HighlightMatch text={t(cat.label)} query={searchQuery} />
-                                            </button>
-                                            <button
-                                                type="button"
-                                                className={`sp-tree__chevron ${expanded[cat.id] ? 'expanded' : ''}`}
-                                                onClick={(e) => toggleExpand(cat.id, e)}
-                                                aria-label={expanded[cat.id] ? t('Collapse') : t('Expand')}
-                                            >
-                                                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-                                                    <polyline points="9 18 15 12 9 6" />
-                                                </svg>
-                                            </button>
+
+                                    {expanded[cat.id] && (
+                                        <div className="sp-tree__children">
+                                            {cat.children.map((child) => (
+                                                <button
+                                                    type="button"
+                                                    key={child.id}
+                                                    className={`sp-tree__child ${selected === child.id ? 'active' : ''}`}
+                                                    aria-current={selected === child.id || undefined}
+                                                    onClick={() => handleSelectPanel(child.id)}
+                                                >
+                                                    <span className="sp-tree__child-dot" aria-hidden="true" />
+                                                    <HighlightMatch text={t(child.label)} query={searchQuery} />
+                                                </button>
+                                            ))}
                                         </div>
+                                    )}
+                                </div>
+                            ))}
+                        </nav>
+                    </aside>
 
-                                        {expanded[cat.id] && (
-                                            <div className="sp-tree__children">
-                                                {cat.children.map((child) => (
-                                                    <div
-                                                        key={child.id}
-                                                        className={`sp-tree__child ${selected === child.id ? 'active' : ''}`}
-                                                        onClick={() => setSelected(child.id)}
-                                                        role="button"
-                                                        tabIndex={0}
-                                                        onKeyDown={(e) => e.key === 'Enter' && setSelected(child.id)}
-                                                    >
-                                                        <span className="sp-tree__child-dot" aria-hidden="true" />
-                                                        <HighlightMatch text={t(child.label)} query={searchQuery} />
-                                                    </div>
-                                                ))}
-                                            </div>
-                                        )}
-                                    </div>
-                                ))}
-                            </nav>
-                        </aside>
-
-                        {/* ── Content ── */}
-                        <main className="sp-content" ref={contentRef}>
-                            <div className="sp-content__inner">
-                                {selected === 'search_results' ? (
-                                    <SearchResultsPage
-                                        filteredCategories={filteredCategories}
-                                        searchQuery={searchQuery}
-                                        onSelectPanel={handleSelectPanelFromSearch}
-                                        onSelectCategory={handleSelectParent}
-                                        onClearSearch={() => {
+                    {/* ── Content ── */}
+                    <main className="sp-content" ref={contentRef}>
+                        <div className="sp-content__inner">
+                            {selected === 'search_results' && (
+                                <>
+                                    <h2 className="sp-search-results__main-title">{t('Search Results')}</h2>
+                                    {filteredCategories.length === 0 && (
+                                        <EmptySettingsSearch query={searchQuery} onClearSearch={() => {
                                             setSearch('')
                                             searchRef.current?.focus()
-                                        }}
-                                        accountId={accountId}
-                                        onClose={requestClose}
-                                        onRefreshAccount={onRefreshAccount}
-                                        appearance={appearance}
-                                    />
-                                ) : (
-                                    renderContent(selected, accountId, requestClose, onRefreshAccount, searchQuery, appearance)
-                                )}
-                            </div>
-                        </main>
-                    </div>
-                </SettingsDraftContext.Provider>
+                                        }} />
+                                    )}
+                                </>
+                            )}
+                            {CATEGORIES.map((cat) => {
+                                const matches = selected === 'search_results'
+                                    ? filteredCategories.find(({ id }) => id === cat.id)?.children || []
+                                    : []
+                                return (
+                                    <React.Fragment key={cat.id}>
+                                        {matches.length > 0 && (
+                                            <button type="button" className="sp-search-results__category-title"
+                                                onClick={() => handleSelectParent(cat.id)}>
+                                                <HighlightMatch text={t(cat.label)} query={searchQuery} />
+                                            </button>
+                                        )}
+                                        {cat.children.map((child, idx) => {
+                                            const matched = matches.includes(child)
+                                            const visible = matched || selected === cat.id || selected === child.id
+                                            if (!visible && !dirtyDraftEntries.some(({ panelId }) => panelId === child.id)) return null
+                                            return (
+                                                <div key={child.id} hidden={!visible} className={matched ? 'sp-search-results__item' : undefined}>
+                                                    {matched && (
+                                                        <button type="button" className="sp-search-results__item-title"
+                                                            onClick={() => handleSelectPanel(child.id)}>
+                                                            <HighlightMatch text={t(child.label)} query={searchQuery} />
+                                                        </button>
+                                                    )}
+                                                    <div className={matched ? 'sp-search-results__item-body' : undefined}>
+                                                        <SettingsPanel id={child.id} registerDraft={registerDraft} unregisterDraft={unregisterDraft}>
+                                                            {renderSinglePanel(child.id, accountId, requestClose, onRefreshAccount, searchQuery, appearance)}
+                                                        </SettingsPanel>
+                                                    </div>
+                                                    {selected === cat.id && idx < cat.children.length - 1 && <div className="sp-section-divider" />}
+                                                </div>
+                                            )
+                                        })}
+                                    </React.Fragment>
+                                )
+                            })}
+                        </div>
+                    </main>
+                </div>
 
                 {dirtyCount > 0 && (
                     <footer className="sp-dock" role="region" aria-label={t('Unsaved settings')}>

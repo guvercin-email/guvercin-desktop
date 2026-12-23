@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { apiFetch } from '../utils/api.js'
 import { confirmDialog } from '../utils/dialog.js'
@@ -59,6 +59,8 @@ function AccountRules({ accountId }) {
   const offlineBase = `/api/offline/${accountId}/rules`
   const [rules, setRules] = useState(null)
   const [draft, setDraft] = useState(emptyDraft)
+  const [editingRule, setEditingRule] = useState(null)
+  const ruleNameRef = useRef(null)
   const [preview, setPreview] = useState(null)
   const [applied, setApplied] = useState('')
   const [activity, setActivity] = useState(null)
@@ -105,11 +107,31 @@ function AccountRules({ accountId }) {
     setBusy(false)
   }
 
-  const create = (event) => {
+  const resetDraft = () => {
+    setEditingRule(null)
+    setDraft(emptyDraft())
+    setPreview(null)
+  }
+
+  const startEdit = (rule) => {
+    setEditingRule(rule)
+    setDraft(ruleBody(rule))
+    setPreview(null)
+    setApplied('')
+    setError('')
+    ruleNameRef.current?.focus()
+  }
+
+  const save = (event) => {
     event.preventDefault()
+    if (busy || !complete) return
     void change(async () => {
-      await request(base, 'POST', ruleBody(draft))
-      setDraft(emptyDraft())
+      if (editingRule) {
+        await request(`${base}/${editingRule.id}`, 'PUT', ruleBody(draft))
+      } else {
+        await request(base, 'POST', ruleBody(draft))
+      }
+      resetDraft()
     })
   }
 
@@ -207,31 +229,34 @@ function AccountRules({ accountId }) {
       <ol className="rules-list">
         {(rules || []).map((rule, index) => (
           <li key={rule.id} className={rule.enabled ? '' : 'rules-off'}>
-            <input type="checkbox" checked={rule.enabled} disabled={busy} onChange={() => void toggle(rule)}
+            <input type="checkbox" checked={rule.enabled} disabled={busy || Boolean(editingRule)} onChange={() => void toggle(rule)}
               aria-label={t('Enable {{name}}', { name: rule.name })} />
             <div className="rules-summary">
-              <strong>{rule.name}</strong>
-              <code>{rule.expression}</code>
+              <strong dir="auto">{rule.name}</strong>
+              <code dir="ltr">{rule.expression}</code>
               <small>{rule.actions.map(describe).join(', ')}{rule.stop_processing ? ` · ${t('Stop here')}` : ''}</small>
             </div>
-            <button type="button" disabled={busy || index === 0} onClick={() => void move(index, -1)}
-              aria-label={t('Move {{name}} up', { name: rule.name })}>↑</button>
-            <button type="button" disabled={busy || index === rules.length - 1} onClick={() => void move(index, 1)}
-              aria-label={t('Move {{name}} down', { name: rule.name })}>↓</button>
-            <button type="button" disabled={busy} data-do="preview" onClick={() => void runPreview(rule, rule.name)}>{t('Preview')}</button>
-            <button type="button" disabled={busy} data-do="apply" onClick={() => void applyToExisting(rule)}>{t('Apply to existing')}</button>
-            <button type="button" disabled={busy} data-do="delete" className="rules-danger" onClick={() => void remove(rule)}>{t('Delete')}</button>
+            <div className="rules-row-actions">
+              <button type="button" disabled={busy || Boolean(editingRule) || index === 0} onClick={() => void move(index, -1)}
+                aria-label={t('Move {{name}} up', { name: rule.name })}>↑</button>
+              <button type="button" disabled={busy || Boolean(editingRule) || index === rules.length - 1} onClick={() => void move(index, 1)}
+                aria-label={t('Move {{name}} down', { name: rule.name })}>↓</button>
+              <button type="button" disabled={busy} data-do="preview" onClick={() => void runPreview(rule, rule.name)}>{t('Preview')}</button>
+              <button type="button" disabled={busy} data-do="apply" onClick={() => void applyToExisting(rule)}>{t('Apply to existing')}</button>
+              <button type="button" disabled={busy || Boolean(editingRule)} onClick={() => startEdit(rule)}>{t('Edit')}</button>
+              <button type="button" disabled={busy || Boolean(editingRule)} data-do="delete" className="rules-danger" onClick={() => void remove(rule)}>{t('Delete')}</button>
+            </div>
           </li>
         ))}
       </ol>
 
-      <form className="rules-form" onSubmit={create}>
-        <h4>{t('New rule')}</h4>
+      <form className="rules-form" onSubmit={save}>
+        <h4>{editingRule ? t('Edit') : t('New rule')}</h4>
         <label>{t('Name')}
-          <input name="name" value={draft.name} maxLength={100} onChange={(event) => editDraft({ name: event.target.value })} />
+          <input ref={ruleNameRef} name="name" value={draft.name} maxLength={100} onChange={(event) => editDraft({ name: event.target.value })} />
         </label>
         <label>{t('Condition')}
-          <input name="expression" value={draft.expression} placeholder="from:news@example.com subject:offer"
+          <input name="expression" dir="ltr" value={draft.expression} placeholder="from:news@example.com subject:offer"
             onChange={(event) => editDraft({ expression: event.target.value })} />
         </label>
         {draft.actions.map((action, index) => {
@@ -260,7 +285,8 @@ function AccountRules({ accountId }) {
         <div className="rules-buttons">
           <button type="button" data-do="preview-draft" disabled={busy || !complete}
             onClick={() => void runPreview(draft, draft.name)}>{t('Preview')}</button>
-          <button type="submit" disabled={busy || !complete}>{t('Create rule')}</button>
+          {editingRule && <button type="button" disabled={busy} onClick={resetDraft}>{t('Cancel')}</button>}
+          <button type="submit" disabled={busy || !complete}>{editingRule ? t('Save') : t('Create rule')}</button>
         </div>
       </form>
 

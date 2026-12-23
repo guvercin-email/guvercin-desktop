@@ -373,9 +373,9 @@
 .asp-btn {
     min-height: 34px;
     padding: 0 16px;
-    background: var(--c-primary);
-    color: var(--c-primary-contrast);
-    border: none;
+    background: var(--c-surface-1);
+    color: var(--c-text-1);
+    border: 1px solid var(--c-border-2);
     border-radius: 8px;
     font-family: inherit;
     font-weight: 600;
@@ -385,7 +385,7 @@
 }
 
 .asp-btn:hover:not(:disabled) {
-    background: var(--c-primary-hover);
+    background: var(--c-surface-3);
 }
 
 .asp-btn:disabled {
@@ -427,7 +427,7 @@
 
 .account-settings-page :is(.asp-back-btn, .asp-delete-btn, .asp-btn, .asp-btn-uninstall, .asp-btn-cancel, .asp-btn-danger, .asp-error-state button):focus-visible {
     outline: none;
-    box-shadow: 0 0 0 2px var(--c-surface-2), 0 0 0 4px var(--c-accent-2);
+    box-shadow: 0 0 0 2px var(--c-surface-2), 0 0 0 4px var(--c-focus-ring);
 }
 
 @media (prefers-reduced-motion: reduce) {

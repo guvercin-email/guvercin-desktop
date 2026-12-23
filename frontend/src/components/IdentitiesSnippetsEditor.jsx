@@ -178,7 +178,7 @@ function AccountEditor({ accountId }) {
                 <fieldset className="ise-form" disabled={busy}>
                   <label>
                     {t('Sender email address')}
-                    <input type="email" name="address" required autoFocus value={identity.address}
+                    <input type="email" name="address" dir="ltr" required autoFocus value={identity.address}
                       onChange={(event) => updateDraft({ address: event.target.value })} />
                   </label>
                   <label>

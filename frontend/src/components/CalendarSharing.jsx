@@ -1,6 +1,6 @@
-import { useEscapeToClose } from '../utils/useEscapeToClose.js'
+import { useNestedFocusTrap } from '../pages/settings/settingsShared.jsx'
 import { confirmDialog } from '../utils/dialog.js'
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { googleCalendarPermissions } from '../utils/calendarApi.js'
 
@@ -15,7 +15,7 @@ const ROLES = {
 
 export default function CalendarSharing({ accountId, calendar, onClose, onSendCopy }) {
     const { t } = useTranslation()
-    useEscapeToClose(onClose)
+    const dialogRef = useRef(null)
     const [rules, setRules] = useState(null)
     const [email, setEmail] = useState('')
     const [role, setRole] = useState('reader')
@@ -47,21 +47,23 @@ export default function CalendarSharing({ accountId, calendar, onClose, onSendCo
         }
     }
 
+    useNestedFocusTrap(dialogRef, true, () => { if (!busy) onClose() })
+
     return (
-        <div className="cal-modal-overlay" onClick={onClose}>
-            <div className="cal-editor" role="dialog" aria-modal="true" aria-label={t('Share calendar')}
+        <div className="cal-modal-overlay" onClick={() => { if (!busy) onClose() }}>
+            <div ref={dialogRef} className="cal-editor" role="dialog" aria-modal="true" aria-label={t('Share calendar')}
                 onClick={(event) => event.stopPropagation()}>
                 <div className="cal-editor-topbar">
                     <div className="cal-editor-title">{t('Share calendar')} · {calendar.name}</div>
-                    <button type="button" className="cal-btn" onClick={onClose}>{t('Close')}</button>
+                    <button type="button" className="cal-btn" onClick={onClose} disabled={busy}>{t('Close')}</button>
                 </div>
                 <div className="cal-editor-body">
-                    <button type="button" className="cal-btn" onClick={onSendCopy}>{t('Send an ICS copy')}</button>
+                    <button type="button" className="cal-btn" onClick={onSendCopy} disabled={busy}>{t('Send an ICS copy')}</button>
                     {calendar.googleCalendar && <>
                         {rules === null && !error && <p role="status">{t('Loading…')}</p>}
-                        {rules?.length > 0 && <ul>
+                        {rules?.length > 0 && <ul className="cal-access-list">
                             {rules.map((rule) => <li key={rule.id}>
-                                {rule.scope.value || rule.scope.type} · {t(ROLES[rule.role] || rule.role)}
+                                <span><bdi>{rule.scope.value || rule.scope.type}</bdi> · {t(ROLES[rule.role] || rule.role)}</span>
                                 {rule.scope.type === 'user' && rule.role !== 'owner' && (
                                     <button type="button" className="cal-btn" disabled={busy} onClick={async () => {
                                         if (await confirmDialog(t('Remove calendar access for {{email}}?', { email: rule.scope.value }))) {
@@ -71,7 +73,7 @@ export default function CalendarSharing({ accountId, calendar, onClose, onSendCo
                                 )}
                             </li>)}
                         </ul>}
-                        {rules && <form className="cal-form-row2" onSubmit={(event) => {
+                        {rules && <form className="cal-access-form" onSubmit={(event) => {
                             event.preventDefault()
                             void changeAccess({ grant: { email, role } })
                         }}>
@@ -88,7 +90,7 @@ export default function CalendarSharing({ accountId, calendar, onClose, onSendCo
                             <button type="submit" className="cal-btn cal-btn--primary" disabled={busy}>{t('Save access')}</button>
                         </form>}
                     </>}
-                    {error && <p role="alert">{error}</p>}
+                    {error && <p className="cal-inline-error" role="alert">{error}</p>}
                 </div>
             </div>
         </div>

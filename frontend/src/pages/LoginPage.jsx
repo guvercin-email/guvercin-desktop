@@ -23,6 +23,7 @@ import {
     ProviderQuickFillBanner,
     ConnectionTestFeedback,
 } from './setup/SetupWizardStepper.jsx'
+import { useNestedFocusTrap } from './settings/settingsShared.jsx'
 import './LoginPage.css'
 
 const DEFAULT_FORM_DATA = {
@@ -90,6 +91,7 @@ function LoginPage() {
     const [googleLinkCopied, setGoogleLinkCopied] = useState(false)
     const [googleLinkError, setGoogleLinkError] = useState(false)
     const googleRequestRef = useRef(null)
+    const googleDialogRef = useRef(null)
     const setupRequestRef = useRef(null)
     const microsoftTitle = t('Sign in with Microsoft')
     const microsoft = useMicrosoftOAuth({
@@ -339,6 +341,8 @@ function LoginPage() {
         setResponseMessage(null)
     }
 
+    useNestedFocusTrap(googleDialogRef, Boolean(googleAuthUrl), handleGoogleCancel)
+
     const handleManualSetup = () => {
         setResponseMessage(null)
         setScreenMode('manual')
@@ -454,6 +458,7 @@ function LoginPage() {
             detail: `IMAP ${formData.imapServer}:${formData.imapPort} (${formatSecurityModeLabel(formData.sslMode)}) · SMTP ${formData.smtpServer}:${formData.smtpPort} (${formatSecurityModeLabel(effectiveSmtpSslMode)})`,
         })
 
+        const retryForm = { ...formData, password: '', smtpSslMode: effectiveSmtpSslMode }
         const urlParams = new URLSearchParams()
         urlParams.append('EMAIL_ADDRESS', formData.email)
         urlParams.append('DISPLAY_NAME', formData.displayName)
@@ -490,7 +495,7 @@ function LoginPage() {
                 setConnectionTest({ status: 'error', diagnosis, detail: '' })
                 navigate('/not_auth', {
                     state: {
-                        formData,
+                        formData: retryForm,
                         errorMessage: t('Authorization failed. The server returned an error page.'),
                     },
                 })
@@ -511,7 +516,7 @@ function LoginPage() {
                         : (json.message || diagnosis.message)
                     navigate('/not_auth', {
                         state: {
-                            formData: json.formData || formData,
+                            formData: retryForm,
                             errorMessage: enrichedMessage,
                         },
                     })
@@ -780,7 +785,7 @@ function LoginPage() {
                                                     ))}
                                                 </div>
                                                 {imapNoneWarning && (
-                                                    <div className="security-warning" role="alert" style={{ color: '#b45309', fontSize: '0.85em', marginTop: '4px' }}>
+                                                    <div className="security-warning" role="alert" style={{ color: 'var(--c-warning-text)', fontSize: '0.85em', marginTop: '4px' }}>
                                                         {t(imapNoneWarning.message)}
                                                     </div>
                                                 )}
@@ -808,7 +813,7 @@ function LoginPage() {
                                                     ))}
                                                 </div>
                                                 {smtpNoneWarning && (
-                                                    <div className="security-warning" role="alert" style={{ color: '#b45309', fontSize: '0.85em', marginTop: '4px' }}>
+                                                    <div className="security-warning" role="alert" style={{ color: 'var(--c-warning-text)', fontSize: '0.85em', marginTop: '4px' }}>
                                                         {t(smtpNoneWarning.message)}
                                                     </div>
                                                 )}
@@ -975,7 +980,7 @@ function LoginPage() {
                     />
 
                     {responseMessage && (
-                        <div className={`response-message ${responseMessage.type}-message`}>
+                        <div className={`response-message ${responseMessage.type}-message`} role={responseMessage.type === 'info' ? 'status' : 'alert'}>
                             {responseMessage.type === 'already-exists' ? (
                                 <div className="already-exists-message">{responseMessage.text}</div>
                             ) : (
@@ -1001,14 +1006,15 @@ function LoginPage() {
                     </div>
                     <div className="accounts-list">
                         {accounts.map((account) => (
-                            <div
+                            <button
+                                type="button"
                                 key={account.account_id}
                                 className="account-item clickable"
                                 onClick={() => handleRegisteredAccountOpen(account)}
                             >
                                 <strong>{account.display_name}</strong>
-                                <span>{account.email_address}</span>
-                            </div>
+                                <span dir="ltr">{account.email_address}</span>
+                            </button>
                         ))}
                     </div>
                 </div>
@@ -1019,13 +1025,8 @@ function LoginPage() {
             )}
 
             {googleAuthUrl && (
-                <div
-                    className="oauth-link-overlay"
-                    role="dialog"
-                    aria-modal="true"
-                    aria-labelledby="oauth-link-title"
-                >
-                    <div className="oauth-link-dialog">
+                <div className="oauth-link-overlay">
+                    <div ref={googleDialogRef} className="oauth-link-dialog" role="dialog" aria-modal="true" aria-labelledby="oauth-link-title">
                         <h3 id="oauth-link-title" className="oauth-link-dialog__title">
                             {t('Open this link to continue with Google')}
                         </h3>
@@ -1035,7 +1036,7 @@ function LoginPage() {
                             )}
                         </p>
                         {/* The whole URL is shown — a truncated one cannot be checked. */}
-                        <p className="oauth-link-dialog__url">{googleAuthUrl}</p>
+                        <p className="oauth-link-dialog__url" dir="ltr">{googleAuthUrl}</p>
                         {googleLinkError && <p role="alert">{t('Google sign-in failed. Please try again.')}</p>}
                         <div className="oauth-link-dialog__actions">
                             <button

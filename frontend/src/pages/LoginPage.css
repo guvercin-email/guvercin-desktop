@@ -210,7 +210,7 @@
 .login-page :is(.setup-primary-button, .setup-secondary-button, .ghost-action-button, .shortcut-button, .candidate-pill, .text-link-button, .settings-btn, .account-item):focus-visible,
 .oauth-link-dialog__button:focus-visible {
     outline: none;
-    box-shadow: 0 0 0 2px var(--c-surface-2), 0 0 0 4px var(--c-accent-2);
+    box-shadow: 0 0 0 2px var(--c-surface-2), 0 0 0 4px var(--c-focus-ring);
 }
 
 .setup-secondary-button--inline {
@@ -559,6 +559,11 @@
 
 .account-item {
     display: flex;
+    width: 100%;
+    gap: 8px 14px;
+    flex-wrap: wrap;
+    text-align: start;
+    overflow-wrap: anywhere;
     justify-content: space-between;
     align-items: center;
     padding: 10px 14px;

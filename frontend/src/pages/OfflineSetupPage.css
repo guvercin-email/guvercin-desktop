@@ -106,7 +106,7 @@
 
 .offline-setup-page :is(.continue-button, .onboarding-back-btn, .off-error button, .off-chevron):focus-visible {
   outline: none;
-  box-shadow: 0 0 0 2px var(--c-surface-2), 0 0 0 4px var(--c-accent-2);
+  box-shadow: 0 0 0 2px var(--c-surface-2), 0 0 0 4px var(--c-focus-ring);
 }
 
 .off-subtitle {
@@ -206,6 +206,10 @@
 
 .off-chevron:hover {
   color: var(--c-text-1);
+}
+
+[dir='rtl'] .off-chevron:not(.open) {
+  transform: scaleX(-1);
 }
 
 .off-chevron.open {

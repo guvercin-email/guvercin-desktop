@@ -153,7 +153,7 @@ export function MicrosoftOAuthDialog({ flow, cancel, title }) {
                         <p className="oauth-link-dialog__hint" role="status">
                             {flow.url ? t('Complete sign-in in your browser, then return here…') : t('Signing in…')}
                         </p>
-                        {flow.url && <p className="oauth-link-dialog__url">{flow.url}</p>}
+                        {flow.url && <p className="oauth-link-dialog__url" dir="ltr">{flow.url}</p>}
                         {(browserError ?? flow.blocked) && <p role="alert">{t('Could not open the browser. Copy the link to continue.')}</p>}
                         {copyStatus === 'error' && <p role="alert">{t('Could not copy to clipboard')}</p>}
                     </>
