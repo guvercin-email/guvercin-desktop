@@ -3023,18 +3023,44 @@ export function MailSection({
         })
     }
 
+    // Archiving or deleting the open message moves on to its neighbour in the
+    // list (the next row, or the previous one when it was the last) rather than
+    // leaving an empty reading pane. Only the single open message advances:
+    // bulk selections, mail tabs, an open composer and Drafts (where opening a
+    // row means editing it) keep the reading pane as it was.
+    const neighbourAfterRemoving = (mail) => {
+        if (!mail || !selectedMail || isBulkSelection || activeTabId || inlineComposeSession) return null
+        if (!sameMail(mail, selectedMail, selectedFolder)) return null
+        const index = visibleMails.findIndex((item) => sameMail(item, mail, selectedFolder))
+        if (index < 0) return null
+        const neighbour = visibleMails[index + 1] ?? visibleMails[index - 1] ?? null
+        const mailbox = neighbour?.mailbox || selectedFolder || 'INBOX'
+        if (!neighbour || mailboxRoles[mailbox] === 'drafts' || folderInfo(mailbox).label === 'Drafts') return null
+        return neighbour
+    }
+
+    const openNeighbour = (neighbour) => {
+        if (!neighbour) return
+        const thread = threadedEnabled ? threadData.threadByMailId.get(mailKey(neighbour, selectedFolder)) : null
+        void attemptOpenMail(neighbour, thread?.id ?? null)
+    }
+
     const handleDeleteAction = async () => {
         if (!hasAnyActionMail) return
-        await deleteMailsOptimistic(actionableMailIds, bulkVisibilityGuard)
+        const neighbour = actionableMails.length === 1 ? neighbourAfterRemoving(actionableMails[0]) : null
+        const removed = await deleteMailsOptimistic(actionableMailIds, bulkVisibilityGuard)
         closeActionMenus()
         resetBulkSelection()
+        if (removed > 0) openNeighbour(neighbour)
     }
 
     const handleMoveAction = async (destination) => {
         if (!hasAnyActionMail || !destination) return
-        await moveMailsOptimistic(actionableMailIds, destination, bulkVisibilityGuard)
+        const neighbour = actionableMails.length === 1 ? neighbourAfterRemoving(actionableMails[0]) : null
+        const removed = await moveMailsOptimistic(actionableMailIds, destination, bulkVisibilityGuard)
         closeActionMenus()
         resetBulkSelection()
+        if (removed > 0) openNeighbour(neighbour)
     }
 
     const handleArchiveAction = async () => {
@@ -3478,14 +3504,18 @@ export function MailSection({
 
     const handleMailItemMenuDelete = async () => {
         if (!mailItemMenu?.mail) return
-        await deleteMailsOptimistic([mailKey(mailItemMenu.mail, selectedFolder)])
+        const neighbour = neighbourAfterRemoving(mailItemMenu.mail)
+        const removed = await deleteMailsOptimistic([mailKey(mailItemMenu.mail, selectedFolder)])
         closeMailItemMenu()
+        if (removed > 0) openNeighbour(neighbour)
     }
 
     const handleMailItemMenuMove = async (destination) => {
         if (!mailItemMenu?.mail || !destination) return
-        await moveMailsOptimistic([mailKey(mailItemMenu.mail, selectedFolder)], destination)
+        const neighbour = neighbourAfterRemoving(mailItemMenu.mail)
+        const removed = await moveMailsOptimistic([mailKey(mailItemMenu.mail, selectedFolder)], destination)
         closeMailItemMenu()
+        if (removed > 0) openNeighbour(neighbour)
     }
 
     const handleMailItemMenuSpam = async () => {

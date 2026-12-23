@@ -1007,7 +1007,6 @@
   "Messages with the same subject are grouped together": "Sama teemaga kirjad on rühmitatud",
   "Minimize to tray": "Minimeeri alusele",
   "More actions": "Rohkem toiminguid",
-  "More comfortable spacing": "Mugavam vahekaugus",
   "More messages visible at once": "Rohkem sõnumeid korraga näha",
   "Move to Folder...": "Teisalda kausta...",
   "Move to Spam": "Liigu rämpsposti kausta",
@@ -1772,5 +1771,9 @@
   "Showing the first {{count}} errors.": "Kuvatakse esimesed {{count}} viga.",
   "Choose an MBOX archive or an EML message.": "Valige MBOX-arhiiv või EML-kiri.",
   "The mail file is empty.": "Meilifail on tühi.",
-  "The mail file exceeds 50 MiB.": "Meilifail ületab 50 MiB."
+  "The mail file exceeds 50 MiB.": "Meilifail ületab 50 MiB.",
+  "Comfortable": "Avar",
+  "Sender, subject and a one-line preview": "Saatja, teema ja üherealine eelvaade",
+  "Roomier rows that are easier to scan": "Avaramad read, mida on lihtsam sirvida",
+  "Send later": "Saada hiljem"
 }

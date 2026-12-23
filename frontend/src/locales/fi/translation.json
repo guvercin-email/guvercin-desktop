@@ -1007,7 +1007,6 @@
   "Messages with the same subject are grouped together": "Saman aiheen viestit ryhmitellään yhteen",
   "Minimize to tray": "Pienennä ilmoitusalueelle",
   "More actions": "Lisää toimintoja",
-  "More comfortable spacing": "Väljempi välistys",
   "More messages visible at once": "Enemmän viestejä näkyvissä kerralla",
   "Move to Folder...": "Siirrä kansioon...",
   "Move to Spam": "Siirrä roskapostiin",
@@ -1772,5 +1771,9 @@
   "Showing the first {{count}} errors.": "Näytetään ensimmäiset {{count}} virhettä.",
   "Choose an MBOX archive or an EML message.": "Valitse MBOX-arkisto tai EML-viesti.",
   "The mail file is empty.": "Viestitiedosto on tyhjä.",
-  "The mail file exceeds 50 MiB.": "Viestitiedosto ylittää 50 MiB."
+  "The mail file exceeds 50 MiB.": "Viestitiedosto ylittää 50 MiB.",
+  "Comfortable": "Väljä",
+  "Sender, subject and a one-line preview": "Lähettäjä, aihe ja yhden rivin esikatselu",
+  "Roomier rows that are easier to scan": "Väljemmät rivit, joita on helpompi silmäillä",
+  "Send later": "Lähetä myöhemmin"
 }

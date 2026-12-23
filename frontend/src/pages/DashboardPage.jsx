@@ -1768,11 +1768,12 @@ const DashboardPage = () => {
 
     // `destination` moves to that folder. Without one, the action is a
     // permanent (targeted UID EXPUNGE) delete and requires `permanent: true`,
-    // which callers only pass after an explicit user confirmation.
+    // which callers only pass after an explicit user confirmation. Returns how
+    // many messages left the list.
     const removeMailsOptimistic = (keys, destination, { permanent = false } = {}) => {
-        if (!destination && !permanent) return
+        if (!destination && !permanent) return 0
         const affected = new Set(keys.filter((key) => key && (!destination || JSON.parse(key)[0] !== destination)))
-        if (affected.size === 0) return
+        if (affected.size === 0) return 0
         const sourceFolder = selectedFolder || 'INBOX'
         const sourceMode = listMode
         const sourceSearch = activeSearch
@@ -1818,12 +1819,14 @@ const DashboardPage = () => {
                 }
             },
         })
+        return count
     }
 
     // Normal Delete: move to Trash. Messages already in Trash/Spam (or on an
     // account without a Trash folder) are only expunged after confirmation.
     // `getVisibleKeys` lets bulk callers re-check, after the confirmation
     // dialog, that the targets are still visible under the active filter.
+    // Both resolve to the number of messages removed (0 when cancelled).
     const deleteMailsOptimistic = async (keys, { getVisibleKeys } = {}) => {
         const restrict = (list) => (getVisibleKeys ? intersectVisibleSelection(list, getVisibleKeys()) : list)
         const { moves, permanent } = partitionDeleteKeys(restrict(keys), {
@@ -1831,19 +1834,21 @@ const DashboardPage = () => {
             roles: mailboxRoles,
             fallbackMailbox: selectedFolder || 'INBOX',
         })
-        for (const [destination, moveKeys] of moves) removeMailsOptimistic(moveKeys, destination)
-        if (permanent.length === 0) return
+        let removed = 0
+        for (const [destination, moveKeys] of moves) removed += removeMailsOptimistic(moveKeys, destination)
+        if (permanent.length === 0) return removed
         const confirmed = await confirmDialog(
             t('Permanently delete {{count}} messages? This cannot be undone.', { count: permanent.length }),
             t('Permanently delete'),
         )
-        if (!confirmed) return
+        if (!confirmed) return removed
         const confirmedKeys = restrict(permanent)
-        if (confirmedKeys.length > 0) removeMailsOptimistic(confirmedKeys, null, { permanent: true })
+        if (confirmedKeys.length > 0) removed += removeMailsOptimistic(confirmedKeys, null, { permanent: true })
+        return removed
     }
     const moveMailsOptimistic = (keys, destination, { getVisibleKeys } = {}) => {
-        if (!destination) return
-        removeMailsOptimistic(getVisibleKeys ? intersectVisibleSelection(keys, getVisibleKeys()) : keys, destination)
+        if (!destination) return 0
+        return removeMailsOptimistic(getVisibleKeys ? intersectVisibleSelection(keys, getVisibleKeys()) : keys, destination)
     }
 
     const setMailsSeenState = useCallback(async (keys, seen, uidValidity) => {

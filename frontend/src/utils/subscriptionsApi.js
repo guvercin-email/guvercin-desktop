@@ -47,6 +47,17 @@ export function bulkSenderAction(accountId, senderAddress, action, { signal } = 
     })
 }
 
+// How a recorded unsubscribe was made: 'one_click' when the sender's server
+// accepted it, 'manual' when it was handed to a web page or a mail draft (only
+// the sender can finish those). The list reports it as `unsubscribed_method`
+// (`method` is accepted too); older backends leave it out, which reads as
+// one-click.
+const MANUAL_METHODS = new Set(['manual', 'link', 'mailto'])
+export function unsubscribeMethod(item) {
+    const method = item?.unsubscribed_method ?? item?.method
+    return MANUAL_METHODS.has(method) ? 'manual' : 'one_click'
+}
+
 const fold = (value) => String(value ?? '').normalize('NFD').replace(/\p{M}/gu, '').toLocaleLowerCase()
 
 // Case- and accent-insensitive match on name, address, domain and list id.

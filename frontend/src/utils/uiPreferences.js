@@ -14,11 +14,13 @@ export const UI_PREFERENCES_DEFAULTS = {
   markAsReadDelaySeconds: 0,
   // Thread/conversation view: 'on' or 'off'
   threadViewEnabled: false,
-  // Message list display density: 'compact' or 'normal'
+  // Message list display density: 'compact', 'normal' or 'comfortable'
   messageListDensity: 'normal',
   // Preview panel position: 'right' or 'bottom'
   previewPanelPosition: 'right',
 }
+
+export const MESSAGE_LIST_DENSITIES = Object.freeze(['compact', 'normal', 'comfortable'])
 
 function storageKey(accountId) {
   return `ui_preferences_${accountId ?? 'default'}`
@@ -38,7 +40,7 @@ function coerceSettings(raw) {
       : UI_PREFERENCES_DEFAULTS.remoteImageMode,
     markAsReadDelaySeconds: clampNumber(base.markAsReadDelaySeconds, UI_PREFERENCES_DEFAULTS.markAsReadDelaySeconds, 0, 30),
     threadViewEnabled: Boolean(base.threadViewEnabled),
-    messageListDensity: ['compact', 'normal'].includes(base.messageListDensity) ? base.messageListDensity : 'normal',
+    messageListDensity: MESSAGE_LIST_DENSITIES.includes(base.messageListDensity) ? base.messageListDensity : 'normal',
     previewPanelPosition: ['right', 'bottom'].includes(base.previewPanelPosition) ? base.previewPanelPosition : 'right',
   }
 }

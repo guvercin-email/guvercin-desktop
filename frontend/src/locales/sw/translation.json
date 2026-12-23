@@ -1007,7 +1007,6 @@
   "Messages with the same subject are grouped together": "Ujumbe wenye mada sawa huwekwa pamoja",
   "Minimize to tray": "Punguza kwa tray",
   "More actions": "Vitendo zaidi",
-  "More comfortable spacing": "Nafasi nzuri zaidi",
   "More messages visible at once": "Ujumbe zaidi unaonekana mara moja",
   "Move to Folder...": "Hamishia kwenye Folda...",
   "Move to Spam": "Hamishia kwenye Barua Taka",
@@ -1772,5 +1771,9 @@
   "Showing the first {{count}} errors.": "Inaonyesha hitilafu {{count}} za kwanza.",
   "Choose an MBOX archive or an EML message.": "Chagua kumbukumbu ya MBOX au ujumbe wa EML.",
   "The mail file is empty.": "Faili la barua ni tupu.",
-  "The mail file exceeds 50 MiB.": "Faili la barua linazidi MiB 50."
+  "The mail file exceeds 50 MiB.": "Faili la barua linazidi MiB 50.",
+  "Comfortable": "Pana",
+  "Sender, subject and a one-line preview": "Mtumaji, mada na onyesho la kukagua la mstari mmoja",
+  "Roomier rows that are easier to scan": "Safu pana zaidi ambazo ni rahisi kupitia",
+  "Send later": "Tuma baadaye"
 }

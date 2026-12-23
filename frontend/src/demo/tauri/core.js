@@ -10,6 +10,14 @@ const NOT_TAURI = () => {
   throw new Error('Not running inside Tauri (web demo).')
 }
 
+const storedWindowData = (key) => {
+  try {
+    return localStorage.getItem(key)
+  } catch {
+    return null
+  }
+}
+
 const ANSWERS = {
   get_backend_connection: NOT_TAURI,
 
@@ -25,7 +33,10 @@ const ANSWERS = {
   open_compose_window: NOT_TAURI,
   close_mail_window: () => null,
   close_compose_window: () => null,
-  get_mail_window_data: () => null,
+  // A page that sets `window.__GUV_DETACHED__` can still render a detached
+  // window (screenshots, tests): its data comes from localStorage, the way
+  // the composer already falls back to `compose_data_<label>`.
+  get_mail_window_data: ({ label } = {}) => storedWindowData(`mail_data_${label}`),
   get_compose_window_data: () => null,
   attach_file_to_compose: () => null,
 
@@ -36,9 +47,9 @@ const ANSWERS = {
   uninstall_app: NOT_TAURI,
 }
 
-export async function invoke(command) {
+export async function invoke(command, args) {
   const answer = ANSWERS[command]
-  if (typeof answer === 'function') return answer()
+  if (typeof answer === 'function') return answer(args)
   return null
 }
 

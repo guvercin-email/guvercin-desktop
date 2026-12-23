@@ -1007,7 +1007,6 @@
   "Messages with the same subject are grouped together": "Ang mga mensahe na may parehong paksa ay pinagsama-sama",
   "Minimize to tray": "I-minimize sa tray",
   "More actions": "Higit pang mga aksyon",
-  "More comfortable spacing": "Mas kumportableng espasyo",
   "More messages visible at once": "Higit pang mga mensahe ang makikita nang sabay-sabay",
   "Move to Folder...": "Ilipat sa Folder...",
   "Move to Spam": "Ilipat sa Spam",
@@ -1772,5 +1771,9 @@
   "Showing the first {{count}} errors.": "Ipinapakita ang unang {{count}} error.",
   "Choose an MBOX archive or an EML message.": "Pumili ng MBOX archive o EML na mensahe.",
   "The mail file is empty.": "Walang laman ang mail file.",
-  "The mail file exceeds 50 MiB.": "Lumampas sa 50 MiB ang mail file."
+  "The mail file exceeds 50 MiB.": "Lumampas sa 50 MiB ang mail file.",
+  "Comfortable": "Maluwag",
+  "Sender, subject and a one-line preview": "Nagpadala, paksa at isang linyang preview",
+  "Roomier rows that are easier to scan": "Mas maluluwag na hanay na madaling basahin nang mabilis",
+  "Send later": "Ipadala mamaya"
 }

@@ -1007,7 +1007,6 @@
   "Messages with the same subject are grouped together": "پیام هایی با موضوع یکسان با هم گروه بندی می شوند",
   "Minimize to tray": "سینی را به حداقل برسانید",
   "More actions": "اقدامات بیشتر",
-  "More comfortable spacing": "فاصله راحت تر",
   "More messages visible at once": "پیام های بیشتر به طور همزمان قابل مشاهده است",
   "Move to Folder...": "انتقال به پوشه...",
   "Move to Spam": "انتقال به هرزنامه",
@@ -1772,5 +1771,9 @@
   "Showing the first {{count}} errors.": "{{count}} خطای اول نمایش داده می‌شود.",
   "Choose an MBOX archive or an EML message.": "یک بایگانی MBOX یا یک پیام EML انتخاب کنید.",
   "The mail file is empty.": "فایل ایمیل خالی است.",
-  "The mail file exceeds 50 MiB.": "حجم فایل ایمیل بیش از 50 MiB است."
+  "The mail file exceeds 50 MiB.": "حجم فایل ایمیل بیش از 50 MiB است.",
+  "Comfortable": "راحت",
+  "Sender, subject and a one-line preview": "فرستنده، موضوع و پیش‌نمایش یک‌خطی",
+  "Roomier rows that are easier to scan": "ردیف‌های جادارتر که مرور آن‌ها آسان‌تر است",
+  "Send later": "ارسال در زمان دیگر"
 }

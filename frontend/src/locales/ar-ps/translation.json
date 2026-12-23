@@ -1007,7 +1007,6 @@
   "Messages with the same subject are grouped together": "تُجمَّع الرسائل ذات الموضوع نفسه معًا",
   "Minimize to tray": "التصغير إلى شريط النظام",
   "More actions": "المزيد من الإجراءات",
-  "More comfortable spacing": "تباعد أكثر راحة",
   "More messages visible at once": "رسائل أكثر ظاهرة في آن واحد",
   "Move to Folder...": "نقل إلى مجلد...",
   "Move to Spam": "نقل إلى البريد العشوائي",
@@ -1772,5 +1771,9 @@
   "Showing the first {{count}} errors.": "يتم عرض أول {{count}} من الأخطاء.",
   "Choose an MBOX archive or an EML message.": "اختر أرشيف MBOX أو رسالة EML.",
   "The mail file is empty.": "ملف البريد فارغ.",
-  "The mail file exceeds 50 MiB.": "يتجاوز حجم ملف البريد 50 MiB."
+  "The mail file exceeds 50 MiB.": "يتجاوز حجم ملف البريد 50 MiB.",
+  "Comfortable": "مريح",
+  "Sender, subject and a one-line preview": "المرسل والموضوع ومعاينة من سطر واحد",
+  "Roomier rows that are easier to scan": "صفوف أرحب يسهل تصفحها",
+  "Send later": "إرسال لاحقًا"
 }

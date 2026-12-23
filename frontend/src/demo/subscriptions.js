@@ -84,7 +84,8 @@ export function registerSubscriptionRoutes(add, { json }) {
           has_one_click_unsubscribe: Boolean(list.one_click && list.url),
           unsubscribe_url: list.url || null,
           unsubscribe_mailto: list.mailto || null,
-          unsubscribed_at: states.get(address) || null,
+          unsubscribed_at: states.get(address)?.at || null,
+          ...(states.has(address) && { unsubscribed_method: states.get(address).method }),
           sample_uid: newest.preview.id,
           sample_folder: newest.mailbox,
           list_id: list.list_id || null,
@@ -111,7 +112,7 @@ export function registerSubscriptionRoutes(add, { json }) {
     if (!item) return json({ status: 'error', message: 'No subscription from this sender.' }, 404)
     const record = (method) => {
       const unsubscribed_at = new Date().toISOString()
-      states.set(item.sender_address, unsubscribed_at)
+      states.set(item.sender_address, { at: unsubscribed_at, method: method === 'one_click' ? 'one_click' : 'manual' })
       return json({ status: 'unsubscribed', method, unsubscribed_at })
     }
     if (item.has_one_click_unsubscribe) return record('one_click')

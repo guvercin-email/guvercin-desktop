@@ -172,7 +172,7 @@ const PANEL_SEARCH_INDEX = {
     layout: 'layout drag drop sidebar toolbar tabs top bottom left right',
     toolbar: 'toolbar ribbon submenu icon text button style compact large vertical appearance',
     mailbox_label_list: 'sidebar mail counts unread total both none mailbox label list order reorder arrows folders',
-    list_display: 'message list density compact normal preview panel position right bottom conversation layout display',
+    list_display: 'message list density compact normal comfortable preview panel position right bottom conversation layout display',
     mail_reading: 'message reading zoom plain-text size font mesaj okuma yakınlaştırma yazı boyutu',
     thread_view: 'conversation thread view grouped messages discussion mail conversation grouped',
     compose: 'compose send signature signatures html font size plain rich text format undo send delay autosave draft interval reply quote top bottom position cc myself self writing attachment attachments',
@@ -3466,10 +3466,17 @@ function ListDisplaySettings({ accountId, searchQuery = '' }) {
             </h4>
             <div className="sp-radio-group sp-radio-group--stacked">
                 <label className="sp-radio-label">
+                    <input type="radio" name="listDensity" checked={settings.messageListDensity === 'comfortable'} onChange={() => update({ messageListDensity: 'comfortable' })} />
+                    <span>
+                        <HighlightMatch text={t('Comfortable')} query={searchQuery} />
+                        <div className="sp-section__hint">{t('Roomier rows that are easier to scan')}</div>
+                    </span>
+                </label>
+                <label className="sp-radio-label">
                     <input type="radio" name="listDensity" checked={settings.messageListDensity === 'normal'} onChange={() => update({ messageListDensity: 'normal' })} />
                     <span>
                         <HighlightMatch text={t('Normal')} query={searchQuery} />
-                        <div className="sp-section__hint">{t('More comfortable spacing')}</div>
+                        <div className="sp-section__hint">{t('Sender, subject and a one-line preview')}</div>
                     </span>
                 </label>
                 <label className="sp-radio-label">

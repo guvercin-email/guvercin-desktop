@@ -1007,7 +1007,6 @@
   "Messages with the same subject are grouped together": "Նույն թեմայով հաղորդագրությունները խմբավորված են միասին",
   "Minimize to tray": "Նվազագույնի հասցնել սկուտեղին",
   "More actions": "Ավելի շատ գործողություններ",
-  "More comfortable spacing": "Ավելի հարմարավետ տարածություն",
   "More messages visible at once": "Ավելի շատ հաղորդագրություններ տեսանելի են միանգամից",
   "Move to Folder...": "Տեղափոխել Թղթապանակ...",
   "Move to Spam": "Տեղափոխել Սպամ",
@@ -1772,5 +1771,9 @@
   "Showing the first {{count}} errors.": "Ցուցադրվում են առաջին {{count}} սխալները։",
   "Choose an MBOX archive or an EML message.": "Ընտրեք MBOX արխիվ կամ EML հաղորդագրություն։",
   "The mail file is empty.": "Փոստի ֆայլը դատարկ է։",
-  "The mail file exceeds 50 MiB.": "Փոստի ֆայլը գերազանցում է 50 MiB-ը։"
+  "The mail file exceeds 50 MiB.": "Փոստի ֆայլը գերազանցում է 50 MiB-ը։",
+  "Comfortable": "Ընդարձակ",
+  "Sender, subject and a one-line preview": "Ուղարկող, թեմա և մեկ տողանի նախադիտում",
+  "Roomier rows that are easier to scan": "Ավելի ընդարձակ տողեր, որոնք հեշտ է թերթել",
+  "Send later": "Ուղարկել ավելի ուշ"
 }

@@ -646,3 +646,18 @@ export async function listenForComposeWindowAck(listen, { timeoutMs = 15000 } = 
     stop,
   }
 }
+
+// Quick picks for "Send later": tomorrow and next Monday, both at 08:00
+// local time. Monday is left out when it is tomorrow anyway.
+export function sendLaterPresets(now = new Date()) {
+  const morning = (days) => {
+    const date = new Date(now)
+    date.setDate(date.getDate() + days)
+    date.setHours(8, 0, 0, 0)
+    return date
+  }
+  const daysToMonday = ((8 - now.getDay()) % 7) || 7
+  const presets = [{ key: 'tomorrow', label: 'Tomorrow', date: morning(1) }]
+  if (daysToMonday > 1) presets.push({ key: 'monday', label: 'Monday', date: morning(daysToMonday) })
+  return presets
+}

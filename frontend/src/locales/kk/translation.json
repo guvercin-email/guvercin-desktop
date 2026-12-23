@@ -1007,7 +1007,6 @@
   "Messages with the same subject are grouped together": "Бір тақырыптағы хабарламалар топтастырылған",
   "Minimize to tray": "Науаға кішірейтіңіз",
   "More actions": "Қосымша әрекеттер",
-  "More comfortable spacing": "Неғұрлым ыңғайлы аралық",
   "More messages visible at once": "Бір уақытта көбірек хабарлар көрінеді",
   "Move to Folder...": "Қалтаға жылжыту...",
   "Move to Spam": "Спамға жылжытыңыз",
@@ -1772,5 +1771,9 @@
   "Showing the first {{count}} errors.": "Алғашқы {{count}} қате көрсетілуде.",
   "Choose an MBOX archive or an EML message.": "MBOX мұрағатын немесе EML хабарын таңдаңыз.",
   "The mail file is empty.": "Пошта файлы бос.",
-  "The mail file exceeds 50 MiB.": "Пошта файлы 50 MiB-тан асады."
+  "The mail file exceeds 50 MiB.": "Пошта файлы 50 MiB-тан асады.",
+  "Comfortable": "Кең",
+  "Sender, subject and a one-line preview": "Жіберуші, тақырып және бір жолдық алдын ала қарау",
+  "Roomier rows that are easier to scan": "Шолуға оңай кеңірек жолдар",
+  "Send later": "Кейінірек жіберу"
 }

@@ -1007,7 +1007,6 @@
   "Messages with the same subject are grouped together": "Ziņojumi ar vienu un to pašu tēmu tiek grupēti kopā",
   "Minimize to tray": "Samaziniet līdz paplātei",
   "More actions": "Vairāk darbību",
-  "More comfortable spacing": "Ērtāks atstatums",
   "More messages visible at once": "Vairāk ziņojumu ir redzami uzreiz",
   "Move to Folder...": "Pārvietot uz mapi...",
   "Move to Spam": "Pārvietot uz surogātpastu",
@@ -1772,5 +1771,9 @@
   "Showing the first {{count}} errors.": "Tiek rādītas pirmās {{count}} kļūdas.",
   "Choose an MBOX archive or an EML message.": "Izvēlieties MBOX arhīvu vai EML ziņojumu.",
   "The mail file is empty.": "Pasta fails ir tukšs.",
-  "The mail file exceeds 50 MiB.": "Pasta fails pārsniedz 50 MiB."
+  "The mail file exceeds 50 MiB.": "Pasta fails pārsniedz 50 MiB.",
+  "Comfortable": "Plašs",
+  "Sender, subject and a one-line preview": "Sūtītājs, temats un vienas rindas priekšskatījums",
+  "Roomier rows that are easier to scan": "Plašākas rindas, kuras vieglāk pārskatīt",
+  "Send later": "Sūtīt vēlāk"
 }

@@ -1007,7 +1007,6 @@
   "Messages with the same subject are grouped together": "Письма с одинаковой темой группируются",
   "Minimize to tray": "Сворачивать в трей",
   "More actions": "Другие действия",
-  "More comfortable spacing": "Более свободные отступы",
   "More messages visible at once": "Больше писем на экране",
   "Move to Folder...": "Переместить в папку...",
   "Move to Spam": "Переместить в спам",
@@ -1772,5 +1771,9 @@
   "Showing the first {{count}} errors.": "Показаны первые ошибки: {{count}}.",
   "Choose an MBOX archive or an EML message.": "Выберите архив MBOX или письмо EML.",
   "The mail file is empty.": "Файл почты пуст.",
-  "The mail file exceeds 50 MiB.": "Размер файла почты превышает 50 MiB."
+  "The mail file exceeds 50 MiB.": "Размер файла почты превышает 50 MiB.",
+  "Comfortable": "Просторная",
+  "Sender, subject and a one-line preview": "Отправитель, тема и одна строка предпросмотра",
+  "Roomier rows that are easier to scan": "Более просторные строки, которые легче просматривать",
+  "Send later": "Отправить позже"
 }

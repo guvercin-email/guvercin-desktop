@@ -1007,7 +1007,6 @@
   "Messages with the same subject are grouped together": "Els missatges amb el mateix assumpte s'agrupen",
   "Minimize to tray": "Minimitza a la safata del sistema",
   "More actions": "Més accions",
-  "More comfortable spacing": "Espaiat més ampli",
   "More messages visible at once": "Més missatges visibles alhora",
   "Move to Folder...": "Mou a la carpeta...",
   "Move to Spam": "Mou al correu brossa",
@@ -1772,5 +1771,9 @@
   "Showing the first {{count}} errors.": "Es mostren els primers {{count}} errors.",
   "Choose an MBOX archive or an EML message.": "Trieu un arxiu MBOX o un missatge EML.",
   "The mail file is empty.": "El fitxer de correu és buit.",
-  "The mail file exceeds 50 MiB.": "El fitxer de correu supera els 50 MiB."
+  "The mail file exceeds 50 MiB.": "El fitxer de correu supera els 50 MiB.",
+  "Comfortable": "Còmode",
+  "Sender, subject and a one-line preview": "Remitent, assumpte i una línia de previsualització",
+  "Roomier rows that are easier to scan": "Files més àmplies i fàcils de repassar",
+  "Send later": "Envia més tard"
 }

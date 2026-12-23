@@ -692,7 +692,6 @@
   "Monthly": "Aylık",
   "More": "Daha Fazla",
   "More actions": "Diğer işlemler",
-  "More comfortable spacing": "Daha ferah aralık",
   "More messages visible at once": "Aynı anda daha çok e-posta görünür",
   "Move": "Taşı",
   "Move task down": "Görevi aşağı taşı",
@@ -1772,5 +1771,9 @@
   "Showing the first {{count}} errors.": "İlk {{count}} hata gösteriliyor.",
   "Choose an MBOX archive or an EML message.": "Bir MBOX arşivi veya EML iletisi seçin.",
   "The mail file is empty.": "Posta dosyası boş.",
-  "The mail file exceeds 50 MiB.": "Posta dosyası 50 MiB sınırını aşıyor."
+  "The mail file exceeds 50 MiB.": "Posta dosyası 50 MiB sınırını aşıyor.",
+  "Comfortable": "Ferah",
+  "Sender, subject and a one-line preview": "Gönderen, konu ve tek satırlık önizleme",
+  "Roomier rows that are easier to scan": "Göz atması kolay, daha ferah satırlar",
+  "Send later": "Sonra gönder"
 }

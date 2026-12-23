@@ -1007,7 +1007,6 @@
   "Messages with the same subject are grouped together": "Mesajele cu același subiect sunt grupate",
   "Minimize to tray": "Minimizează în zona de notificare",
   "More actions": "Mai multe acțiuni",
-  "More comfortable spacing": "Spațiere mai aerisită",
   "More messages visible at once": "Mai multe mesaje vizibile simultan",
   "Move to Folder...": "Mutați în dosar...",
   "Move to Spam": "Mutați în spam",
@@ -1772,5 +1771,9 @@
   "Showing the first {{count}} errors.": "Se afișează primele {{count}} erori.",
   "Choose an MBOX archive or an EML message.": "Alegeți o arhivă MBOX sau un mesaj EML.",
   "The mail file is empty.": "Fișierul de e-mail este gol.",
-  "The mail file exceeds 50 MiB.": "Fișierul de e-mail depășește 50 MiB."
+  "The mail file exceeds 50 MiB.": "Fișierul de e-mail depășește 50 MiB.",
+  "Comfortable": "Aerisit",
+  "Sender, subject and a one-line preview": "Expeditor, subiect și o previzualizare pe un rând",
+  "Roomier rows that are easier to scan": "Rânduri mai aerisite, mai ușor de parcurs",
+  "Send later": "Trimite mai târziu"
 }

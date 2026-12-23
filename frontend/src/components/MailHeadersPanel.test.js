@@ -45,3 +45,11 @@ test('message source displays a fetch error', (t) => {
   assert.match(panel.textContent, /Source unavailable/)
   assert.equal(panel.querySelectorAll('button:disabled').length, 2)
 })
+
+test('Escape closes the message source and focus starts inside it', (t) => {
+  const actions = []
+  const panel = mount(t, { text: 'Subject: x', onClose: () => actions.push('close') })
+  assert.ok(panel.contains(panel.ownerDocument.activeElement))
+  panel.ownerDocument.activeElement.dispatchEvent(new panel.ownerDocument.defaultView.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+  assert.deepEqual(actions, ['close'])
+})

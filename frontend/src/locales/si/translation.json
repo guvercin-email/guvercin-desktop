@@ -1007,7 +1007,6 @@
   "Messages with the same subject are grouped together": "එකම විෂය සහිත පණිවිඩ එකට එකතු කර ඇත",
   "Minimize to tray": "තැටියට අවම කරන්න",
   "More actions": "තවත් ක්‍රියා",
-  "More comfortable spacing": "වඩාත් සුවපහසු පරතරය",
   "More messages visible at once": "තවත් පණිවිඩ එකවර දිස්වේ",
   "Move to Folder...": "ෆෝල්ඩරය වෙත ගෙන යන්න...",
   "Move to Spam": "ස්පෑම් වෙත ගෙන යන්න",
@@ -1772,5 +1771,9 @@
   "Showing the first {{count}} errors.": "පළමු දෝෂ {{count}} පෙන්වයි.",
   "Choose an MBOX archive or an EML message.": "MBOX සංරක්ෂණයක් හෝ EML පණිවිඩයක් තෝරන්න.",
   "The mail file is empty.": "තැපැල් ගොනුව හිස් ය.",
-  "The mail file exceeds 50 MiB.": "තැපැල් ගොනුව 50 MiB ඉක්මවයි."
+  "The mail file exceeds 50 MiB.": "තැපැල් ගොනුව 50 MiB ඉක්මවයි.",
+  "Comfortable": "ඉඩකඩ සහිත",
+  "Sender, subject and a one-line preview": "යවන්නා, මාතෘකාව සහ එක් පේළියක පෙරදසුන",
+  "Roomier rows that are easier to scan": "පහසුවෙන් බැලිය හැකි ඉඩකඩ සහිත පේළි",
+  "Send later": "පසුව යවන්න"
 }

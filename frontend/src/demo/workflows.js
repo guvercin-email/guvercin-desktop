@@ -1,5 +1,6 @@
 import { effectiveStatus, daysWaiting } from '../utils/waitingApi.js'
 import { BACKUP_INTERVALS, BACKUP_PASSPHRASE_MAX_BYTES, clampBackupRetention } from '../utils/backupApi.js'
+import { WAITING_SEEDS } from './data.js'
 import { store, newId } from './store.js'
 
 const DAY = 86_400_000
@@ -289,6 +290,14 @@ function registerMailImport(add, { json }) {
 function registerMailViews(add, { json, notFound, findMail }) {
   const waiting = new Map()
   const viewWaiting = (item) => ({ ...item, status: effectiveStatus(item), days_waiting: daysWaiting(item) })
+  for (const { subject, remindInDays } of WAITING_SEEDS) {
+    const sent = store.mails.find(({ mailbox, preview }) => mailbox === 'Sent' && preview.subject === subject)?.preview
+    if (!sent) continue
+    const item = { id: newId(), mailbox: 'Sent', uid: sent.id, message_id: sent.message_id, subject,
+      recipients: sent.recipient_to, sent_at: sent.date, status: 'waiting', resolved_at: null,
+      remind_after: new Date(Date.now() + remindInDays * DAY).toISOString() }
+    waiting.set(String(item.id), item)
+  }
   add('GET', '/api/waiting/:id', (_m, _p, _b, url) => {
     const status = url.searchParams.get('status')
     const items = [...waiting.values()].map((item) => {

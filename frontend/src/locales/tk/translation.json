@@ -1007,7 +1007,6 @@
   "Messages with the same subject are grouped together": "Birmeňzeş mowzukly habarlar bilelikde toparlanýar",
   "Minimize to tray": "Gatnaşmak üçin kiçeldiň",
   "More actions": "Has köp hereket",
-  "More comfortable spacing": "Has amatly aralyk",
   "More messages visible at once": "Birbada has köp habar görünýär",
   "Move to Folder...": "Papka geçir ...",
   "Move to Spam": "Spama geçiň",
@@ -1772,5 +1771,9 @@
   "Showing the first {{count}} errors.": "Ilkinji {{count}} ýalňyşlyk görkezilýär.",
   "Choose an MBOX archive or an EML message.": "MBOX arhiwini ýa-da EML habaryny saýlaň.",
   "The mail file is empty.": "Poçta faýly boş.",
-  "The mail file exceeds 50 MiB.": "Poçta faýly 50 MiB-den uly."
+  "The mail file exceeds 50 MiB.": "Poçta faýly 50 MiB-den uly.",
+  "Comfortable": "Giň",
+  "Sender, subject and a one-line preview": "Iberiji, tema we bir setirlik öňünden syn",
+  "Roomier rows that are easier to scan": "Göz gezdirmek aňsat bolan giňräk setirler",
+  "Send later": "Soňrak iber"
 }

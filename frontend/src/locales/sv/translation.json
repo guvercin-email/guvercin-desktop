@@ -1007,7 +1007,6 @@
   "Messages with the same subject are grouped together": "Meddelanden med samma ämne grupperas",
   "Minimize to tray": "Minimera till systemfältet",
   "More actions": "Fler åtgärder",
-  "More comfortable spacing": "Luftigare avstånd",
   "More messages visible at once": "Fler meddelanden synliga samtidigt",
   "Move to Folder...": "Flytta till mapp...",
   "Move to Spam": "Flytta till skräppost",
@@ -1772,5 +1771,9 @@
   "Showing the first {{count}} errors.": "Visar de första {{count}} felen.",
   "Choose an MBOX archive or an EML message.": "Välj ett MBOX-arkiv eller ett EML-meddelande.",
   "The mail file is empty.": "E-postfilen är tom.",
-  "The mail file exceeds 50 MiB.": "E-postfilen överskrider 50 MiB."
+  "The mail file exceeds 50 MiB.": "E-postfilen överskrider 50 MiB.",
+  "Comfortable": "Luftig",
+  "Sender, subject and a one-line preview": "Avsändare, ämne och en rads förhandsvisning",
+  "Roomier rows that are easier to scan": "Rymligare rader som är lättare att skumma",
+  "Send later": "Skicka senare"
 }

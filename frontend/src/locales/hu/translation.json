@@ -1007,7 +1007,6 @@
   "Messages with the same subject are grouped together": "Az azonos tárgyú üzenetek csoportosítva jelennek meg",
   "Minimize to tray": "Kis méret a tálcára",
   "More actions": "További műveletek",
-  "More comfortable spacing": "Tágasabb térköz",
   "More messages visible at once": "Egyszerre több üzenet látható",
   "Move to Folder...": "Áthelyezés mappába...",
   "Move to Spam": "Áthelyezés a levélszemétbe",
@@ -1772,5 +1771,9 @@
   "Showing the first {{count}} errors.": "Az első {{count}} hiba látható.",
   "Choose an MBOX archive or an EML message.": "Válasszon MBOX-archívumot vagy EML-üzenetet.",
   "The mail file is empty.": "A levélfájl üres.",
-  "The mail file exceeds 50 MiB.": "A levélfájl meghaladja az 50 MiB méretet."
+  "The mail file exceeds 50 MiB.": "A levélfájl meghaladja az 50 MiB méretet.",
+  "Comfortable": "Tágas",
+  "Sender, subject and a one-line preview": "Feladó, tárgy és egysoros előnézet",
+  "Roomier rows that are easier to scan": "Tágasabb sorok, könnyebb átfutni őket",
+  "Send later": "Küldés később"
 }

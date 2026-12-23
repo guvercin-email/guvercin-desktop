@@ -1007,7 +1007,6 @@
   "Messages with the same subject are grouped together": "Ижил сэдэвтэй мессежүүдийг бүлэглэв",
   "Minimize to tray": "Тавиур руу багасгах",
   "More actions": "Илүү олон үйлдэл",
-  "More comfortable spacing": "Илүү тохь тухтай зай",
   "More messages visible at once": "Бусад мессежүүд нэг дор харагдана",
   "Move to Folder...": "Фолдер руу зөөх...",
   "Move to Spam": "Спам руу шилжих",
@@ -1772,5 +1771,9 @@
   "Showing the first {{count}} errors.": "Эхний {{count}} алдааг харуулж байна.",
   "Choose an MBOX archive or an EML message.": "MBOX архив эсвэл EML мессеж сонгоно уу.",
   "The mail file is empty.": "Шуудангийн файл хоосон байна.",
-  "The mail file exceeds 50 MiB.": "Шуудангийн файл 50 MiB-аас хэтэрсэн байна."
+  "The mail file exceeds 50 MiB.": "Шуудангийн файл 50 MiB-аас хэтэрсэн байна.",
+  "Comfortable": "Өргөн",
+  "Sender, subject and a one-line preview": "Илгээгч, гарчиг болон нэг мөр урьдчилан харах",
+  "Roomier rows that are easier to scan": "Гүйлгэн харахад хялбар илүү өргөн мөрүүд",
+  "Send later": "Дараа илгээх"
 }

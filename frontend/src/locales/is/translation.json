@@ -1007,7 +1007,6 @@
   "Messages with the same subject are grouped together": "Skilaboð með sama efni eru flokkuð saman",
   "Minimize to tray": "Lágmarka í bakka",
   "More actions": "Fleiri aðgerðir",
-  "More comfortable spacing": "Þægilegra bil",
   "More messages visible at once": "Fleiri skilaboð sýnileg í einu",
   "Move to Folder...": "Færa í möppu...",
   "Move to Spam": "Færa í ruslpóst",
@@ -1772,5 +1771,9 @@
   "Showing the first {{count}} errors.": "Sýnir fyrstu {{count}} villurnar.",
   "Choose an MBOX archive or an EML message.": "Veldu MBOX-safn eða EML-skilaboð.",
   "The mail file is empty.": "Póstskráin er tóm.",
-  "The mail file exceeds 50 MiB.": "Póstskráin er stærri en 50 MiB."
+  "The mail file exceeds 50 MiB.": "Póstskráin er stærri en 50 MiB.",
+  "Comfortable": "Rúmgott",
+  "Sender, subject and a one-line preview": "Sendandi, efni og einnar línu forskoðun",
+  "Roomier rows that are easier to scan": "Rúmbetri línur sem auðveldara er að renna yfir",
+  "Send later": "Senda síðar"
 }

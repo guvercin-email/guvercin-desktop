@@ -1007,7 +1007,6 @@
   "Messages with the same subject are grouped together": "Τα μηνύματα με το ίδιο θέμα ομαδοποιούνται",
   "Minimize to tray": "Ελαχιστοποίηση στη γραμμή συστήματος",
   "More actions": "Περισσότερες ενέργειες",
-  "More comfortable spacing": "Πιο ευρύχωρη απόσταση",
   "More messages visible at once": "Περισσότερα μηνύματα ορατά ταυτόχρονα",
   "Move to Folder...": "Μετακίνηση σε φάκελο...",
   "Move to Spam": "Μετακίνηση στην ανεπιθύμητη",
@@ -1772,5 +1771,9 @@
   "Showing the first {{count}} errors.": "Εμφανίζονται τα πρώτα {{count}} σφάλματα.",
   "Choose an MBOX archive or an EML message.": "Επιλέξτε ένα αρχείο MBOX ή ένα μήνυμα EML.",
   "The mail file is empty.": "Το αρχείο αλληλογραφίας είναι κενό.",
-  "The mail file exceeds 50 MiB.": "Το αρχείο αλληλογραφίας υπερβαίνει τα 50 MiB."
+  "The mail file exceeds 50 MiB.": "Το αρχείο αλληλογραφίας υπερβαίνει τα 50 MiB.",
+  "Comfortable": "Άνετη",
+  "Sender, subject and a one-line preview": "Αποστολέας, θέμα και προεπισκόπηση μίας γραμμής",
+  "Roomier rows that are easier to scan": "Πιο ευρύχωρες γραμμές, πιο εύκολες στο διάβασμα",
+  "Send later": "Αποστολή αργότερα"
 }

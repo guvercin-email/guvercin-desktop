@@ -1007,7 +1007,6 @@
   "Messages with the same subject are grouped together": "Pranešimai ta pačia tema grupuojami",
   "Minimize to tray": "Sumažinti iki dėklo",
   "More actions": "Daugiau veiksmų",
-  "More comfortable spacing": "Patogesnis tarpas",
   "More messages visible at once": "Iš karto matosi daugiau pranešimų",
   "Move to Folder...": "Perkelti į aplanką...",
   "Move to Spam": "Perkelti į šlamštą",
@@ -1772,5 +1771,9 @@
   "Showing the first {{count}} errors.": "Rodomos pirmosios {{count}} klaidos.",
   "Choose an MBOX archive or an EML message.": "Pasirinkite MBOX archyvą arba EML laišką.",
   "The mail file is empty.": "Pašto failas tuščias.",
-  "The mail file exceeds 50 MiB.": "Pašto failas viršija 50 MiB."
+  "The mail file exceeds 50 MiB.": "Pašto failas viršija 50 MiB.",
+  "Comfortable": "Erdvus",
+  "Sender, subject and a one-line preview": "Siuntėjas, tema ir vienos eilutės peržiūra",
+  "Roomier rows that are easier to scan": "Erdvesnės eilutės, kurias lengviau peržvelgti",
+  "Send later": "Siųsti vėliau"
 }

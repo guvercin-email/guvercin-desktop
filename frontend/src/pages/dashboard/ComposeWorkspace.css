@@ -137,6 +137,125 @@
   color: var(--c-text-1);
 }
 
+/* Send and "Send later" form one split button: the clock half opens the
+   scheduling choices beside Send instead of inside Advanced. */
+.cv-send-split {
+  position: relative;
+  display: inline-flex;
+  align-items: stretch;
+}
+
+.compose-view .cv-actions .cv-send-split--later > .cv-send-btn {
+  border-start-end-radius: 0;
+  border-end-end-radius: 0;
+}
+
+.cv-send-later {
+  position: relative;
+  display: flex;
+}
+
+.cv-send-later > summary {
+  list-style: none;
+}
+
+.cv-send-later > summary::-webkit-details-marker {
+  display: none;
+}
+
+.cv-send-later__toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  box-sizing: border-box;
+  border-inline-start: 1px solid color-mix(in srgb, var(--c-primary-contrast) 22%, transparent);
+  border-start-end-radius: 8px;
+  border-end-end-radius: 8px;
+  background: var(--c-primary);
+  color: var(--c-primary-contrast);
+  cursor: pointer;
+  transition: background-color 0.15s ease;
+}
+
+.cv-send-later__toggle:hover,
+.cv-send-later[open] > .cv-send-later__toggle {
+  background: var(--c-primary-hover);
+}
+
+.cv-send-later__toggle:focus-visible {
+  outline: 2px solid var(--c-focus-ring);
+  outline-offset: 1px;
+}
+
+/* A scheduled time gets a dot on the clock, so it shows while the panel is shut. */
+.cv-send-later.is-scheduled > .cv-send-later__toggle {
+  background-image: radial-gradient(circle at 75% 25%, var(--c-primary-contrast) 0 2.5px, transparent 3px);
+}
+
+.cv-send-later__panel {
+  position: absolute;
+  bottom: calc(100% + 8px);
+  inset-inline-end: 0;
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: max-content;
+  min-width: 240px;
+  max-width: min(320px, 80vw);
+  padding: 8px;
+  border: 1px solid var(--c-border-1);
+  border-radius: 10px;
+  background: var(--c-surface-2);
+  box-shadow: var(--shadow-2);
+}
+
+.cv-send-later__preset,
+.cv-send-later__clear {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 32px;
+  padding: 4px 10px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--c-text-1);
+  font: inherit;
+  font-size: 13px;
+  text-align: start;
+  cursor: pointer;
+}
+
+.cv-send-later__preset:hover,
+.cv-send-later__clear:hover {
+  background: var(--overlay-hover-1);
+}
+
+.cv-send-later__when {
+  color: var(--c-text-2);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.cv-actions .cv-send-later__custom {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+  margin-top: 4px;
+  padding: 8px 10px 4px;
+  border-top: 1px solid var(--c-border-1);
+  white-space: normal;
+}
+
+.cv-send-later__clear {
+  color: var(--c-danger);
+}
+
 .cv-options {
   position: relative;
 }
@@ -236,8 +355,9 @@
   flex: 0 1 auto;
 }
 
-/* The body sits flush under the dock: no inner box, no double hairline. */
-.db-compose-shell .cv-editor-wrap > .compose-editor {
+/* The body sits flush under the dock (or, in the detached window, under the
+   subject): no inner box, no double hairline. */
+.cv-editor-wrap > .compose-editor {
   border: 0;
   border-radius: 0;
 }

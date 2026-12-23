@@ -1007,7 +1007,6 @@
   "Messages with the same subject are grouped together": "Farriimaha isku mowduuca ah waa la isku kooxeeyaa",
   "Minimize to tray": "Iska yaree si aad saxanka u dhigto",
   "More actions": "Falalka badan",
-  "More comfortable spacing": "Kala dheerayn raaxo badan",
   "More messages visible at once": "Fariimo badan oo la arki karo hal mar",
   "Move to Folder...": "U dhaqaaq Folder...",
   "Move to Spam": "U dhaqaaq Spam",
@@ -1772,5 +1771,9 @@
   "Showing the first {{count}} errors.": "Waxaa la muujinayaa {{count}}-ka khalad ee ugu horreeya.",
   "Choose an MBOX archive or an EML message.": "Dooro kayd MBOX ama fariin EML.",
   "The mail file is empty.": "Faylka boostadu waa madhan yahay.",
-  "The mail file exceeds 50 MiB.": "Faylka boostadu wuxuu ka badan yahay 50 MiB."
+  "The mail file exceeds 50 MiB.": "Faylka boostadu wuxuu ka badan yahay 50 MiB.",
+  "Comfortable": "Ballaaran",
+  "Sender, subject and a one-line preview": "Diraha, mawduuca iyo hordhac hal sadar ah",
+  "Roomier rows that are easier to scan": "Safaf ballaaran oo si fudud loo dul mari karo",
+  "Send later": "Dir mar dambe"
 }

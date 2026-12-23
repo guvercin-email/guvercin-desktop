@@ -1007,7 +1007,6 @@
   "Messages with the same subject are grouped together": "एउटै विषय भएका सन्देशहरू सँगै समूहबद्ध गरिएका छन्",
   "Minimize to tray": "ट्रे मा न्यूनतम गर्नुहोस्",
   "More actions": "थप कार्यहरू",
-  "More comfortable spacing": "थप सहज स्पेसिङ",
   "More messages visible at once": "थप सन्देशहरू एकै पटक देखिने छन्",
   "Move to Folder...": "फोल्डरमा सार्नुहोस्...",
   "Move to Spam": "स्प्याममा सार्नुहोस्",
@@ -1772,5 +1771,9 @@
   "Showing the first {{count}} errors.": "पहिलो {{count}} त्रुटिहरू देखाइँदैछ।",
   "Choose an MBOX archive or an EML message.": "MBOX अभिलेख वा EML सन्देश छान्नुहोस्।",
   "The mail file is empty.": "मेल फाइल खाली छ।",
-  "The mail file exceeds 50 MiB.": "मेल फाइल 50 MiB भन्दा ठूलो छ।"
+  "The mail file exceeds 50 MiB.": "मेल फाइल 50 MiB भन्दा ठूलो छ।",
+  "Comfortable": "फराकिलो",
+  "Sender, subject and a one-line preview": "प्रेषक, विषय र एक लाइनको पूर्वावलोकन",
+  "Roomier rows that are easier to scan": "सजिलै हेर्न सकिने फराकिला पङ्क्तिहरू",
+  "Send later": "पछि पठाउनुहोस्"
 }

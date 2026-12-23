@@ -1007,7 +1007,6 @@
   "Messages with the same subject are grouped together": "একই বিষয়ের বার্তাগুলিকে একসাথে গোষ্ঠীবদ্ধ করা হয়৷",
   "Minimize to tray": "ট্রেতে ছোট করুন",
   "More actions": "আরো কর্ম",
-  "More comfortable spacing": "আরও আরামদায়ক ব্যবধান",
   "More messages visible at once": "আরও বার্তা একবারে দৃশ্যমান",
   "Move to Folder...": "ফোল্ডারে সরান...",
   "Move to Spam": "স্প্যামে সরান",
@@ -1772,5 +1771,9 @@
   "Showing the first {{count}} errors.": "প্রথম {{count}}টি ত্রুটি দেখানো হচ্ছে।",
   "Choose an MBOX archive or an EML message.": "একটি MBOX আর্কাইভ বা EML বার্তা বেছে নিন।",
   "The mail file is empty.": "মেল ফাইলটি খালি।",
-  "The mail file exceeds 50 MiB.": "মেল ফাইলটি 50 MiB অতিক্রম করেছে।"
+  "The mail file exceeds 50 MiB.": "মেল ফাইলটি 50 MiB অতিক্রম করেছে।",
+  "Comfortable": "প্রশস্ত",
+  "Sender, subject and a one-line preview": "প্রেরক, বিষয় এবং এক লাইনের প্রিভিউ",
+  "Roomier rows that are easier to scan": "আরও প্রশস্ত সারি, সহজে চোখ বোলানো যায়",
+  "Send later": "পরে পাঠান"
 }

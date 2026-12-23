@@ -1007,7 +1007,6 @@
   "Messages with the same subject are grouped together": "Những tin nhắn có cùng chủ đề sẽ được nhóm lại với nhau",
   "Minimize to tray": "Thu nhỏ vào khay",
   "More actions": "Thêm hành động",
-  "More comfortable spacing": "Khoảng cách thoải mái hơn",
   "More messages visible at once": "Nhiều tin nhắn hiển thị cùng một lúc",
   "Move to Folder...": "Di chuyển đến thư mục...",
   "Move to Spam": "Chuyển đến Thư rác",
@@ -1772,5 +1771,9 @@
   "Showing the first {{count}} errors.": "Đang hiển thị {{count}} lỗi đầu tiên.",
   "Choose an MBOX archive or an EML message.": "Chọn một kho lưu trữ MBOX hoặc một thư EML.",
   "The mail file is empty.": "Tệp thư trống.",
-  "The mail file exceeds 50 MiB.": "Tệp thư vượt quá 50 MiB."
+  "The mail file exceeds 50 MiB.": "Tệp thư vượt quá 50 MiB.",
+  "Comfortable": "Thoáng",
+  "Sender, subject and a one-line preview": "Người gửi, chủ đề và một dòng xem trước",
+  "Roomier rows that are easier to scan": "Các hàng thoáng hơn, dễ lướt qua hơn",
+  "Send later": "Gửi sau"
 }

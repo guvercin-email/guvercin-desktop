@@ -5,7 +5,7 @@ import ComposeIcon from './ComposeIcon.jsx'
 import { OfficeAttachmentContents } from './OfficeAttachmentPreview.jsx'
 import { canPreviewOffice } from '../utils/officePreview.js'
 import { buildComposePreviewDocument, escapeHtml, htmlToPlainText, seedHtmlFromPlainText } from '../utils/composeHtml.js'
-import { composeRecipientsToString, ensureHtmlDraftSeed, hasOpenRecipientToken, shouldCommitRecipientDraft, splitRecipientList } from '../utils/compose.js'
+import { composeRecipientsToString, ensureHtmlDraftSeed, hasOpenRecipientToken, sendLaterPresets, shouldCommitRecipientDraft, splitRecipientList } from '../utils/compose.js'
 import { fetchContacts, displayNameOf } from '../utils/contactsApi.js'
 import { buildNewMailFields, getComposeSettings } from '../utils/composeSettings.js'
 import { expandSnippetVariables, listIdentities, listSnippets } from '../utils/identitiesApi.js'
@@ -57,6 +57,73 @@ function toDateTimeInput(isoDate) {
     const date = new Date(isoDate)
     if (!Number.isFinite(date.getTime())) return ''
     return new Date(date.getTime() - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 16)
+}
+
+// The clock half of the split Send button: pick a sending time without
+// opening Advanced. Choosing one turns Send into "Schedule send".
+function ComposeSendLater({ scheduleDate, onSchedule }) {
+    const { t, i18n } = useTranslation()
+    const detailsRef = useRef(null)
+    const summaryRef = useRef(null)
+    const [presets, setPresets] = useState(() => sendLaterPresets())
+    const formatWhen = (date) => {
+        try {
+            return new Intl.DateTimeFormat(i18n.language || undefined, { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).format(date)
+        } catch {
+            return date.toLocaleString()
+        }
+    }
+    const close = (refocus = false) => {
+        if (detailsRef.current) detailsRef.current.open = false
+        if (refocus) summaryRef.current?.focus()
+    }
+    const pick = (date) => {
+        onSchedule(date ? date.toISOString() : '')
+        close(true)
+    }
+    const scheduledLabel = scheduleDate ? `${t('Scheduled time')}: ${formatWhen(new Date(scheduleDate))}` : t('Send later')
+    return (
+        <details
+            ref={detailsRef}
+            className={`cv-send-later${scheduleDate ? ' is-scheduled' : ''}`}
+            onToggle={(event) => { if (event.currentTarget.open) setPresets(sendLaterPresets()) }}
+            onBlur={(event) => {
+                if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) close()
+            }}
+            onKeyDown={(event) => {
+                if (event.key === 'Escape' && detailsRef.current?.open) {
+                    event.preventDefault()
+                    event.stopPropagation()
+                    close(true)
+                }
+            }}
+        >
+            <summary ref={summaryRef} className="cv-send-later__toggle" aria-label={t('Send later')} title={scheduledLabel}>
+                <ComposeIcon name="clock" />
+            </summary>
+            <div className="cv-send-later__panel" role="group" aria-label={t('Send later')}>
+                {presets.map((preset) => (
+                    <button key={preset.key} type="button" className="cv-send-later__preset" onClick={() => pick(preset.date)}>
+                        <span>{t(preset.label)}</span>
+                        <span className="cv-send-later__when">{formatWhen(preset.date)}</span>
+                    </button>
+                ))}
+                <label className="cv-send-later__custom">
+                    <span>{t('Scheduled time')}</span>
+                    <input type="datetime-local" value={scheduleDate}
+                        onChange={(event) => {
+                            const date = new Date(event.target.value)
+                            onSchedule(Number.isFinite(date.getTime()) ? date.toISOString() : '')
+                        }} />
+                </label>
+                {scheduleDate && (
+                    <button type="button" className="cv-send-later__clear" onClick={() => pick(null)}>
+                        {t('Cancel scheduled send')}
+                    </button>
+                )}
+            </div>
+        </details>
+    )
 }
 
 function readSnippets(accountId, kind) {
@@ -1202,17 +1269,6 @@ export default function ComposeView({ draft, onDraftChange, onSend, onDiscard, a
                                 {t('Request delivery receipt')}
                             </label>
                         )}
-                        {!linkedEditor && canSetSendOptions && (
-                            <label>
-                                {t('Schedule send')}
-                                {' '}
-                                <input type="datetime-local" value={scheduleDate}
-                                    onChange={(event) => {
-                                        const date = new Date(event.target.value)
-                                        patchDraft({ scheduledSendAt: Number.isFinite(date.getTime()) ? date.toISOString() : '' })
-                                    }} />
-                            </label>
-                        )}
                         {!!snippets.length && (
                             <div className="cv-snippets">
                                 <select value="" aria-label={t('Insert snippet')} onChange={(event) => {
@@ -1247,20 +1303,28 @@ export default function ComposeView({ draft, onDraftChange, onSend, onDiscard, a
                 >
                     <ComposeIcon name="discard" /> {t(linkedTab ? 'Close linked tab' : linkedEditor ? 'Close linked window' : 'Discard')}
                 </button>
-                <button
-                    type="button"
-                    className="cv-send-btn"
-                    onClick={handleSend}
-                    disabled={sendDisabled}
-                    aria-keyshortcuts="Meta+Enter Control+Enter"
-                >
-                    {sending ? <><ComposeIcon name="clock" /> {t('Sending...')}</>
-                        : isBulkReplyMode
-                            ? <><ComposeIcon name="reply" /> {t('Send replies ({{count}})', { count: bulkReplyCount })}</>
-                            : isForwardMode
-                                ? <><ComposeIcon name="forward" /> {t('Forward')}</>
-                                : <><ComposeIcon name="send" /> {t(scheduleDate ? 'Schedule send' : 'Send')}</>}
-                </button>
+                <div className={`cv-send-split${!linkedEditor && canSetSendOptions ? ' cv-send-split--later' : ''}`}>
+                    <button
+                        type="button"
+                        className="cv-send-btn"
+                        onClick={handleSend}
+                        disabled={sendDisabled}
+                        aria-keyshortcuts="Meta+Enter Control+Enter"
+                    >
+                        {sending ? <><ComposeIcon name="clock" /> {t('Sending...')}</>
+                            : isBulkReplyMode
+                                ? <><ComposeIcon name="reply" /> {t('Send replies ({{count}})', { count: bulkReplyCount })}</>
+                                : isForwardMode
+                                    ? <><ComposeIcon name="forward" /> {t('Forward')}</>
+                                    : <><ComposeIcon name="send" /> {t(scheduleDate ? 'Schedule send' : 'Send')}</>}
+                    </button>
+                    {!linkedEditor && canSetSendOptions && (
+                        <ComposeSendLater
+                            scheduleDate={scheduleDate}
+                            onSchedule={(scheduledSendAt) => patchDraft({ scheduledSendAt })}
+                        />
+                    )}
+                </div>
             </div>
         </div>
     )

@@ -12,6 +12,7 @@ import {
   bulkSenderAction,
   filterSubscriptions,
   safeUnsubscribeUrl,
+  unsubscribeMethod,
   unsubscribeSender,
 } from '../utils/subscriptionsApi.js'
 
@@ -496,4 +497,67 @@ test('demo subscriptions isolate accounts and cannot move mail to a missing fold
   t.after(() => { store.roles[archive] = 'archive' })
   assert.equal(bulk(account, sender).status, 400)
   assert.deepEqual(store.mails.map((mail) => mail.mailbox), before)
+})
+
+test('reads the recorded unsubscribe method; a missing one means one-click', () => {
+  assert.equal(unsubscribeMethod({ unsubscribed_method: 'manual' }), 'manual')
+  assert.equal(unsubscribeMethod({ method: 'manual' }), 'manual')
+  assert.equal(unsubscribeMethod({ unsubscribed_method: 'mailto' }), 'manual')
+  assert.equal(unsubscribeMethod({ unsubscribed_method: 'link' }), 'manual')
+  assert.equal(unsubscribeMethod({ unsubscribed_method: 'one_click' }), 'one_click')
+  assert.equal(unsubscribeMethod({ unsubscribed_at: '2026-12-02T10:00:00Z' }), 'one_click')
+  assert.equal(unsubscribeMethod(null), 'one_click')
+})
+
+test('a manual unsubscribe still reads as waiting after the dialog reopens', async (t) => {
+  const done = '2026-12-21T10:00:00Z'
+  const { api } = fakeApi({
+    listSubscriptions: async () => [
+      { ...ITEMS[0], unsubscribed_at: done, unsubscribed_method: 'one_click' },
+      { ...ITEMS[1], unsubscribed_at: done, unsubscribed_method: 'manual' },
+      { ...ITEMS[2], sender_name: 'Mail Only', unsubscribe_mailto: 'mailto:leave@shop.example.net', unsubscribed_at: done, method: 'manual' },
+      { ...ITEMS[2], sender_address: 'legacy@old.example.com', sender_name: 'Legacy List', unsubscribed_at: done },
+    ],
+  })
+  const { row, button } = await mount(t, { api })
+
+  const forum = row('Forum Digest')
+  assert.equal(forum.querySelector('.subs-modal__badge--pending').textContent, 'Waiting')
+  assert.equal(forum.querySelector('.subs-modal__badge--pending').getAttribute('title'), 'forum.example.org')
+  assert.ok(forum.classList.contains('is-pending'))
+  assert.equal(forum.querySelector('.subs-modal__badge--done'), null)
+  assert.equal(button(forum, 'Unsubscribe'), undefined)
+
+  const mailOnly = row('Mail Only')
+  assert.ok(mailOnly.querySelector('.subs-modal__badge--mailto'))
+  assert.equal(mailOnly.querySelector('.subs-modal__badge--pending').getAttribute('title'), 'leave@shop.example.net')
+
+  for (const name of ['Weekly Kernel', 'Legacy List']) {
+    assert.equal(row(name).querySelector('.subs-modal__badge--done').textContent, 'Unsubscribed')
+    assert.equal(row(name).querySelector('.subs-modal__badge--pending'), null)
+  }
+})
+
+test('the demo records how each sender was unsubscribed', async () => {
+  const handlers = new Map()
+  registerSubscriptionRoutes((method, path, handler) => handlers.set(`${method} ${path}`, handler), {
+    json: (value, status) => Response.json(value, { status }),
+  })
+  const account = String(store.accountId)
+  const list = async () => (await handlers.get('GET /api/subscriptions/:id')('GET', [account]).json()).subscriptions
+  const unsubscribe = (sender_address, confirmed) => handlers.get('POST /api/subscriptions/:id/unsubscribe')(
+    'POST', [account], { sender_address, ...(confirmed && { confirmed }) },
+  ).json()
+  const before = await list()
+  const oneClick = before.find((item) => item.has_one_click_unsubscribe)
+  const manual = before.find((item) => !item.has_one_click_unsubscribe && (item.unsubscribe_url || item.unsubscribe_mailto))
+  assert.ok(oneClick && manual)
+  assert.ok(before.every((item) => !('unsubscribed_method' in item)))
+
+  await unsubscribe(oneClick.sender_address)
+  assert.equal((await unsubscribe(manual.sender_address)).status, 'confirm')
+  await unsubscribe(manual.sender_address, true)
+  const after = new Map((await list()).map((item) => [item.sender_address, item]))
+  assert.equal(after.get(oneClick.sender_address).unsubscribed_method, 'one_click')
+  assert.equal(after.get(manual.sender_address).unsubscribed_method, 'manual')
 })

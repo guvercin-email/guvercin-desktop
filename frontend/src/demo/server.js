@@ -9,7 +9,7 @@
 // and the *_routes.rs handlers.
 
 import { store, newId } from './store.js'
-import { STARRED_MAILBOX } from './data.js'
+import { STARRED_MAILBOX, previewSnippet } from './data.js'
 import { registerSecurityRoutes } from './security.js'
 import { registerWorkflowRoutes } from './workflows.js'
 import { registerSubscriptionRoutes } from './subscriptions.js'
@@ -103,6 +103,7 @@ function messageFromCompose(payload, mailbox) {
       content_type: payload.format === 'html' ? 'text/html' : 'text/plain',
       category: '',
       labels: [],
+      preview_snippet: previewSnippet(payload.body_text || payload.body_html || ''),
     },
     content: {
       id: uid,

@@ -692,7 +692,6 @@
   "Monthly": "Monthly",
   "More": "More",
   "More actions": "More actions",
-  "More comfortable spacing": "More comfortable spacing",
   "More messages visible at once": "More messages visible at once",
   "Move": "Move",
   "Move task down": "Move task down",
@@ -1772,5 +1771,9 @@
   "Showing the first {{count}} errors.": "Showing the first {{count}} errors.",
   "Choose an MBOX archive or an EML message.": "Choose an MBOX archive or an EML message.",
   "The mail file is empty.": "The mail file is empty.",
-  "The mail file exceeds 50 MiB.": "The mail file exceeds 50 MiB."
+  "The mail file exceeds 50 MiB.": "The mail file exceeds 50 MiB.",
+  "Comfortable": "Comfortable",
+  "Sender, subject and a one-line preview": "Sender, subject and a one-line preview",
+  "Roomier rows that are easier to scan": "Roomier rows that are easier to scan",
+  "Send later": "Send later"
 }

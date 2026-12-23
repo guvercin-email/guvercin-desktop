@@ -1007,7 +1007,6 @@
   "Messages with the same subject are grouped together": "ข้อความที่มีเรื่องเดียวกันจะถูกจัดกลุ่มไว้ด้วยกัน",
   "Minimize to tray": "ย่อเล็กสุดไปที่ถาด",
   "More actions": "การดำเนินการเพิ่มเติม",
-  "More comfortable spacing": "ระยะห่างที่สะดวกสบายมากขึ้น",
   "More messages visible at once": "ข้อความเพิ่มเติมปรากฏพร้อมกัน",
   "Move to Folder...": "ย้ายไปที่โฟลเดอร์...",
   "Move to Spam": "ย้ายไปที่สแปม",
@@ -1772,5 +1771,9 @@
   "Showing the first {{count}} errors.": "กำลังแสดงข้อผิดพลาด {{count}} รายการแรก",
   "Choose an MBOX archive or an EML message.": "เลือกไฟล์เก็บถาวร MBOX หรือข้อความ EML",
   "The mail file is empty.": "ไฟล์เมลว่างเปล่า",
-  "The mail file exceeds 50 MiB.": "ไฟล์เมลมีขนาดเกิน 50 MiB"
+  "The mail file exceeds 50 MiB.": "ไฟล์เมลมีขนาดเกิน 50 MiB",
+  "Comfortable": "สบายตา",
+  "Sender, subject and a one-line preview": "ผู้ส่ง หัวเรื่อง และตัวอย่างหนึ่งบรรทัด",
+  "Roomier rows that are easier to scan": "แถวที่โปร่งขึ้น กวาดตาดูได้ง่ายกว่า",
+  "Send later": "ส่งภายหลัง"
 }

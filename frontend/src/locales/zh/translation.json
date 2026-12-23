@@ -1007,7 +1007,6 @@
   "Messages with the same subject are grouped together": "相同主题的邮件会归为一组",
   "Minimize to tray": "最小化到托盘",
   "More actions": "更多操作",
-  "More comfortable spacing": "更宽松的间距",
   "More messages visible at once": "一次显示更多邮件",
   "Move to Folder...": "移动到文件夹...",
   "Move to Spam": "移至垃圾邮件",
@@ -1772,5 +1771,9 @@
   "Showing the first {{count}} errors.": "显示前 {{count}} 个错误。",
   "Choose an MBOX archive or an EML message.": "请选择 MBOX 存档或 EML 邮件。",
   "The mail file is empty.": "邮件文件为空。",
-  "The mail file exceeds 50 MiB.": "邮件文件超过 50 MiB。"
+  "The mail file exceeds 50 MiB.": "邮件文件超过 50 MiB。",
+  "Comfortable": "宽松",
+  "Sender, subject and a one-line preview": "发件人、主题和一行预览",
+  "Roomier rows that are easier to scan": "行距更宽松，便于快速浏览",
+  "Send later": "稍后发送"
 }

@@ -1007,7 +1007,6 @@
   "Messages with the same subject are grouped together": "အကြောင်းအရာတူသော မက်ဆေ့ချ်များကို အတူတကွ အုပ်စုဖွဲ့ထားသည်။",
   "Minimize to tray": "ဗန်းကို လျှော့ပါ။",
   "More actions": "လုပ်ဆောင်ချက်တွေ ပိုများတယ်။",
-  "More comfortable spacing": "အကွာအဝေး ပိုအဆင်ပြေတယ်။",
   "More messages visible at once": "နောက်ထပ် မက်ဆေ့ဂျ်များကို တစ်ပြိုင်နက် မြင်နိုင်သည်။",
   "Move to Folder...": "ဖိုင်တွဲသို့ ရွှေ့ပါ...",
   "Move to Spam": "Spam သို့ ရွှေ့ပါ။",
@@ -1772,5 +1771,9 @@
   "Showing the first {{count}} errors.": "ပထမ အမှား {{count}} ခုကို ပြသနေသည်။",
   "Choose an MBOX archive or an EML message.": "MBOX မော်ကွန်း သို့မဟုတ် EML စာတိုကို ရွေးပါ။",
   "The mail file is empty.": "မေးလ်ဖိုင်သည် ဗလာဖြစ်နေသည်။",
-  "The mail file exceeds 50 MiB.": "မေးလ်ဖိုင်သည် 50 MiB ထက် ကျော်လွန်နေသည်။"
+  "The mail file exceeds 50 MiB.": "မေးလ်ဖိုင်သည် 50 MiB ထက် ကျော်လွန်နေသည်။",
+  "Comfortable": "ချောင်ချောင်ချိချိ",
+  "Sender, subject and a one-line preview": "ပေးပို့သူ၊ ခေါင်းစဉ်နှင့် တစ်ကြောင်း အစမ်းကြည့်ရှုမှု",
+  "Roomier rows that are easier to scan": "အလွယ်တကူ ကြည့်ရှုနိုင်သော ပိုကျယ်သည့် အတန်းများ",
+  "Send later": "နောက်မှ ပို့ရန်"
 }

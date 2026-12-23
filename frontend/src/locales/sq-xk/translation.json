@@ -1007,7 +1007,6 @@
   "Messages with the same subject are grouped together": "Mesazhet me të njëjtën temë janë grupuar së bashku",
   "Minimize to tray": "Minimizojeni në tabaka",
   "More actions": "Më shumë veprime",
-  "More comfortable spacing": "Hapësira më e rehatshme",
   "More messages visible at once": "Më shumë mesazhe të dukshme menjëherë",
   "Move to Folder...": "Kalo te Dosja...",
   "Move to Spam": "Kalo te Posta e padëshiruar",
@@ -1772,5 +1771,9 @@
   "Showing the first {{count}} errors.": "Po shfaqen {{count}} gabimet e para.",
   "Choose an MBOX archive or an EML message.": "Zgjidhni një arkiv MBOX ose një mesazh EML.",
   "The mail file is empty.": "Skedari i postës është bosh.",
-  "The mail file exceeds 50 MiB.": "Skedari i postës tejkalon 50 MiB."
+  "The mail file exceeds 50 MiB.": "Skedari i postës tejkalon 50 MiB.",
+  "Comfortable": "I gjerë",
+  "Sender, subject and a one-line preview": "Dërguesi, subjekti dhe një paraparje me një rresht",
+  "Roomier rows that are easier to scan": "Rreshta më të gjerë që shfletohen më lehtë",
+  "Send later": "Dërgo më vonë"
 }

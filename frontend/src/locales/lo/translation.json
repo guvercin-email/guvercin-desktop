@@ -1007,7 +1007,6 @@
   "Messages with the same subject are grouped together": "ຂໍ້ຄວາມທີ່ມີຫົວຂໍ້ດຽວກັນຖືກຈັດກຸ່ມເຂົ້າກັນ",
   "Minimize to tray": "ຫຍໍ້ລົງໃສ່ຖາດ",
   "More actions": "ການປະຕິບັດເພີ່ມເຕີມ",
-  "More comfortable spacing": "ຊ່ອງຫວ່າງທີ່ສະດວກສະບາຍກວ່າ",
   "More messages visible at once": "ຂໍ້ຄວາມເພີ່ມເຕີມສາມາດເຫັນໄດ້ໃນຄັ້ງດຽວ",
   "Move to Folder...": "ຍ້າຍໄປໂຟນເດີ...",
   "Move to Spam": "ຍ້າຍໄປ Spam",
@@ -1772,5 +1771,9 @@
   "Showing the first {{count}} errors.": "ກຳລັງສະແດງ {{count}} ຂໍ້ຜິດພາດທຳອິດ.",
   "Choose an MBOX archive or an EML message.": "ເລືອກໄຟລ໌ເກັບຖາວອນ MBOX ຫຼື ຂໍ້ຄວາມ EML.",
   "The mail file is empty.": "ໄຟລ໌ເມລຫວ່າງເປົ່າ.",
-  "The mail file exceeds 50 MiB.": "ໄຟລ໌ເມລມີຂະໜາດເກີນ 50 MiB."
+  "The mail file exceeds 50 MiB.": "ໄຟລ໌ເມລມີຂະໜາດເກີນ 50 MiB.",
+  "Comfortable": "ກວ້າງຂວາງ",
+  "Sender, subject and a one-line preview": "ຜູ້ສົ່ງ, ຫົວຂໍ້ ແລະ ຕົວຢ່າງໜຶ່ງແຖວ",
+  "Roomier rows that are easier to scan": "ແຖວກວ້າງຂຶ້ນ ອ່ານຜ່ານໆໄດ້ງ່າຍກວ່າ",
+  "Send later": "ສົ່ງພາຍຫຼັງ"
 }

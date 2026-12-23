@@ -13,6 +13,7 @@ const {
   normalizeComposeDraft,
   normalizeComposeRecipients,
   parseComposeBody,
+  sendLaterPresets,
   shouldCommitRecipientDraft,
   splitRecipientList,
 } = await import('./compose.js')
@@ -328,4 +329,20 @@ test('bulk send confirmations are translated and preview the targets', async () 
 
   assert.equal(bulkSendConfirmMessage(t, {}, { type: 'forward_many', count: 1 }), '')
   assert.equal(bulkSendConfirmMessage(t, { bulkReplyTargets: [] }), '')
+})
+
+test('send-later presets offer tomorrow and next Monday at 08:00', () => {
+  const wednesday = new Date(2026, 11, 23, 15, 30)
+  const [tomorrow, monday] = sendLaterPresets(wednesday)
+  assert.equal(tomorrow.key, 'tomorrow')
+  assert.deepEqual([tomorrow.date.getDate(), tomorrow.date.getHours(), tomorrow.date.getMinutes()], [24, 8, 0])
+  assert.equal(monday.key, 'monday')
+  assert.deepEqual([monday.date.getDay(), monday.date.getDate(), monday.date.getHours()], [1, 28, 8])
+
+  // On a Sunday, Monday morning is tomorrow morning: one choice, not two.
+  const sunday = sendLaterPresets(new Date(2026, 11, 27, 20, 0))
+  assert.deepEqual(sunday.map((preset) => preset.key), ['tomorrow'])
+  // On a Monday, "Monday" means a week later.
+  const [, nextMonday] = sendLaterPresets(new Date(2026, 11, 28, 9, 0))
+  assert.equal(nextMonday.date.getDate(), 4)
 })

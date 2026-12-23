@@ -1007,7 +1007,6 @@
   "Messages with the same subject are grouped together": "Поруке са истим предметом групишу се заједно",
   "Minimize to tray": "Умањи у системску траку",
   "More actions": "Још радњи",
-  "More comfortable spacing": "Прозрачнији размак",
   "More messages visible at once": "Више порука видљиво одједном",
   "Move to Folder...": "Премести у фасциклу...",
   "Move to Spam": "Премести у нежељену пошту",
@@ -1772,5 +1771,9 @@
   "Showing the first {{count}} errors.": "Приказује се првих {{count}} грешака.",
   "Choose an MBOX archive or an EML message.": "Изаберите MBOX архиву или EML поруку.",
   "The mail file is empty.": "Датотека поште је празна.",
-  "The mail file exceeds 50 MiB.": "Датотека поште премашује 50 MiB."
+  "The mail file exceeds 50 MiB.": "Датотека поште премашује 50 MiB.",
+  "Comfortable": "Простран",
+  "Sender, subject and a one-line preview": "Пошиљалац, наслов и преглед у једном реду",
+  "Roomier rows that are easier to scan": "Пространији редови који се лакше прегледају",
+  "Send later": "Пошаљи касније"
 }

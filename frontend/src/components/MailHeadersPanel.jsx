@@ -1,4 +1,7 @@
+import { useEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
+import { createFocusTrap } from '../utils/focusTrap.js'
+
 export default function MailHeadersPanel({
   text,
   loading = false,
@@ -8,10 +11,23 @@ export default function MailHeadersPanel({
   onDownload,
   onClose,
 }) {
-    const { t } = useTranslation()
+  const { t } = useTranslation()
+  const panelRef = useRef(null)
+  const onCloseRef = useRef(onClose)
+  onCloseRef.current = onClose
+
+  // A modal dialog: focus moves in, Tab stays inside, Escape closes it and
+  // focus goes back to whatever opened it.
+  useEffect(() => {
+    const panel = panelRef.current
+    if (!panel) return undefined
+    return createFocusTrap(panel, { onEscape: () => onCloseRef.current?.() })
+  }, [])
+
   return (
     <div className="db-mail-headers-overlay" role="presentation" onMouseDown={onClose}>
       <section
+        ref={panelRef}
         className="db-mail-headers-panel"
         aria-label={t('Raw message source')}
         role="dialog"

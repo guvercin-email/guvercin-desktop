@@ -1007,7 +1007,6 @@
   "Messages with the same subject are grouped together": "Листи з однаковою темою групуються",
   "Minimize to tray": "Згортати в трей",
   "More actions": "Інші дії",
-  "More comfortable spacing": "Вільніші відступи",
   "More messages visible at once": "Більше листів на екрані",
   "Move to Folder...": "Перемістити в теку...",
   "Move to Spam": "Перемістити в спам",
@@ -1772,5 +1771,9 @@
   "Showing the first {{count}} errors.": "Показано перші помилки: {{count}}.",
   "Choose an MBOX archive or an EML message.": "Виберіть архів MBOX або лист EML.",
   "The mail file is empty.": "Файл пошти порожній.",
-  "The mail file exceeds 50 MiB.": "Файл пошти перевищує 50 MiB."
+  "The mail file exceeds 50 MiB.": "Файл пошти перевищує 50 MiB.",
+  "Comfortable": "Простора",
+  "Sender, subject and a one-line preview": "Відправник, тема й один рядок попереднього перегляду",
+  "Roomier rows that are easier to scan": "Просторіші рядки, які легше переглядати",
+  "Send later": "Надіслати пізніше"
 }

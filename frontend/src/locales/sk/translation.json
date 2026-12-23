@@ -1007,7 +1007,6 @@
   "Messages with the same subject are grouped together": "Správy s rovnakým predmetom sa zoskupia",
   "Minimize to tray": "Minimalizovať do oblasti oznámení",
   "More actions": "Ďalšie akcie",
-  "More comfortable spacing": "Voľnejšie rozostupy",
   "More messages visible at once": "Viac správ viditeľných naraz",
   "Move to Folder...": "Presunúť do priečinka...",
   "Move to Spam": "Presunúť do spamu",
@@ -1772,5 +1771,9 @@
   "Showing the first {{count}} errors.": "Zobrazuje sa prvých {{count}} chýb.",
   "Choose an MBOX archive or an EML message.": "Vyberte archív MBOX alebo správu EML.",
   "The mail file is empty.": "Súbor pošty je prázdny.",
-  "The mail file exceeds 50 MiB.": "Súbor pošty presahuje 50 MiB."
+  "The mail file exceeds 50 MiB.": "Súbor pošty presahuje 50 MiB.",
+  "Comfortable": "Priestranné",
+  "Sender, subject and a one-line preview": "Odosielateľ, predmet a jednoriadkový náhľad",
+  "Roomier rows that are easier to scan": "Priestrannejšie riadky, ktoré sa ľahšie prezerajú",
+  "Send later": "Odoslať neskôr"
 }

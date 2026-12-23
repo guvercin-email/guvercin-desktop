@@ -1007,7 +1007,6 @@
   "Messages with the same subject are grouped together": "As mensagens com o mesmo assunto são agrupadas",
   "Minimize to tray": "Minimizar para a área de notificação",
   "More actions": "Mais ações",
-  "More comfortable spacing": "Espaçamento mais confortável",
   "More messages visible at once": "Mais mensagens visíveis de uma vez",
   "Move to Folder...": "Mover para pasta...",
   "Move to Spam": "Mover para spam",
@@ -1772,5 +1771,9 @@
   "Showing the first {{count}} errors.": "A mostrar os primeiros {{count}} erros.",
   "Choose an MBOX archive or an EML message.": "Escolha um arquivo MBOX ou uma mensagem EML.",
   "The mail file is empty.": "O ficheiro de correio está vazio.",
-  "The mail file exceeds 50 MiB.": "O ficheiro de correio excede 50 MiB."
+  "The mail file exceeds 50 MiB.": "O ficheiro de correio excede 50 MiB.",
+  "Comfortable": "Confortável",
+  "Sender, subject and a one-line preview": "Remetente, assunto e uma linha de pré-visualização",
+  "Roomier rows that are easier to scan": "Linhas mais espaçosas e fáceis de percorrer",
+  "Send later": "Enviar mais tarde"
 }

@@ -1007,7 +1007,6 @@
   "Messages with the same subject are grouped together": "Писмата с еднаква тема се групират заедно",
   "Minimize to tray": "Минимизиране в системната област",
   "More actions": "Още действия",
-  "More comfortable spacing": "По-просторно разстояние",
   "More messages visible at once": "Повече писма видими наведнъж",
   "Move to Folder...": "Преместване в папка...",
   "Move to Spam": "Преместване в спам",
@@ -1772,5 +1771,9 @@
   "Showing the first {{count}} errors.": "Показани са първите {{count}} грешки.",
   "Choose an MBOX archive or an EML message.": "Изберете MBOX архив или EML съобщение.",
   "The mail file is empty.": "Файлът с поща е празен.",
-  "The mail file exceeds 50 MiB.": "Файлът с поща надвишава 50 MiB."
+  "The mail file exceeds 50 MiB.": "Файлът с поща надвишава 50 MiB.",
+  "Comfortable": "Просторно",
+  "Sender, subject and a one-line preview": "Подател, тема и преглед на един ред",
+  "Roomier rows that are easier to scan": "По-широки редове, по-лесни за преглед",
+  "Send later": "Изпращане по-късно"
 }

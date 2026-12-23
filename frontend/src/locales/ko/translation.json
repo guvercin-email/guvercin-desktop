@@ -1007,7 +1007,6 @@
   "Messages with the same subject are grouped together": "제목이 같은 메시지를 묶어 표시",
   "Minimize to tray": "트레이로 최소화",
   "More actions": "추가 작업",
-  "More comfortable spacing": "더 여유로운 간격",
   "More messages visible at once": "한 번에 더 많은 메시지 표시",
   "Move to Folder...": "폴더로 이동...",
   "Move to Spam": "스팸으로 이동",
@@ -1772,5 +1771,9 @@
   "Showing the first {{count}} errors.": "처음 {{count}}개의 오류를 표시합니다.",
   "Choose an MBOX archive or an EML message.": "MBOX 아카이브 또는 EML 메시지를 선택하세요.",
   "The mail file is empty.": "메일 파일이 비어 있습니다.",
-  "The mail file exceeds 50 MiB.": "메일 파일이 50 MiB를 초과합니다."
+  "The mail file exceeds 50 MiB.": "메일 파일이 50 MiB를 초과합니다.",
+  "Comfortable": "넓게",
+  "Sender, subject and a one-line preview": "보낸 사람, 제목, 한 줄 미리보기",
+  "Roomier rows that are easier to scan": "훑어보기 쉬운 넉넉한 행 간격",
+  "Send later": "나중에 보내기"
 }

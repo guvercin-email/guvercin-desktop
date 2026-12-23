@@ -88,6 +88,19 @@ function body(paragraphs, { signature = 'Sent from guvercin' } = {}) {
   return { html, plain }
 }
 
+// The list's one-line preview, as the backend caches it: the opening of the
+// plain-text body with markup and line breaks folded away.
+const ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', nbsp: ' ' }
+export function previewSnippet(text, max = 140) {
+  const flat = String(text || '')
+    .replace(/<br\s*\/?>/gi, ' · ')
+    .replace(/<[^>]+>/g, '')
+    .replace(/&(amp|lt|gt|quot|nbsp);/g, (_, name) => ENTITIES[name])
+    .replace(/\s+/g, ' ')
+    .trim()
+  return flat.length > max ? `${flat.slice(0, max - 1).trimEnd()}…` : flat
+}
+
 let uidCounter = 1000
 
 function mail({
@@ -106,6 +119,7 @@ function mail({
   to = ACCOUNT.email_address,
   cc = '',
   authStatus = null,
+  snippet = '',
 }) {
   const id = String(uidCounter++)
   const { html, plain } = body(paragraphs)
@@ -128,6 +142,7 @@ function mail({
       content_type: 'text/html',
       category,
       labels,
+      preview_snippet: snippet || previewSnippet(paragraphs.join(' ')),
     },
     content: {
       id,
@@ -495,6 +510,30 @@ export const MAILS = [
     mailbox: 'Sent',
     name: 'Herdem',
     address: ACCOUNT.email_address,
+    to: 'hannah.weiss@meridianlegal.com',
+    subject: 'Data processing addendum — can you confirm?',
+    ageMs: 6 * DAY,
+    paragraphs: [
+      'Before the engagement starts, could you confirm that the data processing addendum covers the EU-hosted backups as well?',
+      'Our auditors need the signed addendum on file by the end of the month.',
+    ],
+  }),
+  mail({
+    mailbox: 'Sent',
+    name: 'Herdem',
+    address: ACCOUNT.email_address,
+    to: 'lucas.bianchi@northwind.io',
+    subject: 'Offline search — your estimate?',
+    ageMs: 28 * HOUR,
+    paragraphs: [
+      'Following the customer call: could you size offline search roughly — days, weeks or a quarter?',
+      'A range is fine. I want to know whether it fits before we promise anything.',
+    ],
+  }),
+  mail({
+    mailbox: 'Sent',
+    name: 'Herdem',
+    address: ACCOUNT.email_address,
     to: 'deniz.aydin@bogazici.edu.tr',
     subject: 'Re: Coffee next week?',
     ageMs: 3 * HOUR,
@@ -525,6 +564,17 @@ export const MAILS = [
   }),
 
   // ── Archive ──
+  mail({
+    mailbox: 'Archive',
+    name: 'Tomás Herrera',
+    address: 'tomas@herrera.dev',
+    subject: 'that IMAP idle bug',
+    ageMs: 2 * DAY + 2 * HOUR,
+    paragraphs: [
+      'Clients on the office network lose IDLE after a few minutes, but only there. At home the same build stays connected all day.',
+      'Server logs show nothing. Have you ever seen a connection drop like this without an error?',
+    ],
+  }),
   mail({
     mailbox: 'Archive',
     name: 'Northwind IT',
@@ -626,12 +676,30 @@ export const MAILS = [
   }),
 ]
 
-// Starred is a saved view over flagged mail rather than a real folder.
 const roadmapDraft = MAILS.find(({ preview }) => preview.subject === 'Q3 roadmap — draft for review')
 const roadmapReply = MAILS.find(({ preview }) => preview.subject === 'Re: Q3 roadmap — final review before Friday')
 roadmapReply.preview.in_reply_to = roadmapDraft.preview.message_id
 roadmapReply.preview.references = roadmapDraft.preview.message_id
 
+// A three-message conversation across Archive, Sent and the inbox, for the
+// conversation view: Tomás asks, Herdem answers, Tomás reports back.
+const idleSubject = (mailbox, subject) => MAILS.find((item) => item.mailbox === mailbox && item.preview.subject === subject)
+const idleQuestion = idleSubject('Archive', 'that IMAP idle bug')
+const idleAnswer = idleSubject('Sent', 'Re: that IMAP idle bug')
+const idleFollowUp = idleSubject('INBOX', 'Re: that IMAP idle bug')
+idleAnswer.preview.in_reply_to = idleQuestion.preview.message_id
+idleAnswer.preview.references = idleQuestion.preview.message_id
+idleFollowUp.preview.in_reply_to = idleAnswer.preview.message_id
+idleFollowUp.preview.references = `${idleQuestion.preview.message_id} ${idleAnswer.preview.message_id}`
+
+// Sent messages the demo's "Waiting for reply" tracker starts with: one past
+// its reminder (overdue) and one still inside it.
+export const WAITING_SEEDS = [
+  { subject: 'Data processing addendum — can you confirm?', remindInDays: -3 },
+  { subject: 'Offline search — your estimate?', remindInDays: 2 },
+]
+
+// Starred is a saved view over flagged mail rather than a real folder.
 export const STARRED_MAILBOX = 'Starred'
 
 // ── Contacts ──

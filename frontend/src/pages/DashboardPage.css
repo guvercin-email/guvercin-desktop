@@ -2767,6 +2767,12 @@ body.resizing * {
   text-align: start;
 }
 
+/* Hover and selection tint the row, which leaves the muted preview just under
+   4.5:1; on a tinted row it steps up to the secondary text colour. */
+.db-mail-item:is(:hover, .selected, .checked) .db-mail-snippet {
+  color: var(--c-text-2);
+}
+
 .db-mail-list[data-density="comfortable"] .db-mail-snippet {
   font-size: 12.5px;
   line-height: 16px;
@@ -5414,6 +5420,11 @@ summary.db-attachments__link:focus-visible {
   color: var(--c-text-3);
 }
 
+/* The selected row's tint leaves the muted preview just under 4.5:1. */
+.db-unified-row.is-selected .db-unified-snippet {
+  color: var(--c-text-2);
+}
+
 .db-unified-meta {
   flex: 0 0 auto;
   display: inline-flex;
@@ -5421,8 +5432,10 @@ summary.db-attachments__link:focus-visible {
   gap: 10px;
 }
 
+/* The star is read as text (it carries a label), so it takes the accent's
+   text colour: the plain accent falls below 4.5:1 on a light row. */
 .db-unified-star {
-  color: var(--c-accent-2);
+  color: var(--c-accent-text);
   font-size: 13px;
   line-height: 1;
 }

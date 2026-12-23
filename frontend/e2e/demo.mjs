@@ -43,8 +43,8 @@ export async function scheduleMessage(page, subject = 'Scheduled check-in') {
   await compose.getByPlaceholder('Subject', { exact: true }).fill(subject)
   await compose.locator('.ProseMirror').fill('Checking in tomorrow morning.')
 
-  await compose.locator('.cv-options > summary').click()
-  const scheduleInput = compose.locator('input[type="datetime-local"]')
+  await compose.locator('.cv-send-later > summary').click()
+  const scheduleInput = compose.locator('.cv-send-later input[type="datetime-local"]')
   await expect(scheduleInput).toBeVisible()
   const tomorrow = new Date(Date.now() + 24 * 60 * 60 * 1000)
   const isoLocal = new Date(tomorrow.getTime() - tomorrow.getTimezoneOffset() * 60_000)

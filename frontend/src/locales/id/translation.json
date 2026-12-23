@@ -1007,7 +1007,6 @@
   "Messages with the same subject are grouped together": "Pesan dengan subjek yang sama dikelompokkan bersama",
   "Minimize to tray": "Minimalkan ke baki",
   "More actions": "Lebih banyak tindakan",
-  "More comfortable spacing": "Jarak tanam lebih nyaman",
   "More messages visible at once": "Lebih banyak pesan terlihat sekaligus",
   "Move to Folder...": "Pindah ke Folder...",
   "Move to Spam": "Pindah ke Spam",
@@ -1772,5 +1771,9 @@
   "Showing the first {{count}} errors.": "Menampilkan {{count}} kesalahan pertama.",
   "Choose an MBOX archive or an EML message.": "Pilih arsip MBOX atau pesan EML.",
   "The mail file is empty.": "File email kosong.",
-  "The mail file exceeds 50 MiB.": "File email melebihi 50 MiB."
+  "The mail file exceeds 50 MiB.": "File email melebihi 50 MiB.",
+  "Comfortable": "Lega",
+  "Sender, subject and a one-line preview": "Pengirim, subjek, dan pratinjau satu baris",
+  "Roomier rows that are easier to scan": "Baris lebih lega yang mudah dipindai",
+  "Send later": "Kirim nanti"
 }

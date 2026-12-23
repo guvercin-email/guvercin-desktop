@@ -8,11 +8,20 @@ import {
     filterSubscriptions,
     listSubscriptions,
     safeUnsubscribeUrl,
+    unsubscribeMethod,
     unsubscribeSender,
 } from '../utils/subscriptionsApi.js'
 import './SubscriptionsModal.css'
 
 const DEFAULT_API = { listSubscriptions, unsubscribeSender, bulkSenderAction, openExternalUrl }
+
+// Where a recorded manual unsubscribe most likely went, for the "Waiting"
+// badge's tooltip: the sender's web page, else its mail address.
+function recordedHandoff(item) {
+    const url = safeUnsubscribeUrl(item.unsubscribe_url) || safeUnsubscribeUrl(item.unsubscribe_mailto)
+    if (!url) return { method: 'link', target: '' }
+    return url.protocol === 'mailto:' ? { method: 'mailto', target: url.pathname } : { method: 'link', target: url.host }
+}
 
 // Newsletter & subscription hub: every mailing-list sender in the local cache,
 // with one-click unsubscribe and bulk archive / trash for that sender.
@@ -96,9 +105,9 @@ function SubscriptionsDialog({ accountId, onClose, onOpenMessage, onChanged, ret
         void load()
     }, [load])
 
-    const markUnsubscribed = (sender, unsubscribedAt) => setItems((prev) => prev.map((item) => (
+    const markUnsubscribed = (sender, unsubscribedAt, method) => setItems((prev) => prev.map((item) => (
         item.sender_address === sender
-            ? { ...item, unsubscribed_at: unsubscribedAt || new Date().toISOString() }
+            ? { ...item, unsubscribed_at: unsubscribedAt || new Date().toISOString(), unsubscribed_method: method }
             : item
     )))
 
@@ -137,7 +146,7 @@ function SubscriptionsDialog({ accountId, onClose, onOpenMessage, onChanged, ret
         const result = await api.unsubscribeSender(accountId, item.sender_address)
         if (signal.aborted) return
         if (result?.status === 'unsubscribed') {
-            markUnsubscribed(item.sender_address, result.unsubscribed_at)
+            markUnsubscribed(item.sender_address, result.unsubscribed_at, 'one_click')
             setNotice({ variant: 'success', text: t('Unsubscribe request accepted.') })
             return
         }
@@ -155,7 +164,7 @@ function SubscriptionsDialog({ accountId, onClose, onOpenMessage, onChanged, ret
         const result = await api.unsubscribeSender(accountId, item.sender_address, { confirmed: true })
         if (signal.aborted) return
         if (result?.status !== 'unsubscribed') throw new Error(t('Could not unsubscribe.'))
-        markUnsubscribed(item.sender_address, result.unsubscribed_at)
+        markUnsubscribed(item.sender_address, result.unsubscribed_at, 'manual')
         const handoff = url.protocol === 'mailto:'
             ? { method: 'mailto', target: url.pathname }
             : { method: 'link', target: url.host }
@@ -245,7 +254,11 @@ function SubscriptionsDialog({ accountId, onClose, onOpenMessage, onChanged, ret
         const canUnsubscribe = !item.unsubscribed_at
             && Boolean(safeUnsubscribeUrl(item.unsubscribe_url) || safeUnsubscribeUrl(item.unsubscribe_mailto))
         const canOpen = typeof onOpenMessage === 'function' && item.sample_uid && item.sample_folder
-        const handoff = item.unsubscribed_at ? handoffs.get(item.sender_address) : null
+        // A manual unsubscribe stays "Waiting" after the dialog reopens: the
+        // backend remembers the method, this session remembers the target.
+        const handoff = item.unsubscribed_at
+            ? handoffs.get(item.sender_address) ?? (unsubscribeMethod(item) === 'manual' ? recordedHandoff(item) : null)
+            : null
         const initial = Array.from(name.trim())[0]?.toLocaleUpperCase(i18n.language || undefined) || '?'
         return (
             <li

@@ -1007,7 +1007,6 @@
   "Messages with the same subject are grouped together": "Berichten met hetzelfde onderwerp worden gegroepeerd",
   "Minimize to tray": "Minimaliseren naar systeemvak",
   "More actions": "Meer acties",
-  "More comfortable spacing": "Ruimere tussenruimte",
   "More messages visible at once": "Meer berichten tegelijk zichtbaar",
   "Move to Folder...": "Naar map verplaatsen...",
   "Move to Spam": "Naar spam verplaatsen",
@@ -1772,5 +1771,9 @@
   "Showing the first {{count}} errors.": "De eerste {{count}} fouten worden weergegeven.",
   "Choose an MBOX archive or an EML message.": "Kies een MBOX-archief of een EML-bericht.",
   "The mail file is empty.": "Het mailbestand is leeg.",
-  "The mail file exceeds 50 MiB.": "Het mailbestand is groter dan 50 MiB."
+  "The mail file exceeds 50 MiB.": "Het mailbestand is groter dan 50 MiB.",
+  "Comfortable": "Ruim",
+  "Sender, subject and a one-line preview": "Afzender, onderwerp en een regel voorbeeld",
+  "Roomier rows that are easier to scan": "Ruimere rijen die makkelijker te scannen zijn",
+  "Send later": "Later verzenden"
 }

@@ -1007,7 +1007,6 @@
   "Messages with the same subject are grouped together": "د ورته موضوع سره پیغامونه یوځای ګروپ شوي دي",
   "Minimize to tray": "ټری ته ټیټ کړئ",
   "More actions": "نور عملونه",
-  "More comfortable spacing": "ډیر راحته فاصله",
   "More messages visible at once": "ډیر پیغامونه په یو وخت کې لیدل کیږي",
   "Move to Folder...": "فولډر ته لاړشئ...",
   "Move to Spam": "سپیم ته لاړ شئ",
@@ -1772,5 +1771,9 @@
   "Showing the first {{count}} errors.": "لومړۍ {{count}} تېروتنې ښودل کېږي.",
   "Choose an MBOX archive or an EML message.": "یو MBOX آرشیف یا EML پیغام وټاکئ.",
   "The mail file is empty.": "د میل فایل تش دی.",
-  "The mail file exceeds 50 MiB.": "د میل فایل له 50 MiB څخه زیات دی."
+  "The mail file exceeds 50 MiB.": "د میل فایل له 50 MiB څخه زیات دی.",
+  "Comfortable": "پراخ",
+  "Sender, subject and a one-line preview": "لېږونکی، موضوع او د یوې کرښې مخکتنه",
+  "Roomier rows that are easier to scan": "پراخې کرښې چې لوستل یې اسانه دي",
+  "Send later": "وروسته یې ولېږئ"
 }

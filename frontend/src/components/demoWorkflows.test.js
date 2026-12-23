@@ -49,13 +49,28 @@ test('demo previews rules without changing mail and keeps workflow mutations in 
   await api('backup/restore', 'POST', backup)
   assert.equal((await api('rules/1'))[0].id, rule.id)
 
+  // The demo starts with one overdue and one waiting message.
+  const seeded = (await api('waiting/1')).items
+  assert.deepEqual(seeded.map((item) => item.status).sort(), ['overdue', 'waiting'])
+  assert.ok(seeded.every((item) => item.mailbox === 'Sent' && item.subject && item.message_id))
+
   const sent = thread.messages.find((message) => message.mailbox === 'Sent')
   const tracked = await api('waiting/1', 'POST', { mailbox: 'Sent', uid: sent.uid })
-  assert.equal((await api('waiting/1')).items[0].status, 'resolved')
+  const trackedNow = async () => (await api('waiting/1')).items.find((item) => item.id === tracked.id)
+  assert.equal((await trackedNow()).status, 'resolved')
   await api(`waiting/1/${tracked.id}`, 'PATCH', { status: 'waiting' })
-  assert.equal((await api('waiting/1?status=waiting')).items.length, 1)
+  assert.equal((await api('waiting/1?status=waiting')).items.length, 2)
   await api(`waiting/1/${tracked.id}`, 'DELETE')
-  assert.deepEqual((await api('waiting/1')).items, [])
+  assert.equal(await trackedNow(), undefined)
+  assert.equal((await api('waiting/1')).items.length, seeded.length)
+
+  // Rows carry a one-line preview, and one conversation spans three folders.
+  const { mails: inbox } = await api('mail/1/list?mailbox=INBOX&page=1&per_page=50')
+  assert.ok(inbox.length > 0 && inbox.every((row) => row.preview_snippet && !/[<>\n]/.test(row.preview_snippet)))
+  const idle = inbox.find((row) => row.subject === 'Re: that IMAP idle bug')
+  const idleThread = await api(`offline/1/threads/by-message?mailbox=INBOX&uid=${idle.id}`)
+  assert.equal(idleThread.messages.length, 3)
+  assert.deepEqual(new Set(idleThread.folders), new Set(['INBOX', 'Sent', 'Archive']))
 
   await t.test('serves the subscription hub and moves a sender\'s mail in memory', async () => {
     const { subscriptions } = await api('subscriptions/1')

@@ -1007,7 +1007,6 @@
   "Messages with the same subject are grouped together": "შეტყობინებები ერთი და იგივე თემით დაჯგუფებულია ერთად",
   "Minimize to tray": "მინიმიზაცია უჯრაზე",
   "More actions": "მეტი მოქმედებები",
-  "More comfortable spacing": "უფრო კომფორტული ინტერვალი",
   "More messages visible at once": "მეტი შეტყობინება ერთდროულად ჩანს",
   "Move to Folder...": "საქაღალდეში გადატანა...",
   "Move to Spam": "სპამზე გადატანა",
@@ -1772,5 +1771,9 @@
   "Showing the first {{count}} errors.": "ნაჩვენებია პირველი {{count}} შეცდომა.",
   "Choose an MBOX archive or an EML message.": "აირჩიეთ MBOX არქივი ან EML შეტყობინება.",
   "The mail file is empty.": "ფოსტის ფაილი ცარიელია.",
-  "The mail file exceeds 50 MiB.": "ფოსტის ფაილი აღემატება 50 MiB-ს."
+  "The mail file exceeds 50 MiB.": "ფოსტის ფაილი აღემატება 50 MiB-ს.",
+  "Comfortable": "ფართო",
+  "Sender, subject and a one-line preview": "გამგზავნი, თემა და ერთხაზიანი გადახედვა",
+  "Roomier rows that are easier to scan": "უფრო ფართო სტრიქონები, რომელთა გადახედვაც უფრო ადვილია",
+  "Send later": "მოგვიანებით გაგზავნა"
 }

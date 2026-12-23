@@ -1007,7 +1007,6 @@
   "Messages with the same subject are grouped together": "Xuddi shu mavzudagi xabarlar guruhlangan",
   "Minimize to tray": "Tovoqga kichraytiring",
   "More actions": "Ko'proq harakatlar",
-  "More comfortable spacing": "Ko'proq qulay masofa",
   "More messages visible at once": "Bir vaqtning o'zida ko'proq xabarlar ko'rinadi",
   "Move to Folder...": "Jildga ko‘chirish...",
   "Move to Spam": "Spamga o'tish",
@@ -1772,5 +1771,9 @@
   "Showing the first {{count}} errors.": "Dastlabki {{count}} ta xato ko‘rsatilmoqda.",
   "Choose an MBOX archive or an EML message.": "MBOX arxivi yoki EML xabarini tanlang.",
   "The mail file is empty.": "Pochta fayli bo‘sh.",
-  "The mail file exceeds 50 MiB.": "Pochta fayli 50 MiB’dan katta."
+  "The mail file exceeds 50 MiB.": "Pochta fayli 50 MiB’dan katta.",
+  "Comfortable": "Keng",
+  "Sender, subject and a one-line preview": "Yuboruvchi, mavzu va bir qatorli oldindan ko'rish",
+  "Roomier rows that are easier to scan": "Ko'zdan kechirish oson bo'lgan kengroq qatorlar",
+  "Send later": "Keyinroq yuborish"
 }
