@@ -598,6 +598,11 @@ impl Schedule {
         else {
             return Some(now);
         };
+        // A run recorded before a backward clock adjustment must not postpone
+        // backups until the wall clock catches up to the old timestamp.
+        if last > now {
+            return Some(now);
+        }
         let scheduled = self.interval.after(last);
         Some(match self.last_status {
             Some(RunStatus::Failed) => scheduled.min(
@@ -727,6 +732,24 @@ pub(crate) mod tests {
         assert_eq!(clamp_retention(0), 1);
         assert_eq!(clamp_retention(5), 5);
         assert_eq!(clamp_retention(500), 30);
+    }
+
+    #[test]
+    fn schedules_recover_from_a_clock_rollback_without_shifting_at_dst() {
+        let mut schedule = Schedule {
+            enabled: true,
+            last_run_at: Some("2026-10-24T10:00:00+02:00".into()),
+            last_status: Some(RunStatus::Success),
+            ..Schedule::default()
+        };
+        let now = at("2026-10-25T08:30:00+01:00");
+        assert_eq!(schedule.next_run_at(now), Some(at("2026-10-25T08:00:00Z")));
+        for status in [RunStatus::Success, RunStatus::Failed] {
+            schedule.last_run_at = Some("2026-11-03T09:00:00Z".into());
+            schedule.last_status = Some(status);
+            assert_eq!(schedule.next_run_at(now), Some(now));
+            assert!(schedule.is_due(now));
+        }
     }
 
     #[test]

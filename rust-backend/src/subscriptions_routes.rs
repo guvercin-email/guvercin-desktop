@@ -88,6 +88,8 @@ pub(crate) struct Subscription {
     unsubscribe_url: Option<String>,
     unsubscribe_mailto: Option<String>,
     unsubscribed_at: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    unsubscribed_method: Option<String>,
     sample_uid: String,
     sample_folder: String,
     list_id: Option<String>,
@@ -239,7 +241,7 @@ struct ListHeaders {
 }
 
 fn list_headers(raw: &[u8]) -> ListHeaders {
-    let Ok((headers, _)) = mailparse::parse_headers(raw) else {
+    let Ok((headers, body_start)) = mailparse::parse_headers(raw) else {
         return ListHeaders::default();
     };
     let mut result = ListHeaders {
@@ -254,19 +256,26 @@ fn list_headers(raw: &[u8]) -> ListHeaders {
     };
     if let Some(header) = headers.get_first_value("List-Unsubscribe") {
         for url in crate::list_unsubscribe::candidates(&header) {
+            result.preferred.get_or_insert_with(|| url.to_string());
             let slot = match url.scheme() {
                 "https" => &mut result.https,
                 _ => &mut result.mailto,
             };
             slot.get_or_insert_with(|| url.to_string());
         }
-        if let Some(parsed) = crate::list_unsubscribe::parse(&headers) {
-            result.one_click = parsed.one_click;
-            if parsed.one_click {
-                // `parse` picks the single HTTPS target that one-click may use.
+        // If the header read hit its byte cap, the unread part could still
+        // contain a second unsubscribe header.
+        let header_bytes = &raw[..body_start];
+        if raw.len() < HEADER_BYTES as usize
+            || body_start < raw.len()
+            || header_bytes.ends_with(b"\n\n")
+            || header_bytes.ends_with(b"\n\r\n")
+        {
+            if let Some(parsed) = crate::list_unsubscribe::parse(&headers).filter(|p| p.one_click) {
+                result.one_click = true;
                 result.https = Some(parsed.url.clone());
+                result.preferred = Some(parsed.url);
             }
-            result.preferred = Some(parsed.url);
         }
     }
     result.is_list = result.list_id.is_some() || result.preferred.is_some();
@@ -323,12 +332,11 @@ impl<'a> Grouper<'a> {
         } else {
             row.message_id.trim().to_string()
         };
-        if !group.seen_messages.insert(identity) {
-            return;
-        }
-        group.message_count += 1;
-        if !row.seen {
-            group.unread_count += 1;
+        if group.seen_messages.insert(identity) {
+            group.message_count += 1;
+            if !row.seen {
+                group.unread_count += 1;
+            }
         }
         if group.sample.is_none() {
             group.latest_ms = row.date_ms;
@@ -359,7 +367,7 @@ impl<'a> Grouper<'a> {
         }
     }
 
-    fn finish(self, states: &HashMap<String, String>) -> Vec<Subscription> {
+    fn finish(self, states: &HashMap<String, SubscriptionState>) -> Vec<Subscription> {
         let mut subscriptions: Vec<_> = self
             .groups
             .into_values()
@@ -367,13 +375,15 @@ impl<'a> Grouper<'a> {
             .map(|group| {
                 let unsubscribe = group.unsubscribe.unwrap_or_default();
                 let (sample_uid, sample_folder) = group.sample.unwrap_or_default();
+                let state = states.get(&group.sender_address);
                 Subscription {
                     domain: group
                         .sender_address
                         .rsplit_once('@')
                         .map(|(_, domain)| domain.to_string())
                         .unwrap_or_default(),
-                    unsubscribed_at: states.get(&group.sender_address).cloned(),
+                    unsubscribed_at: state.map(|state| state.at.clone()),
+                    unsubscribed_method: state.and_then(|state| state.method.clone()),
                     sender_address: group.sender_address,
                     sender_name: group.sender_name,
                     message_count: group.message_count,
@@ -402,13 +412,22 @@ impl<'a> Grouper<'a> {
     }
 }
 
-async fn load_states(conn: &mut SqliteConnection) -> Result<HashMap<String, String>, sqlx::Error> {
-    Ok(sqlx::query_as::<_, (String, String)>(
-        "SELECT sender_address, unsubscribed_at FROM subscription_states",
+#[derive(sqlx::FromRow)]
+struct SubscriptionState {
+    at: String,
+    method: Option<String>,
+}
+
+async fn load_states(
+    conn: &mut SqliteConnection,
+) -> Result<HashMap<String, SubscriptionState>, sqlx::Error> {
+    Ok(sqlx::query_as::<_, (String, String, Option<String>)>(
+        "SELECT sender_address, unsubscribed_at, method FROM subscription_states",
     )
     .fetch_all(conn)
     .await?
     .into_iter()
+    .map(|(sender, at, method)| (sender, SubscriptionState { at, method }))
     .collect())
 }
 
@@ -478,6 +497,8 @@ struct UnsubscribeResponse {
     url: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     unsubscribed_at: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    unsubscribed_method: Option<String>,
 }
 
 #[derive(Debug, PartialEq)]
@@ -517,21 +538,33 @@ fn plan(subscription: &Subscription) -> Option<Plan> {
 async fn record_unsubscribed(
     pool: &SqlitePool,
     sender: &str,
-    method: &str,
-) -> Result<String, AppError> {
+    method: &'static str,
+    unsubscribed_method: &'static str,
+) -> Result<UnsubscribeResponse, AppError> {
     let now = Utc::now().to_rfc3339_opts(SecondsFormat::Secs, true);
-    sqlx::query(
+    let state: SubscriptionState = sqlx::query_as(
         "INSERT INTO subscription_states (sender_address, unsubscribed_at, method)
          VALUES (?, ?, ?)
          ON CONFLICT(sender_address) DO UPDATE SET
-             unsubscribed_at = excluded.unsubscribed_at, method = excluded.method",
+             unsubscribed_at = CASE WHEN subscription_states.method = 'one_click'
+                 AND excluded.method = 'manual' THEN subscription_states.unsubscribed_at
+                 ELSE excluded.unsubscribed_at END,
+             method = CASE WHEN subscription_states.method = 'one_click' THEN 'one_click'
+                 ELSE excluded.method END
+         RETURNING unsubscribed_at AS at, method",
     )
     .bind(sender)
     .bind(&now)
-    .bind(method)
-    .execute(pool)
+    .bind(unsubscribed_method)
+    .fetch_one(pool)
     .await?;
-    Ok(now)
+    Ok(UnsubscribeResponse {
+        status: "unsubscribed",
+        method,
+        url: None,
+        unsubscribed_at: Some(state.at),
+        unsubscribed_method: state.method,
+    })
 }
 
 fn find_sender(subscriptions: Vec<Subscription>, sender: &str) -> Result<Subscription, AppError> {
@@ -557,6 +590,15 @@ async fn unsubscribe(
         .ok_or_else(|| AppError::BadRequest("This sender has no safe unsubscribe link.".into()))?;
 
     let response = match plan {
+        // The client already opened a manual target. A newer cached message
+        // may have changed the plan while the confirmation dialog was open.
+        plan if body.confirmed => {
+            let method = match plan {
+                Plan::Manual { method, .. } => method,
+                Plan::OneClick(_) => "manual",
+            };
+            record_unsubscribed(&pool, &sender, method, "manual").await?
+        }
         Plan::OneClick(url) => {
             // No database transaction is held across the network request.
             if crate::safe_fetch::post_list_unsubscribe(url).await.is_err() {
@@ -569,24 +611,14 @@ async fn unsubscribe(
                 )
                     .into_response());
             }
-            UnsubscribeResponse {
-                status: "unsubscribed",
-                method: "one_click",
-                url: None,
-                unsubscribed_at: Some(record_unsubscribed(&pool, &sender, "one_click").await?),
-            }
+            record_unsubscribed(&pool, &sender, "one_click", "one_click").await?
         }
-        Plan::Manual { method, .. } if body.confirmed => UnsubscribeResponse {
-            status: "unsubscribed",
-            method,
-            url: None,
-            unsubscribed_at: Some(record_unsubscribed(&pool, &sender, method).await?),
-        },
         Plan::Manual { url, method } => UnsubscribeResponse {
             status: "confirm",
             method,
             url: Some(url.to_string()),
             unsubscribed_at: None,
+            unsubscribed_method: None,
         },
     };
     Ok(Json(response).into_response())
@@ -690,6 +722,16 @@ async fn queue_bulk_action(
 
     let all_mail_archive =
         action == BulkAction::Archive && folder_kind(&destination, &entries) == FolderKind::AllMail;
+    let gmail = entries
+        .iter()
+        .map(|entry| &entry.name)
+        .chain(&cached)
+        .any(|name| {
+            name.split_once('/').is_some_and(|(prefix, _)| {
+                prefix.eq_ignore_ascii_case("[Gmail]")
+                    || prefix.eq_ignore_ascii_case("[Google Mail]")
+            })
+        });
     #[derive(sqlx::FromRow)]
     struct MoveCandidate {
         folder: String,
@@ -718,7 +760,20 @@ async fn queue_bulk_action(
     .await?;
     // Keep an already queued inbox move in consideration so a repeated
     // request does not also queue that message's All Mail copy.
-    rows.sort_by_key(|row| folder_kind(&row.folder, &entries) == FolderKind::AllMail);
+    rows.sort_by_key(|row| {
+        let all_mail = folder_kind(&row.folder, &entries) == FolderKind::AllMail;
+        if gmail {
+            if mailbox_identity(&row.folder) == "INBOX" {
+                0
+            } else if all_mail {
+                1
+            } else {
+                2
+            }
+        } else {
+            u8::from(all_mail)
+        }
+    });
     let mut moved = HashSet::new();
     let mut queued = 0;
     for row in rows {
@@ -730,7 +785,7 @@ async fn queue_bulk_action(
             || (all_mail_archive && identity != "INBOX")
             || !is_bulk_source(kind, action)
             || row.uid.parse::<u32>().ok().is_none_or(|uid| uid == 0)
-            || (kind == FolderKind::AllMail && moved.contains(message_id))
+            || ((gmail || kind == FolderKind::AllMail) && moved.contains(message_id))
         {
             continue;
         }
@@ -1019,6 +1074,7 @@ mod tests {
             unsubscribe_url: Some("https://169.254.169.254/latest".into()),
             unsubscribe_mailto: None,
             unsubscribed_at: None,
+            unsubscribed_method: None,
             sample_uid: "1".into(),
             sample_folder: "INBOX".into(),
             list_id: None,
@@ -1040,6 +1096,24 @@ mod tests {
         assert!(
             matches!(plan(&item), Some(Plan::OneClick(url)) if url.host_str() == Some("example.com"))
         );
+    }
+
+    #[test]
+    fn ambiguous_or_incomplete_headers_only_offer_manual_handoff() {
+        let duplicate = raw(
+            "news@example.com",
+            &format!("{ONE_CLICK}List-Unsubscribe: <https://example.com/leave>\r\n"),
+        );
+        let mut capped = format!("From: news@example.com\r\n{ONE_CLICK}X-Long: ").into_bytes();
+        capped.resize(HEADER_BYTES as usize, b'x');
+        for raw in [duplicate, capped] {
+            let headers = list_headers(&raw);
+            assert!(!headers.one_click);
+            assert_eq!(
+                headers.preferred.as_deref(),
+                Some("mailto:leave@news.example.com")
+            );
+        }
     }
 
     #[test]
@@ -1071,31 +1145,104 @@ mod tests {
     #[tokio::test]
     async fn unsubscribe_state_persists_and_sorts_last() {
         let pool = fixture().await;
-        let first = record_unsubscribed(&pool, "news@example.com", "one_click")
+        let first = record_unsubscribed(&pool, "news@example.com", "one_click", "one_click")
             .await
             .unwrap();
+        assert_eq!(
+            serde_json::to_value(&first).unwrap()["unsubscribed_method"],
+            "one_click"
+        );
         let items = scan(&pool, None).await.unwrap();
         let last = items.last().unwrap();
         assert_eq!(last.sender_address, "news@example.com");
-        assert_eq!(last.unsubscribed_at.as_deref(), Some(first.as_str()));
+        assert_eq!(last.unsubscribed_at, first.unsubscribed_at);
+        assert_eq!(
+            serde_json::to_value(last).unwrap()["unsubscribed_method"],
+            "one_click"
+        );
         assert!(items[..2].iter().all(|item| item.unsubscribed_at.is_none()));
 
-        record_unsubscribed(&pool, "news@example.com", "mailto")
+        let late_manual = record_unsubscribed(&pool, "news@example.com", "mailto", "manual")
             .await
             .unwrap();
-        let rows: Vec<(String, String)> =
-            sqlx::query_as("SELECT sender_address, method FROM subscription_states")
-                .fetch_all(&pool)
-                .await
-                .unwrap();
-        assert_eq!(
-            rows,
-            [("news@example.com".to_string(), "mailto".to_string())]
-        );
+        assert_eq!(late_manual.unsubscribed_at, first.unsubscribed_at);
+        assert_eq!(late_manual.unsubscribed_method, first.unsubscribed_method);
 
         let single = scan(&pool, Some("digest@forum.test")).await.unwrap();
         assert_eq!(single.len(), 1);
         assert!(find_sender(single, "news@example.com").is_err());
+    }
+
+    #[tokio::test]
+    async fn migrates_a_timestamp_only_table_and_normalizes_legacy_methods() {
+        let pool = SqlitePool::connect("sqlite::memory:").await.unwrap();
+        sqlx::raw_sql(
+            "CREATE TABLE subscription_states (sender_address TEXT PRIMARY KEY, unsubscribed_at TEXT NOT NULL);
+             INSERT INTO subscription_states VALUES ('news@example.com', '2026-12-01T12:00:00Z');",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        db::init_user_db(&pool).await.unwrap();
+        insert(
+            &pool,
+            "INBOX",
+            "1",
+            "news@example.com",
+            false,
+            100,
+            "<a@x>",
+            None,
+        )
+        .await;
+        let items = scan(&pool, None).await.unwrap();
+        let item = serde_json::to_value(&items[0]).unwrap();
+        assert_eq!(item["unsubscribed_at"], "2026-12-01T12:00:00Z");
+        assert!(item.get("unsubscribed_method").is_none());
+
+        sqlx::query("UPDATE subscription_states SET method = 'link'")
+            .execute(&pool)
+            .await
+            .unwrap();
+        db::init_user_db(&pool).await.unwrap();
+        let items = scan(&pool, None).await.unwrap();
+        assert_eq!(items[0].unsubscribed_method.as_deref(), Some("manual"));
+        assert_eq!(
+            items[0].unsubscribed_at.as_deref(),
+            Some("2026-12-01T12:00:00Z")
+        );
+    }
+
+    #[tokio::test]
+    async fn duplicated_mail_can_supply_headers_missing_from_the_latest_copy() {
+        let pool = pool().await;
+        insert(
+            &pool,
+            "INBOX",
+            "1",
+            "daily@example.com",
+            false,
+            200,
+            "<a@x>",
+            None,
+        )
+        .await;
+        insert(
+            &pool,
+            "[Gmail]/All Mail",
+            "4",
+            "daily@example.com",
+            false,
+            100,
+            "<a@x>",
+            Some(raw("daily@example.com", ONE_CLICK)),
+        )
+        .await;
+        let items = scan(&pool, None).await.unwrap();
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0].message_count, 1);
+        assert_eq!(items[0].sample_folder, "INBOX");
+        assert!(items[0].has_one_click_unsubscribe);
     }
 
     async fn queued_moves(pool: &SqlitePool) -> Vec<(String, String, String)> {
@@ -1195,6 +1342,17 @@ mod tests {
             },
         ];
         db::cache_mailbox_entries(&pool, &entries).await.unwrap();
+        insert(
+            &pool,
+            "Project",
+            "20",
+            "news@example.com",
+            false,
+            3,
+            "<a@x>",
+            None,
+        )
+        .await;
         insert(
             &pool,
             "[Gmail]/All Mail",
@@ -1376,22 +1534,24 @@ mod tests {
 
     #[tokio::test]
     async fn routes_require_token_and_validate_input() {
-        let dir =
-            std::env::temp_dir().join(format!("guvercin-subscriptions-{}", crate::new_api_token()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = tempfile::tempdir().unwrap();
         std::fs::write(
-            dir.join("security_settings.json"),
+            dir.path().join("security_settings.json"),
             r#"{"data_encrypted":false}"#,
         )
         .unwrap();
-        let db = Arc::new(db::AppState::initialize(Some(dir.clone())).await.unwrap());
+        let db = Arc::new(
+            db::AppState::initialize(Some(dir.path().to_path_buf()))
+                .await
+                .unwrap(),
+        );
         let mail = Arc::new(MailAppState {
             _db: db.clone(),
             imap: Arc::new(crate::imap_session::ImapState::new()),
             sync_locks: Default::default(),
         });
         let token = crate::new_api_token();
-        let router = crate::api_router(db, mail, token.clone().into());
+        let router = crate::api_router(db.clone(), mail, token.clone().into());
         let send = |method: &str, uri: &str, auth: Option<&str>, body: &str| {
             let mut request = Request::builder()
                 .method(method)
@@ -1446,7 +1606,96 @@ mod tests {
                 StatusCode::UNAUTHORIZED
             );
         }
+        let general = db.require_general_pool().await.unwrap();
+        sqlx::query("INSERT INTO accounts (account_id) VALUES (1)")
+            .execute(&general)
+            .await
+            .unwrap();
+        let pool = db::get_user_db_pool(&db, 1).await.unwrap();
+        for (uid, sender, target, method) in [
+            (
+                "1",
+                "news@example.com",
+                "https://news.example.com/leave",
+                "link",
+            ),
+            (
+                "2",
+                "digest@forum.test",
+                "mailto:leave@forum.test",
+                "mailto",
+            ),
+        ] {
+            let raw = raw(sender, &format!("List-Unsubscribe: <{target}>\r\n"));
+            insert(&pool, "INBOX", uid, sender, false, 100, "", Some(raw)).await;
+            let uri = "/api/subscriptions/1/unsubscribe";
+            let request = serde_json::json!({ "sender_address": sender });
+            let response = send("POST", uri, Some(&token), &request.to_string())
+                .await
+                .unwrap();
+            let pending = response_json(response).await;
+            assert_eq!(pending["status"], "confirm");
+            assert_eq!(pending["url"], target);
+            assert_eq!(pending["method"], method);
+            assert!(pending.get("unsubscribed_method").is_none());
+
+            let request = serde_json::json!({ "sender_address": sender, "confirmed": true });
+            let response = send("POST", uri, Some(&token), &request.to_string())
+                .await
+                .unwrap();
+            let confirmed = response_json(response).await;
+            assert_eq!(confirmed["status"], "unsubscribed");
+            assert_eq!(confirmed["method"], method);
+            assert_eq!(confirmed["unsubscribed_method"], "manual");
+            let response = send("GET", "/api/subscriptions/1", Some(&token), "")
+                .await
+                .unwrap();
+            let list = response_json(response).await;
+            let item = list["subscriptions"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|item| item["sender_address"] == sender)
+                .unwrap();
+            assert_eq!(item["unsubscribed_method"], "manual");
+            assert_eq!(item["unsubscribed_at"], confirmed["unsubscribed_at"]);
+        }
+
+        // A sync may deliver one-click headers after the user opened a manual
+        // link. Acknowledging that handoff must only record the manual action.
+        insert(
+            &pool,
+            "INBOX",
+            "3",
+            "updates@example.com",
+            false,
+            100,
+            "",
+            Some(raw("updates@example.com", ONE_CLICK)),
+        )
+        .await;
+        let response = send(
+            "POST",
+            "/api/subscriptions/1/unsubscribe",
+            Some(&token),
+            r#"{"sender_address":"updates@example.com","confirmed":true}"#,
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            response_json(response).await["unsubscribed_method"],
+            "manual"
+        );
         drop(router);
-        std::fs::remove_dir_all(dir).unwrap();
+        pool.close().await;
+        general.close().await;
+    }
+
+    async fn response_json(response: Response) -> serde_json::Value {
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = axum::body::to_bytes(response.into_body(), 16 * 1024)
+            .await
+            .unwrap();
+        serde_json::from_slice(&body).unwrap()
     }
 }

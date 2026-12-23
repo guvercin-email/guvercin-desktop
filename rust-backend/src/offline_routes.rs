@@ -5700,7 +5700,7 @@ mod tests {
         sqlx::query(
             "INSERT INTO local_mail_cache (uid, folder, sender_address, sender_name, recipient_to,
                  cc_value, subject, plain_body, html_body) VALUES
-             ('1', 'INBOX', NULL, 'ÇAĞRI', 'IŞIK', 'ÜLKÜ', 'GÖRÜŞME İZİNLERİ', 'SOĞUK', NULL),
+             ('1', 'İŞLER', NULL, 'ÇAĞRI', 'IŞIK', 'ÜLKÜ', 'GÖRÜŞME İZİNLERİ', 'SOĞUK', NULL),
              ('2', 'INBOX', NULL, 'CAGRI', 'ISIK', 'ULKU', 'GORUSME IZINLERI', 'SOGUK', NULL)",
         )
         .execute(&pool)
@@ -5722,7 +5722,8 @@ mod tests {
             (
                 AdvancedSearchRequest {
                     keywords: Some(
-                        "from:çağrİ AND to:ışık AND cc:ülkü AND subject:İZİNLERİ".into(),
+                        "in:ışler AND from:çağrİ AND to:ışık AND cc:ülkü AND subject:İZİNLERİ"
+                            .into(),
                     ),
                     ..Default::default()
                 },
@@ -5735,10 +5736,25 @@ mod tests {
                 },
                 vec![],
             ),
+            (
+                AdvancedSearchRequest {
+                    keywords: Some("I\u{307}ZI\u{307}".into()),
+                    ..Default::default()
+                },
+                vec!["GÖRÜŞME İZİNLERİ", "GORUSME IZINLERI"],
+            ),
+            (
+                AdvancedSearchRequest {
+                    keywords: Some("subject:\"\u{307}\"".into()),
+                    ..Default::default()
+                },
+                vec![],
+            ),
         ] {
             let mut query =
                 QueryBuilder::<Sqlite>::new("SELECT subject FROM local_mail_cache WHERE 1 = 1");
             apply_advanced_search_filters(&mut query, &request, &[]);
+            query.push(" ORDER BY id");
             let matching = query
                 .build_query_scalar::<String>()
                 .fetch_all(&pool)

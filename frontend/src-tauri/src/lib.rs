@@ -363,6 +363,10 @@ where
     let mut collecting_attachments = false;
 
     for arg in args.into_iter().skip(1) {
+        if collecting_attachments {
+            attachments.extend(launch_path(&arg));
+            continue;
+        }
         if arg == "--file-attachment" {
             collecting_attachments = true;
             continue;
@@ -373,18 +377,11 @@ where
             continue;
         }
         if arg.starts_with('-') {
-            collecting_attachments = false;
             continue;
         }
         // A file manager launching us through the desktop entry's `%U` sends paths
         // as `file://` URLs; everything downstream works on plain paths.
-        if let Some(path) = launch_path(&arg) {
-            if collecting_attachments {
-                attachments.push(path);
-            } else if is_message_file(&path) {
-                files.push(path);
-            }
-        }
+        files.extend(launch_path(&arg).filter(|path| is_message_file(path)));
     }
 
     (files, attachments)
@@ -2546,6 +2543,18 @@ mod tests {
                 "/tmp/three.eml".to_string(),
             ]
         );
+    }
+
+    #[test]
+    fn launch_args_keep_dash_prefixed_attachment_names() {
+        let (files, attachments) = parse_launch_args(args(&[
+            "guvercin",
+            "--file-attachment",
+            "-report.pdf",
+            "draft.eml",
+        ]));
+        assert!(files.is_empty());
+        assert_eq!(attachments, ["-report.pdf", "draft.eml"]);
     }
 
     #[test]
