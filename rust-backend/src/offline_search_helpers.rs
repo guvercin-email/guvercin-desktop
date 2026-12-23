@@ -59,12 +59,15 @@ pub(crate) fn folded_mail_sql(column: &str) -> String {
     expression
 }
 
-pub(crate) fn literal_search_pattern(value: &str) -> String {
-    let folded = TURKISH_SEARCH_REPLACEMENTS.iter().fold(
+fn fold_for_sql_search(value: &str) -> String {
+    TURKISH_SEARCH_REPLACEMENTS.iter().fold(
         value.to_ascii_lowercase().replace('\0', " "),
         |text, &(from, to)| text.replace(from, to),
-    );
-    let escaped = folded
+    )
+}
+
+pub(crate) fn literal_search_pattern(value: &str) -> String {
+    let escaped = fold_for_sql_search(value)
         .replace('!', "!!")
         .replace('%', "!%")
         .replace('_', "!_");
@@ -117,7 +120,7 @@ fn snippet_from_text(text: &str) -> String {
     };
     // "On Monday, Ana wrote:" is dropped only when a quote follows it.
     let mut attribution: Option<String> = None;
-    for line in text.lines() {
+    for line in text.split(['\r', '\n']) {
         let line: String = line.chars().filter(|c| !is_invisible(*c)).collect();
         let trimmed = line.trim();
         if trimmed.is_empty() {
@@ -226,9 +229,9 @@ fn html_preview_text(html: &str) -> String {
         "moz-cite-prefix",
         "moz-signature",
     ];
-    const BLOCKS: [&str; 22] = [
+    const BLOCKS: [&str; 24] = [
         "address", "article", "aside", "br", "dd", "div", "dl", "dt", "footer", "h1", "h2", "h3",
-        "h4", "h5", "h6", "header", "hr", "li", "p", "pre", "section", "tr",
+        "h4", "h5", "h6", "header", "hr", "li", "p", "pre", "section", "td", "th", "tr",
     ];
 
     let mut end = html.len().min(PREVIEW_HTML_BYTES);
@@ -256,6 +259,7 @@ fn html_preview_text(html: &str) -> String {
         };
         let value = element.value();
         if SKIPPED.contains(&value.name())
+            || value.attr("hidden").is_some()
             || value
                 .classes()
                 .any(|class| SKIPPED_CLASSES.contains(&class))
@@ -330,7 +334,9 @@ pub(crate) fn plan_text_search(text: &str) -> TextSearch {
     }
     // Every word already matches as a prefix, so a trailing `*` adds nothing.
     let core = text.trim_end_matches('*').trim_end();
-    let ends_in_word = core.chars().last().is_some_and(char::is_alphanumeric);
+    let ends_in_word = core
+        .trim_end_matches('\u{307}')
+        .ends_with(char::is_alphanumeric);
     match fts5_phrase(core, ends_in_word) {
         Some(query) => {
             // Apostrophes, quotes and combining marks vary between how mail
@@ -421,9 +427,16 @@ const TEXT_SEARCH_COLUMNS: [&str; 7] = [
 ];
 
 fn push_like_any(qb: &mut QueryBuilder<'_, Sqlite>, columns: &[&str], text: &str) {
+    if text
+        .trim_matches(|c: char| c.is_whitespace() || matches!(c, '\0' | '\u{307}'))
+        .is_empty()
+    {
+        qb.push("0");
+        return;
+    }
+    let pattern = literal_search_pattern(text);
     qb.push("(");
     let mut terms = qb.separated(" OR ");
-    let pattern = literal_search_pattern(text);
     for column in columns {
         let value = folded_mail_sql(&format!("COALESCE({column}, '')"));
         terms
@@ -483,7 +496,9 @@ pub(crate) fn push_keyword_expression(
             }
         }
         Term(Field::In, text) => {
-            qb.push("folder = ").push_bind(text).push(" COLLATE NOCASE");
+            qb.push(folded_mail_sql("folder"))
+                .push(" = ")
+                .push_bind(fold_for_sql_search(&text));
         }
         // Header fields keep substring matching: `from:@example.com` must
         // find every sender at that domain.
@@ -638,6 +653,10 @@ mod tests {
         );
         assert_eq!(snippet("FYI\n-----Original Message-----\nFrom: Bob"), "FYI");
         assert_eq!(snippet("A -- B stays"), "A -- B stays");
+        assert_eq!(
+            snippet("> Old reply\rNew reply\r-- \rSignature"),
+            "New reply"
+        );
     }
 
     #[test]
@@ -672,6 +691,9 @@ mod tests {
         // A deeply nested document must not exhaust the stack.
         let deep = format!("{}deep{}", "<div>".repeat(20_000), "</div>".repeat(20_000));
         assert_eq!(extract_preview_snippet(None, Some(&deep)), "deep");
+        let table =
+            "<div hidden>Hidden header</div><table><tr><th>Balance</th><td>Due</td></tr></table>";
+        assert_eq!(extract_preview_snippet(None, Some(table)), "Balance Due");
     }
 
     #[test]
@@ -726,6 +748,13 @@ mod tests {
                 "İstanbul",
                 Indexed {
                     query: r#""istanbul" *"#.into(),
+                    literal: None,
+                },
+            ),
+            (
+                "İ I\u{307}",
+                Indexed {
+                    query: r#""i i" *"#.into(),
                     literal: None,
                 },
             ),

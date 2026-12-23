@@ -125,6 +125,8 @@ pub struct SmimeCertificate {
     pub common_name: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub email: Option<String>,
+    #[serde(skip)]
+    alt_emails: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub organization: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -151,13 +153,29 @@ fn detect_with_trust<'a>(
     trust: impl FnOnce() -> Option<&'a X509StoreRef>,
 ) -> Option<SmimeStatus> {
     let (mut status, _) = find(parsed, 0, trust)?;
-    if let (Some(signer), Some(from)) = (&status.signer, from_address) {
-        status.matches_sender = signer
-            .email
-            .as_deref()
-            .map(|email| email.eq_ignore_ascii_case(from.trim()));
+    if let (Some(signer), Some(from)) = (&status.signer, from_address.map(str::trim)) {
+        status.matches_sender = signer.matches_sender(from);
     }
     Some(status)
+}
+
+impl SmimeCertificate {
+    fn matches_sender(&self, from: &str) -> Option<bool> {
+        if from.is_empty() {
+            return None;
+        }
+        if self.alt_emails.is_empty() {
+            return self
+                .email
+                .as_ref()
+                .map(|email| email.eq_ignore_ascii_case(from));
+        }
+        Some(
+            self.alt_emails
+                .iter()
+                .any(|email| email.eq_ignore_ascii_case(from)),
+        )
+    }
 }
 
 /// Which kinds of readable body text a MIME tree holds, as the reading pane
@@ -171,25 +189,11 @@ struct BodyText {
 
 impl BodyText {
     fn of(part: &ParsedMail) -> Self {
-        if !part.subparts.is_empty() {
-            return part.subparts.iter().fold(Self::default(), |found, child| {
-                let child = Self::of(child);
-                Self {
-                    plain: found.plain || child.plain,
-                    html: found.html || child.html,
-                }
-            });
-        }
-        let disposition = part.get_content_disposition();
-        let attachment = matches!(
-            disposition.disposition,
-            mailparse::DispositionType::Attachment
-        ) || disposition.params.contains_key("filename")
-            || part.ctype.params.contains_key("name");
-        let mimetype = part.ctype.mimetype.to_ascii_lowercase();
+        let (mut plain, mut html) = (None, None);
+        crate::imap_session::collect_text_parts(part, &mut plain, &mut html);
         Self {
-            plain: !attachment && mimetype == "text/plain",
-            html: !attachment && mimetype == "text/html",
+            plain: plain.is_some(),
+            html: html.is_some(),
         }
     }
 
@@ -233,25 +237,37 @@ fn find<'a>(
                 },
                 None => Content::Unavailable,
             };
-            let covered = entity.map(BodyText::of).unwrap_or_default();
-            return Some((inspect(signature.as_deref(), content, trust), covered));
+            let status = inspect(signature.as_deref(), content, trust);
+            let covered = if status.signature_verified == Some(true) {
+                entity.map(BodyText::of).unwrap_or_default()
+            } else {
+                BodyText::default()
+            };
+            // The reading pane can find body text in extra parts even when
+            // the multipart/signed entity has the wrong number of children.
+            let siblings = part.subparts.get(1..).unwrap_or_default();
+            return Some((check_text_coverage(status, covered, siblings), covered));
         }
-        // Another protocol (PGP/MIME, say): the signed content is the first part.
-        return part
-            .subparts
-            .first()
-            .and_then(|p| find(p, depth + 1, trust));
     }
-    // The body of multipart/mixed, /alternative and /related comes first.
+    // The body of multipart/mixed, /alternative, /related and multipart/signed
+    // with another protocol comes first.
     let Some((body, rest)) = part.subparts.split_first() else {
         // The content of opaque signed data is inside the CMS structure, so
         // it covers none of the text the reading pane finds in the MIME tree.
         return leaf(part, &mimetype, trust).map(|status| (status, BodyText::default()));
     };
-    let (mut status, covered) = find(body, depth + 1, trust)?;
-    if status.kind == SmimeKind::Signed
-        && status.signature_verified == Some(true)
-        && rest
+    let (status, covered) = find(body, depth + 1, trust)?;
+    Some((check_text_coverage(status, covered, rest), covered))
+}
+
+fn check_text_coverage(
+    mut status: SmimeStatus,
+    covered: BodyText,
+    siblings: &[ParsedMail],
+) -> SmimeStatus {
+    if status.signature_verified == Some(true)
+        && !(covered.plain && covered.html)
+        && siblings
             .iter()
             .any(|sibling| BodyText::of(sibling).adds_to(covered))
     {
@@ -263,7 +279,7 @@ fn find<'a>(
         status.verification_error =
             Some("the signature does not cover all of the message text".to_owned());
     }
-    Some((status, covered))
+    status
 }
 
 fn allows_crlf_repair(entity: &ParsedMail) -> bool {
@@ -879,6 +895,7 @@ impl<'a> Certificate<'a> {
         SmimeCertificate {
             common_name: self.subject.common_name.clone(),
             email,
+            alt_emails: self.alt_emails.clone(),
             organization: self.subject.organization.clone(),
             issuer: self
                 .issuer
@@ -1055,6 +1072,19 @@ mod tests {
     }
 
     #[test]
+    fn either_certificate_alternative_email_can_match_the_sender() {
+        let mut signer = status(include_bytes!("testdata/smime/detached.eml"), None)
+            .unwrap()
+            .signer
+            .unwrap();
+        signer.alt_emails.push("alice.work@example.test".to_owned());
+        assert_eq!(signer.matches_sender("ALICE.WORK@example.test"), Some(true));
+        assert_eq!(signer.matches_sender("someone@example.test"), Some(false));
+        assert_eq!(signer.matches_sender(""), None);
+        assert_alice(&signer);
+    }
+
+    #[test]
     fn reads_streamed_ber_signed_data_matched_by_subject_key_identifier() {
         let status = status(
             include_bytes!("testdata/smime/opaque.eml"),
@@ -1183,6 +1213,29 @@ mod tests {
             kept.verification_error
         );
         assert_alice(kept.signer.as_ref().unwrap());
+    }
+
+    #[test]
+    fn body_coverage_ignores_text_that_cannot_be_decoded() {
+        let part = mailparse::parse_mail(
+            b"Content-Type: text/plain\r\nContent-Transfer-Encoding: base64\r\n\r\nA",
+        )
+        .unwrap();
+        assert!(part.get_body().is_err());
+        assert!(BodyText::of(&part) == BodyText::default());
+    }
+
+    #[test]
+    fn extra_body_parts_in_a_signed_multipart_are_checked_for_coverage() {
+        let mut parsed =
+            mailparse::parse_mail(include_bytes!("testdata/smime/detached.eml")).unwrap();
+        parsed.subparts.push(
+            mailparse::parse_mail(b"Content-Type: text/html\r\n\r\n<p>Additional text</p>")
+                .unwrap(),
+        );
+        let result = detect_with_trust(&parsed, None, || None).unwrap();
+        assert_eq!(result.signature_verified, Some(false));
+        assert_eq!(result.chain_trusted, None);
     }
 
     #[test]
@@ -1320,20 +1373,22 @@ mod tests {
         expect(&mut fields, SEQUENCE).unwrap();
         let certs = expect(&mut fields, CONTEXT_0).unwrap().contents;
         let root = X509::from_der(children(certs).next().unwrap().encoded).unwrap();
-        let mut store = X509StoreBuilder::new().unwrap();
-        let mut params = openssl::x509::verify::X509VerifyParam::new().unwrap();
-        params.set_time(1_798_000_000); // Within the certificate fixture's validity window.
-        store.set_param(&params).unwrap();
-        store.add_cert(root).unwrap();
-        let store = store.build();
-        let result = detect_with_trust(&parsed, None, || Some(&store)).unwrap();
-        assert_eq!(result.signature_verified, Some(true));
-        assert_eq!(
-            result.chain_trusted,
-            Some(true),
-            "{:?}",
-            result.verification_error
-        );
+        for (time, trusted) in [(1_798_000_000, true), (1_840_000_000, false)] {
+            let mut store = X509StoreBuilder::new().unwrap();
+            let mut params = openssl::x509::verify::X509VerifyParam::new().unwrap();
+            params.set_time(time);
+            store.set_param(&params).unwrap();
+            store.add_cert(root.clone()).unwrap();
+            let store = store.build();
+            let result = detect_with_trust(&parsed, None, || Some(&store)).unwrap();
+            assert_eq!(result.signature_verified, Some(true));
+            assert_eq!(
+                result.chain_trusted,
+                Some(trusted),
+                "{:?}",
+                result.verification_error
+            );
+        }
     }
 
     #[test]

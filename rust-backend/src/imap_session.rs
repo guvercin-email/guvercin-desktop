@@ -2359,7 +2359,14 @@ fn build_mail_content_with_options(
     }
 }
 
-fn collect_text_parts(part: &ParsedMail, plain: &mut Option<String>, html: &mut Option<String>) {
+pub(crate) fn collect_text_parts(
+    part: &ParsedMail,
+    plain: &mut Option<String>,
+    html: &mut Option<String>,
+) {
+    if plain.is_some() && html.is_some() {
+        return;
+    }
     if part.subparts.is_empty() {
         if should_treat_as_attachment(part) {
             return;

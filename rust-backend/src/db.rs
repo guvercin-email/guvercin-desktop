@@ -884,16 +884,16 @@ async fn store_preview_snippets(
     Ok(query.build().execute(pool).await?.rows_affected())
 }
 
-async fn pending_preview_sources(
+async fn list_preview_sources(
     pool: &SqlitePool,
     ids: &[i64],
-) -> Result<Vec<PreviewSource>, sqlx::Error> {
+) -> Result<Vec<ListPreviewSource>, sqlx::Error> {
     let plain = preview_source_sql("plain_body");
     let html = preview_source_sql("html_body");
     let mut query = sqlx::QueryBuilder::<sqlx::Sqlite>::new(format!(
-        "SELECT id, {plain}, {html} FROM local_mail_cache
-         WHERE preview_snippet IS NULL
-           AND (plain_body IS NOT NULL OR html_body IS NOT NULL) AND id IN (",
+        "SELECT id, preview_snippet, CASE WHEN preview_snippet IS NULL THEN {plain} END AS plain,
+                CASE WHEN preview_snippet IS NULL THEN {html} END AS html
+         FROM local_mail_cache WHERE id IN (",
     ));
     let mut separated = query.separated(", ");
     for id in ids {
@@ -901,9 +901,17 @@ async fn pending_preview_sources(
     }
     query.push(")");
     query
-        .build_query_as::<PreviewSource>()
+        .build_query_as::<ListPreviewSource>()
         .fetch_all(pool)
         .await
+}
+
+#[derive(sqlx::FromRow)]
+struct ListPreviewSource {
+    id: i64,
+    preview_snippet: Option<String>,
+    plain: Option<Vec<u8>>,
+    html: Option<Vec<u8>>,
 }
 
 /// Compute missing previews in bounded batches and queue their cache writes.
@@ -923,12 +931,27 @@ pub(crate) async fn list_preview_snippets(pool: &SqlitePool, ids: &[i64]) -> Has
         }
     });
     for chunk in ids.chunks(PREVIEW_BACKFILL_BATCH) {
-        let computed = match pending_preview_sources(pool, chunk).await {
-            Ok(rows) if rows.is_empty() => continue,
-            Ok(rows) => compute_preview_snippets(rows).await,
-            Err(error) => Err(error),
+        let rows = match list_preview_sources(pool, chunk).await {
+            Ok(rows) => rows,
+            Err(error) => {
+                tracing::debug!(%error, "Could not read mail preview sources");
+                continue;
+            }
         };
-        match computed {
+        let mut pending = Vec::new();
+        for row in rows {
+            // Another list or sync task may have populated the preview since
+            // the list read its page.
+            if let Some(snippet) = row.preview_snippet {
+                previews.insert(row.id, snippet);
+            } else if row.plain.is_some() || row.html.is_some() {
+                pending.push((row.id, row.plain, row.html));
+            }
+        }
+        if pending.is_empty() {
+            continue;
+        }
+        match compute_preview_snippets(pending).await {
             Ok(computed) => {
                 previews.extend(
                     computed
@@ -1246,14 +1269,30 @@ pub(crate) async fn init_user_db(pool: &SqlitePool) -> Result<(), sqlx::Error> {
     )
     .execute(pool)
     .await?;
+    let mut migration = pool.begin_with("BEGIN IMMEDIATE").await?;
     sqlx::query(
         "CREATE TABLE IF NOT EXISTS subscription_states (
             sender_address TEXT PRIMARY KEY,
             unsubscribed_at TEXT NOT NULL,
-            method TEXT NOT NULL
+            method TEXT
         )",
     )
-    .execute(pool)
+    .execute(&mut *migration)
+    .await?;
+    let has_method: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM pragma_table_info('subscription_states') WHERE name = 'method' COLLATE NOCASE)",
+    )
+    .fetch_one(&mut *migration)
+    .await?;
+    if !has_method {
+        sqlx::query("ALTER TABLE subscription_states ADD COLUMN method TEXT")
+            .execute(&mut *migration)
+            .await?;
+    }
+    sqlx::query(
+        "UPDATE subscription_states SET method = 'manual' WHERE method IN ('link', 'mailto')",
+    )
+    .execute(&mut *migration)
     .await?;
     let emails_schema = r#"
         CREATE TABLE IF NOT EXISTS emails (
@@ -1281,7 +1320,6 @@ pub(crate) async fn init_user_db(pool: &SqlitePool) -> Result<(), sqlx::Error> {
             UNIQUE(folder_id, uid_validity, server_uid)
         )
     "#;
-    let mut migration = pool.begin_with("BEGIN IMMEDIATE").await?;
     let legacy_emails: bool = sqlx::query_scalar(
         "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE name = 'emails' AND sql LIKE '%server_uid%INTEGER UNIQUE%')",
     ).fetch_one(&mut *migration).await?;
@@ -2635,11 +2673,14 @@ mod tests {
         .fetch_one(&pool)
         .await
         .unwrap();
-        let sources = pending_preview_sources(&pool, &[id]).await.unwrap();
-        let bytes = sources[0].1.as_deref().unwrap();
+        let mut sources = list_preview_sources(&pool, &[id]).await.unwrap();
+        let source = sources.pop().unwrap();
+        let bytes = source.plain.as_deref().unwrap();
         assert_eq!(bytes.len(), PREVIEW_SOURCE_BYTES);
         assert_eq!(preview_source_text(bytes).trim(), "");
-        let computed = compute_preview_snippets(sources).await.unwrap();
+        let computed = compute_preview_snippets(vec![(source.id, source.plain, source.html)])
+            .await
+            .unwrap();
         assert_eq!(store_preview_snippets(&pool, &computed).await.unwrap(), 1);
         let preview: String = sqlx::query_scalar("SELECT preview_snippet FROM local_mail_cache")
             .fetch_one(&pool)
@@ -2862,7 +2903,9 @@ mod tests {
             tokio::time::sleep(Duration::from_millis(5)).await;
         }
         assert_eq!(stored().await.as_deref(), Some("First body"));
-        assert!(list_preview_snippets(&pool, &[id]).await.is_empty());
+        // A second list that read its page before the first backfill still
+        // receives the preview when it looks up the previously missing ID.
+        assert_eq!(list_preview_snippets(&pool, &[id]).await[&id], "First body");
 
         let before = revision().await;
         sqlx::query("UPDATE local_mail_cache SET seen = 1 WHERE id = ?")

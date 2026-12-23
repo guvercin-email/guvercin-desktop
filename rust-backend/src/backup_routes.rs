@@ -116,6 +116,16 @@ impl From<sqlx::Error> for RouteError {
 impl IntoResponse for RouteError {
     fn into_response(self) -> Response {
         let (status, message) = match self {
+            Self::App(AppError::Database(..)) | Self::Worker => (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "The backup operation failed.".into(),
+            ),
+            Self::App(AppError::KeyringUnavailable(_)) => {
+                (StatusCode::PRECONDITION_REQUIRED, KEYCHAIN_FAILED.into())
+            }
+            Self::App(AppError::KeyringDenied(_)) => {
+                (StatusCode::FORBIDDEN, KEYCHAIN_FAILED.into())
+            }
             Self::App(error) => return error.into_response(),
             Self::Backup(error @ BackupError::Encryption) => {
                 (StatusCode::INTERNAL_SERVER_ERROR, error.to_string())
@@ -124,10 +134,6 @@ impl IntoResponse for RouteError {
                 (StatusCode::PAYLOAD_TOO_LARGE, error.to_string())
             }
             Self::Backup(error) => (StatusCode::BAD_REQUEST, error.to_string()),
-            Self::Worker => (
-                StatusCode::INTERNAL_SERVER_ERROR,
-                "The backup operation failed.".into(),
-            ),
             Self::Schedule(status, message) => (status, message.into()),
         };
         (
@@ -954,35 +960,54 @@ async fn update_schedule(
     let client_settings = update.client_settings.or(schedule.client_settings.take());
     backup::validate_mode_settings(client_settings.as_ref(), update.mode)?;
 
-    let has_passphrase = if !update.enabled {
-        // Turning the schedule off also removes its passphrase from the
-        // keychain, so nothing can seal new archives until it is set again.
-        // An unreachable keychain must not stop the user from turning it off.
-        match crate::keystore::store_backup_passphrase(&state.databases_dir, None).await {
-            Ok(()) => false,
-            Err(_) => {
-                tracing::warn!("Could not remove the scheduled backup passphrase");
-                has_stored_passphrase(state).await.unwrap_or(false)
-            }
-        }
-    } else if let Some(passphrase) = passphrase {
-        crate::keystore::store_backup_passphrase(&state.databases_dir, Some(passphrase))
-            .await
-            .map_err(|_| RouteError::Schedule(StatusCode::SERVICE_UNAVAILABLE, KEYCHAIN_FAILED))?;
-        true
-    } else if has_stored_passphrase(state).await? {
-        true
-    } else {
-        return Err(RouteError::Schedule(StatusCode::BAD_REQUEST, NO_PASSPHRASE));
-    };
-
     schedule.enabled = update.enabled;
     schedule.interval = update.interval;
     schedule.retention_count = backup::clamp_retention(update.retention_count);
     schedule.backup_dir = backup_dir;
     schedule.mode = update.mode;
     schedule.client_settings = client_settings;
-    save_schedule(state, &schedule).await?;
+
+    let mut replaced_passphrase = None;
+    if schedule.enabled {
+        if let Some(passphrase) = passphrase {
+            let previous = crate::keystore::load_backup_passphrase(&state.databases_dir)
+                .await
+                .map_err(|_| {
+                    RouteError::Schedule(StatusCode::SERVICE_UNAVAILABLE, KEYCHAIN_FAILED)
+                })?;
+            crate::keystore::store_backup_passphrase(&state.databases_dir, Some(passphrase))
+                .await
+                .map_err(|_| {
+                    RouteError::Schedule(StatusCode::SERVICE_UNAVAILABLE, KEYCHAIN_FAILED)
+                })?;
+            replaced_passphrase = Some(previous);
+        } else if !has_stored_passphrase(state).await? {
+            return Err(RouteError::Schedule(StatusCode::BAD_REQUEST, NO_PASSPHRASE));
+        }
+    }
+    if let Err(error) = save_schedule(state, &schedule).await {
+        if let Some(previous) = replaced_passphrase {
+            if crate::keystore::store_backup_passphrase(&state.databases_dir, previous)
+                .await
+                .is_err()
+            {
+                tracing::warn!("Could not roll back the scheduled backup passphrase");
+            }
+        }
+        return Err(error);
+    }
+
+    // Keep the existing passphrase if the change could not be saved. An
+    // unavailable keychain must still allow the schedule to be turned off.
+    let mut has_passphrase = schedule.enabled;
+    if !schedule.enabled
+        && crate::keystore::store_backup_passphrase(&state.databases_dir, None)
+            .await
+            .is_err()
+    {
+        tracing::warn!("Could not remove the scheduled backup passphrase");
+        has_passphrase = has_stored_passphrase(state).await.unwrap_or(false);
+    }
     Ok(Json(schedule_view(state, schedule, has_passphrase)))
 }
 
@@ -1407,6 +1432,64 @@ mod tests {
             last_file.to_string_lossy().as_ref(),
             "the last good archive is still listed"
         );
+    }
+
+    #[tokio::test]
+    async fn a_schedule_write_failure_preserves_the_previous_passphrase() {
+        let dir = TestDir(tempfile::tempdir().unwrap().keep());
+        let state = dir.state("profile").await;
+        crate::keystore::store_backup_passphrase(
+            &state.databases_dir,
+            Some(Zeroizing::new("existing backup phrase".into())),
+        )
+        .await
+        .unwrap();
+        tokio::fs::create_dir(state.databases_dir.join(SCHEDULE_FILE))
+            .await
+            .unwrap();
+        let app = app(state.clone());
+        for update in [
+            json!({"enabled": false}),
+            json!({"enabled": true, "passphrase": "replacement backup phrase"}),
+        ] {
+            let (status, _) = send(&app, "PUT", "/api/backup/schedule", Some(update)).await;
+            assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
+            let phrase = crate::keystore::load_backup_passphrase(&state.databases_dir)
+                .await
+                .unwrap()
+                .unwrap();
+            assert_eq!(phrase.as_str(), "existing backup phrase");
+        }
+    }
+
+    #[tokio::test]
+    async fn backup_errors_redact_database_and_keychain_details() {
+        for (error, status, message) in [
+            (
+                AppError::db(
+                    sqlx::Error::Protocol("private detail".into()),
+                    "/private/db",
+                ),
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "The backup operation failed.",
+            ),
+            (
+                AppError::KeyringUnavailable("private detail".into()),
+                StatusCode::PRECONDITION_REQUIRED,
+                KEYCHAIN_FAILED,
+            ),
+            (
+                AppError::KeyringDenied("private detail".into()),
+                StatusCode::FORBIDDEN,
+                KEYCHAIN_FAILED,
+            ),
+        ] {
+            let response = RouteError::from(error).into_response();
+            assert_eq!(response.status(), status);
+            let bytes = body::to_bytes(response.into_body(), 1024).await.unwrap();
+            let payload: Value = serde_json::from_slice(&bytes).unwrap();
+            assert_eq!(payload, json!({"status": "error", "message": message}));
+        }
     }
 
     #[tokio::test]
