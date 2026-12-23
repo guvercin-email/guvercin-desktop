@@ -101,11 +101,13 @@
   border-color: var(--c-border-2);
 }
 
+/* A pressed filter or view toggle is a selection, not a call to action:
+   the soft accent tint, never the solid primary gold. */
 .attachments-hub button[aria-pressed='true'],
 .attachments-hub button[aria-pressed='true']:hover {
-  background: var(--c-primary);
-  border-color: var(--c-primary);
-  color: var(--c-primary-contrast);
+  background: var(--c-primary-soft);
+  border-color: var(--c-accent-2);
+  color: var(--c-accent-text);
   font-weight: 600;
 }
 

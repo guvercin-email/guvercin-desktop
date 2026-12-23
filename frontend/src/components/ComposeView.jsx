@@ -288,7 +288,7 @@ function ComposeAttachmentList({ attachments, totalBytes, onRemove }) {
                             </div>
                         </div>
                         {canPreviewAttachment(attachment) && (
-                            <button type="button" className="cv-attachments__remove"
+                            <button type="button" className="cv-attachments__preview-btn"
                                 aria-expanded={previewId === attachment.id}
                                 onClick={() => setPreviewId(previewId === attachment.id ? null : attachment.id)}>
                                 {t('Preview')}
@@ -1081,7 +1081,7 @@ export default function ComposeView({ draft, onDraftChange, onSend, onDiscard, a
                         <input
                             className="cv-input"
                             type="text"
-                            placeholder={isForwardMode ? 'Optional subject override' : 'Subject'}
+                            placeholder={t('Subject')}
                             value={draft?.subject || ''}
                             onChange={(e) => patchDraft({ subject: e.target.value })}
                         />

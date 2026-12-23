@@ -2313,7 +2313,7 @@ body.resizing * {
   width: 14px;
   height: 14px;
   border: 2px solid var(--c-border-2);
-  border-top-color: var(--c-primary, #4aa3ff);
+  border-top-color: var(--c-accent-2);
   border-radius: 50%;
   animation: db-spin-slow 0.8s linear infinite;
 }
@@ -3244,8 +3244,9 @@ body.resizing * {
   display: none;
 }
 
-/* The info banners keep their own markup; here they are one quiet line each. */
-.db-reader-notices__list > * {
+/* The info banners keep their own markup; here they are one quiet line each.
+   Doubled class so the banners' own card rules (declared later) lose. */
+.db-reader-notices .db-reader-notices__list > * {
   display: flex;
   flex-direction: row;
   flex-wrap: nowrap;
@@ -3279,6 +3280,7 @@ body.resizing * {
 .db-reader-notices__more {
   flex-shrink: 0;
   height: 22px;
+  min-height: 0;
   padding: 0 8px;
   border: 1px solid var(--c-border-2);
   border-radius: 5px;
@@ -3306,7 +3308,31 @@ body.resizing * {
 
 .db-reader-notices .followup-banner__meta {
   flex-direction: row;
+  align-items: center;
   gap: 8px;
+}
+
+.db-reader-notices .followup-banner__subject {
+  font-weight: 500;
+  color: var(--c-text-2);
+}
+
+.db-reader-notices .followup-banner__item.is-due {
+  padding-inline-start: 8px;
+}
+
+/* Notice buttons share one quiet look; the follow-up "Mark done" keeps its
+   soft accent so the settling action is still findable. */
+.db-reader-notices__list button:hover:not(:disabled),
+.db-reader-notices__more:hover {
+  background: var(--overlay-hover-1);
+  border-color: var(--c-border-strong);
+}
+
+.db-reader-notices__list .followup-banner__btn--primary {
+  border-color: var(--c-accent-2);
+  background: var(--c-primary-soft);
+  color: var(--c-accent-text);
 }
 
 .db-mail-content-header .db-mail-content-subject {
@@ -3357,15 +3383,63 @@ body.resizing * {
 .db-mail-reading-controls {
   display: flex;
   flex-wrap: wrap;
-  gap: 12px;
+  justify-content: flex-end;
+  gap: 6px 14px;
   margin-bottom: 8px;
 }
 
 .db-mail-reading-controls label {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  font-size: 0.85em;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--c-text-2);
+}
+
+/* Outside the reader's "More actions" menu (detached window, imported mail)
+   the two size pickers sit inline and need their own field chrome. */
+.db-mail-reading-controls select {
+  min-height: 26px;
+  padding: 0 6px;
+  border: 1px solid var(--c-border-2);
+  border-radius: 6px;
+  background: var(--c-surface-2);
+  color: var(--c-text-1);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.db-mail-reading-controls select:hover {
+  border-color: var(--c-border-strong);
+}
+
+/* Detached mail window: subject with the reader's scheme toggle beside it. */
+.db-mail-content-header--detached {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.db-mail-content-header__tools {
+  display: inline-flex;
+  flex-shrink: 0;
+}
+
+.db-mail-content-header__tools:empty {
+  display: none;
+}
+
+/* Detached mail window: mark on the start, close on the end. */
+.db-navbar.db-navbar--detached {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.db-navbar--detached__close {
+  margin-inline-start: auto;
 }
 
 .db-mail-body {
@@ -3524,8 +3598,158 @@ button.db-attachments__link {
 }
 
 summary.db-attachments__link {
+  display: flex;
+  align-items: center;
+  gap: 7px;
   width: fit-content;
   max-width: 100%;
+  list-style: none;
+}
+
+summary.db-attachments__link::-webkit-details-marker {
+  display: none;
+}
+
+/* A thin chevron instead of the UA's solid disclosure triangle. */
+summary.db-attachments__link::before {
+  content: '';
+  flex: 0 0 5px;
+  block-size: 5px;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(-45deg);
+  transition: transform 120ms ease;
+}
+
+[dir='rtl'] summary.db-attachments__link::before {
+  transform: rotate(135deg);
+}
+
+details[open] > summary.db-attachments__link::before {
+  transform: translateY(-1px) rotate(45deg);
+}
+
+/* Loading / unavailable / result lines under an attachment preview. */
+.db-attachment-status {
+  display: block;
+  margin: 8px 0 0;
+  font-size: 12px;
+  color: var(--c-text-2);
+}
+
+.db-attachment-status--success {
+  color: var(--c-success-text);
+}
+
+.db-attachment-status--error {
+  color: var(--c-danger-text);
+}
+
+/* Office (docx/xlsx/pptx) text preview, in the reader and in compose. */
+.office-attachment-preview {
+  margin-block-start: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--c-border-1);
+  border-radius: 8px;
+  background: var(--c-surface-2);
+  color: var(--c-text-1);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+.office-attachment-preview h4 {
+  margin: 0 0 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--c-text-2);
+}
+
+.office-attachment-preview pre {
+  margin: 0;
+  font-family: var(--font-sans);
+  font-size: 12.5px;
+}
+
+.office-attachment-preview table {
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+.office-attachment-preview th {
+  background: var(--c-surface-3);
+  font-weight: 600;
+  text-align: start;
+}
+
+/* Calendar invitation (.ics attachment): title, organizer, three replies. */
+.db-calendar-invite__card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-block-start: 8px;
+  padding: 10px;
+  border: 1px solid var(--c-border-1);
+  border-radius: 8px;
+  background: var(--c-surface-2);
+}
+
+.db-calendar-invite__card + .db-calendar-invite__card {
+  margin-block-start: 6px;
+}
+
+.db-calendar-invite__summary {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  min-width: 0;
+}
+
+.db-calendar-invite__title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--c-text-1);
+  overflow-wrap: anywhere;
+}
+
+.db-calendar-invite__organizer {
+  font-size: 12px;
+  color: var(--c-text-2);
+  overflow-wrap: anywhere;
+}
+
+.db-calendar-invite__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.db-calendar-invite__btn {
+  min-height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--c-border-2);
+  border-radius: 7px;
+  background: var(--c-surface-2);
+  color: var(--c-text-1);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
+}
+
+.db-calendar-invite__btn:hover:not(:disabled) {
+  background: var(--overlay-hover-1);
+  border-color: var(--c-border-strong);
+}
+
+.db-calendar-invite__btn--decline:hover:not(:disabled) {
+  background: var(--c-danger-bg);
+  color: var(--c-danger-text);
+}
+
+.db-calendar-invite__btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
 }
 
 .db-attachments__link:hover {
@@ -3770,9 +3994,10 @@ summary.db-attachments__link {
   width: min(860px, calc(100vw - 96px));
   max-height: min(82vh, 920px);
   border: 1px solid var(--c-border-1);
-  border-radius: 14px;
-  background: color-mix(in srgb, var(--c-surface-2) 94%, black 6%);
-  box-shadow: 0 28px 70px rgba(0, 0, 0, 0.42);
+  border-radius: 12px;
+  background: var(--c-surface-2);
+  color: var(--c-text-1);
+  box-shadow: var(--shadow-3);
   overflow: hidden;
   display: flex;
   flex-direction: column;
@@ -3786,23 +4011,24 @@ summary.db-attachments__link {
   align-items: flex-start;
   justify-content: center;
   padding: 72px 48px 48px;
-  background: rgba(10, 10, 14, 0.48);
-  backdrop-filter: blur(8px) saturate(140%);
+  background: var(--overlay-1);
 }
 
 .db-mail-headers-panel__bar {
-  min-height: 42px;
+  min-height: 48px;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding-block: 8px; padding-inline: 12px 10px;
+  padding-block: 9px; padding-inline: 18px 12px;
   border-bottom: 1px solid var(--c-border-1);
 }
 
 .db-mail-headers-panel__title {
-  font-size: 13px;
-  font-weight: 800;
+  font-family: var(--font-display);
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
   color: var(--c-text-1);
 }
 
@@ -3814,19 +4040,38 @@ summary.db-attachments__link {
 }
 
 .db-mail-headers-panel__actions button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   min-height: 30px;
-  border: 1px solid var(--c-border-1);
+  border: 1px solid var(--c-border-2);
   border-radius: 7px;
-  background: var(--c-surface-3);
+  background: var(--c-surface-2);
   color: var(--c-text-1);
-  font-size: 12px;
-  font-weight: 700;
-  padding: 5px 9px;
+  font-size: 12.5px;
+  font-weight: 500;
+  padding: 0 11px;
   cursor: pointer;
+  transition: background-color 120ms ease, border-color 120ms ease;
 }
 
 .db-mail-headers-panel__actions button:hover:not(:disabled) {
   background: var(--overlay-hover-1);
+  border-color: var(--c-border-strong);
+}
+
+/* The close control is an icon, not a third text button. */
+.db-mail-headers-panel__actions button:last-child {
+  inline-size: 30px;
+  padding: 0;
+  margin-inline-start: 4px;
+  border-color: transparent;
+  background: transparent;
+  color: var(--c-text-2);
+}
+
+.db-mail-headers-panel__actions button:last-child:hover {
+  border-color: var(--c-border-1);
 }
 
 .db-mail-headers-panel__actions button:disabled {
@@ -3850,12 +4095,12 @@ summary.db-attachments__link {
   flex: 1;
   min-height: 0;
   overflow: auto;
-  padding: 14px 16px 16px;
+  padding: 14px 18px 18px;
   color: var(--c-text-1);
-  font: 12px/1.55 "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+  font: 12px/1.6 var(--font-mono);
   white-space: pre;
   tab-size: 2;
-  background: color-mix(in srgb, var(--c-bg-alt) 76%, transparent);
+  background: var(--c-surface-1);
 }
 
 .db-mail-pager {
@@ -4032,8 +4277,11 @@ summary.db-attachments__link {
   width: min(920px, 96vw);
   max-height: 90vh;
   background: var(--c-surface-2);
+  color: var(--c-text-1);
+  border: 1px solid var(--c-border-1);
   border-radius: 12px;
-  box-shadow: 0 22px 46px var(--shadow-color-6);
+  box-shadow: var(--shadow-3);
+  font-size: 13px;
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -4058,17 +4306,25 @@ summary.db-attachments__link {
   width: 100%;
 }
 
-.db-advanced-search-panel__title {
+.db-advanced-search-panel__title,
+.db-compose-exit-panel__title {
+  margin: 0;
+  font-family: var(--font-display);
   font-size: 16px;
-  font-weight: 700;
+  font-weight: 600;
+  letter-spacing: -0.01em;
   color: var(--c-text-1);
 }
 
 .db-compose-exit-panel {
   width: min(600px, 96vw);
+  max-height: calc(100vh - 36px);
   background: var(--c-surface-2);
+  color: var(--c-text-1);
+  border: 1px solid var(--c-border-1);
   border-radius: 12px;
-  box-shadow: 0 22px 46px var(--shadow-color-6);
+  box-shadow: var(--shadow-3);
+  font-size: 13px;
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -4079,19 +4335,14 @@ summary.db-attachments__link {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 14px 16px;
+  padding-block: 12px;
+  padding-inline: 18px 12px;
   border-bottom: 1px solid var(--c-border-1);
 }
 
-.db-compose-exit-panel__title {
-  font-size: 16px;
-  font-weight: 700;
-  color: var(--c-text-1);
-}
-
 .db-compose-exit-panel__body {
-  padding: 18px 16px 10px;
-  font-size: 14px;
+  padding: 16px 18px 10px;
+  font-size: 13.5px;
   color: var(--c-text-2);
   line-height: 1.5;
 }
@@ -4101,7 +4352,7 @@ summary.db-attachments__link {
   flex-wrap: nowrap;
   justify-content: flex-end;
   gap: 8px;
-  padding: 0 16px 16px;
+  padding: 4px 18px 18px;
 }
 
 .db-compose-exit-panel__btn {
@@ -4116,25 +4367,40 @@ summary.db-attachments__link {
   border-color: var(--c-primary);
 }
 
-.db-compose-exit-panel__btn--save {
-  color: var(--c-text-inverse);
+/* Send is the only gold CTA; Save is a strong neutral. The extra classes
+   beat .db-advanced-search-btn (declared further down) and the
+   primary-contrast text colour index.css sets on this button. */
+.db-compose-exit-panel__actions .db-advanced-search-btn.db-compose-exit-panel__btn--save {
+  background: var(--c-button-dark-bg);
+  border-color: var(--c-border-2);
+  color: var(--c-text-inverse-soft);
+}
+
+.db-compose-exit-panel__actions .db-advanced-search-btn.db-compose-exit-panel__btn--save:hover:not(:disabled) {
+  background: var(--c-button-dark-bg-hover);
+  border-color: var(--c-border-strong);
+  filter: none;
 }
 
 .db-advanced-search-panel__close {
-  background: none;
-  border: none;
+  flex-shrink: 0;
+  background: transparent;
+  border: 1px solid transparent;
+  color: var(--c-text-2);
   cursor: pointer;
-  width: 32px;
-  height: 32px;
-  border-radius: 8px;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border-radius: 7px;
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 16px;
+  font-size: 14px;
 }
 
 .db-advanced-search-panel__close:hover {
   background: var(--overlay-hover-1);
+  border-color: var(--c-border-1);
 }
 
 .db-advanced-search-form {
@@ -4158,11 +4424,29 @@ summary.db-attachments__link {
 .db-advanced-search-input,
 .db-advanced-search-select {
   width: 100%;
+  min-height: 34px;
   border: 1px solid var(--c-border-2);
   border-radius: 8px;
-  padding: 10px;
-  font-size: 14px;
+  padding: 6px 10px;
+  font-size: 13px;
   background: var(--c-surface-2);
+  color: var(--c-text-1);
+}
+
+.db-advanced-search-input::placeholder {
+  color: var(--c-text-3);
+}
+
+.db-advanced-search-input:hover,
+.db-advanced-search-select:hover {
+  border-color: var(--c-border-strong);
+}
+
+.db-advanced-search-input:focus-visible,
+.db-advanced-search-select:focus-visible {
+  outline: none;
+  border-color: var(--c-accent-2);
+  box-shadow: 0 0 0 1px var(--c-accent-2);
 }
 
 .db-advanced-search-mailboxes {
@@ -4237,27 +4521,119 @@ summary.db-attachments__link {
 }
 
 .db-advanced-search-btn {
-  border: 1px solid var(--c-border-2);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 34px;
+  border: 1px solid var(--c-primary);
   border-radius: 8px;
-  padding: 8px 14px;
+  padding: 0 14px;
   cursor: pointer;
   background: var(--c-primary);
   color: var(--c-primary-contrast);
-  font-weight: 700;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.2;
+  transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease;
 }
 
-.db-advanced-search-btn:hover {
-  filter: brightness(0.98);
+.db-advanced-search-btn:hover:not(:disabled) {
+  background: var(--c-primary-hover);
+  border-color: var(--c-primary-hover);
+}
+
+.db-advanced-search-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
 }
 
 .db-advanced-search-btn--secondary {
   background: var(--c-surface-2);
+  border-color: var(--c-border-2);
   color: var(--c-text-1);
-  font-weight: 600;
+  font-weight: 500;
 }
 
-.db-advanced-search-btn--secondary:hover {
-  background: var(--overlay-hover-0);
+.db-advanced-search-btn--secondary:hover:not(:disabled) {
+  background: var(--overlay-hover-1);
+  border-color: var(--c-border-strong);
+}
+
+.db-advanced-search-btn--danger,
+.db-advanced-search-btn--danger:hover:not(:disabled) {
+  color: var(--c-danger-text);
+}
+
+.db-advanced-search-btn--danger:hover:not(:disabled) {
+  background: var(--c-danger-bg);
+}
+
+/* Snooze is a native <dialog>: index.css resets its margin and padding. */
+dialog.db-snooze-dialog {
+  width: min(420px, 96vw);
+  padding: 0;
+}
+
+dialog.db-snooze-dialog::backdrop {
+  background: var(--overlay-1);
+}
+
+.db-snooze-dialog__field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--c-text-2);
+}
+
+/* Block sender: a list of equal choices, then a move-to-folder row. */
+.db-block-sender-panel {
+  width: min(460px, 96vw);
+}
+
+.db-block-sender__question {
+  margin: 0 0 12px;
+  color: var(--c-text-1);
+}
+
+.db-block-sender__apply {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  font-size: 13px;
+  color: var(--c-text-2);
+}
+
+.db-block-sender__apply input {
+  width: 15px;
+  height: 15px;
+  margin: 0;
+  accent-color: var(--c-accent-2);
+}
+
+.db-block-sender__choices {
+  flex-direction: column;
+  align-items: stretch;
+}
+
+.db-block-sender__choices > .db-advanced-search-btn {
+  justify-content: flex-start;
+}
+
+.db-block-sender__move {
+  display: flex;
+  gap: 8px;
+  padding-block-start: 8px;
+  margin-block-start: 4px;
+  border-block-start: 1px solid var(--c-border-1);
+}
+
+.db-block-sender__move select {
+  flex: 1;
+  min-width: 0;
 }
 
 @media (max-width: 720px) {
@@ -4604,6 +4980,16 @@ summary.db-attachments__link {
     outline: none;
 }
 
+/* Native checkboxes and radios take the theme accent, not the UA blue. */
+.dashboard-page :where(input[type='checkbox'], input[type='radio']) {
+    accent-color: var(--c-accent-2);
+}
+
+/* Dialog fields draw their own accent border + 1px ring instead. */
+.dashboard-page :is(.db-advanced-search-input, .db-advanced-search-select):focus-visible {
+    outline: none;
+}
+
 .db-mailbox-display {
   margin-block-start: 12px;
   padding-block-start: 8px;
@@ -4768,18 +5154,11 @@ summary.db-attachments__link:focus-visible {
   background: var(--c-bg-hover);
 }
 
-.db-unified-role-tab.active {
+.db-unified-role-tab.active,
+.db-unified-role-tab.active:hover:not(:disabled) {
   background: var(--c-primary-soft);
   color: var(--c-warm-text-1);
   font-weight: 600;
-}
-
-.db-unified-role-tab:focus-visible,
-.db-unified-btn:focus-visible,
-.db-unified-action-btn:focus-visible,
-.db-unified-row-btn:focus-visible {
-  outline: none;
-  box-shadow: 0 0 0 2px var(--c-focus-ring, var(--c-accent-2));
 }
 
 .db-unified-btn {
@@ -4797,7 +5176,7 @@ summary.db-attachments__link:focus-visible {
 
 .db-unified-btn:hover:not(:disabled) {
   background: var(--c-bg-hover);
-  border-color: var(--c-border-3, var(--c-border-2));
+  border-color: var(--c-border-strong);
 }
 
 .db-unified-btn:disabled {
@@ -4977,12 +5356,27 @@ summary.db-attachments__link:focus-visible {
 .db-unified-sender {
   flex: 0 0 170px;
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
   white-space: nowrap;
   font-size: 13px;
   font-weight: 500;
   color: var(--c-text-2);
+}
+
+.db-unified-sender-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.db-unified-sender-prefix,
+.db-unified-sender-more {
+  flex-shrink: 0;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--c-text-3);
 }
 
 .db-unified-row.is-unread .db-unified-sender {
@@ -5056,9 +5450,13 @@ summary.db-attachments__link:focus-visible {
   white-space: nowrap;
 }
 
+.db-unified-row.is-unread .db-unified-date,
+.db-unified-row:is(:hover, .is-selected) .db-unified-date {
+  color: var(--c-text-2);
+}
+
 .db-unified-row.is-unread .db-unified-date {
   font-weight: 600;
-  color: var(--c-text-2);
 }
 
 .db-unified-footer {

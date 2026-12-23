@@ -75,18 +75,24 @@ export default function CalendarInvitation({ attachment, href, accountId, email 
         }
     }
     return (
-        <details onToggle={(event) => setOpened(event.currentTarget.open)}>
+        <details className="db-calendar-invite" onToggle={(event) => setOpened(event.currentTarget.open)}>
             <summary className="db-attachments__link">{t('Calendar invitation')}</summary>
-            {opened && (invitations === null ? <p role="status">{t('Loading…')}</p>
-                : invitations.length === 0 ? <p>{t('No invitation for this account.')}</p> : invitations.map((invitation, index) => {
+            {opened && (invitations === null ? <p className="db-attachment-status" role="status">{t('Loading…')}</p>
+                : invitations.length === 0 ? <p className="db-attachment-status">{t('No invitation for this account.')}</p> : invitations.map((invitation, index) => {
                 const id = JSON.stringify([accountId, invitation.uid, invitation.recurrence?.value, invitation.sequence, index])
-                return <div key={id}>
-                    <p>{invitation.title} · {invitation.organizer}</p>
-                    {CHOICES.map(([choice, label]) => <button type="button" key={choice}
-                        disabled={['sending', 'queued'].includes(status[id])}
-                        onClick={() => void answer(invitation, index, choice, label)}>{t(label)}</button>)}
-                    {status[id] === 'queued' && <p role="status">{t('Calendar response queued.')}</p>}
-                    {status[id] === 'error' && <p role="alert">{t('Could not queue the calendar response.')}</p>}
+                return <div key={id} className="db-calendar-invite__card">
+                    <p className="db-calendar-invite__summary">
+                        <bdi className="db-calendar-invite__title">{invitation.title}</bdi>
+                        <bdi className="db-calendar-invite__organizer">{invitation.organizer}</bdi>
+                    </p>
+                    <div className="db-calendar-invite__actions">
+                        {CHOICES.map(([choice, label]) => <button type="button" key={choice}
+                            className={`db-calendar-invite__btn${choice === 'DECLINED' ? ' db-calendar-invite__btn--decline' : ''}`}
+                            disabled={['sending', 'queued'].includes(status[id])}
+                            onClick={() => void answer(invitation, index, choice, label)}>{t(label)}</button>)}
+                    </div>
+                    {status[id] === 'queued' && <p className="db-attachment-status db-attachment-status--success" role="status">{t('Calendar response queued.')}</p>}
+                    {status[id] === 'error' && <p className="db-attachment-status db-attachment-status--error" role="alert">{t('Could not queue the calendar response.')}</p>}
                 </div>
             }))}
         </details>

@@ -2,12 +2,14 @@
   width: min(420px, calc(100vw - 32px));
   max-height: calc(100vh - 32px);
   margin: auto;
-  padding: 20px;
+  padding: 18px;
   border: 1px solid var(--c-border-1);
-  border-radius: 10px;
+  border-radius: 12px;
   background: var(--c-surface-2);
   color: var(--c-text-1);
-  box-shadow: var(--shadow-2);
+  box-shadow: var(--shadow-3);
+  font-family: var(--font-sans);
+  font-size: 13px;
 }
 
 .prompt-modal::backdrop {
@@ -16,20 +18,23 @@
 
 .prompt-modal form {
   display: grid;
-  gap: 14px;
+  gap: 12px;
 }
 
 .prompt-modal label {
+  font-family: var(--font-display);
+  font-size: 15px;
   font-weight: 600;
+  letter-spacing: -0.01em;
   overflow-wrap: anywhere;
 }
 
 .prompt-modal input,
 .prompt-modal button {
   font: inherit;
-  min-height: 32px;
+  min-height: 34px;
   border: 1px solid var(--c-border-2);
-  border-radius: 6px;
+  border-radius: 8px;
   padding: 0 12px;
   background: var(--c-surface-2);
   color: inherit;
@@ -37,26 +42,52 @@
 
 .prompt-modal input {
   width: 100%;
+  font-size: 13.5px;
 }
 
-.prompt-modal input:focus-visible,
+.prompt-modal input:hover {
+  border-color: var(--c-border-strong);
+}
+
+/* The field shows focus on its own frame; buttons get the shared ring. */
+.prompt-modal input:focus-visible {
+  outline: none;
+  border-color: var(--c-accent-2);
+  box-shadow: 0 0 0 1px var(--c-accent-2);
+}
+
 .prompt-modal button:focus-visible {
   outline: 2px solid var(--c-focus-ring);
-  outline-offset: 1px;
+  outline-offset: 2px;
 }
 
 .prompt-modal__actions {
   display: flex;
   justify-content: flex-end;
   gap: 8px;
+  margin-block-start: 4px;
 }
 
 .prompt-modal button {
+  min-width: 76px;
+  font-weight: 500;
   cursor: pointer;
+  transition: background-color 120ms ease, border-color 120ms ease;
+}
+
+.prompt-modal button:hover {
+  background: var(--overlay-hover-1);
+  border-color: var(--c-border-strong);
 }
 
 .prompt-modal button[type='submit'] {
   background: var(--c-primary);
   color: var(--c-primary-contrast);
   border-color: var(--c-primary);
+  font-weight: 600;
+}
+
+.prompt-modal button[type='submit']:hover {
+  background: var(--c-primary-hover);
+  border-color: var(--c-primary-hover);
 }

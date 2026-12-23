@@ -4,7 +4,7 @@ import { planMailDelete, resolveTrashMailbox } from '../utils/mailSafety.js'
 import CalendarInvitation from '../components/CalendarInvitation.jsx'
 import OfficeAttachmentPreview from '../components/OfficeAttachmentPreview.jsx'
 import MailReadingControls, { useMailReadingSettings } from '../components/MailReadingControls.jsx'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { apiFetch, downloadApiFile } from '../utils/api.js'
 import { mailboxIdentity, mailQuery } from '../utils/mailIdentity.js'
@@ -18,13 +18,12 @@ import {
   copyTextToClipboard,
   getLinkClickBehavior,
   getUrlDomain,
-  installIframeLinkInterceptor,
   openExternalUrl,
-  sanitizeMailHtml,
   setDomainLinkBehavior,
   setLinkClickBehavior,
 } from '../utils/externalLinks.js'
-import { getMailSanitizeOptions } from '../utils/mailRenderOptions.js'
+import { ReadingHtmlMail } from './dashboard/ReadingHtmlMail.jsx'
+import { getSystemPreferredThemeName } from '../theme/themeManager.js'
 import {
   buildHeaderFallback,
   buildHeadersFileName,
@@ -153,10 +152,23 @@ export default function DetachedMailWindow({ initialLabel = '' } = {}) {
   })
   const submenuScrollRef = useRef(null)
   const moveMenuRef = useRef(null)
-  const iframeRef = useRef(null)
-  const linkCleanupRef = useRef(null)
 
   const [externalLinkPromptUrl, setExternalLinkPromptUrl] = useState(null)
+  // HTML mail follows the app theme, as in the main reader.
+  const [darkReader, setDarkReader] = useState(false)
+  const [readerToggleSlot, setReaderToggleSlot] = useState(null)
+  useLayoutEffect(() => {
+    const root = document.documentElement
+    const update = () => {
+      const theme = root.dataset.theme
+      setDarkReader(theme === 'dark' || (theme !== 'light' && getSystemPreferredThemeName() === 'dark'))
+    }
+    update()
+    if (typeof MutationObserver === 'undefined') return undefined
+    const observer = new MutationObserver(update)
+    observer.observe(root, { attributes: true, attributeFilter: ['data-theme'] })
+    return () => observer.disconnect()
+  }, [])
 
   const handleExternalLink = useCallback(async (url) => {
     const behavior = await getLinkClickBehavior(url)
@@ -196,90 +208,11 @@ export default function DetachedMailWindow({ initialLabel = '' } = {}) {
   }, [externalLinkPromptUrl])
 
 
-  // Resize helper: compute content height and set iframe height so the mail
-  // doesn't collapse into a tiny band in detached windows.
-  const resizeIframeToContent = useCallback((iframe) => {
-    if (!iframe) return
-    try {
-      const doc = iframe.contentDocument
-      if (!doc) return
-      const body = doc.body
-      const html = doc.documentElement
-      const height = Math.max(
-        1,
-        Math.ceil(
-          Math.max(
-            html?.scrollHeight || 0,
-            body?.scrollHeight || 0,
-            html?.getBoundingClientRect?.().height || 0,
-            body?.getBoundingClientRect?.().height || 0,
-          ),
-        ),
-      )
-      iframe.style.height = `${height}px`
-    } catch {
-      // ignore (sandbox / cross-origin)
-    }
-  }, [])
-
-  const attachIframeImageListeners = useCallback((iframe) => {
-    if (!iframe) return
-    try {
-      const doc = iframe.contentDocument
-      const images = Array.from(doc?.images || [])
-      images.forEach((img) => {
-        if (!img) return
-        if (img.complete && img.naturalWidth > 0) return
-        const done = () => {
-          img.removeEventListener('load', done)
-          img.removeEventListener('error', done)
-          resizeIframeToContent(iframe)
-        }
-        img.addEventListener('load', done, { once: true })
-        img.addEventListener('error', done, { once: true })
-      })
-    } catch {
-      // ignore
-    }
-  }, [resizeIframeToContent])
-
   const mailIdentity = useMemo(() => resolveDetachedMailIdentity(data), [data])
   const { accountId, mail, mailbox, uid, uidValidity } = mailIdentity
   const preferOffline = !!data?.preferOffline
   const isImported = mail?.isImported === true
   const attachmentUid = mailContent?.id ?? uid
-  const mailImageScope = useMemo(() => ({
-    accountId,
-    mailbox,
-    uid: attachmentUid,
-    uidValidity,
-    attachments: mailContent?.attachments,
-  }), [accountId, attachmentUid, mailbox, mailContent?.attachments, uidValidity])
-
-  const handleIframeLoad = useCallback(() => {
-    const iframe = iframeRef.current
-    if (!iframe) return
-    resizeIframeToContent(iframe)
-    attachIframeImageListeners(iframe)
-    if (linkCleanupRef.current) linkCleanupRef.current()
-    linkCleanupRef.current = installIframeLinkInterceptor(
-      iframe,
-      (href) => { handleExternalLink(href) },
-      mailImageScope,
-    )
-    window.setTimeout(() => resizeIframeToContent(iframe), 50)
-    window.setTimeout(() => resizeIframeToContent(iframe), 250)
-  }, [resizeIframeToContent, attachIframeImageListeners, handleExternalLink, mailImageScope])
-
-  useEffect(() => {
-    return () => {
-      if (linkCleanupRef.current) {
-        linkCleanupRef.current()
-        linkCleanupRef.current = null
-      }
-    }
-  }, [])
-
   const subject = useMemo(() => mailContent?.subject || mail?.subject || t('(No Subject)'), [mailContent, mail, t])
   const fromLine = useMemo(() => {
     if (!mail) return '-'
@@ -777,13 +710,15 @@ export default function DetachedMailWindow({ initialLabel = '' } = {}) {
         onCancel={closeExternalLinkPrompt}
         onSelect={onExternalLinkPromptSelect}
       />
-      <div className="db-navbar">
-        <button className="db-logo-btn" style={{ padding: 0, height: '40px', background: 'transparent', minWidth: '140px', border: 'none' }}>
-          <img src="/img/logo/guvercin-righttext-background.svg" alt="guvercin" style={{ height: '100%', width: 'auto', display: 'block' }} />
+      <div className="db-navbar db-navbar--detached">
+        <span className="db-logo">
+          {/* Same theme-aware mark as the main window's navbar. */}
+          <img src="/img/logo/guvercin-notext-nobackground-light.svg" alt="guvercin" className="db-logo-img db-logo-img--light" />
+          <img src="/img/logo/guvercin-notext-nobackground.svg" alt="" aria-hidden="true" className="db-logo-img db-logo-img--dark" />
+        </span>
+        <button type="button" className="db-icon-btn db-navbar--detached__close" title={t('Close')} aria-label={t('Close')} onClick={closeWindow}>
+          <img src="/img/icons/close.svg" className="svg-icon-inline" alt="" />
         </button>
-        <div style={{ marginLeft: 'auto', display: 'flex', gap: 8 }}>
-          <button className="db-icon-btn" title={t('Close')} onClick={closeWindow}><img src="/img/icons/close.svg" className="svg-icon-inline" alt={t('close')}/></button>
-        </div>
       </div>
 
       <div className="db-section-area">
@@ -887,8 +822,10 @@ export default function DetachedMailWindow({ initialLabel = '' } = {}) {
           ) : (
             <div className="db-mail-content" style={readingSettings.style}>
                 <MailReadingControls settings={readingSettings} />
-              <div className="db-mail-content-header">
+              <div className="db-mail-content-header db-mail-content-header--detached">
                 <div className="db-mail-content-subject">{subject}</div>
+                {/* ReadingHtmlMail portals its light/dark toggle in here. */}
+                <span ref={setReaderToggleSlot} className="db-mail-content-header__tools" />
               </div>
               {headersPanel.open && headersPanel.key === mailHeadersKey(mail, mailbox) && (
                 <MailHeadersPanel
@@ -906,19 +843,19 @@ export default function DetachedMailWindow({ initialLabel = '' } = {}) {
               <ListUnsubscribeBanner key={mailContent?.id} unsubscribe={mailContent?.list_unsubscribe} />
               <hr className="db-mail-divider" />
               {mailContent?.html_body ? (
-                <div className="db-mail-body-html">
-                  <iframe
-                    key={mail?.id}
-                    ref={iframeRef}
-                    title={t('Message content')}
-                    sandbox="allow-same-origin"
-                    srcDoc={sanitizeMailHtml(mailContent.html_body, {
-                      ...getMailSanitizeOptions(accountId, t),
-                      ...mailImageScope,
-                    })}
-                    onLoad={handleIframeLoad}
-                  />
-                </div>
+                <ReadingHtmlMail
+                  key={JSON.stringify([accountId, mail?.id])}
+                  title={t('Message content')}
+                  html={mailContent.html_body}
+                  onLinkClick={handleExternalLink}
+                  accountId={accountId}
+                  mailbox={mailbox}
+                  uid={mailContent?.id ?? uid}
+                  uidValidity={uidValidity}
+                  attachments={mailContent?.attachments}
+                  dark={darkReader}
+                  toggleHost={readerToggleSlot}
+                />
               ) : (
                 <div className="db-mail-body">{mailContent?.plain_body || t('(No content)')}</div>
               )}

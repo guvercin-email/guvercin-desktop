@@ -117,6 +117,10 @@
     opacity: 0.85;
 }
 
+.outbox-panel__filter-btn.is-active .outbox-panel__filter-count {
+    opacity: 1;
+}
+
 .outbox-panel__alert {
     margin: 0;
     padding-block: 10px;

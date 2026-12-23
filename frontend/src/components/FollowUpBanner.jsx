@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
     deleteFollowUp,
@@ -49,7 +49,14 @@ export default function FollowUpBanner({
     api = DEFAULT_API,
     onChanged,
 }) {
-    const { t } = useTranslation()
+    const { t, i18n } = useTranslation()
+    const dueFormatter = useMemo(() => {
+        try {
+            return new Intl.DateTimeFormat(i18n.language || undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
+        } catch {
+            return new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
+        }
+    }, [i18n.language])
     const [items, setItems] = useState([])
     const [busyId, setBusyId] = useState(null)
     const [quickBusy, setQuickBusy] = useState(false)
@@ -178,10 +185,19 @@ export default function FollowUpBanner({
                                 className={`followup-banner__item${isDue ? ' is-due' : ''}`}
                             >
                                 <div className="followup-banner__meta">
-                                    <strong className="followup-banner__subject">
+                                    <span className="followup-banner__when">
+                                        <span className="followup-banner__tag">{t(isDue ? 'Overdue' : 'Reminder')}</span>
+                                        {Number(item.due_at_ms) > 0 && (
+                                            <time className="followup-banner__due" dateTime={new Date(Number(item.due_at_ms)).toISOString()}>
+                                                {dueFormatter.format(Number(item.due_at_ms))}
+                                            </time>
+                                        )}
+                                    </span>
+                                    <strong className="followup-banner__subject" dir="auto">
                                         {item.subject || t('(no subject)')}
                                     </strong>
-                                    {item.recipient && (
+                                    {/* Next to the open message its own recipient is noise. */}
+                                    {item.recipient && !activeMail && (
                                         <span className="followup-banner__recipient">
                                             {item.recipient}
                                         </span>

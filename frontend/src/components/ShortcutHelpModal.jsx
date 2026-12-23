@@ -29,7 +29,12 @@ function ShortcutRows({ entries }) {
         <dl className="db-shortcut-help__list">
             {entries.map(([combo, label]) => (
                 <div key={combo} className="db-shortcut-help__row">
-                    <dt><kbd>{formatShortcut(combo).toUpperCase()}</kbd></dt>
+                    <dt className="db-shortcut-help__keys">
+                        {/* A sequence such as "g i" is two presses: one keycap each. */}
+                        {formatShortcut(combo).split(/\s+/).filter(Boolean).map((step, index) => (
+                            <kbd key={index}>{step.length === 1 ? step.toUpperCase() : step}</kbd>
+                        ))}
+                    </dt>
                     <dd>{label}</dd>
                 </div>
             ))}
@@ -65,7 +70,9 @@ export default function ShortcutHelpModal({ onClose }) {
             >
                 <header className="db-shortcut-help__header">
                     <h2 id="db-shortcut-help-title">{t('Keyboard Shortcuts')}</h2>
-                    <button type="button" className="db-advanced-search-btn" onClick={onClose}>{t('Close')}</button>
+                    <button type="button" className="db-shortcut-help__close" onClick={onClose} aria-label={t('Close')} title={t('Close')}>
+                        <img alt="" src="/img/icons/close.svg" className="svg-icon-inline" />
+                    </button>
                 </header>
                 <div className="db-shortcut-help__body">
                     <section>

@@ -42,7 +42,7 @@ export default function ExternalLinkPrompt({
     }}>
       <div className="elp-modal" role="dialog" aria-modal="true" aria-labelledby={titleId}>
         <div className="elp-title" id={titleId}>{t('What should be done with this link?')}</div>
-        <div className="elp-url" title={url || ''}>{urlLabel}</div>
+        <div className="elp-url" dir="ltr" title={url || ''}>{urlLabel}</div>
 
         <div className="elp-remember-container">
           <label className="elp-remember">

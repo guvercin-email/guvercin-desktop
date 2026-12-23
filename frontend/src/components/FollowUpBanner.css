@@ -4,9 +4,9 @@
     gap: 8px;
     padding: 10px 12px;
     border-radius: 10px;
-    border: 1px solid var(--c-border-1, rgba(148, 163, 184, 0.3));
-    background: var(--c-surface-2, #ffffff);
-    color: var(--c-text-1, #111827);
+    border: 1px solid var(--c-border-1);
+    background: var(--c-surface-2);
+    color: var(--c-text-1);
     font-size: 13px;
 }
 
@@ -26,11 +26,11 @@
     gap: 10px;
     padding: 6px 8px;
     border-radius: 8px;
-    background: var(--c-bg-alt, rgba(148, 163, 184, 0.08));
+    background: var(--c-surface-1);
 }
 
 .followup-banner__item.is-due {
-    border-inline-start: 3px solid var(--c-primary, #2563eb);
+    border-inline-start: 3px solid var(--c-accent-2);
 }
 
 .followup-banner__meta {
@@ -39,7 +39,39 @@
     min-width: 0;
 }
 
+.followup-banner__when {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+    white-space: nowrap;
+}
+
+.followup-banner__tag {
+    display: inline-flex;
+    align-items: center;
+    height: 18px;
+    padding: 0 7px;
+    border-radius: 999px;
+    background: var(--c-primary-soft);
+    color: var(--c-accent-text);
+    font-size: 11px;
+    font-weight: 600;
+}
+
+.followup-banner__item.is-due .followup-banner__tag {
+    background: var(--c-danger-bg);
+    color: var(--c-danger-text);
+}
+
+.followup-banner__due {
+    font-size: 12px;
+    color: var(--c-text-2);
+    font-variant-numeric: tabular-nums;
+}
+
 .followup-banner__subject {
+    min-width: 0;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -47,7 +79,7 @@
 
 .followup-banner__recipient {
     font-size: 12px;
-    color: var(--c-text-2, #64748b);
+    color: var(--c-text-2);
 }
 
 .followup-banner__actions,
@@ -59,29 +91,50 @@
 }
 
 .followup-banner__btn {
-    padding: 4px 10px;
+    min-height: 26px;
+    padding: 0 10px;
     border-radius: 6px;
-    border: 1px solid var(--c-border-1, rgba(148, 163, 184, 0.4));
+    border: 1px solid var(--c-border-2);
     background: transparent;
     color: inherit;
+    font: inherit;
     font-size: 12px;
+    font-weight: 500;
     cursor: pointer;
+    transition: background-color 120ms ease, border-color 120ms ease;
 }
 
+.followup-banner__btn:hover:not(:disabled) {
+    background: var(--overlay-hover-1);
+    border-color: var(--c-border-strong);
+}
+
+.followup-banner__btn:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+
+/* "Mark done" settles the reminder: the soft accent, not a gold CTA slab. */
 .followup-banner__btn--primary {
-    border-color: var(--c-primary, #2563eb);
-    background: var(--c-primary, #2563eb);
-    color: var(--c-primary-contrast, #1d2024);
+    border-color: var(--c-accent-2);
+    background: var(--c-primary-soft);
+    color: var(--c-accent-text);
+    font-weight: 600;
+}
+
+.followup-banner__btn--primary:hover:not(:disabled) {
+    background: var(--c-primary-soft-hover);
+    border-color: var(--c-accent-2);
 }
 
 .followup-banner__error {
     margin: 0;
-    color: var(--c-danger-text, #dc2626);
+    color: var(--c-danger-text);
     font-size: 12px;
 }
 
 .followup-banner__status {
     margin: 0;
-    color: var(--c-text-2, #64748b);
+    color: var(--c-text-2);
     font-size: 12px;
 }

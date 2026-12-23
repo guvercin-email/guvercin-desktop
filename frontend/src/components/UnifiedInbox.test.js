@@ -7,6 +7,7 @@ register('../../scripts/jsx-loader.mjs', import.meta.url)
 const {
   buildUnifiedActionRequest,
   normalizeUnifiedMailRow,
+  unifiedRowCounterparty,
 } = await import('./UnifiedInbox.jsx')
 const {
   buildDetachedActionPayload,
@@ -176,4 +177,22 @@ test('UnifiedInbox clears refreshing state when going offline mid-refresh', asyn
     await new Promise((r) => setTimeout(r, 10))
   })
   assert.doesNotMatch(rootEl.textContent, /Refreshing account mailboxes/)
+})
+
+test('unified rows show the recipient for sent and drafts, the sender elsewhere', () => {
+  const mail = {
+    name: 'Me',
+    address: 'me@example.com',
+    recipient_to: '"Priya Raman" <priya@example.com>, bob@example.com',
+  }
+  assert.deepEqual(unifiedRowCounterparty(mail, 'inbox'), {
+    name: 'Me', address: 'me@example.com', outgoing: false, others: 0,
+  })
+  assert.deepEqual(unifiedRowCounterparty(mail, 'sent'), {
+    name: 'Priya Raman', address: 'priya@example.com', outgoing: true, others: 1,
+  })
+  assert.deepEqual(unifiedRowCounterparty({ recipient_to: 'bob@example.com' }, 'drafts'), {
+    name: 'bob@example.com', address: 'bob@example.com', outgoing: true, others: 0,
+  })
+  assert.equal(unifiedRowCounterparty({ name: 'Me', recipient_to: '' }, 'drafts').outgoing, false)
 })

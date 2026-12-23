@@ -48,10 +48,10 @@ export function OfficeAttachmentContents({ name, base64, href }) {
     }, [name, base64, href])
 
     if (!result || result.name !== name || result.base64 !== base64 || result.href !== href) {
-        return <span role="status">{t('Loading preview…')}</span>
+        return <span className="db-attachment-status" role="status">{t('Loading preview…')}</span>
     }
     if (!result.sections.some(({ text, rows }) => text || rows.length)) {
-        return <span role="status">{t('Preview unavailable.')}</span>
+        return <span className="db-attachment-status" role="status">{t('Preview unavailable.')}</span>
     }
     return (
         <div className="cv-attachments__preview-document office-attachment-preview">
@@ -78,7 +78,7 @@ export default function OfficeAttachmentPreview({ name, base64, href }) {
     const [open, setOpen] = useState(false)
     if (!canPreviewOffice(name) || (!base64 && !href)) return null
     return (
-        <details onToggle={(event) => setOpen(event.currentTarget.open)}>
+        <details className="db-attachment-preview" onToggle={(event) => setOpen(event.currentTarget.open)}>
             <summary className="db-attachments__link">{t('Preview')}</summary>
             {open && <OfficeAttachmentContents name={name} base64={base64} href={href} />}
         </details>

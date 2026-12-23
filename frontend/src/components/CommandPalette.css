@@ -16,8 +16,8 @@
     background: var(--c-surface-2);
     color: var(--c-text-1);
     border: 1px solid var(--c-border-2);
-    border-radius: 10px;
-    box-shadow: var(--shadow-2);
+    border-radius: 12px;
+    box-shadow: var(--shadow-3);
     overflow: hidden;
     display: flex;
     flex-direction: column;
@@ -41,7 +41,13 @@
 }
 
 .cmd-palette-header:focus-within {
-    border-bottom-color: var(--c-primary);
+    border-bottom-color: var(--c-accent-2);
+}
+
+/* The header's accent underline is the focus cue; the dashboard-wide
+   outline on the bare input would draw a second ring inside it. */
+.cmd-palette-dialog .cmd-palette-input:focus-visible {
+    outline: none;
 }
 
 .cmd-palette-input {

@@ -55,18 +55,30 @@
     align-items: center;
 }
 
-.cf-overflow-menu {
+/* The hidden tools read as one strip of groups, like the toolbar they came
+   from, rather than a tall column with one icon per line. */
+.db-overflow-menu.cf-overflow-menu {
     display: flex;
-    flex-direction: column;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
     gap: 4px;
-    padding: 8px;
+    padding: 5px;
     min-width: 0;
     width: max-content;
+    max-width: calc(100vw - 24px);
+    border-radius: 10px;
+    box-shadow: var(--shadow-2);
 }
 
 .cf-overflow-row {
     display: flex;
     align-items: center;
+}
+
+.cf-overflow-row + .cf-overflow-row {
+    padding-inline-start: 4px;
+    border-inline-start: 1px solid var(--c-border-1);
 }
 
 /* The tool buttons keep their .ce-toolbar look inside the overflow menu too. */
@@ -87,6 +99,6 @@
 .cf-more > button:focus-visible,
 .cf-popup button:focus-visible,
 .cf-popup input:focus-visible {
-    outline: 2px solid var(--c-primary, #4f46e5);
+    outline: 2px solid var(--c-focus-ring);
     outline-offset: 2px;
 }

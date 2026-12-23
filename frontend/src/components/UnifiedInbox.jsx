@@ -5,6 +5,7 @@ import { apiFetch } from '../utils/api.js'
 import { mailboxIdentity, mailKey } from '../utils/mailIdentity.js'
 import { loadSnoozedMail } from '../utils/snoozedMail.js'
 import { systemHour12Preference } from '../utils/timeFormat.js'
+import { splitRecipientList } from '../utils/compose.js'
 
 const PAGE_SIZE = 50
 const roles = [
@@ -20,6 +21,20 @@ const fallbackNames = {
     flagged: ['flagged', 'starred', 'yildizli'],
 }
 const rowKey = (mail) => JSON.stringify([mail.accountId, mailKey(mail)])
+
+// Sent and Drafts are about who the mail goes to, so those rows name the first
+// recipient (and how many others) instead of repeating the account owner.
+export function unifiedRowCounterparty(mail, role) {
+    const sender = { name: mail?.name || mail?.address || '', address: mail?.address || '', outgoing: false, others: 0 }
+    if (role !== 'sent' && role !== 'drafts') return sender
+    const recipients = splitRecipientList(mail?.recipient_to || '')
+    if (!recipients.length) return sender
+    const first = recipients[0]
+    const match = first.match(/^\s*"?([^"<]*?)"?\s*<([^>]+)>\s*$/)
+    const address = (match ? match[2] : first).trim()
+    const name = (match ? match[1] : '').trim() || address
+    return { name, address, outgoing: true, others: recipients.length - 1 }
+}
 
 export function normalizeUnifiedMailRow(mail, fallback = {}) {
     const accountId = mail?.accountId ?? mail?.account_id ?? fallback.accountId
@@ -96,10 +111,13 @@ async function readAccountFallback(account, role, page, signal) {
     const id = account.account_id
     const data = role === 'inbox' ? {} : await request(`/api/offline/${id}/local-mailboxes`, { signal })
     const folderMatches = roleMailboxes(data, role)
-    const mailboxes = role === 'flagged'
+    // A Starred/Flagged view already holds every flagged message, so scanning
+    // all folders on top of it would list each one twice.
+    const mailboxes = role === 'flagged' && !folderMatches.length
         ? [...new Set([...(data.mailboxes || []).filter((name) => !data.noselect?.includes(name)), 'INBOX'])]
         : folderMatches
     const mails = []
+    const seenMessageIds = new Set()
     let hasMore = false
     const now = Date.now()
     const snoozed = role === 'inbox'
@@ -122,7 +140,13 @@ async function readAccountFallback(account, role, page, signal) {
                     accountEmail: account.email_address,
                     mailbox,
                 })
-                if ((role !== 'flagged' || mail.flagged) && !snoozed.has(mailKey(row))) mails.push(row)
+                if ((role !== 'flagged' || mail.flagged) && !snoozed.has(mailKey(row))) {
+                    // Gmail-style servers show one message in several folders.
+                    const messageId = role === 'flagged' && typeof mail.message_id === 'string' ? mail.message_id.trim() : ''
+                    if (messageId && seenMessageIds.has(messageId)) continue
+                    if (messageId) seenMessageIds.add(messageId)
+                    mails.push(row)
+                }
             }
             if (!chunk.length || readCount >= result.total_count) break
             if (index === page) hasMore = true
@@ -469,6 +493,7 @@ export default function UnifiedInbox({ onOpen, onChanged, online, searchQuery = 
                         const isSelected = selected.has(key)
                         const isUnread = !mail.seen
                         const snippet = mail.preview_snippet || mail.snippet || ''
+                        const party = unifiedRowCounterparty(mail, role)
                         return (
                             <li
                                 key={key}
@@ -497,17 +522,21 @@ export default function UnifiedInbox({ onOpen, onChanged, online, searchQuery = 
                                     onClick={() => onOpen(normalizeUnifiedMailRow(mail))}
                                 >
                                     <Avatar
-                                        email={mail.address}
-                                        name={mail.name || mail.address}
+                                        email={party.address}
+                                        name={party.name}
                                         accountId={mail.accountId}
                                         size={32}
                                     />
-                                    <span className="db-unified-sender">{mail.name || mail.address}</span>
+                                    <span className="db-unified-sender" title={party.address || undefined}>
+                                        {party.outgoing && <span className="db-unified-sender-prefix">{t('To:')}</span>}
+                                        <bdi className="db-unified-sender-name">{party.name}</bdi>
+                                        {party.others > 0 && <span className="db-unified-sender-more">+{party.others}</span>}
+                                    </span>
                                     <span className="db-unified-content">
-                                        <span className="db-unified-subject">
+                                        <span className="db-unified-subject" dir="auto">
                                             {isUnread ? <strong>{mail.subject || t('(no subject)')}</strong> : (mail.subject || t('(no subject)'))}
                                         </span>
-                                        {snippet && <span className="db-unified-snippet">{snippet}</span>}
+                                        {snippet && <span className="db-unified-snippet" dir="auto">{snippet}</span>}
                                     </span>
                                     <span className="db-unified-meta">
                                         {mail.flagged && <span className="db-unified-star" aria-label={t('Starred')}>★</span>}
