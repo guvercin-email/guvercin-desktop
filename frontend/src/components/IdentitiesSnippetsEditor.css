@@ -70,6 +70,14 @@
   font: inherit;
 }
 
+.ise-form input[type='checkbox'] {
+  accent-color: var(--c-accent-2);
+}
+
+.identities-snippets-editor button:not(.sp-save-btn):hover:not(:disabled) {
+  background: var(--c-surface-3);
+}
+
 .ise-form textarea {
   resize: vertical;
 }
@@ -84,5 +92,5 @@
 }
 
 .identities-snippets-editor button.ise-delete {
-  color: var(--c-status-danger, #dc2626);
+  color: var(--c-danger-text);
 }

@@ -83,7 +83,10 @@ function OfflineSetupPage() {
   const [excludedExact, setExcludedExact] = useState(() => new Set())
   const [expanded, setExpanded] = useState(() => new Set(['all', 'group:folders', 'group:labels']))
   const [policyMode, setPolicyMode] = useState('all')
-  const [policyValue, setPolicyValue] = useState('')
+  const [policyValues, setPolicyValues] = useState({ by_days: '30', by_count: '1000' })
+  const policyValue = policyValues[policyMode] ?? ''
+  const policyLimit = Number(policyValue)
+  const policyValid = policyMode === 'all' || (Number.isSafeInteger(policyLimit) && policyLimit > 0)
   const [cacheRawRfc822, setCacheRawRfc822] = useState(true)
 
   const folderTree = useMemo(() => buildTreeNodes(folders, 'folder'), [folders])
@@ -208,6 +211,7 @@ function OfflineSetupPage() {
   }
 
 	  const finalizeAndContinue = async () => {
+    if (!policyValid || finalizing) return
     const includeRules = []
     const addInclude = (nodePath, nodeType, source = 'user') => {
       includeRules.push({
@@ -229,12 +233,16 @@ function OfflineSetupPage() {
     for (const key of selectedPrefixes) {
       if (!key.includes(':')) continue
       if (key === 'group:folders' || key === 'group:labels') continue
-      const [nodeType, nodePath] = key.split(':')
+      const separator = key.indexOf(':')
+      const nodeType = key.slice(0, separator)
+      const nodePath = key.slice(separator + 1)
       addInclude(nodePath, nodeType, 'user')
     }
 
     const excludeRules = Array.from(excludedExact).map((key) => {
-      const [nodeType, nodePath] = key.split(':')
+      const separator = key.indexOf(':')
+      const nodeType = key.slice(0, separator)
+      const nodePath = key.slice(separator + 1)
       return {
         node_path: nodePath,
         node_type: nodeType,
@@ -249,13 +257,12 @@ function OfflineSetupPage() {
     }
     const downloadRules = Array.from(dedupe.values())
 
-    const normalizedValue = policyMode === 'all' ? null : Number(policyValue || 0)
     const offline = {
       enabled: true,
       download_rules: downloadRules,
       initial_sync_policy: {
         mode: policyMode,
-        value: normalizedValue && normalizedValue > 0 ? normalizedValue : null,
+        value: policyMode === 'all' ? null : policyLimit,
       },
       cache_raw_rfc822: cacheRawRfc822,
     }
@@ -267,7 +274,7 @@ function OfflineSetupPage() {
         return
       }
 	    const language = localStorage.getItem('temp_language') || 'en'
-	    const font = localStorage.getItem('temp_font') || 'Arial'
+	    const font = localStorage.getItem('temp_font') || 'Inter'
 	    const themeMode = localStorage.getItem('temp_theme_mode') || 'manual'
 	    const themeName = localStorage.getItem('temp_theme_name') || 'light'
 	    const theme = themeMode === 'manual' ? themeName : 'SYSTEM'
@@ -345,9 +352,9 @@ function OfflineSetupPage() {
     const open = expanded.has(node.key)
     return (
       <div key={node.key} className="off-node">
-        <div className="off-node__row" style={{ paddingLeft: `${depth * 14}px` }}>
+        <div className="off-node__row" style={{ paddingInlineStart: `${depth * 14}px` }}>
           {hasChildren ? (
-            <button type="button" className={`off-chevron ${open ? 'open' : ''}`} onClick={() => toggleExpand(node.key)}>
+            <button type="button" className={`off-chevron ${open ? 'open' : ''}`} aria-expanded={open} aria-label={node.real ? node.name : t(node.name)} onClick={() => toggleExpand(node.key)}>
               ❯
             </button>
           ) : (
@@ -355,7 +362,7 @@ function OfflineSetupPage() {
           )}
           <label className="off-node__label">
             <input type="checkbox" checked={isIncluded(node)} onChange={() => toggleNode(node)} />
-            <span>{node.name}</span>
+            <span dir={node.real ? 'auto' : undefined}>{node.real ? node.name : t(node.name)}</span>
           </label>
         </div>
         {hasChildren && open && (
@@ -368,7 +375,7 @@ function OfflineSetupPage() {
   const tree = [
     {
       key: 'all',
-      name: 'all',
+      name: 'All',
       real: false,
       children: [
         { key: 'group:folders', name: 'Folders', real: false, children: folderTree },
@@ -425,9 +432,10 @@ function OfflineSetupPage() {
             <input
               type="number"
               min="1"
+              aria-label={policyMode === 'by_days' ? t('By Days') : t('By Mail Count')}
               value={policyValue}
               placeholder={policyMode === 'by_days' ? '30' : '1000'}
-              onChange={(e) => setPolicyValue(e.target.value)}
+              onChange={(e) => setPolicyValues((values) => ({ ...values, [policyMode]: e.target.value }))}
             />
           )}
           <label style={{ display: 'flex', gap: '10px', alignItems: 'center', marginTop: '12px' }}>
@@ -436,7 +444,7 @@ function OfflineSetupPage() {
           </label>
         </div>
 
-        <button type="button" className="continue-button" onClick={finalizeAndContinue} disabled={loading || finalizing}>
+        <button type="button" className="continue-button" onClick={finalizeAndContinue} disabled={loading || finalizing || !policyValid}>
           {finalizing ? t('Finishing setup…') : t('Continue')}
         </button>
       </div>

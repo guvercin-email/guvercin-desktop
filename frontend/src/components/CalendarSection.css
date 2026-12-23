@@ -228,9 +228,7 @@
 .cal-cal-main input[type="checkbox"] { cursor: pointer; accent-color: var(--c-accent-2); }
 .cal-cal-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cal-cal-count { font-size: 11.5px; color: var(--c-text-3); font-variant-numeric: tabular-nums; }
-.cal-cal-actions { display: none; gap: 2px; padding-inline-end: 6px; }
-.cal-cal-row:hover .cal-cal-actions,
-.cal-cal-row:focus-within .cal-cal-actions { display: inline-flex; }
+.cal-cal-actions { display: inline-flex; flex-shrink: 0; gap: 2px; padding-inline-end: 4px; }
 .cal-cal-actions button {
   border: none; background: transparent; color: var(--c-text-3);
   cursor: pointer; font-size: 12px; width: 20px; height: 20px; border-radius: 6px;
@@ -413,7 +411,7 @@
 }
 .cal-event:hover,
 .cal-event:focus-visible { z-index: 5; }
-.cal-event-time { font-size: 10px; color: var(--c-text-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.cal-event-time { overflow: hidden; text-overflow: ellipsis; font-size: 10px; color: var(--c-text-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .cal-event-title { order: -1; flex: none; font-size: 12px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cal-event-loc { font-size: 10px; color: var(--c-text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cal-event.compact { flex-direction: row; align-items: center; gap: 5px; padding-block: 0; }
@@ -511,13 +509,14 @@
 
 /* Editor */
 .cal-editor {
-  width: 560px; max-width: 100%; max-height: 92%;
+  width: 580px; max-width: 100%; max-height: 92%;
+  container-type: inline-size;
   background: var(--c-surface-2); border: 1px solid var(--c-border-1); border-radius: 10px; overflow: hidden;
   box-shadow: var(--shadow-2); display: flex; flex-direction: column;
   animation: cal-pop 0.15s ease;
 }
 .cal-editor-topbar {
-  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px;
   padding: 16px 20px; border-bottom: 1px solid var(--c-border-1);
 }
 .cal-editor-title { font-family: var(--font-display, var(--font-sans)); font-size: 17px; font-weight: 600; letter-spacing: -0.015em; color: var(--c-text-1); }
@@ -539,15 +538,45 @@
   font-family: inherit;
   transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
-.cal-input:focus, .cal-select:focus, .cal-textarea:focus { border-color: var(--c-accent-2); box-shadow: 0 0 0 3px var(--c-primary-soft); }
+.cal-input:focus, .cal-select:focus, .cal-textarea:focus { outline: 2px solid var(--c-focus-ring); outline-offset: -1px; }
 .cal-textarea { resize: vertical; }
 .cal-title-input { font-size: 16px; font-weight: 600; padding: 10px 12px; }
 
-.cal-form-row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.cal-form-row2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 .cal-labeled { display: flex; flex-direction: column; gap: 4px; }
 .cal-labeled > span { font-size: 12px; color: var(--c-text-3); }
-.cal-datetime { display: flex; gap: 6px; }
-.cal-datetime .cal-input { min-width: 0; }
+.cal-datetime { display: flex; flex-wrap: wrap; gap: 6px; }
+.cal-datetime .cal-input { width: auto; min-width: 0; max-width: 100%; flex: 1 1 auto; }
+.cal-color-input {
+  width: 52px;
+  height: 34px;
+  padding: 3px;
+  border: 1px solid var(--c-border-2);
+  border-radius: 8px;
+  background: var(--c-surface-1);
+  cursor: pointer;
+}
+.cal-access-form {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.cal-access-form > button { justify-self: start; }
+.cal-access-list { padding: 0; margin: 0; list-style: none; }
+.cal-access-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-block: 8px;
+  border-bottom: 1px solid var(--c-border-1);
+  overflow-wrap: anywhere;
+}
+.cal-inline-error { margin: 0; color: var(--c-danger-text); }
+@container (max-width: 420px) {
+  .cal-form-row2, .cal-access-form { grid-template-columns: 1fr; }
+}
 .cal-check { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--c-text-1); cursor: pointer; }
 .cal-check input { accent-color: var(--c-accent-2); }
 

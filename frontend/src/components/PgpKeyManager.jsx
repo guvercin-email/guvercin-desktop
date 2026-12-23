@@ -232,7 +232,7 @@ function AccountKeys({ accountId, titleId }) {
                                     {key.email && key.display_name && (
                                         <span className="pgp-keys__email">{key.email}</span>
                                     )}
-                                    <code className="pgp-keys__fingerprint">
+                                    <code className="pgp-keys__fingerprint" dir="ltr">
                                         <span className="pgp-keys__visually-hidden">{t('Fingerprint')}: </span>
                                         {formatFingerprint(key.fingerprint)}
                                     </code>
@@ -306,7 +306,7 @@ function AccountKeys({ accountId, titleId }) {
                             {discovered.user_ids?.[0]?.email && discovered.user_ids?.[0]?.name && (
                                 <span className="pgp-keys__email">{discovered.user_ids[0].email}</span>
                             )}
-                            <code className="pgp-keys__fingerprint">
+                            <code className="pgp-keys__fingerprint" dir="ltr">
                                 <span className="pgp-keys__visually-hidden">{t('Fingerprint')}: </span>
                                 {formatFingerprint(discovered.fingerprint)}
                             </code>

@@ -654,7 +654,7 @@ export function LocalAiSettings({ searchQuery }) {
             </div>
             <div className="sp-form-field">
                 <label htmlFor={`${id}-endpoint`}>{t('Endpoint URL')}</label>
-                <input id={`${id}-endpoint`} className="sp-input" type="url" spellCheck={false}
+                <input id={`${id}-endpoint`} className="sp-input" type="url" dir="ltr" spellCheck={false}
                     disabled={!enabled} value={endpoint_url} onChange={(event) => changeConnection({ endpoint_url: event.target.value })} />
             </div>
             <div className="sp-form-field">
@@ -665,10 +665,11 @@ export function LocalAiSettings({ searchQuery }) {
                 </select>
             </div>
             <div className="sp-form-field">
-                <button type="button" className="sp-btn sp-btn-primary" disabled={!enabled || pending || !endpoint_url.trim()} onClick={() => void loadModels()}>
+                <button type="button" className="sp-save-btn" disabled={!enabled || pending || !endpoint_url.trim()} onClick={() => void loadModels()}>
                     {pending ? t('Loading models…') : t('Test & Load Models')}
                 </button>
-                {models?.length === 0 && <p role="status">{t('The local server returned no models.')}</p>}
+                {models?.length === 0 && <p className="sp-form-message" role="status">{t('The local server returned no models.')}</p>}
+                {models?.length > 0 && <p className="sp-form-message sp-form-message--success" role="status">{t('Ready')}</p>}
                 <LocalAiError code={error} />
             </div>
             <div className="sp-form-field">

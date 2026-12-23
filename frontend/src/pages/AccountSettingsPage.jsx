@@ -1,4 +1,4 @@
-import { useEscapeToClose } from '../utils/useEscapeToClose.js'
+import { useNestedFocusTrap } from './settings/settingsShared.jsx'
 import React, { useState, useEffect, useCallback, useRef } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
@@ -20,6 +20,12 @@ import './AccountSettingsPage.css'
 function AccountSettingsPage() {
     const { t } = useTranslation()
     const navigate = useNavigate()
+    const desktop = '__TAURI_INTERNALS__' in window
+    const deleteDialogRef = useRef(null)
+    const goBack = () => {
+        if (window.history.state?.idx > 0) navigate(-1)
+        else navigate('/account-select', { replace: true })
+    }
 
     const [accounts, setAccounts] = useState([])
     const [loading, setLoading] = useState(true)
@@ -123,11 +129,13 @@ function AccountSettingsPage() {
         setDeleteError(null)
     }
 
-    useEscapeToClose(cancelDelete, Boolean(deleteCandidate) && !isDeleting)
+    useNestedFocusTrap(deleteDialogRef, Boolean(deleteCandidate), () => {
+        if (!isDeleting) cancelDelete()
+    })
 
     const confirmDelete = async (e) => {
         e.preventDefault()
-        if (!deleteCandidate) return
+        if (!deleteCandidate || isDeleting) return
 
         setIsDeleting(true)
         setDeleteError(null)
@@ -163,8 +171,8 @@ function AccountSettingsPage() {
         <div className="account-settings-page">
             <div className="asp-container">
                 <header className="asp-header">
-                    <button type="button" className="asp-back-btn" onClick={() => navigate(-1)}>
-                        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                    <button type="button" className="asp-back-btn" onClick={goBack}>
+                        <svg aria-hidden="true" className="rtl-flip" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                             <line x1="19" y1="12" x2="5" y2="12"></line>
                             <polyline points="12 19 5 12 12 5"></polyline>
                         </svg>
@@ -185,7 +193,7 @@ function AccountSettingsPage() {
                         ) : error ? (
                             <div className="asp-error-state">
                                 <p>{error}</p>
-                                <button onClick={fetchAccounts}>{t('Try again')}</button>
+                                <button type="button" className="asp-btn" onClick={fetchAccounts}>{t('Try again')}</button>
                             </div>
                         ) : accounts.length === 0 ? (
                             <div className="asp-empty-state">
@@ -234,7 +242,7 @@ function AccountSettingsPage() {
                                 type="button"
                                 className="asp-btn"
                                 onClick={handleSetDefaultMail}
-                                disabled={isSettingDefault || isDefaultMail}
+                                disabled={!desktop || isSettingDefault || isDefaultMail}
                             >
                                 {isDefaultMail
                                     ? t('Default Email App')
@@ -259,7 +267,7 @@ function AccountSettingsPage() {
                                 type="button"
                                 className="asp-btn"
                                 onClick={handleToggleContextMenu}
-                                disabled={isChangingContextMenu}
+                                disabled={!desktop || isChangingContextMenu}
                             >
                                 {isChangingContextMenu
                                     ? t('Setting...')
@@ -273,16 +281,23 @@ function AccountSettingsPage() {
                                 </p>
                             )}
                         </div>
+                        {!desktop && <p className="asp-advanced-description">{t('Only available in the desktop app.')}</p>}
                     </section>
 
+                    <section className="asp-section">
+                        <h3 className="asp-section-title">{t('Uninstall')}</h3>
+                        <button type="button" className="asp-btn-uninstall" onClick={() => navigate('/settings?panel=uninstall')}>
+                            {t('Uninstall guvercin')}
+                        </button>
+                    </section>
                 </div>
             </div>
 
             {deleteCandidate && (
-                <div className="asp-modal-overlay">
-                    <div className="asp-modal" role="dialog" aria-modal="true" aria-label={t('Delete Account')}>
+                <div className="asp-modal-overlay" onClick={() => { if (!isDeleting) cancelDelete() }}>
+                    <div ref={deleteDialogRef} className="asp-modal" role="dialog" aria-modal="true" aria-label={t('Delete Account')} aria-describedby="asp-delete-warning" onClick={(event) => event.stopPropagation()}>
                         <h3 className="asp-modal-title">{t('Delete Account')}</h3>
-                        <p className="asp-modal-warning">
+                        <p id="asp-delete-warning" className="asp-modal-warning">
                             {t('Are you sure you want to delete')} <strong>{deleteCandidate.email_address}</strong>?
                             <br/><br/>
                             {t('This will permanently erase all local data for this account from your PC. This action cannot be undone.')}
@@ -298,14 +313,14 @@ function AccountSettingsPage() {
                                         placeholder={t('Account Password')}
                                         value={deletePassword}
                                         onChange={e => setDeletePassword(e.target.value)}
-                                        autoFocus
+                                        data-dialog-autofocus
                                         required
                                     />
                                 </div>
                             )}
 
                             {deleteError && (
-                                <div className="asp-modal-error">
+                                <div className="asp-modal-error" role="alert">
                                     {deleteError}
                                 </div>
                             )}

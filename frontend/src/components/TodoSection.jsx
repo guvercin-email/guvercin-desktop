@@ -1,5 +1,5 @@
 import { loadGoogleSyncAccess } from './accountProvider.js'
-import { useEscapeToClose } from '../utils/useEscapeToClose.js'
+import { useNestedFocusTrap } from '../pages/settings/settingsShared.jsx'
 import { useToasts } from '../utils/useToasts.js'
 import { confirmDialog } from '../utils/dialog.js'
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -26,7 +26,7 @@ const LIST_COLORS = [
   '#d84315', '#455a64', '#b8860b', '#7cb342', '#e53935',
 ]
 const PRIORITIES = ['none', 'low', 'medium', 'high']
-const PRIORITY_COLOR = { none: 'transparent', low: '#2e7d32', medium: '#e08600', high: '#e53935' }
+const PRIORITY_COLOR = { none: 'transparent', low: 'var(--c-success-text)', medium: 'var(--c-warning-text)', high: 'var(--c-danger-text)' }
 const icon = (name) => <img src={`/img/icons/${name}.svg`} className="svg-icon-inline" alt="" />
 
 // Minimal 16px line glyphs drawn with currentColor, so they follow the theme
@@ -625,9 +625,9 @@ export default function TodoSection({ accountId, toolbarStyle = 'icon_text_small
       <div className={`db-submenu db-submenu--${tb} td-toolbar-bar`}>
         <ul>
           <li><button className="db-submenu-main-btn td-toolbar-primary" aria-label={t('New task')} onClick={openNew}>{btn(icon('plus'), t('New task'))}</button></li>
-          <li><button className="db-submenu-main-btn" onClick={() => setCreatingList(true)}>{btn(icon('label'), t('New list'))}</button></li>
+          <li><button className="db-submenu-main-btn" aria-label={t('New list')} onClick={() => setCreatingList(true)}>{btn(icon('label'), t('New list'))}</button></li>
           <li>
-            <button className="db-submenu-main-btn" onClick={() => setCloudOpen(true)} title={t('Tasks sync')}>
+            <button className="db-submenu-main-btn" onClick={() => setCloudOpen(true)} aria-label={t('Tasks sync')} title={t('Tasks sync')}>
               {btn(icon('settings'), syncLabel(t, backend, 'CalDAV'))}
             </button>
           </li>
@@ -900,7 +900,8 @@ function SubtaskTree({ entries, onChange, t, depth = 0 }) {
 }
 
 function TaskEditor({ t, draft, setDraft, saving, isNew, lists, onCancel, onSave, onDelete, onAddToCalendar }) {
-  useEscapeToClose(onCancel)
+  const dialogRef = useRef(null)
+  useNestedFocusTrap(dialogRef, true, () => { if (!saving) onCancel() })
   const set = (patch) => setDraft((d) => ({ ...d, ...patch }))
   const { date, time } = splitDue(draft.due)
   const [newSub, setNewSub] = useState('')
@@ -919,18 +920,18 @@ function TaskEditor({ t, draft, setDraft, saving, isNew, lists, onCancel, onSave
   const addSub = () => { const v = newSub.trim(); if (!v) return; set({ subtasks: [...draft.subtasks, { title: v, done: false }] }); setNewSub('') }
 
   return (
-    <div className="td-modal-overlay" onClick={onCancel}>
-      <div className="td-editor" role="dialog" aria-modal="true" aria-label={isNew ? t('New task') : t('Edit task')} onClick={(e) => e.stopPropagation()}>
+    <div className="td-modal-overlay" onClick={() => { if (!saving) onCancel() }}>
+      <div ref={dialogRef} className="td-editor" role="dialog" aria-modal="true" aria-label={isNew ? t('New task') : t('Edit task')} onClick={(e) => e.stopPropagation()}>
         <div className="td-editor-topbar">
           <div className="td-editor-title">{isNew ? t('New task') : t('Edit task')}</div>
           <div className="td-editor-actions">
-            <button className="td-btn" onClick={onCancel}>{t('Cancel')}</button>
+            <button className="td-btn" onClick={onCancel} disabled={saving}>{t('Cancel')}</button>
             <button className="td-btn td-btn--primary" onClick={onSave} disabled={saving}>{saving ? t('Saving…') : t('Save')}</button>
           </div>
         </div>
 
         <div className="td-editor-body">
-          <input className="td-input td-title-input" placeholder={t('Task title')} value={draft.title} autoFocus onChange={(e) => set({ title: e.target.value })} />
+          <input className="td-input td-title-input" aria-label={t('Task title')} placeholder={t('Task title')} value={draft.title} data-dialog-autofocus onChange={(e) => set({ title: e.target.value })} />
 
           <button
             type="button"
@@ -958,13 +959,13 @@ function TaskEditor({ t, draft, setDraft, saving, isNew, lists, onCancel, onSave
           </div>
 
           <div className="td-form-row2">
-            <label className="td-labeled">
+            <div className="td-labeled" role="group" aria-label={t('Due date')}>
               <span>{t('Due date')}</span>
               <div className="td-datetime">
-                <input className="td-input" type="date" value={date} onChange={(e) => setDate(e.target.value)} />
-                {draft.hasDueTime && <input className="td-input" type="time" value={time} onChange={(e) => setTime(e.target.value)} />}
+                <input className="td-input" type="date" aria-label={t('Date')} value={date} onChange={(e) => setDate(e.target.value)} />
+                {draft.hasDueTime && <input className="td-input" type="time" aria-label={t('Time')} value={time} onChange={(e) => setTime(e.target.value)} />}
               </div>
-            </label>
+            </div>
             <div className="td-labeled">
               <span>{t('Time')}</span>
               <label className="td-inline-check">

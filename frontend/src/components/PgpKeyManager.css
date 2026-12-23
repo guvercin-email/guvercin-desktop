@@ -184,7 +184,7 @@
 .pgp-keys__delete:focus-visible,
 .pgp-keys__file-btn:focus-visible {
   outline: none;
-  box-shadow: 0 0 0 2px var(--c-surface-1), 0 0 0 4px var(--c-accent-2);
+  box-shadow: 0 0 0 2px var(--c-surface-1), 0 0 0 4px var(--c-focus-ring);
 }
 
 .pgp-keys__delete:disabled,
@@ -224,7 +224,8 @@
 .pgp-keys__textarea:focus,
 .pgp-keys__textarea:focus-visible {
   border-color: var(--c-accent-2);
-  box-shadow: 0 0 0 3px var(--c-primary-soft);
+  outline: 2px solid var(--c-focus-ring);
+  outline-offset: -1px;
 }
 
 .pgp-keys__actions {

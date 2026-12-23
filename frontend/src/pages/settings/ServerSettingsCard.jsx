@@ -34,6 +34,7 @@ export function ServerSettings({ accountId, type, searchQuery = '' }) {
     const [saving, setSaving] = useState(false)
     const [message, setMessage] = useState(null)
     const baselineRef = useRef(null)
+    const serverFormRef = useRef(null)
     const formRef = useRef(form)
     const oauthAccount = isOAuthAccount({ oauth_provider: provider })
     useLayoutEffect(() => {
@@ -89,6 +90,12 @@ export function ServerSettings({ accountId, type, searchQuery = '' }) {
     const persistServerSettings = useCallback(async () => {
         if (!accountId) return
         const f = formRef.current
+        const port = Number(f.port)
+        if (!f.server.trim() || !Number.isInteger(port) || port < 1 || port > 65535) {
+            serverFormRef.current?.reportValidity()
+            setMessage({ type: 'error', text: t('Enter a valid server address and port.') })
+            throw new Error('invalid_server_settings')
+        }
         setSaving(true)
         setMessage(null)
         try {
@@ -176,7 +183,7 @@ export function ServerSettings({ accountId, type, searchQuery = '' }) {
                     <MicrosoftReconnect accountId={accountId} className="sp-ghost-btn" />
                 </div>
             )}
-            <form className="sp-server-form" onSubmit={handleSave}>
+            <form ref={serverFormRef} className="sp-server-form" onSubmit={handleSave}>
                 <div className="sp-form-row sp-form-row--2col">
                     <div className="sp-form-field">
                         <label htmlFor={`${type}-server`}>
@@ -186,6 +193,8 @@ export function ServerSettings({ accountId, type, searchQuery = '' }) {
                             id={`${type}-server`}
                             type="text"
                             name="server"
+                            dir="ltr"
+                            spellCheck={false}
                             placeholder="127.0.0.1"
                             value={form.server}
                             onChange={handleChange}
@@ -201,7 +210,10 @@ export function ServerSettings({ accountId, type, searchQuery = '' }) {
                             type="number"
                             name="port"
                             placeholder={isImap ? '1143' : '1025'}
+                            min="1"
+                            max="65535"
                             step="1"
+                            dir="ltr"
                             value={form.port}
                             onChange={handleChange}
                             required
@@ -224,8 +236,8 @@ export function ServerSettings({ accountId, type, searchQuery = '' }) {
                 )}
 
                 <div className="sp-form-field">
-                    <label><HighlightMatch text={t('Connection Encryption Mode')} query={searchQuery} /></label>
-                    <div className="sp-radio-group">
+                    <span id={`${type}-encryption-label`}><HighlightMatch text={t('Connection Encryption Mode')} query={searchQuery} /></span>
+                    <div className="sp-radio-group" role="group" aria-labelledby={`${type}-encryption-label`}>
                         {['STARTTLS', 'SSL', 'NONE'].map((mode) => (
                             <label key={mode} className="sp-radio-label">
                                 <input
@@ -242,7 +254,7 @@ export function ServerSettings({ accountId, type, searchQuery = '' }) {
                 </div>
 
                 {message && (
-                    <div className={`sp-form-message sp-form-message--${message.type}`}>
+                    <div className={`sp-form-message sp-form-message--${message.type}`} role={message.type === 'error' ? 'alert' : 'status'}>
                         {message.text}
                     </div>
                 )}

@@ -1,5 +1,5 @@
 import { loadGoogleSyncAccess } from './accountProvider.js'
-import { useEscapeToClose } from '../utils/useEscapeToClose.js'
+import { useNestedFocusTrap } from '../pages/settings/settingsShared.jsx'
 import { useToasts } from '../utils/useToasts.js'
 import { confirmDialog } from '../utils/dialog.js'
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -774,13 +774,13 @@ export default function CalendarSection({ accountId, toolbarStyle = 'icon_text_s
         <ul>
           <li><button className="db-submenu-main-btn cal-toolbar-primary" aria-label={t('New event')} onClick={() => startCreate()}>{btn(icon('plus'), t('New event'))}</button></li>
           <li className="cal-toolbar-sep" aria-hidden="true" />
-          <li><button className="db-submenu-main-btn" onClick={() => setCreatingCal(true)}>{btn(icon('label'), t('New calendar'))}</button></li>
+          <li><button className="db-submenu-main-btn" aria-label={t('New calendar')} onClick={() => setCreatingCal(true)}>{btn(icon('label'), t('New calendar'))}</button></li>
           <li className="cal-toolbar-sep" aria-hidden="true" />
-          <li><button className="db-submenu-main-btn" onClick={() => fileInputRef.current?.click()}>{btn(icon('folder'), t('Import'))}</button></li>
-          <li><button className="db-submenu-main-btn" onClick={handleExport}>{btn(icon('save'), t('Export'))}</button></li>
+          <li><button className="db-submenu-main-btn" aria-label={t('Import')} onClick={() => fileInputRef.current?.click()}>{btn(icon('folder'), t('Import'))}</button></li>
+          <li><button className="db-submenu-main-btn" aria-label={t('Export')} onClick={handleExport}>{btn(icon('save'), t('Export'))}</button></li>
           <li className="cal-toolbar-sep" aria-hidden="true" />
           <li>
-            <button className="db-submenu-main-btn" onClick={() => setCloudOpen(true)} title={t('Calendar sync')}>
+            <button className="db-submenu-main-btn" onClick={() => setCloudOpen(true)} aria-label={t('Calendar sync')} title={t('Calendar sync')}>
               {btn(icon('settings'), syncLabel(t, backend))}
             </button>
           </li>
@@ -791,15 +791,15 @@ export default function CalendarSection({ accountId, toolbarStyle = 'icon_text_s
       <div className="cal-navbar">
         <div className="cal-nav-left">
           <button className="cal-today-btn" aria-label={t('Today')} aria-keyshortcuts="T" onClick={goToday}>{t('Today')}</button>
-          <button className="cal-nav-arrow" onClick={() => movePeriod(-1)} aria-label={t('Previous')} aria-keyshortcuts="ArrowLeft" title={t('Previous')}>‹</button>
-          <button className="cal-nav-arrow" onClick={() => movePeriod(1)} aria-label={t('Next')} aria-keyshortcuts="ArrowRight" title={t('Next')}>›</button>
+          <button className="cal-nav-arrow rtl-flip" onClick={() => movePeriod(-1)} aria-label={t('Previous')} aria-keyshortcuts="ArrowLeft" title={t('Previous')}>‹</button>
+          <button className="cal-nav-arrow rtl-flip" onClick={() => movePeriod(1)} aria-label={t('Next')} aria-keyshortcuts="ArrowRight" title={t('Next')}>›</button>
           <span className="cal-range-title">{rangeTitle}</span>
           {loading && <span className="cal-loading">•••</span>}
         </div>
         <div className="cal-nav-right">
           <div className="cal-view-tabs">
             {VIEW_TABS.map((v) => (
-              <button key={v.key} ref={v.key === 'day' ? dayTabRef : null} className={`cal-view-tab ${view === v.key ? 'active' : ''}`} onClick={() => setView(v.key)}>{v.label}</button>
+              <button key={v.key} ref={v.key === 'day' ? dayTabRef : null} className={`cal-view-tab ${view === v.key ? 'active' : ''}`} aria-pressed={view === v.key} onClick={() => setView(v.key)}>{v.label}</button>
             ))}
           </div>
         </div>
@@ -954,7 +954,7 @@ function syncLabel(t, backend) {
 // Google, another CalDAV server, or local-only. The current choice is marked so
 // the same modal doubles as the settings screen.
 function CloudChoiceModal({ t, backend, googleGmail, reconnecting, onGoogle, onCaldav, onLocal, onClose }) {
-  useEscapeToClose(onClose)
+  const dialogRef = useRef(null)
   const opt = (key, iconEl, title, desc, onClick, disabled = false) => (
     <button className={`cal-cloud-opt${backend === key ? ' is-current' : ''}`}
       onClick={onClick} disabled={disabled}>
@@ -966,9 +966,11 @@ function CloudChoiceModal({ t, backend, googleGmail, reconnecting, onGoogle, onC
     </button>
   )
 
+  useNestedFocusTrap(dialogRef, true, onClose)
+
   return (
     <div className="cal-modal-overlay" onClick={onClose}>
-      <div className="cal-editor cal-cloud" role="dialog" aria-modal="true" aria-label={t('Calendar sync')} onClick={(e) => e.stopPropagation()}>
+      <div ref={dialogRef} className="cal-editor cal-cloud" role="dialog" aria-modal="true" aria-label={t('Calendar sync')} onClick={(e) => e.stopPropagation()}>
         <div className="cal-editor-topbar">
           <div className="cal-editor-title">{t('Calendar sync')}</div>
           <div className="cal-editor-actions">
@@ -1012,7 +1014,7 @@ function CloudChoiceModal({ t, backend, googleGmail, reconnecting, onGoogle, onC
 // ─────────────────────────── CalDAV settings ───────────────────────────
 
 function CalDavSettings({ t, accountId, onClose, onChanged, pushToast }) {
-  useEscapeToClose(onClose)
+  const dialogRef = useRef(null)
   const [url, setUrl] = useState('')
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
@@ -1074,13 +1076,15 @@ function CalDavSettings({ t, accountId, onClose, onChanged, pushToast }) {
     }
   }, [accountId, onChanged, onClose, pushToast, t])
 
+  useNestedFocusTrap(dialogRef, true, () => !busy && onClose())
+
   return (
-    <div className="cal-modal-overlay" onClick={onClose}>
-      <div className="cal-editor cal-caldav" role="dialog" aria-modal="true" aria-label={t('CalDAV account')} onClick={(e) => e.stopPropagation()}>
+    <div className="cal-modal-overlay" onClick={() => !busy && onClose()}>
+      <div ref={dialogRef} className="cal-editor cal-caldav" role="dialog" aria-modal="true" aria-label={t('CalDAV account')} onClick={(e) => e.stopPropagation()}>
         <div className="cal-editor-topbar">
           <div className="cal-editor-title">{t('CalDAV account')}</div>
           <div className="cal-editor-actions">
-            <button className="cal-btn" onClick={onClose}>{t('Cancel')}</button>
+            <button className="cal-btn" onClick={onClose} disabled={busy}>{t('Cancel')}</button>
             <button className="cal-btn cal-btn--primary" onClick={save} disabled={busy || loading}>
               {busy ? t('Connecting…') : t('Connect')}
             </button>
@@ -1093,7 +1097,7 @@ function CalDavSettings({ t, accountId, onClose, onChanged, pushToast }) {
           </p>
           <label className="cal-caldav-field">
             <span>{t('Server URL')}</span>
-            <input className="cal-input" type="url" inputMode="url" autoFocus placeholder={t('https://caldav.example.com/')}
+            <input className="cal-input" type="url" inputMode="url" data-dialog-autofocus placeholder={t('https://caldav.example.com/')}
               value={url} onChange={(e) => setUrl(e.target.value)} />
           </label>
           <label className="cal-caldav-field">
@@ -1489,7 +1493,7 @@ function AgendaView({ events, locale, t, onEventClick, onEmptyNew }) {
 // ─────────────────────────── Event detail popover ───────────────────────────
 
 function EventDetail({ inst, locale, t, onClose, onEdit, onDelete, onEmail, onNewTask, onEditOccurrence, onDeleteOccurrence }) {
-  useEscapeToClose(onClose)
+  const dialogRef = useRef(null)
   const card = inst.card
   const s = eventStart(inst); const e = eventEnd(inst)
   const dateText = card.allDay
@@ -1498,9 +1502,11 @@ function EventDetail({ inst, locale, t, onClose, onEdit, onDelete, onEmail, onNe
     : `${s.toLocaleDateString(locale, { weekday: 'long', day: 'numeric', month: 'long' })} · ${s.toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' })} – ${e.toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' })}`
   const attendees = (card.attendees || []).filter((a) => a.email || a.name)
 
+  useNestedFocusTrap(dialogRef, true, onClose)
+
   return (
     <div className="cal-modal-overlay" onClick={onClose}>
-      <div className="cal-detail" role="dialog" aria-modal="true" aria-label={card.title || t('(untitled event)')} onClick={(ev) => ev.stopPropagation()}>
+      <div ref={dialogRef} className="cal-detail" role="dialog" aria-modal="true" aria-label={card.title || t('(untitled event)')} onClick={(ev) => ev.stopPropagation()}>
         <div className="cal-detail-head" style={{ borderColor: eventColor(inst) }}>
           <span className="cal-detail-dot" style={{ background: eventColor(inst) }} />
           <h3>{card.title || t('(untitled event)')}</h3>
@@ -1546,7 +1552,7 @@ function splitDateTime(iso, allDay) {
 }
 
 function EventEditor({ weekStart, t, locale, draft, setDraft, saving, isNew, occurrenceOnly, calendars, onCancel, onSave, onDelete }) {
-  useEscapeToClose(onCancel)
+  const dialogRef = useRef(null)
   const set = (patch) => setDraft((d) => ({ ...d, ...patch }))
   const setRec = (patch) => setDraft((d) => ({ ...d, recurrence: { ...d.recurrence, ...patch } }))
 
@@ -1596,19 +1602,21 @@ function EventEditor({ weekStart, t, locale, draft, setDraft, saving, isNew, occ
 
   const endMode = draft.recurrence.count > 0 ? 'count' : (draft.recurrence.until ? 'until' : 'never')
 
+  useNestedFocusTrap(dialogRef, true, () => !saving && onCancel())
+
   return (
-    <div className="cal-modal-overlay" onClick={onCancel}>
-      <div className="cal-editor" role="dialog" aria-modal="true" aria-label={isNew ? t('New event') : t('Edit event')} onClick={(e) => e.stopPropagation()}>
+    <div className="cal-modal-overlay" onClick={() => !saving && onCancel()}>
+      <div ref={dialogRef} className="cal-editor" role="dialog" aria-modal="true" aria-label={isNew ? t('New event') : t('Edit event')} onClick={(e) => e.stopPropagation()}>
         <div className="cal-editor-topbar">
           <div className="cal-editor-title">{isNew ? t('New event') : t('Edit event')}</div>
           <div className="cal-editor-actions">
-            <button className="cal-btn" onClick={onCancel}>{t('Cancel')}</button>
+            <button className="cal-btn" onClick={onCancel} disabled={saving}>{t('Cancel')}</button>
             <button className="cal-btn cal-btn--primary" onClick={onSave} disabled={saving}>{saving ? t('Saving…') : t('Save')}</button>
           </div>
         </div>
 
         <div className="cal-editor-body">
-          <input className="cal-input cal-title-input" placeholder={t('Add a title')} value={draft.title} autoFocus
+          <input className="cal-input cal-title-input" aria-label={t('Title')} placeholder={t('Add a title')} value={draft.title} data-dialog-autofocus
             onChange={(e) => set({ title: e.target.value })} />
 
           <div className="cal-form-row2">
@@ -1631,7 +1639,7 @@ function EventEditor({ weekStart, t, locale, draft, setDraft, saving, isNew, occ
           <div className="cal-form-row2">
             <label className="cal-labeled">
               <span>{t('Event color')}</span>
-              <input type="color"
+              <input className="cal-color-input" type="color"
                 value={colorInputValue(draft.color || calendars.find((c) => c.calendarId === draft.calendarId)?.color)}
                 onChange={(e) => set({ color: e.target.value })} />
             </label>
@@ -1648,20 +1656,20 @@ function EventEditor({ weekStart, t, locale, draft, setDraft, saving, isNew, occ
           </label>
 
           <div className="cal-form-row2">
-            <label className="cal-labeled">
+            <div className="cal-labeled" role="group" aria-label={t('Starts')}>
               <span>{t('Starts')}</span>
               <div className="cal-datetime">
-                <input className="cal-input" type="date" value={start.date} onChange={(e) => applyStart(e.target.value, start.time)} />
-                {!draft.allDay && <input className="cal-input" type="time" value={start.time} onChange={(e) => applyStart(start.date, e.target.value)} />}
+                <input className="cal-input" type="date" aria-label={t('Date')} value={start.date} onChange={(e) => applyStart(e.target.value, start.time)} />
+                {!draft.allDay && <input className="cal-input" type="time" aria-label={t('Time')} value={start.time} onChange={(e) => applyStart(start.date, e.target.value)} />}
               </div>
-            </label>
-            <label className="cal-labeled">
+            </div>
+            <div className="cal-labeled" role="group" aria-label={t('Ends')}>
               <span>{t('Ends')}</span>
               <div className="cal-datetime">
-                <input className="cal-input" type="date" value={end.date} onChange={(e) => applyEnd(e.target.value, end.time)} />
-                {!draft.allDay && <input className="cal-input" type="time" value={end.time} onChange={(e) => applyEnd(end.date, e.target.value)} />}
+                <input className="cal-input" type="date" aria-label={t('Date')} value={end.date} onChange={(e) => applyEnd(e.target.value, end.time)} />
+                {!draft.allDay && <input className="cal-input" type="time" aria-label={t('Time')} value={end.time} onChange={(e) => applyEnd(end.date, e.target.value)} />}
               </div>
-            </label>
+            </div>
           </div>
 
           {!draft.allDay && (
@@ -1813,14 +1821,14 @@ function AttendeeEditor({ attendees, onChange, t }) {
       {(attendees || []).map((a, i) => (
         <div key={i} className="cal-attendee">
           <span className="cal-attendee-info">{a.name ? `${a.name} · ` : ''}{a.email}</span>
-          <button type="button" className="cal-icon-btn" onClick={() => onChange(attendees.filter((_, j) => j !== i))}>✕</button>
+          <button type="button" className="cal-icon-btn" aria-label={t('Remove')} onClick={() => onChange(attendees.filter((_, j) => j !== i))}>✕</button>
         </div>
       ))}
       <div className="cal-attendee-add">
         <input className="cal-input" placeholder={t('Name')} value={name} onChange={(e) => setName(e.target.value)} />
         <input className="cal-input" placeholder={t('Email')} type="email" value={email} onChange={(e) => setEmail(e.target.value)}
           onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); add() } }} />
-        <button type="button" className="cal-add-btn" onClick={add} disabled={!email.trim()}>＋</button>
+        <button type="button" className="cal-add-btn" aria-label={t('Add attendee')} onClick={add} disabled={!email.trim()}>＋</button>
       </div>
     </div>
   )

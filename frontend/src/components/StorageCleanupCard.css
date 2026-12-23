@@ -162,7 +162,8 @@
 
 .storage-cleanup input[type='number']:focus {
   border-color: var(--c-accent-2);
-  box-shadow: 0 0 0 3px var(--c-primary-soft);
+  outline: 2px solid var(--c-focus-ring);
+  outline-offset: -1px;
 }
 
 .storage-cleanup button {
@@ -190,13 +191,9 @@
   cursor: not-allowed;
 }
 
-.storage-cleanup :focus-visible {
+.storage-cleanup :focus-visible:not([type='number']) {
   outline: none;
-  box-shadow: 0 0 0 2px var(--c-surface-1), 0 0 0 4px var(--c-accent-2);
-}
-
-.storage-cleanup input[type='number']:focus-visible {
-  box-shadow: 0 0 0 3px var(--c-primary-soft);
+  box-shadow: 0 0 0 2px var(--c-surface-1), 0 0 0 4px var(--c-focus-ring);
 }
 
 .storage-cleanup [role='alert'] {

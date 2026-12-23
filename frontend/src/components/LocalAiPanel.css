@@ -47,7 +47,7 @@
   border-radius: 8px;
   padding: 0 12px;
   justify-self: start;
-  outline: none;
+  max-width: 100%;
   transition: background-color 0.12s ease, border-color 0.12s ease, box-shadow 0.12s ease;
 }
 
@@ -66,8 +66,8 @@
 
 .local-ai-panel button:focus-visible,
 .local-ai-panel select:focus-visible {
-  border-color: var(--c-accent-2);
-  box-shadow: 0 0 0 3px var(--c-primary-soft);
+  outline: 2px solid var(--c-focus-ring);
+  outline-offset: 1px;
 }
 
 .local-ai-panel :is(button, select):disabled {

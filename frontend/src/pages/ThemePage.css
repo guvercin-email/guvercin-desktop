@@ -108,6 +108,11 @@
   background-color: var(--c-primary-soft);
 }
 
+.theme-card--custom {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
 .theme-card__label {
   color: var(--c-text-1);
   font-size: 14px;
@@ -167,7 +172,7 @@
 
 .theme-page :is(.theme-card, .theme-system, .theme-others, .onboarding-back-btn):focus-visible {
   outline: none;
-  box-shadow: 0 0 0 2px var(--c-surface-2), 0 0 0 4px var(--c-accent-2);
+  box-shadow: 0 0 0 2px var(--c-surface-2), 0 0 0 4px var(--c-focus-ring);
 }
 
 .theme-hidden-file-input {
@@ -224,7 +229,7 @@
 
 .theme-page .continue-button:focus-visible {
   outline: none;
-  box-shadow: 0 0 0 2px var(--c-surface-2), 0 0 0 4px var(--c-accent-2);
+  box-shadow: 0 0 0 2px var(--c-surface-2), 0 0 0 4px var(--c-focus-ring);
 }
 
 @media (max-width: 560px) {

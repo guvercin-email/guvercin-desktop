@@ -125,13 +125,13 @@ function AccountSelectionPage() {
 
   const statusContent = () => {
     if (loading) {
-      return <p className="status">{t('Loading accounts...')}</p>
+      return <p className="status" role="status">{t('Loading accounts...')}</p>
     }
 
     if (error) {
       return (
         <div className="status status-error">
-          <p>{error}</p>
+          <p role="alert">{error}</p>
           <div className="status-actions">
             <button type="button" onClick={() => window.location.reload()}>
               {t('Try again')}
@@ -168,7 +168,7 @@ function AccountSelectionPage() {
               <div className="account-card__title">
                 {account.display_name || account.email_address}
               </div>
-              <div className="account-card__email">{account.email_address}</div>
+              <div className="account-card__email" dir="ltr">{account.email_address}</div>
               <div className="account-card__meta">
                 {getAccountProvider(account) === 'microsoft' ? t('Microsoft OAuth') : getAccountProvider(account) === 'gmail' ? 'Gmail' : 'IMAP'}
                 {account.language ? ` • ${account.language}` : ''}

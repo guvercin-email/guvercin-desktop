@@ -1,4 +1,4 @@
-import { useEscapeToClose } from '../utils/useEscapeToClose.js'
+import { useNestedFocusTrap } from '../pages/settings/settingsShared.jsx'
 // Shared sync-setup UI for the Contacts and Todo tabs (the Calendar tab carries its
 // own copy, wired to the same backend routes).
 //
@@ -14,7 +14,7 @@ import { useEscapeToClose } from '../utils/useEscapeToClose.js'
 //
 // Backends are the strings the API uses: '', 'google', 'caldav' | 'carddav', 'local'.
 
-import React, { useCallback, useEffect, useState } from 'react'
+import React, { useCallback, useEffect, useRef, useState } from 'react'
 import './SyncSetup.css'
 
 const icon = (name) => <img src={`/img/icons/${name}.svg`} className="svg-icon-inline" alt="" />
@@ -32,7 +32,8 @@ export function SyncChoiceModal({
   googleTitle, googleDesc, davTitle, davDesc, localTitle, localDesc,
   onGoogle, onDav, onLocal, onClose,
 }) {
-  useEscapeToClose(onClose)
+  const dialogRef = useRef(null)
+  useNestedFocusTrap(dialogRef, true, onClose)
   const opt = (key, iconEl, optTitle, desc, onClick, disabled = false) => (
     <button className={`sync-opt${backend === key ? ' is-current' : ''}`} onClick={onClick} disabled={disabled}>
       <span className="sync-opt-icon">{iconEl}</span>
@@ -45,7 +46,7 @@ export function SyncChoiceModal({
 
   return (
     <div className="sync-modal-overlay" onClick={onClose}>
-      <div className="sync-modal sync-modal--choice" role="dialog" aria-modal="true" aria-label={title} onClick={(e) => e.stopPropagation()}>
+      <div ref={dialogRef} className="sync-modal sync-modal--choice" role="dialog" aria-modal="true" aria-label={title} onClick={(e) => e.stopPropagation()}>
         <div className="sync-modal-topbar">
           <div className="sync-modal-title">{title}</div>
           <div className="sync-modal-actions">
@@ -77,7 +78,7 @@ export function DavAccountModal({
   getConfig, setConfig, describeResult,
   onClose, onChanged, pushToast,
 }) {
-  useEscapeToClose(onClose)
+  const dialogRef = useRef(null)
   const [url, setUrl] = useState('')
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
@@ -139,13 +140,15 @@ export function DavAccountModal({
     }
   }, [setConfig, onChanged, onClose, pushToast, t])
 
+  useNestedFocusTrap(dialogRef, true, () => { if (!busy) onClose() })
+
   return (
-    <div className="sync-modal-overlay" onClick={onClose}>
-      <div className="sync-modal sync-modal--form" role="dialog" aria-modal="true" aria-label={title} onClick={(e) => e.stopPropagation()}>
+    <div className="sync-modal-overlay" onClick={() => { if (!busy) onClose() }}>
+      <div ref={dialogRef} className="sync-modal sync-modal--form" role="dialog" aria-modal="true" aria-label={title} onClick={(e) => e.stopPropagation()}>
         <div className="sync-modal-topbar">
           <div className="sync-modal-title">{title}</div>
           <div className="sync-modal-actions">
-            <button className="sync-btn" onClick={onClose}>{t('Cancel')}</button>
+            <button className="sync-btn" onClick={onClose} disabled={busy}>{t('Cancel')}</button>
             <button className="sync-btn sync-btn--primary" onClick={save} disabled={busy || loading}>
               {busy ? t('Connecting…') : t('Connect')}
             </button>
@@ -156,7 +159,7 @@ export function DavAccountModal({
           <p className="sync-hint">{hint}</p>
           <label className="sync-field">
             <span>{t('Server address')}</span>
-            <input className="sync-input" type="text" inputMode="url" autoFocus placeholder={urlPlaceholder}
+            <input className="sync-input" type="text" inputMode="url" data-dialog-autofocus placeholder={urlPlaceholder}
               value={url} onChange={(e) => setUrl(e.target.value)} />
             <span className="sync-field-note">
               {t('A full URL, or just the domain (example.com) — the server is found automatically.')}

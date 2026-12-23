@@ -13,9 +13,12 @@ export function useNestedFocusTrap(ref, active, onEscape) {
 
     useEffect(() => {
         if (!active || !ref.current) return undefined
-        return createFocusTrap(ref.current, {
+        const dialog = ref.current
+        const release = createFocusTrap(dialog, {
             onEscape: () => onEscapeRef.current?.(),
         })
+        dialog.querySelector('[data-dialog-autofocus]:not(:disabled)')?.focus()
+        return release
     }, [active, ref])
 }
 

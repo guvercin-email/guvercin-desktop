@@ -37,8 +37,8 @@ function ContactAvatar({ card, size = 40 }) {
     <div className="cs-avatar" aria-hidden="true" style={{
       ...style,
       fontSize: Math.max(10, Math.round(size * 0.36)),
-      backgroundColor: `var(--avatar-${tone}-bg, #e6f0f5)`,
-      color: `var(--avatar-${tone}-text, #185a75)`,
+      backgroundColor: `var(--avatar-${tone}-bg, var(--c-surface-3))`,
+      color: `var(--avatar-${tone}-text, var(--c-text-1))`,
     }}>
       {initials}
     </div>
@@ -574,7 +574,7 @@ export default function ContactsSection({ accountId, toolbarStyle = 'icon_text_s
       <div className={`db-submenu db-submenu--${tb} cs-toolbar-bar`}>
         <ul>
           <li><button ref={newContactRef} className="db-submenu-main-btn cs-toolbar-primary" aria-label={t('New contact')} onClick={() => startCreate()}>{btn(icon('plus'), t('New contact'))}</button></li>
-          <li><button className="db-submenu-main-btn" onClick={() => { setActiveList(null); setShowFavorites(false); setCreatingList(true) }}>{btn(icon('label'), t('New list'))}</button></li>
+          <li><button className="db-submenu-main-btn" aria-label={t('New list')} onClick={() => { setActiveList(null); setShowFavorites(false); setCreatingList(true) }}>{btn(icon('label'), t('New list'))}</button></li>
           {selected && (
             <>
               <li className="cs-toolbar-sep" aria-hidden="true" />
@@ -584,11 +584,11 @@ export default function ContactsSection({ accountId, toolbarStyle = 'icon_text_s
             </>
           )}
           <li className="cs-toolbar-sep" aria-hidden="true" />
-          <li><button className="db-submenu-main-btn" onClick={() => fileInputRef.current?.click()}>{btn(icon('folder'), t('Import'))}</button></li>
-          <li><button className="db-submenu-main-btn" onClick={handleExportAll}>{btn(icon('save'), t('Export'))}</button></li>
+          <li><button className="db-submenu-main-btn" aria-label={t('Import')} onClick={() => fileInputRef.current?.click()}>{btn(icon('folder'), t('Import'))}</button></li>
+          <li><button className="db-submenu-main-btn" aria-label={t('Export')} onClick={handleExportAll}>{btn(icon('save'), t('Export'))}</button></li>
           <li className="cs-toolbar-sep" aria-hidden="true" />
           <li>
-            <button className="db-submenu-main-btn" onClick={() => setCloudOpen(true)} title={t('Contacts sync')}>
+            <button className="db-submenu-main-btn" onClick={() => setCloudOpen(true)} aria-label={t('Contacts sync')} title={t('Contacts sync')}>
               {btn(icon('settings'), syncLabel(t, backend, 'CardDAV'))}
             </button>
           </li>

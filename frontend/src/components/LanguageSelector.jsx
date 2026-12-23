@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect, useRef } from 'react'
+import { useState, useMemo, useEffect, useId, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { changeLanguage } from '../i18n'
 import './LanguageSelector.css'
@@ -77,12 +77,20 @@ export default function LanguageSelector() {
     const [isOpen, setIsOpen] = useState(false)
     const [searchQuery, setSearchQuery] = useState('')
     const dropdownRef = useRef(null)
+    const triggerRef = useRef(null)
+    const dropdownId = useId()
+    const close = () => {
+        setIsOpen(false)
+        setSearchQuery('')
+        triggerRef.current?.focus()
+    }
 
     // Close when clicking outside
     useEffect(() => {
         function handleClickOutside(event) {
             if (dropdownRef.current && !dropdownRef.current.contains(event.target)) {
                 setIsOpen(false)
+                setSearchQuery('')
             }
         }
         if (isOpen) {
@@ -126,40 +134,48 @@ export default function LanguageSelector() {
         localStorage.setItem('language', code)
         // Loads the locale's bundle first, so the UI never flashes English.
         changeLanguage(code)
-        setIsOpen(false)
-        setSearchQuery('')
+        close()
     }
 
     return (
-        <div className="global-language-selector" ref={dropdownRef}>
+        <div className="global-language-selector" ref={dropdownRef} onKeyDown={(event) => {
+            if (isOpen && event.key === 'Escape') {
+                event.preventDefault()
+                event.stopPropagation()
+                close()
+            }
+        }}>
             <button
                 type="button"
+                ref={triggerRef}
                 className="selector-trigger"
-                onClick={() => setIsOpen(!isOpen)}
-                aria-haspopup="true"
+                onClick={() => isOpen ? close() : setIsOpen(true)}
+                aria-label={`${t('Language')}: ${currentLang.native}`}
+                aria-controls={isOpen ? dropdownId : undefined}
                 aria-expanded={isOpen}
             >
                 {currentLang && (
                     <>
                         <img
                             src={`/img/flags/${currentLang.flag}.png`}
-                            alt={currentLang.alt}
+                            alt=""
                             className="current-flag"
                         />
                         <span className="current-name">{currentLang.native}</span>
                     </>
                 )}
-                <span className="arrow-down">▾</span>
+                <span className="arrow-down" aria-hidden="true">▾</span>
             </button>
 
             {isOpen && (
-                <div className="selector-dropdown">
+                <div className="selector-dropdown" id={dropdownId}>
                     <div className="dropdown-header">
                         <h4>{t('Language')}</h4>
                         <button
                             type="button"
                             className="close-dropdown-btn"
-                            onClick={() => setIsOpen(false)}
+                            aria-label={t('Close')}
+                            onClick={close}
                         >
                             ✕
                         </button>
@@ -168,6 +184,7 @@ export default function LanguageSelector() {
                         <input
                             type="text"
                             placeholder={t('Search language or country...')}
+                            aria-label={t('Search language or country...')}
                             value={searchQuery}
                             onChange={(e) => setSearchQuery(e.target.value)}
                             autoFocus
@@ -178,18 +195,20 @@ export default function LanguageSelector() {
                             <div className="no-results">{t('No results found.')}</div>
                         )}
                         {filteredLanguages.map((lang) => (
-                            <div
+                            <button
+                                type="button"
                                 key={lang.code}
+                                aria-pressed={currentLangCode === lang.code}
                                 className={`dropdown-item ${currentLangCode === lang.code ? 'active' : ''}`}
                                 onClick={() => handleSelect(lang.code)}
                             >
-                                <img src={`/img/flags/${lang.flag}.png`} alt={lang.alt} className="item-flag" />
+                                <img src={`/img/flags/${lang.flag}.png`} alt="" className="item-flag" />
                                 <span className="item-names">
-                                    <span className="native-name">{lang.native}</span>
+                                    <span className="native-name" lang={lang.code} dir="auto">{lang.native}</span>
                                     <span className="english-name">({lang.english})</span>
                                 </span>
-                                {currentLangCode === lang.code && <span className="checkmark">✓</span>}
-                            </div>
+                                {currentLangCode === lang.code && <span className="checkmark" aria-hidden="true">✓</span>}
+                            </button>
                         ))}
                     </div>
                 </div>
