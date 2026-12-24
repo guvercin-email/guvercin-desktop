@@ -2,7 +2,10 @@
 //! stable message identity and the follow-up jobs recorded after an SMTP
 //! acceptance (Sent copy, source flags).
 
-use std::sync::Arc;
+use std::{
+    hash::{DefaultHasher, Hash, Hasher},
+    sync::Arc,
+};
 
 use base64::{engine::general_purpose::STANDARD as BASE64_STANDARD, Engine as _};
 use chrono::Utc;
@@ -90,6 +93,39 @@ pub(crate) async fn load_smtp_config(
     .fetch_optional(pool)
     .await?;
     Ok(row.as_ref().map(smtp_config_from_row))
+}
+
+/// Minute-scale delays give greylisting time to expire within the queue's
+/// existing attempt budget.
+pub(crate) fn smtp_rejection_backoff(account_id: i64, queue_id: i64, attempt: i64) -> i64 {
+    const MINUTES: [i64; 7] = [1, 2, 5, 10, 20, 40, 60];
+    let seconds = 60 * MINUTES[(attempt.clamp(1, MINUTES.len() as i64) - 1) as usize];
+    let spread = seconds / 10;
+    let mut hash = DefaultHasher::new();
+    (account_id, queue_id, attempt).hash(&mut hash);
+    seconds - spread + (hash.finish() % (2 * spread + 1) as u64) as i64
+}
+
+pub(crate) async fn persist_permanent_smtp_failure(
+    pool: &SqlitePool,
+    id: i64,
+    attempts: i64,
+    error: &str,
+) -> Result<(), sqlx::Error> {
+    // The existing outbox trigger mirrors this failed state. A dead send is
+    // reserved for exhausted retries or an uncertain delivery.
+    sqlx::query(
+        "UPDATE offline_sync_queue
+         SET status = 'failed', attempt_count = ?, last_error = ?, next_retry_at = NULL,
+             manual_retry = 0, updated_at = CURRENT_TIMESTAMP
+         WHERE id = ? AND status = 'processing'",
+    )
+    .bind(attempts)
+    .bind(error)
+    .bind(id)
+    .execute(pool)
+    .await?;
+    Ok(())
 }
 
 /// Follow-up job that stores the accepted message in the IMAP Sent folder.

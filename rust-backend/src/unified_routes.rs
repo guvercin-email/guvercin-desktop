@@ -13,7 +13,8 @@ use crate::{
     error::AppError,
     mail_models::{is_label_mailbox, mailbox_identity, MailboxEntry},
     offline_routes::{decode_header_value, VISIBLE_CACHED_MAIL},
-    offline_search_helpers::fold_for_search,
+    offline_search_helpers::{fold_for_search, push_keyword_expression},
+    search_expression::{Field, SearchExpression},
 };
 
 const MAX_LIMIT: usize = 200;
@@ -194,7 +195,7 @@ pub(crate) async fn list(
                 .ok_or_else(|| AppError::BadRequest("Invalid unified list cursor".into()))
         })
         .transpose()?;
-    let needle = Arc::new(fold_for_search(query.q.trim()));
+    let needle: Arc<str> = Arc::from(query.q.trim());
     let inner = state.ensure_ready(false).await?;
     let accounts: Vec<(i64, String)> =
         sqlx::query_as("SELECT account_id, email_address FROM accounts")
@@ -287,6 +288,16 @@ async fn read_account(
         }
         folders
     };
+    let use_fts = if needle.is_empty() {
+        false
+    } else {
+        sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'local_mail_fts')",
+        )
+        .fetch_one(&mut *tx)
+        .await?
+    };
+    let legacy_needle = (!use_fts && !needle.is_empty()).then(|| fold_for_search(needle));
     let mut result = Vec::new();
     let now = chrono::Utc::now().timestamp_millis();
     {
@@ -298,10 +309,10 @@ async fn read_account(
                    COALESCE(message_id, '') AS message_id, COALESCE(recipient_to, '') AS recipient_to,
                    COALESCE(seen, 0) AS seen, COALESCE(flagged, 0) AS flagged, preview_snippet,
         ");
-        if needle.is_empty() {
-            query.push("NULL AS snippet, NULL AS html_snippet");
-        } else {
+        if legacy_needle.is_some() {
             query.push("plain_body AS snippet, html_body AS html_snippet");
+        } else {
+            query.push("NULL AS snippet, NULL AS html_snippet");
         }
         query
             .push(" FROM local_mail_cache WHERE ")
@@ -356,15 +367,27 @@ async fn read_account(
                 }
             }
         }
+        if use_fts {
+            // Treat the unified search box as literal text, with the same
+            // phrase, prefix and punctuation rules as offline search.
+            query.push(" AND ");
+            push_keyword_expression(
+                &mut query,
+                SearchExpression::Term(Field::Text, needle.to_owned()),
+            );
+        }
         query.push(" ORDER BY sort_date DESC, local_mail_cache.id DESC");
-        if needle.is_empty() {
+        if legacy_needle.is_none() {
             query.push(" LIMIT ").push_bind(limit as i64);
         }
         let mut rows = query.build_query_as::<CachedMail>().fetch(&mut *tx);
         while let Some(mut row) = rows.try_next().await? {
             row.subject = decode_header_value(&row.subject);
             row.name = decode_header_value(&row.name);
-            if !needle.is_empty() && !matches_query(&row, needle) {
+            if legacy_needle
+                .as_ref()
+                .is_some_and(|needle| !matches_query(&row, needle))
+            {
                 continue;
             }
             row.mailbox = mailbox_identity(&row.mailbox).to_owned();
@@ -491,6 +514,38 @@ mod tests {
             assert!(rows[0].snippet.is_none());
             assert!(rows[0].html_snippet.is_none());
         }
+    }
+
+    #[tokio::test]
+    async fn unified_search_uses_phrase_prefixes_and_falls_back_without_the_index() {
+        let pool = cache().await;
+        sqlx::query(
+            "INSERT INTO local_mail_cache (uid, folder, date_ms, plain_body) VALUES
+             ('1', 'INBOX', 10, 'Annual report with 10%'),
+             ('2', 'INBOX', 20, 'Annual budget report'),
+             ('3', 'INBOX', 30, 'The biannual report'),
+             ('4', 'INBOX', 40, 'Annual OR report')",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        for (needle, uid) in [("annual rep", "1"), ("annual \"OR\" rep", "4"), ("%", "1")] {
+            let rows = read_account(&pool, 1, Role::Inbox, needle, None, 1)
+                .await
+                .unwrap();
+            assert_eq!(rows.len(), 1, "{needle}");
+            assert_eq!(rows[0].id, uid, "{needle}");
+        }
+
+        sqlx::query("DROP TABLE local_mail_fts")
+            .execute(&pool)
+            .await
+            .unwrap();
+        let rows = read_account(&pool, 1, Role::Inbox, "port with 10%", None, 1)
+            .await
+            .unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].id, "1");
     }
 
     #[tokio::test]

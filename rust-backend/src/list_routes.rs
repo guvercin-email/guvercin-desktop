@@ -1,9 +1,8 @@
 //! Keyset-paginated mail list (API v2) for very large cached mailboxes.
 //!
 //! Pages are addressed by the last row seen, `(date_ms, uid)`, never by an
-//! OFFSET, so every page costs one index seek plus `limit` rows no matter how
-//! deep the reader has scrolled. Rows inserted or removed between requests
-//! cannot shift later pages: no row is returned twice or skipped.
+//! OFFSET. Continuations seek within the current timestamp and, if needed,
+//! into earlier timestamps, so prior pages never have to be scanned again.
 
 use std::sync::Arc;
 
@@ -13,7 +12,7 @@ use axum::{
     Json, Router,
 };
 use serde::{Deserialize, Serialize};
-use sqlx::{QueryBuilder, Row, Sqlite, SqlitePool};
+use sqlx::{sqlite::SqliteRow, QueryBuilder, Row, Sqlite, SqliteConnection, SqlitePool};
 
 use crate::{
     db,
@@ -173,6 +172,46 @@ fn push_filters(builder: &mut QueryBuilder<'_, Sqlite>, filters: &Filters) {
     builder.push(VISIBLE_CACHED_MAIL);
 }
 
+enum PageRange<'a> {
+    First,
+    SameDate(&'a Cursor),
+    OlderThan(i64),
+}
+
+async fn read_list_range(
+    conn: &mut SqliteConnection,
+    filters: &Filters,
+    range: PageRange<'_>,
+    limit: usize,
+) -> Result<Vec<SqliteRow>, sqlx::Error> {
+    let mut select = QueryBuilder::<Sqlite>::new(format!(
+        "SELECT id AS row_id, uid, uid_validity, message_id, in_reply_to, references_value,
+                sender_name, sender_address, recipient_to, subject, date_value,
+                {SORT_DATE} AS sort_ms, seen, flagged, size_bytes, importance_value,
+                content_type, category, labels_json, preview_snippet
+         FROM local_mail_cache INDEXED BY idx_messages_mailbox_date_uid"
+    ));
+    push_filters(&mut select, filters);
+    match range {
+        PageRange::SameDate(cursor) => {
+            select
+                .push(format!(" AND {SORT_DATE} = "))
+                .push_bind(cursor.cursor_ts)
+                .push(" AND uid < ")
+                .push_bind(&cursor.cursor_uid)
+                .push(" ORDER BY uid DESC");
+        }
+        PageRange::First | PageRange::OlderThan(_) => {
+            if let PageRange::OlderThan(date) = range {
+                select.push(format!(" AND {SORT_DATE} < ")).push_bind(date);
+            }
+            select.push(format!(" ORDER BY {SORT_DATE} DESC, uid DESC"));
+        }
+    }
+    select.push(" LIMIT ").push_bind(limit as i64);
+    select.build().fetch_all(conn).await
+}
+
 pub async fn list_messages(pool: &SqlitePool, query: &ListQuery) -> Result<ListPage, AppError> {
     let cursor = parse_cursor(query)?;
     let filters = parse_filters(query);
@@ -194,26 +233,27 @@ pub async fn list_messages(pool: &SqlitePool, query: &ListQuery) -> Result<ListP
         None
     };
 
-    let mut select = QueryBuilder::<Sqlite>::new(format!(
-        "SELECT id AS row_id, uid, uid_validity, message_id, in_reply_to, references_value,
-                sender_name, sender_address, recipient_to, subject, date_value,
-                {SORT_DATE} AS sort_ms, seen, flagged, size_bytes, importance_value,
-                content_type, category, labels_json, preview_snippet
-         FROM local_mail_cache INDEXED BY idx_messages_mailbox_date_uid"
-    ));
-    push_filters(&mut select, &filters);
-    if let Some(cursor) = &cursor {
-        select.push(format!(" AND ({SORT_DATE}, uid) < ("));
-        select.push_bind(cursor.cursor_ts);
-        select.push(", ");
-        select.push_bind(cursor.cursor_uid.clone());
-        select.push(")");
-    }
-    select.push(format!(" ORDER BY {SORT_DATE} DESC, uid DESC LIMIT "));
     // One extra row tells whether another page exists.
-    select.push_bind(i64::from(limit) + 1);
-
-    let mut raw_rows = select.build().fetch_all(&mut *tx).await?;
+    let probe_limit = limit as usize + 1;
+    let mut raw_rows = if let Some(cursor) = &cursor {
+        let mut rows =
+            read_list_range(&mut tx, &filters, PageRange::SameDate(cursor), probe_limit).await?;
+        let remaining = probe_limit - rows.len();
+        if remaining > 0 {
+            rows.extend(
+                read_list_range(
+                    &mut tx,
+                    &filters,
+                    PageRange::OlderThan(cursor.cursor_ts),
+                    remaining,
+                )
+                .await?,
+            );
+        }
+        rows
+    } else {
+        read_list_range(&mut tx, &filters, PageRange::First, probe_limit).await?
+    };
     tx.commit().await?;
 
     let has_more = raw_rows.len() > limit as usize;
@@ -444,6 +484,48 @@ mod tests {
             assert_eq!(unique.len(), 600, "duplicates at limit {limit}");
             assert_strictly_descending(&rows);
             assert_eq!(pages, 600_usize.div_ceil(limit as usize));
+        }
+    }
+
+    #[tokio::test]
+    async fn seeks_match_the_previous_tuple_order_through_timestamp_boundaries() {
+        let pool = pool().await;
+        sqlx::raw_sql(
+            "INSERT INTO local_mail_cache (uid, folder, date_ms, uid_validity) VALUES
+                ('1', 'INBOX', 8, 7), ('10', 'INBOX', 8, 7), ('9', 'INBOX', 8, 7),
+                ('é', 'INBOX', NULL, 7), ('02', 'INBOX', NULL, 7), ('9.0', 'INBOX', 0, 7),
+                ('10', 'Archive', NULL, 7), ('000', 'INBOX', -1, 7),
+                ('oldest', 'INBOX', -9223372036854775808, 7);
+             INSERT INTO offline_sync_queue (action_type, target_folder, target_uid, uid_validity, status)
+                VALUES ('move', 'INBOX', '02', 7, 'pending'), ('delete', 'INBOX', 'é', 6, 'pending');",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        for (date, uid) in [(8, "10"), (8, "1"), (0, "é"), (0, "9.0"), (-1, "000")] {
+            let expected: Vec<(i64, String)> = sqlx::query_as(&format!(
+                "SELECT {SORT_DATE}, uid FROM local_mail_cache WHERE folder = 'INBOX'
+                 AND ({SORT_DATE}, uid) < (?, ?) AND {VISIBLE_CACHED_MAIL}
+                 ORDER BY {SORT_DATE} DESC, uid DESC"
+            ))
+            .bind(date)
+            .bind(uid)
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+            let (actual, total, _) = walk(
+                &pool,
+                ListQuery {
+                    limit: Some(2),
+                    cursor_ts: Some(date),
+                    cursor_uid: Some(uid.into()),
+                    ..Default::default()
+                },
+            )
+            .await;
+            assert_eq!(total, 7);
+            assert_eq!(actual, expected, "cursor ({date}, {uid})");
         }
     }
 

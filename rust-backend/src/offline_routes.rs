@@ -43,9 +43,10 @@ use crate::{
     },
     offline_send::{
         apply_identity_headers, build_sent_copy, is_internal_post_send_action, load_smtp_config,
-        persist_smtp_acceptance, provider_auto_saves_sent, resolve_smtp_secret,
-        stable_identity_headers, stamp_stable_message_id, PostSendFollowUps, SmtpAccountConfig,
-        SourceFlag, POST_SEND_ANSWERED_ACTION, POST_SEND_FORWARDED_ACTION, SENT_APPEND_ACTION,
+        persist_permanent_smtp_failure, persist_smtp_acceptance, provider_auto_saves_sent,
+        resolve_smtp_secret, smtp_rejection_backoff, stable_identity_headers,
+        stamp_stable_message_id, PostSendFollowUps, SmtpAccountConfig, SourceFlag,
+        POST_SEND_ANSWERED_ACTION, POST_SEND_FORWARDED_ACTION, SENT_APPEND_ACTION,
     },
     offline_send_helpers::{
         apply_subject_prefix, build_forward_separator_html, build_forward_separator_plain,
@@ -1603,16 +1604,22 @@ pub struct OfflineStatusWithIdle {
     failed_body_fetches: i64,
 }
 
+// Failed rows with neither a retry time nor manual retry permission are
+// terminal. Keep scheduled retries from older profiles eligible, too.
+const ACTIVE_QUEUE_ACTION: &str =
+    "(status != 'failed' OR next_retry_at IS NOT NULL OR manual_retry = 1)";
+
 pub async fn get_offline_status(
     State(state): State<Arc<MailAppState>>,
     Path(account_id): Path<i64>,
 ) -> Result<Json<OfflineStatusWithIdle>, AppError> {
     let pool = db::get_user_db_pool(&state._db, account_id).await?;
-    let (queue_depth, has_due_actions): (i64, bool) = sqlx::query_as(
+    let (queue_depth, has_due_actions): (i64, bool) = sqlx::query_as(&format!(
         "SELECT COUNT(*), COALESCE(MAX(status = 'processing' OR next_retry_at IS NULL
                                      OR next_retry_at <= CURRENT_TIMESTAMP), 0)
-         FROM offline_sync_queue WHERE status IN ('pending', 'failed', 'processing')",
-    )
+         FROM offline_sync_queue
+         WHERE status IN ('pending', 'failed', 'processing') AND {ACTIVE_QUEUE_ACTION}"
+    ))
     .fetch_one(&pool)
     .await
     .unwrap_or_default();
@@ -1620,10 +1627,11 @@ pub async fn get_offline_status(
     let retryable_failures: i64 = sqlx::query_scalar(
         "SELECT COUNT(*) FROM offline_sync_queue WHERE status IN ('failed', 'dead') AND manual_retry = 1",
     ).fetch_one(&pool).await?;
-    let stopped_actions: i64 =
-        sqlx::query_scalar("SELECT COUNT(*) FROM offline_sync_queue WHERE status = 'dead'")
-            .fetch_one(&pool)
-            .await?;
+    let stopped_actions: i64 = sqlx::query_scalar(&format!(
+        "SELECT COUNT(*) FROM offline_sync_queue WHERE status = 'dead' OR NOT {ACTIVE_QUEUE_ACTION}"
+    ))
+    .fetch_one(&pool)
+    .await?;
 
     let status_row = sqlx::query(
         "SELECT sync_status, last_sync_time, smtp_host FROM accounts WHERE account_id = ?",
@@ -2459,17 +2467,18 @@ async fn process_queue_once(
     let pool = db::get_user_db_pool(&state._db, account_id).await?;
     recover_interrupted_queue(&pool).await?;
     discard_superseded_mail_actions(&pool).await?;
-    let rows = sqlx::query(
+    let rows = sqlx::query(&format!(
         r#"
         SELECT id, action_type, target_uid, target_folder, payload_json, attempt_count, uid_validity
         FROM offline_sync_queue
         WHERE status IN ('pending', 'failed')
+          AND {ACTIVE_QUEUE_ACTION}
           AND (next_retry_at IS NULL OR next_retry_at <= CURRENT_TIMESTAMP)
           AND (? OR action_type = 'send')
         ORDER BY created_at ASC, id ASC
         LIMIT ?
-        "#,
-    )
+        "#
+    ))
     .bind(imap_ready)
     .bind(limit as i64)
     .fetch_all(&pool)
@@ -2577,6 +2586,7 @@ async fn process_queue_once(
         let uid_validity = row.try_get::<Option<u32>, _>("uid_validity")?;
         let mut remote_outcome_uncertain = false;
         let mut smtp_unavailable = false;
+        let mut smtp_rejection_is_permanent = None;
         let apply = |action: QueuedMailAction| {
             let imap = state.imap.clone();
             let folder = target_folder.clone();
@@ -2850,6 +2860,8 @@ async fn process_queue_once(
                                         Err(err) => {
                                             remote_outcome_uncertain = err.delivery_uncertain;
                                             smtp_unavailable = err.connection_unavailable;
+                                            smtp_rejection_is_permanent =
+                                                err.rejection.map(|_| err.is_permanent_rejection());
                                             Err(err.message)
                                         }
                                     }
@@ -3096,6 +3108,9 @@ async fn process_queue_once(
                                                 .map_err(|err| {
                                                     remote_outcome_uncertain =
                                                         err.delivery_uncertain;
+                                                    smtp_rejection_is_permanent = err
+                                                        .rejection
+                                                        .map(|_| err.is_permanent_rejection());
                                                     err.message
                                                 })
                                             }
@@ -3409,7 +3424,11 @@ async fn process_queue_once(
             }
         };
 
-        if result.is_err() && !remote_outcome_uncertain && requires_queued_uid(&action_type) {
+        if result.is_err()
+            && !remote_outcome_uncertain
+            && smtp_rejection_is_permanent.is_none()
+            && requires_queued_uid(&action_type)
+        {
             let imap = state.imap.clone();
             imap_available =
                 tokio::task::spawn_blocking(move || imap_session::is_connected(&imap, account_id))
@@ -3465,6 +3484,10 @@ async fn process_queue_once(
                 tx.commit().await?;
                 processed += 1;
             }
+            Err(err_msg) if smtp_rejection_is_permanent == Some(true) => {
+                persist_permanent_smtp_failure(&pool, id, attempt_count + 1, &err_msg).await?;
+                failed += 1;
+            }
             Err(err_msg) => {
                 failed += 1;
                 let attempts = attempt_count + 1;
@@ -3473,7 +3496,11 @@ async fn process_queue_once(
                 } else {
                     "failed"
                 };
-                let backoff_secs = i64::pow(2, attempts.min(6) as u32);
+                let backoff_secs = if smtp_rejection_is_permanent == Some(false) {
+                    smtp_rejection_backoff(account_id, id, attempts)
+                } else {
+                    i64::pow(2, attempts.min(6) as u32)
+                };
                 sqlx::query(
                     r#"
                     UPDATE offline_sync_queue
@@ -3668,11 +3695,15 @@ async fn run_account_worker(state: Arc<MailAppState>, account_id: i64) {
         let Ok(_guard) = sync_lock.try_lock() else {
             continue;
         };
-        let due: (bool, bool) = sqlx::query_as(
+        let due: (bool, bool) = sqlx::query_as(&format!(
             "SELECT COALESCE(MAX(action_type = 'send'), 0), COALESCE(MAX(action_type != 'send'), 0)
              FROM offline_sync_queue WHERE status = 'processing' OR
-              (status IN ('pending', 'failed') AND (next_retry_at IS NULL OR next_retry_at <= CURRENT_TIMESTAMP))",
-        ).fetch_one(&pool).await.unwrap_or_default();
+              (status IN ('pending', 'failed') AND {ACTIVE_QUEUE_ACTION}
+               AND (next_retry_at IS NULL OR next_retry_at <= CURRENT_TIMESTAMP))"
+        ))
+        .fetch_one(&pool)
+        .await
+        .unwrap_or_default();
         if due.0 {
             let result = process_queue_once(&state, account_id, 50, false).await;
             set_transfer_sending(&state._db, account_id, None).await;
@@ -6675,6 +6706,14 @@ mod tests {
     /// An account whose SMTP server is a one-shot local fixture that accepts
     /// exactly one message and returns the DATA lines it received.
     async fn send_fixture(account_id: i64) -> SendFixture {
+        send_fixture_with_replies(account_id, "250 OK\r\n", "250 Message accepted\r\n").await
+    }
+
+    async fn send_fixture_with_replies(
+        account_id: i64,
+        recipient_reply: &'static str,
+        final_reply: &'static str,
+    ) -> SendFixture {
         use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 
         let directory =
@@ -6716,7 +6755,12 @@ mod tests {
                 let response = match line.split_whitespace().next().unwrap_or_default() {
                     "EHLO" => "250-localhost\r\n250 AUTH PLAIN\r\n",
                     "AUTH" => "235 authenticated\r\n",
-                    "MAIL" | "RCPT" => "250 OK\r\n",
+                    "MAIL" => "250 OK\r\n",
+                    "RCPT" if !recipient_reply.starts_with("250") => {
+                        writer.write_all(recipient_reply.as_bytes()).await.unwrap();
+                        return Vec::new();
+                    }
+                    "RCPT" => recipient_reply,
                     "DATA" => {
                         writer.write_all(b"354 Continue\r\n").await.unwrap();
                         let mut data = Vec::new();
@@ -6726,7 +6770,7 @@ mod tests {
                             }
                             data.push(line);
                         }
-                        writer.write_all(b"250 Message accepted\r\n").await.unwrap();
+                        writer.write_all(final_reply.as_bytes()).await.unwrap();
                         return data;
                     }
                     _ => panic!("unexpected SMTP command"),
@@ -6748,6 +6792,88 @@ mod tests {
             .fetch_all(pool)
             .await
             .unwrap()
+    }
+
+    #[tokio::test]
+    async fn queued_smtp_rejections_stop_on_5xx_and_back_off_on_4xx() {
+        for (recipient, final_reply, error, permanent) in [
+            ("550 No such mailbox\r\n", "", "No such mailbox", true),
+            (
+                "250 OK\r\n",
+                "554 Message refused\r\n",
+                "Message refused",
+                true,
+            ),
+            ("451 Greylisted\r\n", "", "Greylisted", false),
+            (
+                "250 OK\r\n",
+                "451 Try again later\r\n",
+                "Try again later",
+                false,
+            ),
+        ] {
+            let fixture = send_fixture_with_replies(33, recipient, final_reply).await;
+            sqlx::raw_sql(
+                r#"INSERT INTO offline_sync_queue (id, action_type, payload_json)
+                   VALUES (1, 'send', '{"to":["recipient@example.test"], "subject":"Fixture"}');
+                   INSERT INTO outbox_mails (id, queue_id) VALUES (2, 1);"#,
+            )
+            .execute(&fixture.pool)
+            .await
+            .unwrap();
+
+            assert_eq!(
+                tokio::time::timeout(
+                    std::time::Duration::from_secs(5),
+                    process_queue_once(&fixture.state, 33, 10, false),
+                )
+                .await
+                .unwrap()
+                .unwrap(),
+                (0, 1)
+            );
+            fixture.smtp.await.unwrap();
+
+            let Json(outbox) = get_outbox(State(fixture.state.clone()), Path(33))
+                .await
+                .unwrap();
+            let item = &outbox[0];
+            assert_eq!(item.status, "failed");
+            assert_eq!(item.attempt_count, 1);
+            assert!(item.last_error.as_deref().unwrap().contains(error));
+            assert_eq!(item.retryable, !permanent);
+            if permanent {
+                assert!(item.next_retry_at.is_none());
+                let Json(retry) = retry_offline_actions(
+                    State(fixture.state.clone()),
+                    Path(33),
+                    Bytes::from_static(br#"{"outbox_id":2,"confirm_duplicate_send":true}"#),
+                )
+                .await
+                .unwrap();
+                assert_eq!(retry["retried"], 0);
+            } else {
+                let delay: i64 = sqlx::query_scalar(
+                    "SELECT unixepoch(next_retry_at) - unixepoch(updated_at)
+                     FROM offline_sync_queue WHERE id = 1",
+                )
+                .fetch_one(&fixture.pool)
+                .await
+                .unwrap();
+                assert!(
+                    (54..=66).contains(&delay),
+                    "unexpected greylist delay: {delay}"
+                );
+            }
+
+            assert_eq!(
+                process_queue_once(&fixture.state, 33, 10, false)
+                    .await
+                    .unwrap(),
+                (0, 0),
+                "{error} must not re-enter the queue immediately"
+            );
+        }
     }
 
     #[tokio::test]

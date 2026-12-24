@@ -639,6 +639,7 @@ fn api_router(db_state: Arc<AppState>, mail_state: Arc<MailAppState>, token: Arc
         .merge(mbox_routes::routes())
         .merge(import_routes::routes())
         .merge(storage_routes::routes())
+        .merge(offline_drafts::recovery_routes())
         .merge(list_routes::routes())
         .merge(thread_routes::routes())
         .merge(subscriptions_routes::routes())
