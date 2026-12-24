@@ -109,3 +109,18 @@ test('ContactsSection keeps lists and counts when switching to a CardDAV address
   const allContacts = Array.from(rootEl.querySelectorAll('.cs-nav-item')).find((el) => /All contacts/.test(el.textContent))
   assert.equal(allContacts.querySelector('.cs-nav-count').textContent, '5')
 })
+
+test('contact email check rejects obvious typos and accepts real addresses', async () => {
+  const { isPlausibleContactEmail, invalidContactEmailIndexes } = await import('./ContactsSection.jsx')
+  for (const good of ['ayla@example.com', ' priya.raman+work@mail.example.co.uk ', 'çağlar@örnek.com.tr', "o'neil@example.ie"]) {
+    assert.equal(isPlausibleContactEmail(good), true, good)
+  }
+  for (const bad of ['a@@example.test', 'name@example', 'name@', '@example.com', 'name example@x.com',
+    'name@example..com', 'name@.example.com', 'name@example.com.', 'Name <name@example.com>', 'a@b.c, d@e.f', 'mailto:a@b.co']) {
+    assert.equal(isPlausibleContactEmail(bad), false, bad)
+  }
+  assert.deepEqual(invalidContactEmailIndexes({
+    emails: [{ value: 'ok@example.com' }, { value: '' }, { value: '   ' }, { value: 'broken@@example.com' }, { value: 'x@y' }],
+  }), [3, 4])
+  assert.deepEqual(invalidContactEmailIndexes({}), [])
+})

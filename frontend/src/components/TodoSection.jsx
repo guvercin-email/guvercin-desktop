@@ -223,11 +223,11 @@ export default function TodoSection({ accountId, toolbarStyle = 'icon_text_small
       setTasks((rows || []).map((r) => ({ ...r, card: normalizeTask(r.card) })))
     } catch (e) {
       if (reqId !== tasksReqIdRef.current || accountIdRef.current !== accountId) return
-      if (!silent) pushToast(e.message || 'Failed to load tasks', 'error')
+      if (!silent) pushToast(e.message || t('Could not load tasks.'), 'error')
     } finally {
       if (!silent && reqId === tasksReqIdRef.current) setLoading(false)
     }
-  }, [accountId, view, search, pushToast])
+  }, [accountId, view, search, pushToast, t])
 
   useEffect(() => { reloadLists() }, [reloadLists])
   useEffect(() => {
@@ -493,7 +493,7 @@ export default function TodoSection({ accountId, toolbarStyle = 'icon_text_small
       syncSoon()
       setDraft(null); setDraftId(null)
     } catch (e) {
-      pushToast(e.message || 'Save failed', 'error')
+      pushToast(e.message || t('Save failed'), 'error')
     } finally {
       setSaving(false)
     }
@@ -510,7 +510,7 @@ export default function TodoSection({ accountId, toolbarStyle = 'icon_text_small
       syncSoon()
       pushToast(t('Task deleted'))
     } catch (e) {
-      pushToast(e.message || 'Delete failed', 'error')
+      pushToast(e.message || t('Could not delete the task.'), 'error')
     }
   }, [accountId, draftId, refreshAll, syncSoon, pushToast, t])
 
@@ -522,10 +522,10 @@ export default function TodoSection({ accountId, toolbarStyle = 'icon_text_small
       reloadLists()
       syncSoon()
     } catch (e) {
-      pushToast(e.message || 'Update failed', 'error')
+      pushToast(e.message || t('Could not save the change.'), 'error')
       reload()
     }
-  }, [accountId, reloadLists, reload, syncSoon, pushToast])
+  }, [accountId, reloadLists, reload, syncSoon, pushToast, t])
 
   const toggleStar = useCallback(async (rec) => {
     const next = !rec.card.starred
@@ -535,10 +535,10 @@ export default function TodoSection({ accountId, toolbarStyle = 'icon_text_small
       reloadLists()
       syncSoon()
     } catch (e) {
-      pushToast(e.message || 'Update failed', 'error')
+      pushToast(e.message || t('Could not save the change.'), 'error')
       reload()
     }
-  }, [accountId, reloadLists, reload, syncSoon, pushToast])
+  }, [accountId, reloadLists, reload, syncSoon, pushToast, t])
 
   const handleClearCompleted = useCallback(async () => {
     const taskIds = completedTaskIds(completed)
@@ -550,7 +550,7 @@ export default function TodoSection({ accountId, toolbarStyle = 'icon_text_small
       syncSoon()
       pushToast(t('Completed tasks removed'))
     } catch (e) {
-      pushToast(e.message || 'Failed', 'error')
+      pushToast(e.message || t('Could not save the change.'), 'error')
     }
   }, [accountId, completed, refreshAll, syncSoon, pushToast, t])
 
@@ -567,23 +567,23 @@ export default function TodoSection({ accountId, toolbarStyle = 'icon_text_small
       syncSoon()
       setView({ kind: 'list', listId: l.listId })
     } catch (e) {
-      pushToast(e.message || 'Could not create list', 'error')
+      pushToast(e.message || t('Could not create the list.'), 'error')
     }
-  }, [accountId, lists, reloadLists, syncSoon, pushToast])
+  }, [accountId, lists, reloadLists, syncSoon, pushToast, t])
 
   const submitRenameList = useCallback(async (listId, name) => {
     const trimmed = (name || '').trim()
     setRenamingId(null)
     if (!trimmed) return
     try { await updateTaskList(accountId, listId, { name: trimmed }); await reloadLists(); syncSoon() }
-    catch (e) { pushToast(e.message || 'Could not rename list', 'error') }
-  }, [accountId, reloadLists, syncSoon, pushToast])
+    catch (e) { pushToast(e.message || t('Could not rename the list.'), 'error') }
+  }, [accountId, reloadLists, syncSoon, pushToast, t])
 
   const recolorList = useCallback(async (list, color) => {
     setLists((prev) => prev.map((l) => (l.listId === list.listId ? { ...l, color } : l)))
     try { await updateTaskList(accountId, list.listId, { color }) }
-    catch (e) { pushToast(e.message || 'Update failed', 'error'); reloadLists() }
-  }, [accountId, pushToast, reloadLists])
+    catch (e) { pushToast(e.message || t('Could not save the change.'), 'error'); reloadLists() }
+  }, [accountId, pushToast, reloadLists, t])
 
   const handleDeleteList = useCallback(async (list) => {
     if (!await confirmDialog(t('Delete the list “{{name}}” and all its tasks?', { name: list.name }))) return
@@ -594,7 +594,7 @@ export default function TodoSection({ accountId, toolbarStyle = 'icon_text_small
       syncSoon()
       pushToast(t('List deleted'))
     } catch (e) {
-      pushToast(e.message || 'Could not delete list', 'error')
+      pushToast(e.message || t('Could not delete the list.'), 'error')
     }
   }, [accountId, view, refreshAll, syncSoon, pushToast, t])
 

@@ -211,11 +211,11 @@ export default function CalendarSection({ accountId, toolbarStyle = 'icon_text_s
         .sort((left, right) => left.startMs - right.startMs))
     } catch (e) {
       if (reqId !== eventsReqIdRef.current || accountIdRef.current !== accountId) return
-      if (!silent) pushToast(e.message || 'Failed to load events', 'error')
+      if (!silent) pushToast(e.message || t('Could not load events.'), 'error')
     } finally {
       if (!silent && reqId === eventsReqIdRef.current) setLoading(false)
     }
-  }, [accountId, calendars.length, range, search, visibleCalIds, pushToast])
+  }, [accountId, calendars.length, range, search, visibleCalIds, pushToast, t])
 
   useEffect(() => { reloadCalendars() }, [reloadCalendars])
   useEffect(() => {
@@ -468,7 +468,7 @@ export default function CalendarSection({ accountId, toolbarStyle = 'icon_text_s
       setSelected(null)
       void rec
     } catch (e) {
-      pushToast(e.message || 'Save failed', 'error')
+      pushToast(e.message || t('Save failed'), 'error')
     } finally {
       setSaving(false)
     }
@@ -525,7 +525,7 @@ export default function CalendarSection({ accountId, toolbarStyle = 'icon_text_s
       await refreshAll()
       pushToast(t('Event deleted'))
     } catch (e) {
-      pushToast(e.message || 'Delete failed', 'error')
+      pushToast(e.message || t('Could not delete the event.'), 'error')
     }
   }, [accountId, selected, refreshAll, pushToast, t])
 
@@ -554,7 +554,7 @@ export default function CalendarSection({ accountId, toolbarStyle = 'icon_text_s
       if (result.skipped) parts.push(t('{{n}} skipped', { n: result.skipped }))
       pushToast(parts.join(' · ') || t('Import complete'))
     } catch (e) {
-      pushToast(e.message || 'Import failed', 'error')
+      pushToast(e.message || t('Import failed'), 'error')
     }
   }, [accountId, defaultCalendarId, refreshAll, pushToast, t])
 
@@ -562,9 +562,9 @@ export default function CalendarSection({ accountId, toolbarStyle = 'icon_text_s
     try {
       downloadText('guvercin-calendar.ics', await exportIcs(accountId, {}))
     } catch (e) {
-      pushToast(e.message || 'Export failed', 'error')
+      pushToast(e.message || t('Export failed'), 'error')
     }
-  }, [accountId, pushToast])
+  }, [accountId, pushToast, t])
 
   const shareCalendar = useCallback(async (calendar) => {
     try {
@@ -669,9 +669,9 @@ export default function CalendarSection({ accountId, toolbarStyle = 'icon_text_s
       await reloadCalendars()
       syncSoonRef.current()
     } catch (e) {
-      pushToast(e.message || 'Could not create calendar', 'error')
+      pushToast(e.message || t('Could not create the calendar.'), 'error')
     }
-  }, [accountId, calendars, reloadCalendars, pushToast])
+  }, [accountId, calendars, reloadCalendars, pushToast, t])
 
   const submitRenameCal = useCallback(async (calendarId, name) => {
     const trimmed = (name || '').trim()
@@ -682,19 +682,19 @@ export default function CalendarSection({ accountId, toolbarStyle = 'icon_text_s
       await reloadCalendars()
       syncSoonRef.current()
     } catch (e) {
-      pushToast(e.message || 'Could not rename calendar', 'error')
+      pushToast(e.message || t('Could not rename the calendar.'), 'error')
     }
-  }, [accountId, reloadCalendars, pushToast])
+  }, [accountId, reloadCalendars, pushToast, t])
 
   const toggleCalVisible = useCallback(async (cal) => {
     setCalendars((prev) => prev.map((c) => (c.calendarId === cal.calendarId ? { ...c, isVisible: !c.isVisible } : c)))
     try {
       await updateCalendar(accountId, cal.calendarId, { isVisible: !cal.isVisible })
     } catch (e) {
-      pushToast(e.message || 'Update failed', 'error')
+      pushToast(e.message || t('Could not save the change.'), 'error')
       reloadCalendars()
     }
-  }, [accountId, pushToast, reloadCalendars])
+  }, [accountId, pushToast, reloadCalendars, t])
 
   const recolorCal = useCallback(async (cal, color) => {
     setCalendars((prev) => prev.map((c) => (c.calendarId === cal.calendarId ? { ...c, color } : c)))
@@ -702,10 +702,10 @@ export default function CalendarSection({ accountId, toolbarStyle = 'icon_text_s
       await updateCalendar(accountId, cal.calendarId, { color })
       await refreshAll()
     } catch (e) {
-      pushToast(e.message || 'Update failed', 'error')
+      pushToast(e.message || t('Could not save the change.'), 'error')
       reloadCalendars()
     }
-  }, [accountId, refreshAll, reloadCalendars, pushToast])
+  }, [accountId, refreshAll, reloadCalendars, pushToast, t])
 
   const handleDeleteCal = useCallback(async (cal) => {
     if (!await confirmDialog(t('Delete the calendar “{{name}}” and all its events?', { name: cal.name }))) return
@@ -715,7 +715,7 @@ export default function CalendarSection({ accountId, toolbarStyle = 'icon_text_s
       syncSoonRef.current()
       pushToast(t('Calendar deleted'))
     } catch (e) {
-      pushToast(e.message || 'Could not delete calendar', 'error')
+      pushToast(e.message || t('Could not delete the calendar.'), 'error')
     }
   }, [accountId, refreshAll, pushToast, t])
 

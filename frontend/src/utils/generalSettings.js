@@ -14,8 +14,10 @@ export const GENERAL_SETTINGS_DEFAULTS = {
   closeAction: 'tray',
   // Auto-sync interval in minutes (0 = disabled)
   autoSyncInterval: 5,
-  // Show notifications for sync events
-  showSyncNotifications: true,
+  // OS notifications when a background mailbox download starts and ends. Off by
+  // default: new-mail notifications already cover what users care about, and
+  // these fired twice on every background sync. A saved `true` is kept.
+  showSyncNotifications: false,
   // Auto-check for updates
   autoCheckUpdates: true,
 }

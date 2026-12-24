@@ -1,4 +1,6 @@
+import { useLayoutEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
+import { createFocusTrap } from '../../utils/focusTrap.js'
 import { folderDisplayName } from './dashboardShared.jsx'
 
 // Modal dialogs rendered at the bottom of MailSection. The state and handlers
@@ -29,35 +31,44 @@ export function SnoozeDialog({ snoozeDialog, snoozeDraft, setSnoozeDraft, saveSn
     )
 }
 
+// The exit prompt deliberately has no Send button: someone who is trying to
+// leave must never be one Enter away from sending an unfinished mail. Save to
+// Drafts is the focused primary action, and Escape keeps editing.
 export function ComposeExitDialog({ handleComposeExitAction, composeActionBusy }) {
     const { t } = useTranslation()
+    const panelRef = useRef(null)
+    const actionRef = useRef(handleComposeExitAction)
+    useLayoutEffect(() => { actionRef.current = handleComposeExitAction })
+    useLayoutEffect(() => {
+        const panel = panelRef.current
+        if (!panel) return undefined
+        return createFocusTrap(panel, { onEscape: () => actionRef.current('cancel') })
+    }, [])
     return (
         <div className="db-advanced-search-modal" onMouseDown={() => handleComposeExitAction('cancel')}>
             <div
+                ref={panelRef}
                 className="db-compose-exit-panel"
                 onMouseDown={(event) => event.stopPropagation()}
+                // Focus now sits on a button, not in the editor, so keep app
+                // shortcuts ("g c", Ctrl+K…) from acting behind the modal. Tab
+                // and Escape still reach the focus trap on the document.
+                onKeyDown={(event) => { if (event.key !== 'Tab' && event.key !== 'Escape') event.stopPropagation() }}
                 role="dialog"
                 aria-modal="true"
                 aria-label={t('Leave message')}
+                aria-describedby="db-compose-exit-body"
             >
                 <div className="db-compose-exit-panel__header">
                     <h2 className="db-compose-exit-panel__title">{t('Unsaved Changes')}</h2>
                 </div>
-                <div className="db-compose-exit-panel__body">
+                <div id="db-compose-exit-body" className="db-compose-exit-panel__body">
                     {t('This message has unsaved changes. Do you want to save it to drafts or discard?')}
                 </div>
                 <div className="db-compose-exit-panel__actions">
                     <button
                         type="button"
-                        className="db-advanced-search-btn db-compose-exit-panel__btn db-compose-exit-panel__btn--send"
-                        onClick={() => handleComposeExitAction('send')}
-                        disabled={composeActionBusy}
-                    >
-                        {composeActionBusy ? t('Working...') : t('Send')}
-                    </button>
-                    <button
-                        type="button"
-                        className="db-advanced-search-btn db-compose-exit-panel__btn db-compose-exit-panel__btn--save"
+                        className="db-advanced-search-btn db-compose-exit-panel__btn"
                         onClick={() => handleComposeExitAction('save')}
                         disabled={composeActionBusy}
                     >
@@ -66,18 +77,18 @@ export function ComposeExitDialog({ handleComposeExitAction, composeActionBusy }
                     <button
                         type="button"
                         className="db-advanced-search-btn db-advanced-search-btn--secondary db-compose-exit-panel__btn"
-                        onClick={() => handleComposeExitAction('discard')}
-                        disabled={composeActionBusy}
-                    >
-                        {t('Discard')}
-                    </button>
-                    <button
-                        type="button"
-                        className="db-advanced-search-btn db-advanced-search-btn--secondary db-compose-exit-panel__btn"
                         onClick={() => handleComposeExitAction('cancel')}
                         disabled={composeActionBusy}
                     >
                         {t('Continue Editing')}
+                    </button>
+                    <button
+                        type="button"
+                        className="db-advanced-search-btn db-advanced-search-btn--secondary db-advanced-search-btn--danger db-compose-exit-panel__btn"
+                        onClick={() => handleComposeExitAction('discard')}
+                        disabled={composeActionBusy}
+                    >
+                        {t('Discard draft')}
                     </button>
                 </div>
             </div>

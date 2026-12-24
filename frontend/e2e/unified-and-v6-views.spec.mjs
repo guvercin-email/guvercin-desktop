@@ -108,6 +108,49 @@ test.describe('Unified inbox', () => {
     await expect(badge).toHaveCount(0)
   })
 
+  test('role tabs are a single Tab stop driven by arrows, Home and End', async ({ page }) => {
+    await openUnified(page)
+    const tablist = page.getByRole('tablist', { name: 'Mailbox role' })
+    const tab = (name) => tablist.getByRole('tab', { name, exact: true })
+    await expect(tablist.locator('[role="tab"][tabindex="0"]')).toHaveCount(1)
+    await expect(tablist.locator('[role="tab"][tabindex="-1"]')).toHaveCount(3)
+
+    await tab('Inbox').focus()
+    const expectRole = async (name) => {
+      await expect(tab(name)).toBeFocused()
+      await expect(tab(name)).toHaveAttribute('aria-selected', 'true')
+      await expect(tab(name)).toHaveAttribute('tabindex', '0')
+    }
+    await page.keyboard.press('ArrowRight')
+    await expectRole('Sent')
+    await page.keyboard.press('End')
+    await expectRole('Flagged')
+    await page.keyboard.press('ArrowRight')
+    await expectRole('Inbox')
+    await page.keyboard.press('ArrowLeft')
+    await expectRole('Flagged')
+    await page.keyboard.press('Home')
+    await expectRole('Inbox')
+    await expect(page.getByText('Loading…', { exact: true })).toHaveCount(0)
+
+    // Tab leaves the tablist instead of visiting every role.
+    await page.keyboard.press('Tab')
+    await expect(tablist.locator(':focus')).toHaveCount(0)
+    await page.keyboard.press('Shift+Tab')
+    await expectRole('Inbox')
+  })
+
+  test('role tab arrows follow reading direction in RTL', async ({ page }) => {
+    await openUnified(page)
+    await page.evaluate(() => { document.documentElement.dir = 'rtl' })
+    const tablist = page.getByRole('tablist', { name: 'Mailbox role' })
+    await tablist.getByRole('tab', { name: 'Inbox', exact: true }).focus()
+    await page.keyboard.press('ArrowLeft')
+    await expect(tablist.getByRole('tab', { name: 'Sent', exact: true })).toBeFocused()
+    await page.keyboard.press('ArrowRight')
+    await expect(tablist.getByRole('tab', { name: 'Inbox', exact: true })).toBeFocused()
+  })
+
   for (const theme of THEMES) {
     test(`passes axe WCAG AA in the ${theme} theme, with rows selected`, async ({ page }) => {
       await useTheme(page, theme)

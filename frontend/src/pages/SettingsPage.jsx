@@ -2958,7 +2958,7 @@ function SyncSettings({ searchQuery = '' }) {
                     {settings.autoSyncInterval === 0 ? (
                         <HighlightMatch text={t('Auto-sync is disabled.')} query={searchQuery} />
                     ) : (
-                        <HighlightMatch text={`Mailboxes are polled every ${settings.autoSyncInterval} minutes.`} query={searchQuery} />
+                        <HighlightMatch text={t('Mailboxes are checked every {{minutes}} min.', { minutes: settings.autoSyncInterval })} query={searchQuery} />
                     )}
                 </p>
             </div>

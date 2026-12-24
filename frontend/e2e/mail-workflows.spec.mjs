@@ -122,7 +122,7 @@ test('writes and discards a draft', async ({ page }) => {
 
   await compose.getByRole('button', { name: 'Discard', exact: true }).click()
   const confirmation = page.getByRole('dialog', { name: 'Leave message' })
-  await confirmation.getByRole('button', { name: 'Discard', exact: true }).click()
+  await confirmation.getByRole('button', { name: 'Discard draft', exact: true }).click()
   await expect(compose).toBeHidden()
   await expect(confirmation).toBeHidden()
   await expect(page.getByRole('button', { name: 'New Mail', exact: true })).toBeVisible()
