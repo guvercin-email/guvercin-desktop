@@ -26,6 +26,8 @@ use macos as imp;
 mod windows;
 #[cfg(target_os = "windows")]
 use windows as imp;
+#[cfg(any(target_os = "windows", test))]
+mod windows_uninstall;
 
 // Linux and the BSDs share the freedesktop.org mechanisms (XDG desktop entries,
 // xdg-mime, the same file managers), so one implementation serves them all.
@@ -33,6 +35,8 @@ use windows as imp;
 mod unix;
 #[cfg(all(unix, not(target_os = "macos")))]
 use unix as imp;
+#[cfg(target_os = "linux")]
+pub use unix::register_private_deep_link;
 
 /// Result of asking the OS to make guvercin the default mail client.
 ///

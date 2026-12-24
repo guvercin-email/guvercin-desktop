@@ -18,13 +18,16 @@ use tauri_plugin_log::{Target, TargetKind};
 
 mod platform;
 
+#[cfg(test)]
+mod capability_tests;
+
 /// Event carrying `.eml`/`.msg` files the OS asked us to open while running.
 /// (Attachment requests need no event: the compose window is opened here.)
 const EVENT_OPEN_FILE: &str = "os://open-file";
 
-/// Label of the primary window. Tauri assigns "main" to the first window
-/// declared in tauri.conf.json.
 const MAIN_WINDOW_LABEL: &str = "main";
+const MAIL_WINDOW_PREFIX: &str = "detached-mail-";
+const COMPOSE_WINDOW_PREFIX: &str = "detached-compose-";
 const TRAY_ID: &str = "guvercin-tray";
 
 /// Startup status and the connection details once the local server is listening.
@@ -438,19 +441,42 @@ fn take_launch_files(window: tauri::WebviewWindow, queue: State<'_, LaunchQueue>
     }
 }
 
-/// Drains the attachment paths the app was launched with.
+/// Map the frontend's existing labels into the native capability namespace.
+fn detached_window_label(label: &str, prefix: &str, legacy: &str) -> Result<String, String> {
+    let suffix = label
+        .strip_prefix(prefix)
+        .or_else(|| label.strip_prefix(legacy))
+        .filter(|suffix| {
+            !suffix.is_empty()
+                && suffix
+                    .bytes()
+                    .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-'))
+        })
+        .ok_or("Invalid detached window label.")?;
+    Ok(format!("{prefix}{suffix}"))
+}
+
+fn mail_window_label(label: &str) -> Result<String, String> {
+    if label.trim().is_empty() {
+        Ok(format!("{MAIL_WINDOW_PREFIX}default"))
+    } else if label.starts_with("import-mail-") {
+        detached_window_label(label, "detached-mail-import-", "import-mail-")
+    } else {
+        detached_window_label(label, MAIL_WINDOW_PREFIX, "mail-")
+    }
+}
 
 #[tauri::command]
 async fn open_mail_window(
-    handle: tauri::AppHandle,
+    caller: tauri::WebviewWindow,
     label: String,
     mail_data_json: String,
 ) -> Result<(), String> {
-    let label = if label.trim().is_empty() {
-        "mail".to_string()
-    } else {
-        label
-    };
+    if caller.label() != MAIN_WINDOW_LABEL {
+        return Err("Only the main window can open detached mail.".into());
+    }
+    let label = mail_window_label(&label)?;
+    let handle = caller.app_handle();
 
     if let Some(window) = handle.get_webview_window(&label) {
         if !handle.state::<MailWindowStore>().contains(&label) {
@@ -477,53 +503,49 @@ async fn open_mail_window(
         serde_json::to_string(&label).unwrap_or_else(|_| "\"\"".to_string())
     );
 
-    WebviewWindowBuilder::new(
-        &handle,
-        &label,
-        WebviewUrl::App(PathBuf::from("index.html")),
-    )
-    .title("guvercin - Mail")
-    .devtools(false)
-    .initialization_script(init_script)
-    .visible(true)
-    // Use a sensible default size for detached mail windows and a comfortable
-    // minimum so users don't resize to an unusably small viewport.
-    .inner_size(1200.0, 800.0)
-    .min_inner_size(900.0, 640.0)
-    .build()
-    .map_err(|e| e.to_string())
-    .map(|window| {
-        let app = handle.clone();
-        let closed_label = label.clone();
-        window.on_window_event(move |event| {
-            if matches!(event, WindowEvent::Destroyed) {
-                app.state::<MailWindowStore>()
-                    .0
-                    .lock()
-                    .unwrap()
-                    .remove(&closed_label);
-            }
-        });
-        #[cfg(any(
-            target_os = "linux",
-            target_os = "dragonfly",
-            target_os = "freebsd",
-            target_os = "netbsd",
-            target_os = "openbsd"
-        ))]
-        disable_native_webview_context_menus(&window);
-        #[cfg(not(any(
-            target_os = "linux",
-            target_os = "dragonfly",
-            target_os = "freebsd",
-            target_os = "netbsd",
-            target_os = "openbsd"
-        )))]
-        let _ = window;
-    })
-    .inspect_err(|_| {
-        store.0.lock().unwrap().remove(&label);
-    })?;
+    WebviewWindowBuilder::new(handle, &label, WebviewUrl::App(PathBuf::from("index.html")))
+        .title("guvercin - Mail")
+        .devtools(false)
+        .initialization_script(init_script)
+        .visible(true)
+        // Use a sensible default size for detached mail windows and a comfortable
+        // minimum so users don't resize to an unusably small viewport.
+        .inner_size(1200.0, 800.0)
+        .min_inner_size(900.0, 640.0)
+        .build()
+        .map_err(|e| e.to_string())
+        .map(|window| {
+            let app = handle.clone();
+            let closed_label = label.clone();
+            window.on_window_event(move |event| {
+                if matches!(event, WindowEvent::Destroyed) {
+                    app.state::<MailWindowStore>()
+                        .0
+                        .lock()
+                        .unwrap()
+                        .remove(&closed_label);
+                }
+            });
+            #[cfg(any(
+                target_os = "linux",
+                target_os = "dragonfly",
+                target_os = "freebsd",
+                target_os = "netbsd",
+                target_os = "openbsd"
+            ))]
+            disable_native_webview_context_menus(&window);
+            #[cfg(not(any(
+                target_os = "linux",
+                target_os = "dragonfly",
+                target_os = "freebsd",
+                target_os = "netbsd",
+                target_os = "openbsd"
+            )))]
+            let _ = window;
+        })
+        .inspect_err(|_| {
+            store.0.lock().unwrap().remove(&label);
+        })?;
 
     Ok(())
 }
@@ -554,19 +576,8 @@ fn get_mail_window_data(
 }
 
 #[tauri::command]
-fn close_mail_window(handle: tauri::AppHandle, label: String) -> Result<(), String> {
-    let label = if label.trim().is_empty() {
-        "mail".to_string()
-    } else {
-        label
-    };
-
-    if handle.state::<MailWindowStore>().contains(&label) {
-        if let Some(window) = handle.get_webview_window(&label) {
-            window.close().map_err(|error| error.to_string())?;
-        }
-    }
-    Ok(())
+fn close_mail_window(window: tauri::WebviewWindow, label: String) -> Result<(), String> {
+    close_detached_window(window, &label)
 }
 
 /// Top-level system directories (`/etc`, `/dev`, …). They are only refused at
@@ -740,12 +751,12 @@ async fn open_attachment_compose(
 
     // Every file-manager attach gets its own window: reusing a fixed label would
     // focus an already open compose window and silently drop these files.
-    open_compose_window(
-        handle.clone(),
-        unique_compose_label("compose-attach"),
+    build_compose_window(
+        &handle,
+        unique_compose_label("detached-compose-attach"),
+        None,
         compose_data.to_string(),
-    )
-    .await?;
+    )?;
 
     // The "Send with guvercin" flow is initiated from the file manager, not the
     // app, so the user wants just the compose window — hide the main window (only
@@ -769,11 +780,6 @@ fn unique_compose_label(base: &str) -> String {
         .map(|d| d.as_millis())
         .unwrap_or(0);
     let seq = COMPOSE_WINDOW_SEQ.fetch_add(1, Ordering::Relaxed);
-    let base = if base.trim().is_empty() {
-        "compose"
-    } else {
-        base
-    };
     format!("{base}-{millis}-{seq}")
 }
 
@@ -784,9 +790,6 @@ impl ComposeWindowStore {
         payload: String,
         window_exists: impl Fn(&str) -> bool,
     ) -> String {
-        if label.trim().is_empty() {
-            label = unique_compose_label("compose");
-        }
         loop {
             if !window_exists(&label) {
                 let mut payloads = self
@@ -822,60 +825,108 @@ impl ComposeWindowStore {
 /// before discarding their own copy of the draft.
 #[tauri::command]
 async fn open_compose_window(
-    handle: tauri::AppHandle,
+    caller: tauri::WebviewWindow,
     label: String,
     compose_data_json: String,
 ) -> Result<String, String> {
+    let handle = caller.app_handle();
+    let caller_label = caller.label();
+    if caller_label != MAIN_WINDOW_LABEL
+        && !(caller_label.starts_with(MAIL_WINDOW_PREFIX)
+            && handle.state::<MailWindowStore>().contains(caller_label))
+    {
+        return Err("Only the main window or a detached reader can open compose.".into());
+    }
+    let native_label = if label.trim().is_empty() {
+        unique_compose_label("detached-compose-default")
+    } else {
+        detached_window_label(&label, COMPOSE_WINDOW_PREFIX, "compose-")?
+    };
+    let legacy_storage_label = label.starts_with("compose-").then_some(label.as_str());
+    build_compose_window(
+        handle,
+        native_label,
+        legacy_storage_label,
+        compose_data_json,
+    )
+}
+
+fn build_compose_window(
+    handle: &tauri::AppHandle,
+    label: String,
+    legacy_storage_label: Option<&str>,
+    compose_data_json: String,
+) -> Result<String, String> {
     let store = handle.state::<ComposeWindowStore>();
+    let requested_label = label.clone();
     let label = store.reserve(label, compose_data_json, |label| {
         handle.get_webview_window(label).is_some()
     });
     log::info!("win[{label}]: opening compose window");
 
-    let init_script = format!(
+    let mut init_script = format!(
         "window.__GUV_DETACHED__ = {{ kind: 'compose', label: {} }};",
         serde_json::to_string(&label).unwrap_or_else(|_| "\"\"".to_string())
     );
+    // The opener's storage fallback uses its original label until it receives
+    // our ACK. Alias that read for the allocated label without copying a draft
+    // into a second persistent storage key. A collision uses only its own IPC payload.
+    if label == requested_label {
+        if let Some(legacy) = legacy_storage_label {
+            let key = serde_json::json!(format!("compose_data_{label}"));
+            let legacy_key = serde_json::json!(format!("compose_data_{legacy}"));
+            init_script.push_str(&format!(
+                r#"
+                (() => {{
+                    const read = Storage.prototype.getItem;
+                    Storage.prototype.getItem = function (key) {{
+                        const value = read.call(this, key);
+                        if (value === null && key === {key} && this === window.localStorage) {{
+                            return read.call(this, {legacy_key});
+                        }}
+                        return value;
+                    }};
+                }})();
+                "#
+            ));
+        }
+    }
 
-    WebviewWindowBuilder::new(
-        &handle,
-        &label,
-        WebviewUrl::App(PathBuf::from("index.html")),
-    )
-    .title("guvercin - Compose")
-    .devtools(false)
-    .disable_drag_drop_handler()
-    .initialization_script(init_script)
-    .visible(true)
-    .inner_size(800.0, 650.0)
-    .build()
-    .map_err(|e| e.to_string())
-    .map(|window| {
-        let app = handle.clone();
-        let closed_label = label.clone();
-        window.on_window_event(move |event| {
-            if matches!(event, WindowEvent::Destroyed) {
-                app.state::<ComposeWindowStore>().remove(&closed_label);
-            }
-        });
-        #[cfg(any(
-            target_os = "linux",
-            target_os = "dragonfly",
-            target_os = "freebsd",
-            target_os = "netbsd",
-            target_os = "openbsd"
-        ))]
-        disable_native_webview_context_menus(&window);
-        #[cfg(not(any(
-            target_os = "linux",
-            target_os = "dragonfly",
-            target_os = "freebsd",
-            target_os = "netbsd",
-            target_os = "openbsd"
-        )))]
-        let _ = window;
-    })
-    .inspect_err(|_| store.remove(&label))?;
+    WebviewWindowBuilder::new(handle, &label, WebviewUrl::App(PathBuf::from("index.html")))
+        .title("guvercin - Compose")
+        .devtools(false)
+        .disable_drag_drop_handler()
+        .initialization_script(init_script)
+        .visible(true)
+        .inner_size(800.0, 650.0)
+        .build()
+        .map_err(|e| e.to_string())
+        .map(|window| {
+            let app = handle.clone();
+            let closed_label = label.clone();
+            window.on_window_event(move |event| {
+                if matches!(event, WindowEvent::Destroyed) {
+                    app.state::<ComposeWindowStore>().remove(&closed_label);
+                }
+            });
+            #[cfg(any(
+                target_os = "linux",
+                target_os = "dragonfly",
+                target_os = "freebsd",
+                target_os = "netbsd",
+                target_os = "openbsd"
+            ))]
+            disable_native_webview_context_menus(&window);
+            #[cfg(not(any(
+                target_os = "linux",
+                target_os = "dragonfly",
+                target_os = "freebsd",
+                target_os = "netbsd",
+                target_os = "openbsd"
+            )))]
+            let _ = window;
+        })
+        .inspect_err(|_| store.remove(&label))?;
 
     Ok(label)
 }
@@ -890,24 +941,18 @@ fn get_compose_window_data(
 }
 
 #[tauri::command]
-fn close_compose_window(handle: tauri::AppHandle, label: String) -> Result<(), String> {
-    let label = if label.trim().is_empty() {
-        "compose".to_string()
-    } else {
-        label
-    };
-    if handle
-        .state::<ComposeWindowStore>()
-        .0
-        .lock()
-        .unwrap()
-        .contains_key(&label)
-    {
-        if let Some(window) = handle.get_webview_window(&label) {
-            window.close().map_err(|error| error.to_string())?;
-        }
+fn close_compose_window(window: tauri::WebviewWindow, label: String) -> Result<(), String> {
+    close_detached_window(window, &label)
+}
+
+fn close_detached_window(
+    window: tauri::WebviewWindow,
+    requested_label: &str,
+) -> Result<(), String> {
+    if window.label() != requested_label {
+        return Err("Only the owning window can close a detached window.".into());
     }
-    Ok(())
+    window.close().map_err(|error| error.to_string())
 }
 
 #[derive(Serialize)]
@@ -1197,9 +1242,9 @@ mod backend_liveness_tests {
             let _guard = store.0.lock().unwrap();
             panic!("simulate an interrupted compose command");
         });
-        let first = store.reserve("compose-1".into(), "draft one".into(), |_| false);
-        let second = store.reserve("compose-1".into(), "draft two".into(), |_| false);
-        assert_eq!(first, "compose-1");
+        let first = store.reserve("detached-compose-1".into(), "draft one".into(), |_| false);
+        let second = store.reserve("detached-compose-1".into(), "draft two".into(), |_| false);
+        assert_eq!(first, "detached-compose-1");
         assert_ne!(first, second);
         {
             let payloads = store.0.lock().unwrap_err().into_inner();
@@ -1713,7 +1758,8 @@ fn uninstall_app(
     }
 
     let mut outcome = platform::remove_installed_app(&handle)?;
-    // A login item pointing at a removed app would fail on every login.
+    // Windows already checks that the login entry belongs to the running copy.
+    #[cfg(not(target_os = "windows"))]
     if outcome.removed {
         if let Err(e) = platform::set_launch_at_login(&handle, false) {
             log::warn!("uninstall: could not remove the launch-at-login entry: {e}");
@@ -1738,6 +1784,10 @@ fn uninstall_app(
     });
 
     Ok(outcome)
+}
+
+fn app_context() -> tauri::Context<tauri::Wry> {
+    tauri::generate_context!()
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -1936,14 +1986,9 @@ pub fn run() {
         });
       }
 
-      // Register the configured URI schemes (mailto) with the OS at runtime.
-      // Required for development and for Linux/Windows where the scheme isn't
-      // otherwise installed; harmless on macOS.
-      #[cfg(desktop)]
-      {
-        if let Err(e) = app.deep_link().register_all() {
-          log::warn!("Failed to register deep-link schemes: {}", e);
-        }
+      #[cfg(target_os = "windows")]
+      if let Err(e) = app.deep_link().register_all() {
+        log::warn!("Failed to register deep-link schemes: {e}");
       }
 
       let prefs_path = app
@@ -1977,6 +2022,13 @@ pub fn run() {
           Ok(()) => log::info!("context menu: \"Send with guvercin\" is installed"),
           Err(e) => log::warn!("context menu: could not install the entry: {e}"),
         }
+      }
+
+      // The desktop entry advertises mailto. On Linux startup only selects
+      // a handler for the private scheme used by Guvercin's own links.
+      #[cfg(target_os = "linux")]
+      if let Err(e) = platform::register_private_deep_link() {
+        log::warn!("Failed to register the guvercin deep-link scheme: {e}");
       }
 
       // Files the OS launched us with. On Windows and Linux these arrive as
@@ -2134,7 +2186,7 @@ pub fn run() {
     .manage(ComposeWindowStore::default())
     .manage(BackendPort::default())
     .manage(LaunchQueue::default())
-    .build(tauri::generate_context!())
+    .build(app_context())
     .expect("error while building tauri application")
     .run(|app_handle, event| {
       // macOS delivers a Reopen event when the user clicks the dock icon while
@@ -2160,11 +2212,20 @@ mod tests {
 
     #[test]
     fn detached_payloads_are_only_readable_by_the_owning_window() {
-        let payloads = Mutex::new(HashMap::from([("compose-1".into(), "draft".into())]));
-        assert_eq!(detached_payload("main", "compose-1", &payloads), None);
-        assert_eq!(detached_payload("compose-2", "compose-1", &payloads), None);
+        let payloads = Mutex::new(HashMap::from([(
+            "detached-compose-1".into(),
+            "draft".into(),
+        )]));
         assert_eq!(
-            detached_payload("compose-1", "compose-1", &payloads).as_deref(),
+            detached_payload("main", "detached-compose-1", &payloads),
+            None
+        );
+        assert_eq!(
+            detached_payload("detached-compose-2", "detached-compose-1", &payloads),
+            None
+        );
+        assert_eq!(
+            detached_payload("detached-compose-1", "detached-compose-1", &payloads).as_deref(),
             Some("draft")
         );
     }
@@ -2479,14 +2540,25 @@ mod tests {
         let mut invoked = vec![];
         for file in files {
             let text = fs::read_to_string(&file).unwrap();
-            for (index, _) in text.match_indices("nvoke(") {
-                let rest = text[index + "nvoke(".len()..].trim_start();
-                let Some(quote) = rest.chars().next().filter(|c| matches!(c, '\'' | '"')) else {
-                    continue;
-                };
-                let name: String = rest[1..].chars().take_while(|&c| c != quote).collect();
-                if name.chars().all(|c| c.is_ascii_lowercase() || c == '_') {
-                    invoked.push((name, file.clone()));
+            let mut call_prefixes = vec!["invoke(", "invokeTauri(", "tryInvoke("];
+            if file.ends_with("externalLinks.js") {
+                call_prefixes.extend(["await write(", "await open(", "await copy("]);
+            }
+            if file.ends_with("fileContextMenu.js") {
+                call_prefixes.extend(["invoke(enabled ? ", " : "]);
+            }
+            for prefix in call_prefixes {
+                for (index, _) in text.match_indices(prefix) {
+                    let rest = text[index + prefix.len()..].trim_start();
+                    let Some(quote) = rest.chars().next().filter(|c| matches!(c, '\'' | '"'))
+                    else {
+                        continue;
+                    };
+                    let name: String = rest[1..].chars().take_while(|&c| c != quote).collect();
+                    if !name.is_empty() && name.chars().all(|c| c.is_ascii_lowercase() || c == '_')
+                    {
+                        invoked.push((name, file.clone()));
+                    }
                 }
             }
         }
@@ -2653,10 +2725,10 @@ mod tests {
     #[test]
     fn detached_mail_payload_cannot_be_overwritten_during_window_creation() {
         let store = MailWindowStore::default();
-        assert!(store.reserve("mail-1", "first".into()));
-        assert!(!store.reserve("mail-1", "second".into()));
+        assert!(store.reserve("detached-mail-1", "first".into()));
+        assert!(!store.reserve("detached-mail-1", "second".into()));
         assert_eq!(
-            detached_payload("mail-1", "mail-1", &store.0).as_deref(),
+            detached_payload("detached-mail-1", "detached-mail-1", &store.0).as_deref(),
             Some("first")
         );
     }
@@ -2720,9 +2792,13 @@ mod tests {
         }
 
         let capability: serde_json::Value =
-            serde_json::from_str(include_str!("../capabilities/default.json")).unwrap();
+            serde_json::from_str(include_str!("../capabilities/main.json")).unwrap();
         let permissions = capability["permissions"].as_array().unwrap();
-        for wanted in ["updater:default", "process:allow-restart"] {
+        for wanted in [
+            "updater:allow-check",
+            "updater:allow-download-and-install",
+            "process:allow-restart",
+        ] {
             assert!(
                 permissions.iter().any(|p| p == wanted),
                 "missing capability {wanted}"

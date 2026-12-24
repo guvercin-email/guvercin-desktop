@@ -12,6 +12,7 @@
   "app": {
     "windows": [
       {
+        "label": "main",
         "title": "guvercin",
         "dragDropEnabled": false,
         "width": 1200,
@@ -26,7 +27,8 @@
     ],
     "security": {
       "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: http: https:; font-src 'self' data:; connect-src 'self' ipc: http://ipc.localhost http://127.0.0.1:*; frame-src 'self' blob: data: http://127.0.0.1:*; worker-src 'self' blob:; media-src 'self' blob: data: http://127.0.0.1:*; object-src 'none'; base-uri 'self'; form-action 'none'",
-      "devCsp": null
+      "devCsp": null,
+      "capabilities": ["main", "detached-mail", "detached-compose"]
     }
   },
   "plugins": {

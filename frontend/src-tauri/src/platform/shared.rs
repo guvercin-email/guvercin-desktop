@@ -96,6 +96,18 @@ pub fn linux_desktop_entry(exec: &str, product_name: &str, wm_class: &str) -> St
     )
 }
 
+#[cfg(any(target_os = "linux", test))]
+pub fn linux_register_private_scheme(
+    desktop_file: &str,
+    run: impl FnOnce(&str, &[&str]) -> Result<String, String>,
+) -> Result<(), String> {
+    run(
+        "xdg-mime",
+        &["default", desktop_file, "x-scheme-handler/guvercin"],
+    )?;
+    Ok(())
+}
+
 /// GNOME Files (Nautilus) drops executables in `~/.local/share/nautilus/scripts`
 /// into the right-click menu, one menu entry per file name.
 pub fn linux_nautilus_script() -> String {
@@ -571,32 +583,6 @@ pub fn windows_open_command(exe: &str) -> String {
     format!("\"{exe}\" \"%1\"")
 }
 
-/// Splits an `UninstallString` registry value into program and arguments.
-/// Handles both the quoted (`"C:\…\uninstall.exe" /S`) and bare forms.
-pub fn split_uninstall_command(raw: &str) -> Option<(String, Vec<String>)> {
-    let raw = raw.trim();
-    if raw.is_empty() {
-        return None;
-    }
-    if let Some(rest) = raw.strip_prefix('"') {
-        let end = rest.find('"')?;
-        let program = rest[..end].to_string();
-        let args = rest[end + 1..]
-            .split_whitespace()
-            .map(|s| s.to_string())
-            .collect();
-        if program.is_empty() {
-            return None;
-        }
-        return Some((program, args));
-    }
-    // Unquoted: the program is everything up to the first space. Paths with
-    // spaces are always quoted by installers, so this is safe.
-    let mut parts = raw.split_whitespace();
-    let program = parts.next()?.to_string();
-    Some((program, parts.map(|s| s.to_string()).collect()))
-}
-
 // ---------------------------------------------------------------------------
 // macOS: the "Send with guvercin" Quick Action (Services menu) bundle
 // ---------------------------------------------------------------------------
@@ -1037,6 +1023,19 @@ mod tests {
     }
 
     #[test]
+    fn linux_startup_selects_only_the_private_scheme() {
+        linux_register_private_scheme("guvercin.desktop", |command, args| {
+            assert_eq!(command, "xdg-mime");
+            assert_eq!(
+                args,
+                ["default", "guvercin.desktop", "x-scheme-handler/guvercin"]
+            );
+            Ok(String::new())
+        })
+        .unwrap();
+    }
+
+    #[test]
     fn desktop_exec_paths_escape_reserved_characters_and_field_codes() {
         let binary = "/home/user/Apps/quoted\"$\\`%U.AppImage";
         let expected = r#""/home/user/Apps/quoted\\"\\$\\\\\\`%%U.AppImage""#;
@@ -1230,20 +1229,6 @@ mod tests {
             windows_open_command(exe),
             r#""C:\Program Files\guvercin\guvercin.exe" "%1""#
         );
-    }
-
-    #[test]
-    fn uninstall_string_splits_both_forms() {
-        let (program, args) =
-            split_uninstall_command(r#""C:\Program Files\guvercin\uninstall.exe" /S"#).unwrap();
-        assert_eq!(program, r"C:\Program Files\guvercin\uninstall.exe");
-        assert_eq!(args, vec!["/S".to_string()]);
-
-        let (program, args) = split_uninstall_command(r"C:\app\uninst.exe").unwrap();
-        assert_eq!(program, r"C:\app\uninst.exe");
-        assert!(args.is_empty());
-
-        assert!(split_uninstall_command("   ").is_none());
     }
 
     #[test]

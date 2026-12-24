@@ -58,3 +58,15 @@ core-foundation = "0.10"
 # uninstall entry all live in the registry (HKCU only — no elevation).
 winreg = "0.56"
 windows-sys = { version = "0.61", features = ["Win32_Storage_FileSystem"] }
+
+[profile.release]
+opt-level = "s"
+lto = "thin"
+codegen-units = 1
+strip = true
+# The MSG and IMAP parsers recover from upstream panics with catch_unwind.
+panic = "unwind"
+
+[profile.release.build-override]
+# Preserve host tools and proc-macro dylibs on macOS; strip the shipping binary.
+strip = "none"

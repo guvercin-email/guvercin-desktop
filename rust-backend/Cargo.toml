@@ -63,3 +63,15 @@ keyring = { version = "=3.6.3", features = ["windows-native"] }
 
 [target.'cfg(any(target_os = "linux", target_os = "freebsd", target_os = "openbsd"))'.dependencies]
 keyring = { version = "=3.6.3", features = ["sync-secret-service", "crypto-rust", "vendored"] }
+
+[profile.release]
+opt-level = "s"
+lto = "thin"
+codegen-units = 1
+strip = true
+# The MSG and IMAP parsers recover from upstream panics with catch_unwind.
+panic = "unwind"
+
+[profile.release.build-override]
+# Preserve host tools and proc-macro dylibs on macOS; strip the shipping binary.
+strip = "none"
