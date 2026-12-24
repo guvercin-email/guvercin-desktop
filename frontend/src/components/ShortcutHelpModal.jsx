@@ -1,38 +1,23 @@
-import { useEffect, useRef } from 'react'
+import { Fragment, useEffect, useMemo, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { createFocusTrap } from '../utils/focusTrap.js'
 import './ShortcutHelpModal.css'
-import { FOLDER_SHORTCUTS, MAIL_SHORTCUTS, formatShortcut } from '../utils/shortcutRegistry.js'
-
-const ACTION_LABELS = {
-    next_mail: 'Next message',
-    prev_mail: 'Previous message',
-    archive: 'Archive',
-    toggle_star: 'Toggle star',
-    reply: 'Reply',
-    reply_all: 'Reply all',
-    forward: 'Forward',
-    delete: 'Delete',
-    compose_new: 'New message',
-}
-
-const FOLDER_LABELS = {
-    INBOX: 'Go to Inbox',
-    Sent: 'Go to Sent',
-    Drafts: 'Go to Drafts',
-    Trash: 'Go to Trash',
-    Archive: 'Go to Archive',
-}
+import { SHORTCUT_CATEGORIES, formatCombo, getShortcuts } from '../utils/keyboardShortcuts.js'
 
 function ShortcutRows({ entries }) {
     return (
         <dl className="db-shortcut-help__list">
-            {entries.map(([combo, label]) => (
-                <div key={combo} className="db-shortcut-help__row">
+            {entries.map(({ id, keys, label }) => (
+                <div key={id} className="db-shortcut-help__row">
                     <dt className="db-shortcut-help__keys">
-                        {/* A sequence such as "g i" is two presses: one keycap each. */}
-                        {formatShortcut(combo).split(/\s+/).filter(Boolean).map((step, index) => (
-                            <kbd key={index}>{step.length === 1 ? step.toUpperCase() : step}</kbd>
+                        {keys.map((sequence, keyIndex) => (
+                            <Fragment key={sequence}>
+                                {keyIndex > 0 && <span aria-hidden="true">/</span>}
+                                {/* A sequence such as "G I" is two presses: one keycap each. */}
+                                {formatCombo(sequence).split(' ').map((step, index) => (
+                                    <kbd key={index}>{step}</kbd>
+                                ))}
+                            </Fragment>
                         ))}
                     </dt>
                     <dd>{label}</dd>
@@ -54,8 +39,19 @@ export default function ShortcutHelpModal({ onClose }) {
         return createFocusTrap(panel, { onEscape: () => onCloseRef.current?.() })
     }, [])
 
-    const mailEntries = Object.entries(MAIL_SHORTCUTS).map(([key, action]) => [key, t(ACTION_LABELS[action] || action)])
-    const folderEntries = Object.entries(FOLDER_SHORTCUTS).map(([combo, folder]) => [combo, t(FOLDER_LABELS[folder] || folder)])
+    // The help lists what the keys do right now: the user's keymap from
+    // Settings, without disabled or unbound shortcuts.
+    const groups = useMemo(() => {
+        const active = getShortcuts().filter((shortcut) => shortcut.enabled && shortcut.keys.length > 0)
+        return SHORTCUT_CATEGORIES.map((category) => ({
+            ...category,
+            entries: [
+                ...active.filter((shortcut) => shortcut.category === category.id)
+                    .map((shortcut) => ({ id: shortcut.id, keys: shortcut.keys, label: t(shortcut.label) })),
+                ...(category.id === 'navigation' ? [{ id: 'shortcut_help', keys: ['?'], label: t('Keyboard Shortcuts') }] : []),
+            ],
+        })).filter((group) => group.entries.length > 0)
+    }, [t])
 
     return (
         <div className="db-shortcut-help__backdrop" onMouseDown={(event) => {
@@ -75,14 +71,12 @@ export default function ShortcutHelpModal({ onClose }) {
                     </button>
                 </header>
                 <div className="db-shortcut-help__body">
-                    <section>
-                        <h3>{t('Mail Actions')}</h3>
-                        <ShortcutRows entries={mailEntries} />
-                    </section>
-                    <section>
-                        <h3>{t('Navigation')}</h3>
-                        <ShortcutRows entries={[...folderEntries, ['?', t('Keyboard Shortcuts')]]} />
-                    </section>
+                    {groups.map((group) => (
+                        <section key={group.id}>
+                            <h3>{t(group.label)}</h3>
+                            <ShortcutRows entries={group.entries} />
+                        </section>
+                    ))}
                 </div>
             </div>
         </div>

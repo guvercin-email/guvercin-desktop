@@ -69,6 +69,7 @@ import {
     formatCombo,
     findConflict,
 } from '../utils/keyboardShortcuts.js'
+import { isCharacterKeyShortcut } from '../utils/shortcuts.js'
 
 import {
     blockedRuleToActionKey,
@@ -2986,9 +2987,27 @@ function SyncSettings({ searchQuery = '' }) {
 }
 
 /* ─── Keyboard Shortcuts settings panel ────────────────────────── */
-function ShortcutRow({ shortcut, searchQuery, recording, onRecordStart, onRecordKey, onRecordCancel, onToggle, onReset }) {
+// A shortcut can have several keys; each is a chip that re-records on click and
+// has its own remove button. "+" records another key and Clear removes them
+// all. Recording gives no key a special meaning except Esc (cancel), so
+// Backspace and Delete can be bound on every platform. After a plain character
+// key the recorder waits a moment for a second one, so "G I" records too.
+const SEQUENCE_RECORD_WINDOW_MS = 1000
+
+function ShortcutRow({ shortcut, searchQuery, recordingSlot, pendingChord, onRecordStart, onRecordKey, onRecordEnd, onRemoveKey, onClear, onToggle, onReset }) {
     const { t } = useTranslation()
-    const conflictId = recording ? null : (shortcut.keys ? findConflict(shortcut.keys, shortcut.id) : null)
+    const recording = recordingSlot !== null
+    const conflictId = recording ? null : shortcut.keys.map((key) => findConflict(key, shortcut.id)).find(Boolean) || null
+    const recorderProps = (slot) => ({
+        onKeyDown: (e) => recordingSlot === slot && onRecordKey(e),
+        onBlur: () => recordingSlot === slot && onRecordEnd(),
+    })
+    const recordingLabel = pendingChord ? `${formatCombo(pendingChord)} …` : t('Press keys…')
+    // "+" is replaced by the recorder, which must take focus to hear the keys.
+    const newKeyRef = useRef(null)
+    useEffect(() => {
+        if (recordingSlot === 'new') newKeyRef.current?.focus()
+    }, [recordingSlot])
 
     return (
         <div className={`sp-shortcut-row ${shortcut.enabled ? '' : 'sp-shortcut-row--disabled'}`}>
@@ -2996,6 +3015,7 @@ function ShortcutRow({ shortcut, searchQuery, recording, onRecordStart, onRecord
                 <input
                     type="checkbox"
                     checked={shortcut.enabled}
+                    aria-label={t(shortcut.label)}
                     onChange={(e) => onToggle(shortcut.id, e.target.checked)}
                 />
             </label>
@@ -3007,22 +3027,68 @@ function ShortcutRow({ shortcut, searchQuery, recording, onRecordStart, onRecord
                     </span>
                 )}
             </span>
-            <button
-                type="button"
-                className={`sp-shortcut-row__combo ${recording ? 'is-recording' : ''}`}
-                onClick={() => onRecordStart(shortcut.id)}
-                onKeyDown={(e) => recording && onRecordKey(e, shortcut.id)}
-                onBlur={() => recording && onRecordCancel()}
-            >
-                {recording
-                    ? t('Press keys…')
-                    : (shortcut.keys ? <kbd className="sp-shortcut-kbd">{formatCombo(shortcut.keys)}</kbd> : <span className="sp-shortcut-row__unset">{t('Not set')}</span>)}
-            </button>
+            <span className="sp-shortcut-row__keys">
+                {shortcut.keys.map((key, index) => (
+                    <span key={key} className="sp-shortcut-row__chip">
+                        <button
+                            type="button"
+                            className={`sp-shortcut-row__combo sp-shortcut-row__combo--chip ${recordingSlot === index ? 'is-recording' : ''}`}
+                            onClick={() => onRecordStart(shortcut.id, index)}
+                            {...recorderProps(index)}
+                        >
+                            {recordingSlot === index ? recordingLabel : <kbd className="sp-shortcut-kbd">{formatCombo(key)}</kbd>}
+                        </button>
+                        {recordingSlot !== index && (
+                            <button
+                                type="button"
+                                className="sp-shortcut-row__reset"
+                                aria-label={`${t('Remove')} ${formatCombo(key)}`}
+                                title={t('Remove')}
+                                onClick={() => onRemoveKey(shortcut.id, index)}
+                            >
+                                ×
+                            </button>
+                        )}
+                    </span>
+                ))}
+                {shortcut.keys.length === 0 || recordingSlot === 'new' ? (
+                    <button
+                        ref={newKeyRef}
+                        type="button"
+                        className={`sp-shortcut-row__combo ${recordingSlot === 'new' ? 'is-recording' : ''}`}
+                        onClick={() => onRecordStart(shortcut.id, 'new')}
+                        {...recorderProps('new')}
+                    >
+                        {recordingSlot === 'new' ? recordingLabel : <span className="sp-shortcut-row__unset">{t('Not set')}</span>}
+                    </button>
+                ) : (
+                    <button
+                        type="button"
+                        className="sp-shortcut-row__reset"
+                        aria-label={`${t('Add')}: ${t(shortcut.label)}`}
+                        title={t('Add')}
+                        onClick={() => onRecordStart(shortcut.id, 'new')}
+                    >
+                        +
+                    </button>
+                )}
+            </span>
+            {shortcut.keys.length > 0 && !recording && (
+                <button
+                    type="button"
+                    className="sp-shortcut-row__clear"
+                    aria-label={`${t('Clear')}: ${t(shortcut.label)}`}
+                    onClick={() => onClear(shortcut.id)}
+                >
+                    {t('Clear')}
+                </button>
+            )}
             {shortcut.isCustom && (
                 <button
                     type="button"
                     className="sp-shortcut-row__reset"
                     title={t('Reset to default')}
+                    aria-label={t('Reset to default')}
                     onClick={() => onReset(shortcut.id)}
                 >
                     ↺
@@ -3035,34 +3101,91 @@ function ShortcutRow({ shortcut, searchQuery, recording, onRecordStart, onRecord
 function KeyboardShortcutsSettings({ searchQuery = '' }) {
     const { t } = useTranslation()
     const [shortcuts, setShortcuts] = useState(() => getShortcuts())
-    const [recordingId, setRecordingId] = useState(null)
+    // { id, slot }: slot is the index of the key being re-recorded, or 'new'.
+    const [recording, setRecording] = useState(null)
+    const [pendingChord, setPendingChord] = useState(null)
+    const pendingRef = useRef(null)
 
     const reload = useCallback(() => setShortcuts(getShortcuts()), [])
 
-    const handleRecordStart = useCallback((id) => {
-        setRecordingId((prev) => (prev === id ? null : id))
-    }, [])
+    useEffect(() => {
+        window.addEventListener('guvercin-shortcuts-changed', reload)
+        return () => window.removeEventListener('guvercin-shortcuts-changed', reload)
+    }, [reload])
 
-    const handleRecordKey = useCallback((e, id) => {
+    const clearPending = useCallback(() => {
+        if (pendingRef.current) window.clearTimeout(pendingRef.current.timer)
+        pendingRef.current = null
+        setPendingChord(null)
+    }, [])
+    useEffect(() => clearPending, [clearPending])
+
+    const commitKey = useCallback((target, sequence) => {
+        clearPending()
+        setRecording(null)
+        if (!target || !sequence) return
+        const current = getShortcuts().find((s) => s.id === target.id)
+        if (!current) return
+        const keys = [...current.keys]
+        if (target.slot === 'new') keys.push(sequence)
+        else keys[target.slot] = sequence
+        setShortcut(target.id, { keys })
+        reload()
+    }, [clearPending, reload])
+
+    const handleRecordStart = useCallback((id, slot) => {
+        clearPending()
+        setRecording((prev) => (prev && prev.id === id && prev.slot === slot ? null : { id, slot }))
+    }, [clearPending])
+
+    const handleRecordKey = useCallback((e) => {
         e.preventDefault()
         e.stopPropagation()
-        if (e.key === 'Escape') {
-            setRecordingId(null)
+        if (e.repeat) return
+        if (e.key === 'Escape' && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey) {
+            clearPending()
+            setRecording(null)
             return
         }
-        if (e.key === 'Backspace' && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey) {
-            // Bare Backspace while recording clears the binding.
-            setShortcut(id, { keys: null })
-            setRecordingId(null)
-            reload()
+        const chord = comboFromEvent(e)
+        if (!chord) return // still holding only modifiers — keep waiting
+        const pending = pendingRef.current
+        if (pending) {
+            commitKey(pending.target, `${pending.chord} ${chord}`)
             return
         }
-        const combo = comboFromEvent(e)
-        if (!combo) return // still holding only modifiers — keep waiting
-        setShortcut(id, { keys: combo })
-        setRecordingId(null)
+        const target = recording
+        // Only a plain character key (like G) can start a sequence; Ctrl+R,
+        // Delete or Tab are complete on their own.
+        if (!isCharacterKeyShortcut(chord)) {
+            commitKey(target, chord)
+            return
+        }
+        const timer = window.setTimeout(() => commitKey(target, chord), SEQUENCE_RECORD_WINDOW_MS)
+        pendingRef.current = { target, chord, timer }
+        setPendingChord(chord)
+    }, [clearPending, commitKey, recording])
+
+    // Leaving the recorder keeps a key already pressed, or cancels.
+    const handleRecordEnd = useCallback(() => {
+        const pending = pendingRef.current
+        if (pending) commitKey(pending.target, pending.chord)
+        else setRecording(null)
+    }, [commitKey])
+
+    const handleRemoveKey = useCallback((id, index) => {
+        const current = getShortcuts().find((s) => s.id === id)
+        if (!current) return
+        setShortcut(id, { keys: current.keys.filter((_, keyIndex) => keyIndex !== index) })
         reload()
     }, [reload])
+
+    const handleClear = useCallback((id) => {
+        clearPending()
+        setRecording(null)
+        setShortcut(id, { keys: [] })
+        reload()
+    }, [clearPending, reload])
 
     const handleToggle = useCallback((id, enabled) => {
         setShortcut(id, { enabled })
@@ -3075,17 +3198,19 @@ function KeyboardShortcutsSettings({ searchQuery = '' }) {
     }, [reload])
 
     const handleResetAll = useCallback(() => {
+        clearPending()
         resetAllShortcuts()
-        setRecordingId(null)
+        setRecording(null)
         reload()
-    }, [reload])
+    }, [clearPending, reload])
 
     const q = (searchQuery || '').trim().toLowerCase()
 
     const groups = SHORTCUT_CATEGORIES.map((cat) => ({
         ...cat,
         items: shortcuts.filter((s) => s.category === cat.id
-            && (!q || s.label.toLowerCase().includes(q) || (s.keys || '').toLowerCase().includes(q))),
+            && (!q || s.label.toLowerCase().includes(q) || t(s.label).toLowerCase().includes(q)
+                || s.keys.some((key) => key.toLowerCase().includes(q)))),
     })).filter((g) => g.items.length > 0)
 
     return (
@@ -3109,10 +3234,13 @@ function KeyboardShortcutsSettings({ searchQuery = '' }) {
                                 key={shortcut.id}
                                 shortcut={shortcut}
                                 searchQuery={searchQuery}
-                                recording={recordingId === shortcut.id}
+                                recordingSlot={recording?.id === shortcut.id ? recording.slot : null}
+                                pendingChord={recording?.id === shortcut.id ? pendingChord : null}
                                 onRecordStart={handleRecordStart}
                                 onRecordKey={handleRecordKey}
-                                onRecordCancel={() => setRecordingId(null)}
+                                onRecordEnd={handleRecordEnd}
+                                onRemoveKey={handleRemoveKey}
+                                onClear={handleClear}
                                 onToggle={handleToggle}
                                 onReset={handleReset}
                             />
@@ -3124,9 +3252,6 @@ function KeyboardShortcutsSettings({ searchQuery = '' }) {
                 )}
             </div>
 
-            <p className="sp-section__hint" style={{ marginTop: 16 }}>
-                {t('While recording, press Esc to cancel or Backspace to clear the binding.')}
-            </p>
 
             <button
                 type="button"

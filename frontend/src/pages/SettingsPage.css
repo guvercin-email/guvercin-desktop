@@ -1963,6 +1963,39 @@ button.settings-secondary-button:disabled {
     background: var(--overlay-hover-1);
 }
 
+.sp-shortcut-row__keys {
+    display: inline-flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    align-items: center;
+    gap: 4px 6px;
+    max-width: 60%;
+}
+
+.sp-shortcut-row__chip {
+    display: inline-flex;
+    align-items: center;
+}
+
+.sp-shortcut-row__combo--chip {
+    min-width: 48px;
+}
+
+.sp-shortcut-row__clear {
+    background: transparent;
+    border: none;
+    cursor: pointer;
+    font-size: 12px;
+    color: var(--c-text-2);
+    padding: 4px 6px;
+    border-radius: 4px;
+}
+
+.sp-shortcut-row__clear:hover {
+    color: var(--c-accent-text, var(--c-primary));
+    background: var(--overlay-hover-1);
+}
+
 /* ─── Accounts panel ────────────────────────────────────────────── */
 .sp-accounts-list {
   display: flex;
