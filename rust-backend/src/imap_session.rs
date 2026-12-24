@@ -107,6 +107,21 @@ impl ImapState {
         }
     }
 
+    fn discard_session(&self, account_id: i64, failed: &SharedSession) {
+        let mut sessions = self
+            .sessions
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if sessions
+            .get(&account_id)
+            .is_some_and(|connection| Arc::ptr_eq(&connection.session, failed))
+        {
+            if let Some(connection) = sessions.remove(&account_id) {
+                connection.interrupt();
+            }
+        }
+    }
+
     #[cfg(test)]
     fn insert_session(&self, account_id: i64, session: ImapSession) {
         self.insert_session_with_socket(account_id, session, None);
@@ -578,14 +593,15 @@ impl ImapSession {
     }
 
     fn select_mailbox_info(&mut self, name: &str) -> Result<imap::types::Mailbox, String> {
+        self.select_mailbox_response(name)
+            .map_err(|error| error.to_string())
+    }
+
+    fn select_mailbox_response(&mut self, name: &str) -> imap::error::Result<imap::types::Mailbox> {
         let name = crate::imap_utf7::encode(name);
-        let mb = match self {
+        match self {
             ImapSession::Plain(s) => s.select(&name),
             ImapSession::Tls(s) => s.select(&name),
-        };
-        match mb {
-            Ok(mb) => Ok(mb),
-            Err(e) => Err(format!("{e}")),
         }
     }
 
@@ -687,38 +703,43 @@ impl ImapSession {
         Ok(previews)
     }
 
-    fn uid_fetch_raw_body(&mut self, uid: &str, query: &str) -> Option<Vec<u8>> {
-        let data = match self {
-            ImapSession::Plain(s) => s.uid_fetch(uid, query),
-            ImapSession::Tls(s) => s.uid_fetch(uid, query),
-        };
-        let fetches = match data {
-            Ok(fetches) => fetches,
-            Err(e) => {
-                warn!("uid_fetch raw body failed (uid={uid}, query={query}): {e}");
-                return None;
+    fn uid_fetch_raw_body(
+        &mut self,
+        uid: u32,
+        query: &str,
+    ) -> Result<Option<Vec<u8>>, BodyFetchError> {
+        let uid_set = uid.to_string();
+        let fetches = match self {
+            ImapSession::Plain(s) => s.uid_fetch(&uid_set, query),
+            ImapSession::Tls(s) => s.uid_fetch(&uid_set, query),
+        }?;
+        for msg in fetches.iter().filter(|msg| msg.uid == Some(uid)) {
+            if let Some(body) = msg.body() {
+                if msg.size.is_some_and(|size| size as usize != body.len()) {
+                    return Err(BodyFetchError::Incomplete);
+                }
+                return Ok(Some(body.to_vec()));
             }
-        };
-        let expected_uid = uid.parse::<u32>().ok()?;
-        let raw = fetches.iter().find_map(|msg| {
-            if msg.uid == Some(expected_uid) {
-                msg.body()
-            } else {
-                None
-            }
-        })?;
-        Some(raw.to_vec())
+        }
+        Ok(None)
     }
 
     fn fetch_mail_raw(&mut self, uid: &str) -> Option<Vec<u8>> {
-        for query in ["(UID BODY.PEEK[] RFC822.SIZE)", "BODY.PEEK[]"] {
-            if let Some(raw) = self.uid_fetch_raw_body(uid, query) {
-                if !raw.is_empty() {
-                    return Some(raw);
-                }
+        let uid = uid.parse().ok()?;
+        self.fetch_body(uid)
+            .ok()
+            .flatten()
+            .filter(|raw| !raw.is_empty())
+    }
+
+    fn fetch_body(&mut self, uid: u32) -> Result<Option<Vec<u8>>, BodyFetchError> {
+        match self.uid_fetch_raw_body(uid, "(UID BODY.PEEK[] RFC822.SIZE)") {
+            Ok(Some(body)) => Ok(Some(body)),
+            Ok(None) | Err(BodyFetchError::Imap(imap::Error::Bad(_) | imap::Error::No(_))) => {
+                self.uid_fetch_raw_body(uid, "(UID BODY.PEEK[])")
             }
+            Err(error) => Err(error),
         }
-        None
     }
 
     fn uid_store_flag(&mut self, uid: &str, flag: &str, add: bool) -> Result<(), String> {
@@ -1834,6 +1855,80 @@ pub fn apply_queued_mail_action(
     })
 }
 
+#[derive(Debug, thiserror::Error)]
+enum BodyFetchError {
+    #[error(transparent)]
+    Imap(#[from] imap::Error),
+    #[error("IMAP did not return a complete message body")]
+    Incomplete,
+}
+
+impl BodyFetchError {
+    fn connection_lost(&self) -> bool {
+        matches!(self, Self::Imap(error) if !matches!(
+            error, imap::Error::Bad(_) | imap::Error::No(_) | imap::Error::Validate(_)
+        ))
+    }
+}
+
+pub(crate) struct SyncBodyFetchError {
+    pub message: String,
+    pub disconnected: bool,
+}
+
+/// An empty successful result means UID SEARCH confirmed the UID is absent.
+pub(crate) fn fetch_sync_body(
+    state: &Arc<ImapState>,
+    account_id: i64,
+    mailbox: &str,
+    generation: u32,
+    uid: u32,
+) -> Result<Option<Vec<u8>>, SyncBodyFetchError> {
+    let error = |message, disconnected| SyncBodyFetchError {
+        message,
+        disconnected,
+    };
+    let shared = state
+        .session(account_id)
+        .ok_or_else(|| error("No IMAP session".into(), true))?;
+    let mut session = shared
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let on_error = |failure: BodyFetchError| {
+        let disconnected = failure.connection_lost();
+        if disconnected {
+            state.discard_session(account_id, &shared);
+        }
+        error(failure.to_string(), disconnected)
+    };
+    let selected = session
+        .select_mailbox_response(mailbox)
+        .map_err(BodyFetchError::from)
+        .map_err(&on_error)?;
+    if generation == 0 || selected.uid_validity != Some(generation) {
+        return Err(error(
+            "Mailbox UIDVALIDITY changed during body fetch".into(),
+            false,
+        ));
+    }
+    let result = session.fetch_body(uid).and_then(|body| {
+        if body.is_some() {
+            return Ok(body);
+        }
+        let query = format!("UID {uid}");
+        let found = match &mut *session {
+            ImapSession::Plain(s) => s.uid_search(&query),
+            ImapSession::Tls(s) => s.uid_search(&query),
+        }?;
+        if found.contains(&uid) {
+            Err(BodyFetchError::Incomplete)
+        } else {
+            Ok(None)
+        }
+    });
+    result.map_err(on_error)
+}
+
 pub fn fetch_queued_mail_raw(
     state: &Arc<ImapState>,
     account_id: i64,
@@ -2340,7 +2435,20 @@ fn build_mail_content_with_options(
 
     let mut plain = None;
     let mut html = None;
-    collect_text_parts(parsed, &mut plain, &mut html);
+    let mut auth_status = crate::mail_auth::analyze_parsed_message(parsed);
+    match auth_status
+        .smime
+        .as_mut()
+        .and_then(|status| status.opaque_body.take())
+    {
+        Some(crate::smime::OpaqueBody::Verified(bytes)) => {
+            if let Ok(inner) = parse_bounded_mime(&bytes) {
+                collect_text_parts(&inner, &mut plain, &mut html);
+            }
+        }
+        Some(crate::smime::OpaqueBody::Unavailable) => {}
+        None => collect_text_parts(parsed, &mut plain, &mut html),
+    }
 
     MailContent {
         id: uid,
@@ -2354,7 +2462,7 @@ fn build_mail_content_with_options(
         plain_body: plain.unwrap_or_default(),
         attachments: collect_attachment_infos(parsed, include_attachment_data),
         list_unsubscribe: crate::list_unsubscribe::parse(&parsed.headers),
-        auth_status: Some(crate::mail_auth::analyze_parsed_message(parsed)),
+        auth_status: Some(auth_status),
         draft_send_options: None,
     }
 }
@@ -2707,6 +2815,211 @@ mod tests {
         );
         assert_eq!(content.from_name, "A > B");
         assert_eq!(content.from_address, "sender@example.test");
+    }
+
+    #[test]
+    fn displays_verified_opaque_body_with_original_attachment() {
+        use base64::Engine as _;
+
+        let raw = include_bytes!("testdata/smime/opaque.eml");
+        let regular = super::parse_mail_content("1".into(), raw);
+        let with_bytes = super::parse_mail_content_with_attachment_data("1".into(), raw);
+        for content in [&regular, &with_bytes] {
+            assert_eq!(content.plain_body, "Hello signed world\r\n");
+            assert!(content.html_body.is_empty());
+            let status = content
+                .auth_status
+                .as_ref()
+                .unwrap()
+                .smime
+                .as_ref()
+                .unwrap();
+            assert_eq!(status.signature_verified, Some(true));
+            assert_eq!(status.matches_sender, Some(true));
+            assert_eq!(
+                status.signer.as_ref().unwrap().common_name.as_deref(),
+                Some("Alice Example")
+            );
+            assert_eq!(content.attachments.len(), 1);
+            assert_eq!(content.attachments[0].filename, "smime.p7m");
+        }
+        let parsed = super::parse_bounded_mime(raw).unwrap();
+        let cms = parsed.get_body_raw().unwrap();
+        assert_eq!(
+            super::BASE64_STANDARD
+                .decode(with_bytes.attachments[0].data_base64.as_ref().unwrap())
+                .unwrap(),
+            cms
+        );
+        assert_eq!(super::find_attachment_bytes(raw, 0).unwrap().1, cms);
+        let encrypted =
+            super::parse_mail_content("2".into(), include_bytes!("testdata/smime/encrypted.eml"));
+        assert!(encrypted.plain_body.is_empty());
+        assert!(encrypted.html_body.is_empty());
+        let malformed = super::parse_mail_content(
+            "3".into(),
+            b"Content-Type: application/pkcs7-mime; smime-type=signed-data\r\n\r\ninvalid",
+        );
+        assert!(malformed.plain_body.is_empty());
+        assert!(malformed.html_body.is_empty());
+        assert_eq!(
+            malformed
+                .auth_status
+                .unwrap()
+                .smime
+                .unwrap()
+                .signature_verified,
+            Some(false)
+        );
+    }
+
+    #[test]
+    fn opaque_html_body_is_rendered_with_integrity_and_independent_chain_verdicts() {
+        use openssl::{
+            asn1::Asn1Time,
+            bn::BigNum,
+            cms::{CMSOptions, CmsContentInfo},
+            ec::{EcGroup, EcKey},
+            hash::MessageDigest,
+            nid::Nid,
+            pkey::PKey,
+            x509::{X509NameBuilder, X509},
+        };
+
+        let group = EcGroup::from_curve_name(Nid::X9_62_PRIME256V1).unwrap();
+        let key = PKey::from_ec_key(EcKey::generate(&group).unwrap()).unwrap();
+        let mut name = X509NameBuilder::new().unwrap();
+        name.append_entry_by_text("CN", "Fixture Signer").unwrap();
+        name.append_entry_by_text("emailAddress", "signer@example.test")
+            .unwrap();
+        let name = name.build();
+        let mut cert = X509::builder().unwrap();
+        cert.set_version(2).unwrap();
+        cert.set_serial_number(&BigNum::from_u32(1).unwrap().to_asn1_integer().unwrap())
+            .unwrap();
+        cert.set_subject_name(&name).unwrap();
+        cert.set_issuer_name(&name).unwrap();
+        cert.set_pubkey(&key).unwrap();
+        cert.set_not_before(&Asn1Time::days_from_now(0).unwrap())
+            .unwrap();
+        cert.set_not_after(&Asn1Time::days_from_now(1).unwrap())
+            .unwrap();
+        cert.sign(&key, MessageDigest::sha256()).unwrap();
+        let inner = b"Content-Type: text/html; charset=UTF-8\r\n\r\n<p>Signed HTML</p>\r\n";
+        let mut der = CmsContentInfo::sign(
+            Some(&cert.build()),
+            Some(&key),
+            None,
+            Some(inner),
+            CMSOptions::BINARY,
+        )
+        .unwrap()
+        .to_der()
+        .unwrap();
+        let envelope = |der: &[u8]| {
+            use base64::Engine as _;
+            let encoded = super::BASE64_STANDARD.encode(der);
+            format!("From: signer@example.test\r\nSubject: Outer subject\r\nContent-Type: application/pkcs7-mime; smime-type=signed-data; name=smime.p7m\r\nContent-Transfer-Encoding: base64\r\n\r\n{encoded}\r\n")
+        };
+        let content = super::parse_mail_content("1".into(), envelope(&der).as_bytes());
+        assert_eq!(content.subject, "Outer subject");
+        assert!(content.plain_body.is_empty());
+        assert_eq!(content.html_body, "<p>Signed HTML</p>\r\n");
+        let status = content.auth_status.unwrap().smime.unwrap();
+        assert_eq!(status.signature_verified, Some(true));
+        assert_ne!(status.chain_trusted, Some(true));
+        assert_eq!(status.matches_sender, Some(true));
+
+        let offset = der
+            .windows(inner.len())
+            .position(|window| window == inner)
+            .unwrap();
+        der[offset + inner.len() - 4] ^= 1;
+        let damaged = super::parse_mail_content("1".into(), envelope(&der).as_bytes());
+        assert!(damaged.html_body.is_empty());
+        assert_eq!(
+            damaged
+                .auth_status
+                .unwrap()
+                .smime
+                .unwrap()
+                .signature_verified,
+            Some(false)
+        );
+    }
+
+    #[tokio::test]
+    async fn imported_opaque_eml_displays_in_local_content() {
+        use axum::{
+            body::{to_bytes, Body},
+            http::{Request, StatusCode},
+            routing::get,
+            Router,
+        };
+        use tower::ServiceExt;
+
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(
+            dir.path().join("security_settings.json"),
+            r#"{"data_encrypted":false}"#,
+        )
+        .unwrap();
+        let db = std::sync::Arc::new(
+            crate::db::AppState::initialize(Some(dir.path().to_owned()))
+                .await
+                .unwrap(),
+        );
+        sqlx::query("INSERT INTO accounts (account_id) VALUES (1)")
+            .execute(&db.require_general_pool().await.unwrap())
+            .await
+            .unwrap();
+        let state = std::sync::Arc::new(crate::mail_routes::MailAppState {
+            _db: db.clone(),
+            imap: std::sync::Arc::new(super::ImapState::new()),
+            sync_locks: Default::default(),
+        });
+        let routes = Router::new()
+            .merge(crate::import_routes::routes())
+            .route(
+                "/api/offline/{account_id}/local-content/{uid}",
+                get(crate::offline_routes::get_local_mail_content),
+            )
+            .with_state(state);
+        let raw = include_bytes!("testdata/smime/opaque.eml").as_slice();
+        let result = routes
+            .clone()
+            .oneshot(
+                Request::post("/api/offline/1/import/eml")
+                    .body(Body::from(raw))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(result.status(), StatusCode::OK);
+        let pool = crate::db::get_user_db_pool(&db, 1).await.unwrap();
+        let (uid, stored): (String, Vec<u8>) = sqlx::query_as(
+            "SELECT uid, raw_rfc822 FROM local_mail_cache WHERE folder = 'Imported'",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(stored, raw);
+        let result = routes
+            .oneshot(
+                Request::get(format!(
+                    "/api/offline/1/local-content/{uid}?mailbox=Imported"
+                ))
+                .body(Body::empty())
+                .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(result.status(), StatusCode::OK);
+        let body: serde_json::Value =
+            serde_json::from_slice(&to_bytes(result.into_body(), 65536).await.unwrap()).unwrap();
+        assert_eq!(body["plain_body"], "Hello signed world\r\n");
+        assert_eq!(body["auth_status"]["smime"]["signature_verified"], true);
+        assert_eq!(body["attachments"][0]["filename"], "smime.p7m");
     }
 
     #[test]

@@ -117,6 +117,14 @@ pub struct SmimeStatus {
     /// be checked.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub verification_error: Option<String>,
+    #[serde(skip)]
+    pub(crate) opaque_body: Option<OpaqueBody>,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum OpaqueBody {
+    Unavailable,
+    Verified(Vec<u8>),
 }
 
 #[derive(Debug, PartialEq, Eq, Serialize)]
@@ -276,6 +284,9 @@ fn check_text_coverage(
         // what the reader would see, and nobody signed it.
         status.signature_verified = Some(false);
         status.chain_trusted = None;
+        if status.opaque_body.is_some() {
+            status.opaque_body = Some(OpaqueBody::Unavailable);
+        }
         status.verification_error =
             Some("the signature does not cover all of the message text".to_owned());
     }
@@ -375,6 +386,7 @@ fn encrypted() -> SmimeStatus {
         signature_verified: None,
         chain_trusted: None,
         verification_error: None,
+        opaque_body: None,
     }
 }
 
@@ -414,6 +426,11 @@ fn inspect<'a>(
         signature_verified: verification.signature_verified,
         chain_trusted: verification.chain_trusted,
         verification_error: verification.error,
+        opaque_body: matches!(content, Content::Embedded).then(|| {
+            verification
+                .embedded
+                .map_or(OpaqueBody::Unavailable, OpaqueBody::Verified)
+        }),
     }
 }
 
@@ -437,6 +454,7 @@ struct Verification {
     signature_verified: Option<bool>,
     chain_trusted: Option<bool>,
     error: Option<String>,
+    embedded: Option<Vec<u8>>,
 }
 
 impl Verification {
@@ -482,7 +500,15 @@ fn verify<'a>(
     // if a mail store rewrote the signed entity's line endings to LF.
     let flags = CMSOptions::NO_SIGNER_CERT_VERIFY | CMSOptions::BINARY;
     let canonical;
-    let data = match cms.verify(None, None, data, None, flags) {
+    let mut output = Vec::new();
+    let retain_output = matches!(content, Content::Embedded);
+    let data = match cms.verify(
+        None,
+        None,
+        data,
+        retain_output.then_some(&mut output),
+        flags,
+    ) {
         Ok(()) => data,
         Err(error)
             if matches!(
@@ -505,11 +531,13 @@ fn verify<'a>(
         Err(error) => return signature_failure(&error),
     };
 
+    let embedded = (retain_output && output.len() <= MAX_SIGNED_CONTENT_BYTES).then_some(output);
     let Some(trust) = trust() else {
         return Verification {
             signature_verified: Some(true),
             chain_trusted: None,
             error: Some("no trusted root certificates available".to_owned()),
+            embedded,
         };
     };
     // CMS_verify builds the chain from the message's certificates up to a
@@ -519,11 +547,13 @@ fn verify<'a>(
             signature_verified: Some(true),
             chain_trusted: Some(true),
             error: None,
+            embedded,
         },
         Err(error) => Verification {
             signature_verified: Some(true),
             chain_trusted: Some(false),
             error: Some(describe(&error)),
+            embedded,
         },
     }
 }

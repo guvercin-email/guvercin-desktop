@@ -286,10 +286,40 @@ pub fn build_rfc822_draft(msg: OutgoingMessage<'_>) -> Result<Vec<u8>, String> {
     Ok(build_message_with_bcc(msg, true)?.formatted())
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SmtpReplyPhase {
+    Envelope,
+    AfterData,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SmtpRejection {
+    pub phase: SmtpReplyPhase,
+    pub code: u16,
+}
+
 pub struct SmtpSendError {
     pub message: String,
     pub delivery_uncertain: bool,
     pub connection_unavailable: bool,
+    pub rejection: Option<SmtpRejection>,
+}
+
+impl SmtpSendError {
+    pub fn is_permanent_rejection(&self) -> bool {
+        self.rejection
+            .is_some_and(|reply| (500..600).contains(&reply.code))
+    }
+}
+
+fn smtp_rejection(
+    phase: SmtpReplyPhase,
+    error: &lettre::transport::smtp::Error,
+) -> Option<SmtpRejection> {
+    error.status().map(|code| SmtpRejection {
+        phase,
+        code: code.into(),
+    })
 }
 
 impl From<String> for SmtpSendError {
@@ -298,6 +328,7 @@ impl From<String> for SmtpSendError {
             message,
             delivery_uncertain: false,
             connection_unavailable: false,
+            rejection: None,
         }
     }
 }
@@ -314,6 +345,7 @@ fn smtp_auth_error(error: lettre::transport::smtp::Error) -> SmtpSendError {
         delivery_uncertain: false,
         connection_unavailable: error.is_timeout()
             || (error.status().is_none() && !error.is_client() && !error.is_tls()),
+        rejection: None,
     }
 }
 
@@ -444,6 +476,7 @@ pub async fn send_mail_with_delivery_receipt(
         message: "SMTP connection or authentication timed out".into(),
         delivery_uncertain: false,
         connection_unavailable: true,
+        rejection: None,
     })??;
 
     let formatted = email_message.formatted();
@@ -511,7 +544,12 @@ pub async fn send_mail_with_delivery_receipt(
     })
     .await
     .map_err(|_| "SMTP envelope or DATA command timed out".to_string())?
-    .map_err(|error| format!("SMTP rejected the envelope or DATA command: {error}"))?;
+    .map_err(|error| SmtpSendError {
+        message: format!("SMTP rejected the envelope or DATA command: {error}"),
+        delivery_uncertain: false,
+        connection_unavailable: false,
+        rejection: smtp_rejection(SmtpReplyPhase::Envelope, &error),
+    })?;
     if u16::from(data_ready.code()) != 354 {
         return Err(format!("SMTP did not accept message data: {}", data_ready.code()).into());
     }
@@ -533,6 +571,7 @@ pub async fn send_mail_with_delivery_receipt(
             ),
             delivery_uncertain: true,
             connection_unavailable: false,
+            rejection: None,
         }),
         Ok(Err(error)) => {
             let delivery_uncertain = error.status().is_none() && !error.is_client();
@@ -545,12 +584,14 @@ pub async fn send_mail_with_delivery_receipt(
                 },
                 delivery_uncertain,
                 connection_unavailable: false,
+                rejection: smtp_rejection(SmtpReplyPhase::AfterData, &error),
             })
         }
         Err(_) => Err(SmtpSendError {
             message: "SMTP delivery could not be confirmed before the timeout".into(),
             delivery_uncertain: true,
             connection_unavailable: false,
+            rejection: None,
         }),
     }
 }
@@ -586,6 +627,7 @@ mod tests {
         #[derive(Clone, Copy)]
         enum SmtpOutcome {
             RejectAuthentication,
+            RejectRecipient,
             DropBeforeData,
             AfterData(Option<&'static str>),
         }
@@ -593,6 +635,7 @@ mod tests {
         for (outcome, expected_uncertainty, expected_messages, request_receipt) in [
             (SmtpOutcome::RejectAuthentication, false, 0, false),
             (SmtpOutcome::DropBeforeData, false, 0, false),
+            (SmtpOutcome::RejectRecipient, false, 0, false),
             (
                 SmtpOutcome::AfterData(Some("451 try again later\r\n")),
                 false,
@@ -640,6 +683,12 @@ mod tests {
                                 "NOTIFY=SUCCESS,FAILURE,DELAY"
                             };
                             assert!(line.ends_with(expected), "{line}");
+                        }
+                        if matches!(outcome, SmtpOutcome::RejectRecipient)
+                            && line.starts_with("RCPT TO:")
+                        {
+                            writer.write_all(b"550 User unknown\r\n").await.unwrap();
+                            return 0;
                         }
                         if matches!(outcome, SmtpOutcome::DropBeforeData) {
                             return 0;
@@ -696,9 +745,32 @@ mod tests {
             )
             .await
             .expect("SMTP test timeout");
+            use super::{SmtpRejection, SmtpReplyPhase};
+            let error = result.expect_err("delivery error");
+            assert_eq!(error.delivery_uncertain, expected_uncertainty);
+            let reply = match outcome {
+                SmtpOutcome::RejectRecipient => Some(SmtpRejection {
+                    phase: SmtpReplyPhase::Envelope,
+                    code: 550,
+                }),
+                SmtpOutcome::AfterData(Some(reply)) if reply.starts_with("451") => {
+                    Some(SmtpRejection {
+                        phase: SmtpReplyPhase::AfterData,
+                        code: 451,
+                    })
+                }
+                SmtpOutcome::AfterData(Some(reply)) if reply.starts_with("550") => {
+                    Some(SmtpRejection {
+                        phase: SmtpReplyPhase::AfterData,
+                        code: 550,
+                    })
+                }
+                _ => None,
+            };
+            assert_eq!(error.rejection, reply);
             assert_eq!(
-                result.expect_err("delivery error").delivery_uncertain,
-                expected_uncertainty,
+                error.is_permanent_rejection(),
+                reply.is_some_and(|reply| reply.code == 550)
             );
             assert_eq!(server.await.unwrap(), expected_messages);
         }

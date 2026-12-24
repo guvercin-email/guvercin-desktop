@@ -10,10 +10,11 @@ use axum::{
     routing::{get, post},
     Json, Router,
 };
-use futures_util::stream;
+use futures_util::{stream, TryStreamExt};
 use mailparse::MailHeaderMap;
 use serde::{Deserialize, Serialize};
-use sqlx::SqlitePool;
+use sqlx::{SqliteConnection, SqlitePool};
+use tokio::io::{AsyncReadExt, AsyncSeekExt, AsyncWrite, AsyncWriteExt};
 
 use crate::{
     db,
@@ -47,43 +48,69 @@ pub struct ImportPreview {
     messages: Vec<MessagePreview>,
 }
 
-/// Returns the archive, and how many messages were left out because their
-/// original source is not cached. Messages are read one at a time.
-async fn export_folder(pool: SqlitePool, folder: &str) -> Result<(Body, i64), AppError> {
-    let rows: Vec<(i64, bool)> = sqlx::query_as(&format!(
-        "SELECT id, COALESCE(LENGTH(raw_rfc822), 0) > 0 FROM local_mail_cache
-         WHERE folder = ? AND {VISIBLE_CACHED_MAIL}
-         ORDER BY date_ms, id"
-    ))
-    .bind(mailbox_identity(folder))
-    .fetch_all(&pool)
-    .await?;
-    let total = rows.len();
-    let ids: Vec<i64> = rows
-        .into_iter()
-        .filter_map(|(id, cached)| cached.then_some(id))
-        .collect();
-    let skipped = (total - ids.len()) as i64;
+fn staging_error(error: impl Into<io::Error>) -> AppError {
+    AppError::db(sqlx::Error::Io(error.into()), "MBOX export tempfile")
+}
 
-    let chunks = stream::try_unfold((pool, ids.into_iter()), |(pool, mut ids)| async move {
-        for id in ids.by_ref() {
-            let raw: Option<Vec<u8>> =
-                sqlx::query_scalar("SELECT raw_rfc822 FROM local_mail_cache WHERE id = ?")
-                    .bind(id)
-                    .fetch_optional(&pool)
-                    .await
-                    .map_err(io::Error::other)?
-                    .flatten();
-            // A message removed since the listing is simply left out.
-            if let Some(raw) = raw.filter(|raw| !raw.is_empty()) {
-                let mut chunk = Vec::with_capacity(raw.len() + 128);
-                write_mbox(&mut chunk, [raw], MboxFormat::MboxRd)?;
-                return Ok::<_, io::Error>(Some((Bytes::from(chunk), (pool, ids))));
-            }
-        }
-        Ok(None)
+async fn count_skipped(conn: &mut SqliteConnection, folder: &str) -> Result<i64, sqlx::Error> {
+    sqlx::query_scalar(&format!(
+        "SELECT COUNT(*) FROM local_mail_cache
+         WHERE folder = ? AND {VISIBLE_CACHED_MAIL} AND COALESCE(LENGTH(raw_rfc822), 0) = 0"
+    ))
+    .bind(folder)
+    .fetch_one(conn)
+    .await
+}
+
+async fn stage_messages(
+    conn: &mut SqliteConnection,
+    folder: &str,
+    mut output: impl AsyncWrite + Unpin,
+) -> Result<(), AppError> {
+    let query = format!(
+        "SELECT raw_rfc822 FROM local_mail_cache
+         WHERE folder = ? AND {VISIBLE_CACHED_MAIL} AND LENGTH(raw_rfc822) > 0
+         ORDER BY date_ms, id"
+    );
+    let mut rows = sqlx::query_scalar::<_, Vec<u8>>(&query)
+        .bind(folder)
+        .fetch(conn);
+    let mut chunk = Vec::new();
+    while let Some(raw) = rows.try_next().await? {
+        chunk.clear();
+        write_mbox(&mut chunk, [raw], MboxFormat::MboxRd).map_err(staging_error)?;
+        output.write_all(&chunk).await.map_err(staging_error)?;
+    }
+    output.flush().await.map_err(staging_error)?;
+    Ok(())
+}
+
+/// Stage the archive under one read snapshot before publishing response headers.
+async fn export_folder(pool: SqlitePool, folder: &str) -> Result<(Body, i64, u64), AppError> {
+    let file = tokio::task::spawn_blocking(tempfile::tempfile)
+        .await
+        .map_err(io::Error::other)
+        .map_err(staging_error)?
+        .map_err(staging_error)?;
+    let mut file = tokio::fs::File::from_std(file);
+    let folder = mailbox_identity(folder);
+    let mut tx = pool.begin().await?;
+    let skipped = count_skipped(&mut tx, folder).await?;
+    stage_messages(&mut tx, folder, &mut file).await?;
+    let length = file
+        .seek(io::SeekFrom::End(0))
+        .await
+        .map_err(staging_error)?;
+    file.rewind().await.map_err(staging_error)?;
+    tx.commit().await?;
+
+    let chunks = stream::try_unfold(file, |mut file| async move {
+        let mut chunk = vec![0; 64 * 1024];
+        let read = file.read(&mut chunk).await?;
+        chunk.truncate(read);
+        Ok::<_, io::Error>((read != 0).then(|| (Bytes::from(chunk), file)))
     });
-    Ok((Body::from_stream(chunks), skipped))
+    Ok((Body::from_stream(chunks), skipped, length))
 }
 
 /// A download name that is safe inside a quoted header value.
@@ -140,10 +167,11 @@ async fn export_mbox(
     // Never create a database for an account that does not exist.
     let pool = db::get_existing_user_db_pool(&state._db, account_id).await?;
     let folder = query.folder.as_deref().unwrap_or("INBOX");
-    let (body, skipped) = export_folder(pool, folder).await?;
+    let (body, skipped, length) = export_folder(pool, folder).await?;
     Ok((
         [
             (header::CONTENT_TYPE, "text/plain".to_owned()),
+            (header::CONTENT_LENGTH, length.to_string()),
             (
                 header::CONTENT_DISPOSITION,
                 format!("attachment; filename=\"{}\"", file_name(folder)),
@@ -183,8 +211,9 @@ mod tests {
     use super::*;
 
     async fn exported(pool: &SqlitePool, folder: &str) -> (Vec<u8>, i64) {
-        let (body, skipped) = export_folder(pool.clone(), folder).await.unwrap();
+        let (body, skipped, length) = export_folder(pool.clone(), folder).await.unwrap();
         let bytes = axum::body::to_bytes(body, usize::MAX).await.unwrap();
+        assert_eq!(length, bytes.len() as u64);
         (bytes.to_vec(), skipped)
     }
 
@@ -201,6 +230,7 @@ mod tests {
             ("2", "INBOX", 10, Some("Subject: Older\n\nbody\n")),
             ("3", "INBOX", 30, None),
             ("4", "Archive", 40, Some("Subject: Elsewhere\n\n")),
+            ("5", "INBOX", 50, Some("")),
         ] {
             sqlx::query(
                 "INSERT INTO local_mail_cache (uid, folder, date_ms, raw_rfc822)
@@ -216,7 +246,7 @@ mod tests {
         }
 
         let (archive, skipped) = exported(&pool, "inbox").await;
-        assert_eq!(skipped, 1);
+        assert_eq!(skipped, 2);
         let messages: Vec<_> = MboxReader::new(archive.as_slice(), MboxFormat::MboxRd)
             .collect::<io::Result<_>>()
             .unwrap();
@@ -228,6 +258,83 @@ mod tests {
             ]
         );
         assert_eq!(exported(&pool, "Missing").await, (Vec::new(), 0));
+    }
+
+    #[tokio::test]
+    async fn concurrent_refresh_cannot_change_the_export_snapshot() {
+        let db_file = tempfile::NamedTempFile::new().unwrap();
+        let pool = sqlx::sqlite::SqlitePoolOptions::new()
+            .max_connections(2)
+            .connect_with(
+                sqlx::sqlite::SqliteConnectOptions::new()
+                    .filename(db_file.path())
+                    .journal_mode(sqlx::sqlite::SqliteJournalMode::Wal),
+            )
+            .await
+            .unwrap();
+        db::init_user_db(&pool).await.unwrap();
+        let messages: [&[u8]; 3] = [
+            b"Subject: 201\n\n>From here\n",
+            b"Subject: 202\nContent-Type: application/octet-stream\nContent-Transfer-Encoding: base64\n\nAAEC/w==\n",
+            b"Subject: 203\n\nbody\n",
+        ];
+        for (i, raw) in messages.iter().enumerate() {
+            sqlx::query("INSERT INTO local_mail_cache (uid, folder, date_ms, raw_rfc822) VALUES (?, 'INBOX', ?, ?)")
+                .bind((201 + i).to_string())
+                .bind(i as i64)
+                .bind(*raw)
+                .execute(&pool)
+                .await
+                .unwrap();
+        }
+        let mut snapshot = pool.begin().await.unwrap();
+        assert_eq!(count_skipped(&mut snapshot, "INBOX").await.unwrap(), 0);
+
+        let mut refresh = pool.begin().await.unwrap();
+        sqlx::query("DELETE FROM local_mail_cache WHERE uid = '202'")
+            .execute(&mut *refresh)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO local_mail_cache (uid, folder, date_ms, raw_rfc822) VALUES ('204', 'INBOX', 4, ?)")
+            .bind(b"Subject: 204\n\nnew\n".as_slice())
+            .execute(&mut *refresh)
+            .await
+            .unwrap();
+        refresh.commit().await.unwrap();
+
+        let mut archive = Vec::new();
+        stage_messages(&mut snapshot, "INBOX", &mut archive)
+            .await
+            .unwrap();
+        snapshot.commit().await.unwrap();
+        let actual: Vec<_> = MboxReader::new(archive.as_slice(), MboxFormat::MboxRd)
+            .collect::<io::Result<_>>()
+            .unwrap();
+        assert_eq!(actual, messages);
+
+        let (writer, reader) = tokio::io::duplex(1);
+        drop(reader);
+        let error = stage_messages(&mut pool.acquire().await.unwrap(), "INBOX", writer)
+            .await
+            .unwrap_err();
+        assert_eq!(
+            error.into_response().status(),
+            axum::http::StatusCode::INTERNAL_SERVER_ERROR
+        );
+
+        let (body, skipped, length) = export_folder(pool.clone(), "INBOX").await.unwrap();
+        assert_eq!(skipped, 0);
+        assert!(length > 128);
+        let mut response = body.into_data_stream();
+        assert!(!response.try_next().await.unwrap().unwrap().is_empty());
+        drop(response);
+        assert_eq!(
+            sqlx::query_scalar::<_, i64>("SELECT COUNT(*) FROM local_mail_cache")
+                .fetch_one(&pool)
+                .await
+                .unwrap(),
+            3
+        );
     }
 
     #[test]
