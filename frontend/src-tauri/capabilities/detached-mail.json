@@ -1,0 +1,23 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "detached-mail",
+  "description": "Detached reader for account and imported messages.",
+  "windows": [
+    "detached-mail-*"
+  ],
+  "permissions": [
+    "allow-close-mail-window",
+    "allow-copy-to-clipboard",
+    "allow-get-backend-connection",
+    "allow-get-domain-link-behavior",
+    "allow-get-link-click-behavior",
+    "allow-get-mail-window-data",
+    "allow-open-compose-window",
+    "allow-open-external-url",
+    "allow-set-domain-link-behavior",
+    "allow-set-link-click-behavior",
+    "dialog:allow-message",
+    "log:allow-log",
+    "notification:allow-is-permission-granted"
+  ]
+}

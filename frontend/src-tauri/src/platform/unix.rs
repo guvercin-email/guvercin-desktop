@@ -87,8 +87,8 @@ fn wm_class() -> String {
         .unwrap_or_else(|| ICON_NAME.to_string())
 }
 
-/// Desktop-entry names that mean "guvercin": ours, and the one the deep-link
-/// plugin writes when it registers the URI schemes at startup.
+/// Desktop-entry names that mean "guvercin", including the legacy handler
+/// entry created by older releases of the deep-link plugin.
 fn our_desktop_files() -> Vec<String> {
     let mut names = vec![DESKTOP_FILE.to_string()];
     if let Ok(exe) = std::env::current_exe() {
@@ -122,6 +122,11 @@ fn run(bin: &str, args: &[&str]) -> Result<String, String> {
         ));
     }
     Ok(String::from_utf8_lossy(&output.stdout).to_string())
+}
+
+#[cfg(target_os = "linux")]
+pub fn register_private_deep_link() -> Result<(), String> {
+    shared::linux_register_private_scheme(DESKTOP_FILE, run)
 }
 
 fn write_executable(path: &Path, contents: &str) -> Result<(), String> {

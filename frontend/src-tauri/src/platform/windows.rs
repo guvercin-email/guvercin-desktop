@@ -1,13 +1,17 @@
 //! Windows: the registry side of the mail-client and Explorer integration, the
 //! taskbar overlay badge, and handing an uninstall to the installer.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use winreg::enums::{HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_READ};
+use winreg::enums::{
+    HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_READ, KEY_SET_VALUE, KEY_WOW64_32KEY,
+    KEY_WOW64_64KEY,
+};
 use winreg::RegKey;
 
 use super::shared;
+use super::windows_uninstall::{executable_and_args, nsis_arguments, same_path};
 use super::{AppRemoval, DefaultMailOutcome};
 
 /// ProgID that owns `mailto:` links.
@@ -242,43 +246,32 @@ pub fn installed_app_path(_app: &tauri::AppHandle) -> Option<PathBuf> {
         .and_then(|exe| exe.parent().map(|p| p.to_path_buf()))
 }
 
-/// Looks for the installer's own uninstall entry, in every place Windows keeps
-/// them: per-user and per-machine, 64-bit and 32-bit views.
-fn find_uninstall_string() -> Option<String> {
-    const ROOTS: [&str; 2] = [
-        r"Software\Microsoft\Windows\CurrentVersion\Uninstall",
-        r"Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall",
-    ];
-
+/// Tauri's NSIS key uses the exact product name. Check that key in both
+/// Windows registry views and verify the installed paths before using it.
+fn find_nsis_arguments(
+    product: &str,
+    exe: &Path,
+    uninstaller: &Path,
+) -> Option<&'static [&'static str]> {
+    let key = format!(r"Software\Microsoft\Windows\CurrentVersion\Uninstall\{product}");
     for hive in [HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE] {
-        let root_key = RegKey::predef(hive);
-        for root in ROOTS {
-            let Ok(uninstall) = root_key.open_subkey_with_flags(root, KEY_READ) else {
+        for view in [KEY_WOW64_64KEY, KEY_WOW64_32KEY] {
+            let Ok(entry) = RegKey::predef(hive).open_subkey_with_flags(&key, KEY_READ | view)
+            else {
                 continue;
             };
-            let Ok(keys) = uninstall.enum_keys().collect::<Result<Vec<_>, _>>() else {
+            let display: String = entry.get_value("DisplayName").unwrap_or_default();
+            let msi: u32 = entry.get_value("WindowsInstaller").unwrap_or_default();
+            if !display.eq_ignore_ascii_case(product) || msi != 0 {
                 continue;
-            };
-            for name in keys {
-                let Ok(entry) = uninstall.open_subkey_with_flags(&name, KEY_READ) else {
-                    continue;
-                };
-                let display: String = entry.get_value("DisplayName").unwrap_or_default();
-                let is_ours = name.to_lowercase().contains("guvercin")
-                    || display.to_lowercase().contains("guvercin");
-                if !is_ours {
-                    continue;
-                }
-                // The quiet variant, when the installer offers one, avoids a second
-                // confirmation the user has already given us.
-                if let Ok(quiet) = entry.get_value::<String, _>("QuietUninstallString") {
-                    if !quiet.trim().is_empty() {
-                        return Some(quiet);
-                    }
-                }
-                if let Ok(normal) = entry.get_value::<String, _>("UninstallString") {
-                    if !normal.trim().is_empty() {
-                        return Some(normal);
+            }
+            let location: String = entry.get_value("InstallLocation").unwrap_or_default();
+            let icon: String = entry.get_value("DisplayIcon").unwrap_or_default();
+            for value in ["QuietUninstallString", "UninstallString"] {
+                if let Ok(command) = entry.get_value::<String, _>(value) {
+                    if let Some(args) = nsis_arguments(exe, uninstaller, &location, &icon, &command)
+                    {
+                        return Some(args);
                     }
                 }
             }
@@ -287,45 +280,105 @@ fn find_uninstall_string() -> Option<String> {
     None
 }
 
-/// A running executable cannot delete itself on Windows, so the installer's
-/// uninstaller does it: it copies itself to a temporary directory and removes
-/// the install directory once we exit.
-pub fn remove_installed_app(_app: &tauri::AppHandle) -> Result<AppRemoval, String> {
-    // Leave nothing pointing at an app that is going away.
-    let _ = unregister_context_menu(_app);
-    let _ = hkcu().delete_subkey_all(CLIENT_KEY);
-    let _ = hkcu()
-        .open_subkey_with_flags(
-            r"Software\RegisteredApplications",
-            winreg::enums::KEY_ALL_ACCESS,
-        )
-        .map(|key| key.delete_value(CLIENT_NAME));
-    let _ = hkcu().delete_subkey_all(format!(r"Software\Classes\{URL_PROGID}"));
-    let _ = hkcu().delete_subkey_all(format!(r"Software\Classes\{EML_PROGID}"));
+fn command_targets(command: &str, exe: &Path) -> bool {
+    executable_and_args(command).is_some_and(|(program, _)| same_path(program, exe))
+}
 
-    let Some(raw) = find_uninstall_string() else {
-        let location = installed_app_path(_app)
-            .map(|p| p.display().to_string())
-            .unwrap_or_else(|| "the folder guvercin runs from".to_string());
+fn registered_command_targets(root: &RegKey, key: &str, exe: &Path) -> bool {
+    root.open_subkey(format!(r"{key}\shell\open\command"))
+        .and_then(|key| key.get_value::<String, _>(""))
+        .is_ok_and(|command| command_targets(&command, exe))
+}
+
+fn cleanup_owned_registrations(exe: &Path) {
+    let user = hkcu();
+    if user
+        .open_subkey(format!(r"{SHELL_VERB_KEY}\command"))
+        .and_then(|key| key.get_value::<String, _>(""))
+        .is_ok_and(|command| command_targets(&command, exe))
+    {
+        let _ = user.delete_subkey_all(SHELL_VERB_KEY);
+    }
+    if registered_command_targets(&user, CLIENT_KEY, exe) {
+        if let Ok(applications) = user
+            .open_subkey_with_flags(r"Software\RegisteredApplications", KEY_READ | KEY_SET_VALUE)
+        {
+            if applications
+                .get_value::<String, _>(CLIENT_NAME)
+                .is_ok_and(|value| value.eq_ignore_ascii_case(CAPABILITIES_VALUE))
+            {
+                let _ = applications.delete_value(CLIENT_NAME);
+            }
+        }
+        let _ = user.delete_subkey_all(CLIENT_KEY);
+    }
+    for prog_id in [URL_PROGID, EML_PROGID] {
+        let key = format!(r"Software\Classes\{prog_id}");
+        if registered_command_targets(&user, &key, exe) {
+            let _ = user.delete_subkey_all(&key);
+            if prog_id == EML_PROGID {
+                if let Ok(open_with) = user
+                    .open_subkey_with_flags(r"Software\Classes\.eml\OpenWithProgids", KEY_SET_VALUE)
+                {
+                    let _ = open_with.delete_value(EML_PROGID);
+                }
+            }
+        }
+    }
+    if let Ok(run) = user.open_subkey_with_flags(shared::WINDOWS_RUN_KEY, KEY_READ | KEY_SET_VALUE)
+    {
+        if run
+            .get_value::<String, _>(shared::WINDOWS_RUN_VALUE)
+            .is_ok_and(|command| command_targets(&command, exe))
+        {
+            let _ = run.delete_value(shared::WINDOWS_RUN_VALUE);
+        }
+    }
+}
+
+/// Hand off to the uninstaller for the running copy. It can finish removing
+/// the installed files once this process exits.
+pub fn remove_installed_app(app: &tauri::AppHandle) -> Result<AppRemoval, String> {
+    let running_path = std::env::current_exe()
+        .map_err(|e| format!("Could not locate the running installation: {e}"))?;
+    let exe = running_path
+        .canonicalize()
+        .map_err(|e| format!("Could not resolve the running installation: {e}"))?;
+    let directory = running_path
+        .parent()
+        .ok_or("The running app has no install directory.")?;
+    let product = app.config().product_name.as_deref().unwrap_or(CLIENT_NAME);
+    let program = directory.join("uninstall.exe");
+    let selection = program
+        .canonicalize()
+        .ok()
+        .filter(|canonical| canonical.is_file())
+        .and_then(|canonical| find_nsis_arguments(product, &exe, &canonical));
+    let Some(args) = selection else {
         return Ok(AppRemoval::manual(
             format!(
-        "This copy of guvercin was not installed by the installer, so there is no uninstaller \
-         to run. Your settings have been undone; delete {location} to finish."
-      ),
+                "No matching installer entry was found for {}. If Windows lists this copy \
+                 under Installed apps, remove it there. For a portable copy, close the app and \
+                 remove its folder.",
+                directory.display()
+            ),
             None,
         ));
     };
 
-    let Some((program, args)) = shared::split_uninstall_command(&raw) else {
-        return Err(format!("The uninstaller entry could not be read: {raw}"));
-    };
+    Command::new(&program).args(args).spawn().map_err(|e| {
+        format!(
+            "Could not start the uninstaller ({}): {e}",
+            program.display()
+        )
+    })?;
 
-    Command::new(&program)
-        .args(&args)
-        .spawn()
-        .map_err(|e| format!("Could not start the uninstaller ({program}): {e}"))?;
-
-    Ok(AppRemoval::removed())
+    cleanup_owned_registrations(&exe);
+    Ok(AppRemoval {
+        message: "The Windows uninstaller was started and will continue after guvercin exits."
+            .into(),
+        ..AppRemoval::removed()
+    })
 }
 
 pub fn launch_at_login_enabled(_app: &tauri::AppHandle) -> bool {

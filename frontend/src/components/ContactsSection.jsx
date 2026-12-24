@@ -2,7 +2,7 @@ import { loadGoogleSyncAccess } from './accountProvider.js'
 import { copyTextToClipboard } from '../utils/externalLinks.js'
 import { useToasts } from '../utils/useToasts.js'
 import { confirmDialog } from '../utils/dialog.js'
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { requestNewCompose } from '../utils/mailtoInbox.js'
 import { requestNewEvent, requestNewTask } from '../utils/crossLinks.js'
@@ -63,6 +63,27 @@ function slugifyFilename(name) {
 }
 
 const icon = (name) => <img src={`/img/icons/${name}.svg`} className="svg-icon-inline" alt="" />
+
+// Shape check for contact email addresses, a little stricter than the
+// composer's send-time check (utils/compose.js): exactly one @, no spaces,
+// quotes or list separators, and a domain made of non-empty dot-separated
+// labels. It catches typos such as "a@@example.com" or "name@example"
+// without trying to be a full RFC 5322 parser.
+const CONTACT_EMAIL_RE = /^[^\s@<>(),;:"]+@(?:[^\s@<>(),;:".]+\.)+[^\s@<>(),;:".]+$/
+
+export function isPlausibleContactEmail(value) {
+  return CONTACT_EMAIL_RE.test(`${value ?? ''}`.trim())
+}
+
+/** Indexes of filled-in email rows on a contact card that are not addresses. */
+export function invalidContactEmailIndexes(card) {
+  const out = []
+  ;(card?.emails || []).forEach((entry, idx) => {
+    const value = `${entry?.value ?? ''}`.trim()
+    if (value && !isPlausibleContactEmail(value)) out.push(idx)
+  })
+  return out
+}
 
 function readStorage(key) {
   try { return globalThis.localStorage?.getItem(key) ?? null } catch { return null }
@@ -185,11 +206,11 @@ export default function ContactsSection({ accountId, toolbarStyle = 'icon_text_s
       setContacts((rows || []).map((r) => ({ ...r, card: normalizeCard(r.card) })))
     } catch (e) {
       if (reqId !== contactsReqIdRef.current || accountIdRef.current !== accountId) return
-      if (!silent) pushToast(e.message || 'Failed to load contacts', 'error')
+      if (!silent) pushToast(e.message || t('Could not load contacts.'), 'error')
     } finally {
       if (!silent && reqId === contactsReqIdRef.current) setLoading(false)
     }
-  }, [accountId, search, showFavorites, activeList, activeBook, pushToast])
+  }, [accountId, search, showFavorites, activeList, activeBook, pushToast, t])
 
   useEffect(() => {
     const id = setTimeout(() => reload(), search ? 220 : 0)
@@ -294,6 +315,10 @@ export default function ContactsSection({ accountId, toolbarStyle = 'icon_text_s
 
   const handleSave = useCallback(async () => {
     if (!draft) return
+    if (invalidContactEmailIndexes(draft).length) {
+      pushToast(t('Enter a valid email address, like name@example.com.'), 'error')
+      return
+    }
     if (mode !== 'create' && !selected) {
       pushToast(t('Save failed'), 'error')
       return
@@ -314,7 +339,7 @@ export default function ContactsSection({ accountId, toolbarStyle = 'icon_text_s
       setMode('view')
       setDraft(null)
     } catch (e) {
-      pushToast(e.message || 'Save failed', 'error')
+      pushToast(e.message || t('Save failed'), 'error')
     } finally {
       setSaving(false)
     }
@@ -336,7 +361,7 @@ export default function ContactsSection({ accountId, toolbarStyle = 'icon_text_s
       syncSoonRef.current()
       pushToast(t('Contact deleted'))
     } catch (e) {
-      pushToast(e.message || 'Delete failed', 'error')
+      pushToast(e.message || t('Could not delete the contact.'), 'error')
     }
   }, [accountId, selected, selectedId, refreshAll, pushToast, t])
 
@@ -346,9 +371,9 @@ export default function ContactsSection({ accountId, toolbarStyle = 'icon_text_s
       await refreshAll()
       syncSoonRef.current()
     } catch (e) {
-      pushToast(e.message || 'Update failed', 'error')
+      pushToast(e.message || t('Could not save the change.'), 'error')
     }
-  }, [accountId, refreshAll, pushToast])
+  }, [accountId, refreshAll, pushToast, t])
 
   const handleImportFile = useCallback(async (event) => {
     const file = event.target.files?.[0]
@@ -506,9 +531,9 @@ export default function ContactsSection({ accountId, toolbarStyle = 'icon_text_s
       setShowFavorites(false)
       setActiveList(l.list_id)
     } catch (e) {
-      pushToast(e.message || 'Could not create list', 'error')
+      pushToast(e.message || t('Could not create the list.'), 'error')
     }
-  }, [accountId, reloadLists, pushToast])
+  }, [accountId, reloadLists, pushToast, t])
 
   const submitRenameList = useCallback(async (listId, name) => {
     const trimmed = (name || '').trim()
@@ -519,9 +544,9 @@ export default function ContactsSection({ accountId, toolbarStyle = 'icon_text_s
       await refreshAll()
       syncSoonRef.current()
     } catch (e) {
-      pushToast(e.message || 'Could not rename list', 'error')
+      pushToast(e.message || t('Could not rename the list.'), 'error')
     }
-  }, [accountId, refreshAll, pushToast])
+  }, [accountId, refreshAll, pushToast, t])
 
   const handleDeleteList = useCallback(async (list) => {
     if (!await confirmDialog(t('Delete the list “{{name}}”? Contacts stay, only the list is removed.', { name: list.name }))) return
@@ -532,7 +557,7 @@ export default function ContactsSection({ accountId, toolbarStyle = 'icon_text_s
       syncSoonRef.current()
       pushToast(t('List deleted'))
     } catch (e) {
-      pushToast(e.message || 'Could not delete list', 'error')
+      pushToast(e.message || t('Could not delete the list.'), 'error')
     }
   }, [accountId, activeList, refreshAll, pushToast, t])
 
@@ -1027,7 +1052,21 @@ function ContactView({ rec, t, onEdit, onDelete, onEmail, onExport, onToggleFavo
 
 function ContactEditor({ t, draft, setDraft, onCancel, onSave, saving, isNew, lists }) {
   const [tab, setTab] = useState('general')
+  const [showEmailErrors, setShowEmailErrors] = useState(false)
   const photoInputRef = useRef(null)
+  const editorRef = useRef(null)
+  const invalidEmails = showEmailErrors ? new Set(invalidContactEmailIndexes(draft)) : null
+
+  // The parent refuses to save and explains why; here we show which rows are
+  // wrong (emails live on the General tab) and put the cursor on the first one.
+  const save = () => {
+    if (invalidContactEmailIndexes(draft).length) {
+      setShowEmailErrors(true)
+      setTab('general')
+      requestAnimationFrame(() => editorRef.current?.querySelector('input[aria-invalid="true"]')?.focus())
+    }
+    onSave()
+  }
 
   const set = (path, value) => {
     setDraft((prev) => {
@@ -1075,12 +1114,12 @@ function ContactEditor({ t, draft, setDraft, onCancel, onSave, saving, isNew, li
   const extraNames = draft.categories.filter((c) => !knownNames.has(c.toLowerCase()))
 
   return (
-    <div className="cs-editor">
+    <div className="cs-editor" ref={editorRef}>
       <div className="cs-editor-topbar">
         <div className="cs-editor-title">{isNew ? t('New contact') : t('Edit contact')}</div>
         <div className="cs-editor-actions">
           <button className="cs-btn" onClick={onCancel} disabled={saving}>{t('Cancel')}</button>
-          <button className="cs-btn cs-btn--primary" onClick={onSave} disabled={saving}>{saving ? t('Saving…') : t('Save')}</button>
+          <button className="cs-btn cs-btn--primary" onClick={save} disabled={saving}>{saving ? t('Saving…') : t('Save')}</button>
         </div>
       </div>
 
@@ -1132,6 +1171,7 @@ function ContactEditor({ t, draft, setDraft, onCancel, onSave, saving, isNew, li
 
             <MultiField title={t('Email')} keyName="emails" list={draft.emails} labels={EMAIL_LABELS}
               labelText={(l) => labelText(t, l)} placeholder={t('name@example.com')} type="email"
+              invalid={invalidEmails} errorText={t('Enter a valid email address, like name@example.com.')}
               addLabel={t('Add email')} onAdd={() => addItem('emails', { label: 'work', value: '' })} onChange={setList} onRemove={removeItem} />
 
             <MultiField title={t('Phone')} keyName="phones" list={draft.phones} labels={PHONE_LABELS}
@@ -1226,20 +1266,31 @@ function NewListInline({ placeholder, onAdd, addLabel }) {
   )
 }
 
-function MultiField({ title, keyName, list, labels, labelText, placeholder, type, addLabel, onAdd, onChange, onRemove }) {
-    const { t } = useTranslation()
+function MultiField({ title, keyName, list, labels, labelText, placeholder, type, addLabel, onAdd, onChange, onRemove, invalid = null, errorText = '' }) {
+  const { t } = useTranslation()
+  const errorIdBase = useId()
   return (
     <div className="cs-form-section">
       <div className="cs-form-section-title">{title}</div>
-      {list.map((item, idx) => (
-        <div key={idx} className="cs-multi-row">
-          <select className="cs-select" value={item.label} onChange={(e) => onChange(keyName, idx, 'label', e.target.value)}>
-            {labels.map((l) => <option key={l} value={l}>{labelText(l)}</option>)}
-          </select>
-          <input className="cs-input" type={type} placeholder={placeholder} value={item.value} onChange={(e) => onChange(keyName, idx, 'value', e.target.value)} />
-          <button className="cs-icon-btn" title={t('Remove')} onClick={() => onRemove(keyName, idx)}>✕</button>
-        </div>
-      ))}
+      {list.map((item, idx) => {
+        const isInvalid = Boolean(invalid?.has(idx))
+        const errorId = `${errorIdBase}-${idx}`
+        return (
+          <React.Fragment key={idx}>
+            <div className="cs-multi-row">
+              <select className="cs-select" value={item.label} onChange={(e) => onChange(keyName, idx, 'label', e.target.value)}>
+                {labels.map((l) => <option key={l} value={l}>{labelText(l)}</option>)}
+              </select>
+              <input className="cs-input" type={type} placeholder={placeholder} value={item.value}
+                aria-label={title}
+                aria-invalid={isInvalid || undefined} aria-describedby={isInvalid ? errorId : undefined}
+                onChange={(e) => onChange(keyName, idx, 'value', e.target.value)} />
+              <button className="cs-icon-btn" title={t('Remove')} onClick={() => onRemove(keyName, idx)}>✕</button>
+            </div>
+            {isInvalid && <div id={errorId} className="cs-field-error">{errorText}</div>}
+          </React.Fragment>
+        )
+      })}
       <button className="cs-add-btn" onClick={onAdd}>＋ {addLabel}</button>
     </div>
   )

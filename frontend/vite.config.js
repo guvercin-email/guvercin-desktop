@@ -49,9 +49,8 @@ const demoHtml = {
   },
 }
 
-// Without manual chunks everything lands in one ~2.9 MB file. The editor and
-// the pdf/screenshot pair are big, independent, and only needed once the user
-// reaches the screens that use them.
+// Group related vendor modules across route chunks. The editor and document
+// export groups stay behind the dynamic imports that use them.
 const VENDOR_CHUNKS = {
   ...Object.fromEntries([
     'prosemirror-commands', 'prosemirror-gapcursor', 'prosemirror-history',
@@ -77,11 +76,7 @@ export default defineConfig(({ mode }) => {
     plugins: demo ? [react(), demoHtml] : [react()],
     resolve: { alias: demoAliases(demo) },
     build: {
-      // The two chunks still over rollup's 500 kB default are the app core (~570 kB)
-      // and the PDF export bundle (~640 kB, fetched only when the user exports).
-      // Both are served off local disk by the Tauri shell, so the default threshold
-      // flags them without anything being wrong. Raised rather than silenced, so a
-      // chunk that genuinely balloons past this still gets reported.
+      // The async PDF export bundle is about 640 kB. Keep the warning for larger chunks.
       chunkSizeWarningLimit: 700,
       rollupOptions: {
         output: {

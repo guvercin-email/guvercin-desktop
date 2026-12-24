@@ -1,0 +1,21 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "detached-compose",
+  "description": "Detached message editor, including file-manager attachment launches.",
+  "windows": [
+    "detached-compose-*"
+  ],
+  "permissions": [
+    "allow-close-compose-window",
+    "allow-get-backend-connection",
+    "allow-get-compose-window-data",
+    "core:event:allow-emit",
+    "core:event:allow-listen",
+    "core:event:allow-unlisten",
+    "core:window:allow-close",
+    "core:window:allow-destroy",
+    "dialog:allow-message",
+    "log:allow-log",
+    "notification:allow-is-permission-granted"
+  ]
+}

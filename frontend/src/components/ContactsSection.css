@@ -581,3 +581,6 @@
   .cs-view { padding: 24px 20px 32px; }
   .cs-field-label { width: 88px; min-width: 88px; }
 }
+
+.cs-input[aria-invalid="true"] { border-color: var(--c-danger); }
+.cs-field-error { margin: -2px 0 8px; font-size: 12.5px; color: var(--c-danger-text); }

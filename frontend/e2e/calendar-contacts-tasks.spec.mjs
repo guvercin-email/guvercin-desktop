@@ -113,6 +113,32 @@ test('Contacts searches, edits a contact, and deletes it', async ({ page }) => {
   expect(confirmations).toHaveLength(1)
 })
 
+test('Contacts will not save a malformed email address', async ({ page }) => {
+  await openSection(page, 'Contacts')
+  const list = page.getByRole('complementary').filter({ hasText: /\d+ contacts?/ })
+  await expect(list.getByText('Omar Haddad')).toBeVisible()
+  await page.getByRole('button', { name: 'New contact', exact: true }).first().click()
+  await page.getByPlaceholder('First', { exact: true }).fill('Typo')
+  await page.getByPlaceholder('Last', { exact: true }).fill('Tester')
+  await page.getByRole('button', { name: /Add email/ }).click()
+  const email = page.getByPlaceholder('name@example.com')
+  await email.fill('typo@@example.test')
+
+  await page.getByRole('button', { name: 'Save', exact: true }).click()
+  await expect(email).toHaveAttribute('aria-invalid', 'true')
+  await expect(email).toBeFocused()
+  const message = 'Enter a valid email address, like name@example.com.'
+  await expect(page.locator('.cs-field-error')).toHaveText(message)
+  await expect(page.getByText(message, { exact: true }).filter({ visible: true })).not.toHaveCount(0)
+  await expect(list.getByText('Typo Tester')).toHaveCount(0)
+
+  await email.fill('typo@example.test')
+  await expect(email).not.toHaveAttribute('aria-invalid', 'true')
+  await expect(page.locator('.cs-field-error')).toHaveCount(0)
+  await page.getByRole('button', { name: 'Save', exact: true }).click()
+  await expect(list.getByText('Typo Tester')).toBeVisible()
+})
+
 test('Tasks adds and completes a subtask, then deletes the task', async ({ page }) => {
   const confirmations = acceptConfirmations(page)
   await openSection(page, 'Todo')

@@ -12,6 +12,8 @@
 .elp-modal {
   width: 100%;
   max-width: 480px;
+  max-height: 100%;
+  overflow: auto;
   background: var(--c-surface-2);
   color: var(--c-text-1);
   border: 1px solid var(--c-border-1);
@@ -43,6 +45,22 @@
   margin-bottom: 14px;
 }
 
+.elp-source {
+  margin-bottom: 14px;
+  color: var(--c-text-2);
+  font-size: 13px;
+}
+
+.elp-source summary {
+  cursor: pointer;
+}
+
+.elp-source .elp-url {
+  margin-top: 8px;
+  max-height: 8em;
+  overflow: auto;
+}
+
 .elp-remember-container {
   display: flex;
   flex-direction: column;
@@ -70,6 +88,7 @@
 
 .elp-actions {
   display: flex;
+  flex-wrap: wrap;
   justify-content: flex-end;
   gap: 8px;
 }

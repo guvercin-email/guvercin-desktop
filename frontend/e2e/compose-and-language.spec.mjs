@@ -57,7 +57,7 @@ const LANGUAGES = {
     saved: 'Language preference saved. Reload to apply.',
   },
   tr: {
-    dir: 'ltr', settings: 'Ayarlar', general: 'Genel', save: 'Kaydet', newMail: 'Yeni Posta',
+    dir: 'ltr', settings: 'Ayarlar', general: 'Genel', save: 'Kaydet', newMail: 'Yeni e-posta',
     saved: 'Dil tercihi kaydedildi. Uygulamak için yeniden yükleyin.',
   },
   ar: {
@@ -86,4 +86,42 @@ test('language switches EN → TR → AR → EN with matching direction and labe
     await expect(page.getByRole('button', { name: current.newMail, exact: true })).toBeVisible()
     await expect(page.locator('.db-mail-subject').first()).toBeVisible()
   }
+})
+
+test('leaving an unsent message never offers Send, and Enter saves it to Drafts', async ({ page }) => {
+  const sendRequests = []
+  page.on('request', (request) => {
+    if (request.method() !== 'GET' && /\/(send|outbox|queue)/i.test(new URL(request.url()).pathname)) sendRequests.push(request.url())
+  })
+  const compose = await openCompose(page)
+  await addRecipient(compose.getByPlaceholder('recipient@example.com'), 'priya@example.com')
+  await compose.getByPlaceholder('Subject', { exact: true }).fill('Half-written thought')
+  await compose.locator('.ProseMirror').fill('Not ready to go yet')
+
+  await compose.getByRole('button', { name: 'Discard', exact: true }).click()
+  const exit = page.getByRole('dialog', { name: 'Leave message' })
+  await expect(exit).toBeVisible()
+  await expect(exit.getByRole('button', { name: 'Send', exact: true })).toHaveCount(0)
+  const save = exit.getByRole('button', { name: 'Save to Drafts', exact: true })
+  await expect(save).toBeFocused()
+
+  // Tab stays inside the dialog, and Escape keeps editing.
+  for (let i = 0; i < 3; i += 1) await page.keyboard.press('Tab')
+  await expect(save).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(exit).toBeHidden()
+  await expect(compose.getByPlaceholder('Subject', { exact: true })).toHaveValue('Half-written thought')
+
+  await compose.getByRole('button', { name: 'Discard', exact: true }).click()
+  await expect(save).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(exit).toBeHidden()
+  await expect(compose).toBeHidden()
+  expect(sendRequests).toEqual([])
+
+  await page.getByRole('button', { name: 'Unified inbox', exact: true }).click()
+  const drafts = page.getByRole('tab', { name: 'Drafts', exact: true })
+  await drafts.click()
+  await expect(drafts).toHaveAttribute('aria-selected', 'true')
+  await expect(page.locator('.db-unified-subject').filter({ hasText: 'Half-written thought' })).toHaveCount(1)
 })

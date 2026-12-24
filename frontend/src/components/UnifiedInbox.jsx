@@ -382,6 +382,34 @@ export default function UnifiedInbox({ onOpen, onChanged, online, searchQuery = 
         }
     }
 
+    const selectRole = (value) => {
+        if (role === value) return
+        setRole(value)
+        setSelected(new Set())
+        setActionResult(null)
+        setPagination(null)
+        setLiveFailures(0)
+    }
+    // WAI-ARIA tabs pattern: one Tab stop for the whole tablist, arrows move
+    // between roles (mirrored in RTL), Home/End jump to the ends. Selection
+    // follows focus, matching the click behaviour.
+    const handleRoleTabKeyDown = (event) => {
+        if (busy || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
+        const index = roles.findIndex(([value]) => value === role)
+        const rtl = getComputedStyle(event.currentTarget).direction === 'rtl'
+        let next
+        if (event.key === 'Home') next = 0
+        else if (event.key === 'End') next = roles.length - 1
+        else if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') {
+            const forward = (event.key === 'ArrowRight') !== rtl
+            next = (index + (forward ? 1 : roles.length - 1)) % roles.length
+        } else return
+        event.preventDefault()
+        const [value] = roles[next]
+        selectRole(value)
+        event.currentTarget.querySelector(`[role="tab"][data-role="${value}"]`)?.focus()
+    }
+
     return (
         <section className="db-unified-inbox" aria-label={t('Unified inbox')}>
             <div className="db-unified-shell">
@@ -393,23 +421,18 @@ export default function UnifiedInbox({ onOpen, onChanged, online, searchQuery = 
                         )}
                     </div>
                     <div className="db-unified-controls">
-                        <div className="db-unified-role-tabs" role="tablist" aria-label={t('Mailbox role')}>
+                        <div className="db-unified-role-tabs" role="tablist" aria-label={t('Mailbox role')} onKeyDown={handleRoleTabKeyDown}>
                             {roles.map(([value, label]) => (
                                 <button
                                     key={value}
                                     type="button"
                                     role="tab"
+                                    data-role={value}
                                     aria-selected={role === value}
+                                    tabIndex={role === value ? 0 : -1}
                                     className={`db-unified-role-tab${role === value ? ' active' : ''}`}
                                     disabled={busy}
-                                    onClick={() => {
-                                        if (role === value) return
-                                        setRole(value)
-                                        setSelected(new Set())
-                                        setActionResult(null)
-                                        setPagination(null)
-                                        setLiveFailures(0)
-                                    }}
+                                    onClick={() => selectRole(value)}
                                 >
                                     {t(label)}
                                 </button>
