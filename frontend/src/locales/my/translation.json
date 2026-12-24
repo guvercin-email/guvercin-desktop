@@ -1775,5 +1775,8 @@
   "Comfortable": "ချောင်ချောင်ချိချိ",
   "Sender, subject and a one-line preview": "ပေးပို့သူ၊ ခေါင်းစဉ်နှင့် တစ်ကြောင်း အစမ်းကြည့်ရှုမှု",
   "Roomier rows that are easier to scan": "အလွယ်တကူ ကြည့်ရှုနိုင်သော ပိုကျယ်သည့် အတန်းများ",
-  "Send later": "နောက်မှ ပို့ရန်"
+  "Send later": "နောက်မှ ပို့ရန်",
+  "Downloading your mail…": "သင့်မေးလ်များကို ဒေါင်းလုဒ်လုပ်နေသည်…",
+  "Downloading your mail… {{done}} of {{total}}": "သင့်မေးလ်များကို ဒေါင်းလုဒ်လုပ်နေသည်… {{total}} အနက် {{done}}",
+  "Download desktop": "ဒက်စ်တော့ အက်ပ်ကို ဒေါင်းလုဒ်လုပ်ရန်"
 }

@@ -1775,5 +1775,8 @@
   "Comfortable": "Spaziosa",
   "Sender, subject and a one-line preview": "Mittente, oggetto e anteprima di una riga",
   "Roomier rows that are easier to scan": "Righe più ariose, più facili da scorrere",
-  "Send later": "Invia più tardi"
+  "Send later": "Invia più tardi",
+  "Downloading your mail…": "Download della tua posta in corso…",
+  "Downloading your mail… {{done}} of {{total}}": "Download della tua posta in corso… {{done}} di {{total}}",
+  "Download desktop": "Scarica l’app desktop"
 }

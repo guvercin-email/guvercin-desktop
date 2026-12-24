@@ -1775,5 +1775,8 @@
   "Comfortable": "Giň",
   "Sender, subject and a one-line preview": "Iberiji, tema we bir setirlik öňünden syn",
   "Roomier rows that are easier to scan": "Göz gezdirmek aňsat bolan giňräk setirler",
-  "Send later": "Soňrak iber"
+  "Send later": "Soňrak iber",
+  "Downloading your mail…": "Poçtaňyz ýüklenýär…",
+  "Downloading your mail… {{done}} of {{total}}": "Poçtaňyz ýüklenýär… {{total}}-dan {{done}}",
+  "Download desktop": "Kompýuter programmasyny ýükläň"
 }

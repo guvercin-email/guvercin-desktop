@@ -90,3 +90,28 @@ test('OutboxPanel shows the next retry as local time, not a raw UTC database val
   assert.equal(badge.hasAttribute('aria-label'), false)
   assert.equal(badge.textContent, 'Total messages: 1')
 })
+
+test('OutboxPanel reports a retry the server did not queue as a failure, never as success', async (t) => {
+  const notRetried = Object.assign(new Error('This message could not be queued again. Refresh the Outbox and try again.'), { code: 'NOT_RETRIED' })
+  const api = {
+    listOutboxItems: async () => [{ id: 31, subject: 'Quarterly report', recipients: 'c@three.test', status: 'failed', retryable: true, attempt_count: 1 }],
+    retryOutboxItem: async () => { throw notRetried },
+    retryFailedOutboxItems: async () => ({}),
+    cancelScheduledSend: async () => ({}),
+    deleteOutboxItem: async () => ({}),
+  }
+  t.mock.method(console, 'warn', () => {})
+  const { root, rootEl } = setupDom(t)
+  await act(async () => {
+    root.render(createElement(OutboxPanel, { accountId: '3', api }))
+    await new Promise((r) => setTimeout(r, 15))
+  })
+  const retry = [...rootEl.querySelectorAll('button')].find((node) => node.textContent === 'Retry')
+  assert.ok(retry, rootEl.textContent)
+  await act(async () => {
+    retry.click()
+    await new Promise((r) => setTimeout(r, 15))
+  })
+  assert.equal(rootEl.querySelector('[role=alert]')?.textContent, 'Could not retry message.')
+  assert.doesNotMatch(rootEl.textContent, /Message queued for retry\./)
+})

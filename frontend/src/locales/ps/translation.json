@@ -1775,5 +1775,8 @@
   "Comfortable": "پراخ",
   "Sender, subject and a one-line preview": "لېږونکی، موضوع او د یوې کرښې مخکتنه",
   "Roomier rows that are easier to scan": "پراخې کرښې چې لوستل یې اسانه دي",
-  "Send later": "وروسته یې ولېږئ"
+  "Send later": "وروسته یې ولېږئ",
+  "Downloading your mail…": "ستاسو برېښنالیک ښکته کېږي…",
+  "Downloading your mail… {{done}} of {{total}}": "ستاسو برېښنالیک ښکته کېږي… {{done}} له {{total}}",
+  "Download desktop": "د ډیسټاپ اپلیکیشن ښکته کړئ"
 }

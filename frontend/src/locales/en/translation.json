@@ -1775,5 +1775,8 @@
   "Comfortable": "Comfortable",
   "Sender, subject and a one-line preview": "Sender, subject and a one-line preview",
   "Roomier rows that are easier to scan": "Roomier rows that are easier to scan",
-  "Send later": "Send later"
+  "Send later": "Send later",
+  "Downloading your mail…": "Downloading your mail…",
+  "Downloading your mail… {{done}} of {{total}}": "Downloading your mail… {{done}} of {{total}}",
+  "Download desktop": "Download desktop"
 }

@@ -1775,5 +1775,8 @@
   "Comfortable": "Geniş",
   "Sender, subject and a one-line preview": "Göndərən, mövzu və bir sətirlik önizləmə",
   "Roomier rows that are easier to scan": "Nəzərdən keçirmək asan olan geniş sətirlər",
-  "Send later": "Sonra göndər"
+  "Send later": "Sonra göndər",
+  "Downloading your mail…": "Poçtunuz endirilir…",
+  "Downloading your mail… {{done}} of {{total}}": "Poçtunuz endirilir… {{done}}/{{total}}",
+  "Download desktop": "Masaüstü tətbiqini endirin"
 }

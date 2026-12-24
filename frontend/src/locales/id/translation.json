@@ -1775,5 +1775,8 @@
   "Comfortable": "Lega",
   "Sender, subject and a one-line preview": "Pengirim, subjek, dan pratinjau satu baris",
   "Roomier rows that are easier to scan": "Baris lebih lega yang mudah dipindai",
-  "Send later": "Kirim nanti"
+  "Send later": "Kirim nanti",
+  "Downloading your mail…": "Mengunduh email Anda…",
+  "Downloading your mail… {{done}} of {{total}}": "Mengunduh email Anda… {{done}} dari {{total}}",
+  "Download desktop": "Unduh aplikasi desktop"
 }

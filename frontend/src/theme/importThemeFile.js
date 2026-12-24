@@ -1,8 +1,9 @@
 import { validateTheme, upsertCustomTheme } from './themeManager.js'
 import { invoke } from '@tauri-apps/api/core'
+import { isDesktopRuntime } from '../utils/runtime.js'
 
 async function isTauri() {
-    return Boolean(window.__TAURI__)
+    return isDesktopRuntime()
 }
 
 function readFileText(file) {

@@ -16,6 +16,18 @@ function getDefaultStorage() {
   }
 }
 
+/**
+ * Language the onboarding flow should carry forward: the explicit choice, then the
+ * one detected on first launch (i18n.js stores that in `temp_language` only).
+ */
+export function onboardingLanguage(storage = getDefaultStorage()) {
+  try {
+    return storage?.getItem('language') || storage?.getItem('temp_language') || 'en'
+  } catch {
+    return 'en'
+  }
+}
+
 export function scrubLegacySetupStorage(storage = getDefaultStorage()) {
   try {
     for (const key of LEGACY_SETUP_STORAGE_KEYS) {

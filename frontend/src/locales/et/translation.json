@@ -1775,5 +1775,8 @@
   "Comfortable": "Avar",
   "Sender, subject and a one-line preview": "Saatja, teema ja üherealine eelvaade",
   "Roomier rows that are easier to scan": "Avaramad read, mida on lihtsam sirvida",
-  "Send later": "Saada hiljem"
+  "Send later": "Saada hiljem",
+  "Downloading your mail…": "Teie posti laaditakse alla…",
+  "Downloading your mail… {{done}} of {{total}}": "Teie posti laaditakse alla… {{done}}/{{total}}",
+  "Download desktop": "Laadi alla töölauarakendus"
 }

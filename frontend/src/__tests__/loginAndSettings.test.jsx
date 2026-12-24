@@ -112,7 +112,11 @@ test('launch-at-login toggle waits for the native write and displays failures', 
         if (command === 'set_launch_at_login') return write(payload)
         return Promise.resolve(null)
     })
-    window.__TAURI__ = { invoke }
+    // What the Tauri shell injects: @tauri-apps/api/core reads `isTauri` and
+    // routes `invoke` through `__TAURI_INTERNALS__` (not the optional `__TAURI__`).
+    // The trailing IPC options argument is dropped so the assertions read naturally.
+    window.__TAURI_INTERNALS__ = { invoke: (command, payload) => invoke(command, payload) }
+    globalThis.isTauri = true
     vi.spyOn(console, 'error').mockImplementation(() => {})
     try {
         await render(<MemoryRouter><SettingsPage onClose={() => {}} /></MemoryRouter>)
@@ -133,7 +137,8 @@ test('launch-at-login toggle waits for the native write and displays failures', 
         expect(toggle.getAttribute('aria-checked')).toBe('true')
         expect(document.body.textContent).toContain('Could not change launch at login setting.')
     } finally {
-        delete window.__TAURI__
+        delete window.__TAURI_INTERNALS__
+        delete globalThis.isTauri
     }
 })
 
@@ -158,7 +163,7 @@ test('failed Google consent link copy keeps the dialog open and reports the erro
         await render(login())
         await click('Continue with Google')
         await click('Copy')
-        expect(document.querySelector('.google-link-dialog [role=alert]').textContent)
+        expect(document.querySelector('.oauth-link-dialog [role=alert]').textContent)
             .toBe('Google sign-in failed. Please try again.')
         expect(button('Copy')).toBeDefined()
     } finally {

@@ -1775,5 +1775,8 @@
   "Comfortable": "مريح",
   "Sender, subject and a one-line preview": "المرسل والموضوع ومعاينة من سطر واحد",
   "Roomier rows that are easier to scan": "صفوف أرحب يسهل تصفحها",
-  "Send later": "إرسال لاحقًا"
+  "Send later": "إرسال لاحقًا",
+  "Downloading your mail…": "جارٍ تنزيل بريدك…",
+  "Downloading your mail… {{done}} of {{total}}": "جارٍ تنزيل بريدك… {{done}} من {{total}}",
+  "Download desktop": "تنزيل تطبيق سطح المكتب"
 }

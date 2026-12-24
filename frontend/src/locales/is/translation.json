@@ -1775,5 +1775,8 @@
   "Comfortable": "Rúmgott",
   "Sender, subject and a one-line preview": "Sendandi, efni og einnar línu forskoðun",
   "Roomier rows that are easier to scan": "Rúmbetri línur sem auðveldara er að renna yfir",
-  "Send later": "Senda síðar"
+  "Send later": "Senda síðar",
+  "Downloading your mail…": "Sæki póstinn þinn…",
+  "Downloading your mail… {{done}} of {{total}}": "Sæki póstinn þinn… {{done}} af {{total}}",
+  "Download desktop": "Sækja tölvuforritið"
 }

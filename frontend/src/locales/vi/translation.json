@@ -1775,5 +1775,8 @@
   "Comfortable": "Thoáng",
   "Sender, subject and a one-line preview": "Người gửi, chủ đề và một dòng xem trước",
   "Roomier rows that are easier to scan": "Các hàng thoáng hơn, dễ lướt qua hơn",
-  "Send later": "Gửi sau"
+  "Send later": "Gửi sau",
+  "Downloading your mail…": "Đang tải thư của bạn xuống…",
+  "Downloading your mail… {{done}} of {{total}}": "Đang tải thư của bạn xuống… {{done}}/{{total}}",
+  "Download desktop": "Tải ứng dụng máy tính"
 }

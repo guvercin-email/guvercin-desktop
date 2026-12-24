@@ -1759,6 +1759,9 @@ pub async fn cancel_scheduled_send(
 struct RetryOutboxItem {
     #[serde(alias = "item_id")]
     outbox_id: i64,
+    /// Set only after the user confirmed the duplicate-delivery warning.
+    #[serde(default)]
+    confirm_duplicate_send: bool,
 }
 
 pub async fn retry_offline_actions(
@@ -1766,12 +1769,12 @@ pub async fn retry_offline_actions(
     Path(account_id): Path<i64>,
     body: Bytes,
 ) -> Result<Json<serde_json::Value>, AppError> {
-    let outbox_id = if body.is_empty() {
-        None
+    let (outbox_id, confirm_duplicate_send) = if body.is_empty() {
+        (None, false)
     } else {
         let item: RetryOutboxItem = serde_json::from_slice(&body)
             .map_err(|_| AppError::BadRequest("A valid outbox item ID is required.".into()))?;
-        Some(item.outbox_id)
+        (Some(item.outbox_id), item.confirm_duplicate_send)
     };
     let sync_lock = state.account_sync_lock(account_id).await;
     let _guard = sync_lock.lock().await;
@@ -1790,16 +1793,26 @@ pub async fn retry_offline_actions(
     let result = sqlx::query(
         "UPDATE offline_sync_queue SET status = 'pending', attempt_count = 0, next_retry_at = NULL,
          last_error = NULL, updated_at = CURRENT_TIMESTAMP
-         WHERE status IN ('failed', 'dead') AND manual_retry = 1
+         WHERE status IN ('failed', 'dead')
+           AND (manual_retry = 1 OR (? = 1 AND action_type = 'send' AND status = 'dead'))
            AND (? IS NULL OR (action_type = 'send'
                 AND id = (SELECT queue_id FROM outbox_mails WHERE id = ?)))",
     )
+    .bind(confirm_duplicate_send && outbox_id.is_some())
     .bind(outbox_id)
     .bind(outbox_id)
     .execute(&mut *tx)
     .await?;
     tx.commit().await?;
-    Ok(Json(json!({ "retried": result.rows_affected() })))
+    let retried = result.rows_affected();
+    if confirm_duplicate_send && retried > 0 {
+        tracing::warn!(
+            account_id,
+            outbox_id = ?outbox_id,
+            "user confirmed resend of a send whose delivery was uncertain"
+        );
+    }
+    Ok(Json(json!({ "retried": retried })))
 }
 
 #[derive(Deserialize)]
@@ -4710,6 +4723,7 @@ async fn sync_single_mailbox(
 
     let mut synced_count = 0usize;
     let mut max_uid_synced: u32 = last_synced_uid;
+    let mut consecutive_old = 0;
 
     'outer: for chunk in uids_to_sync.chunks(per_page) {
         let chunk_uids: Vec<u32> = chunk.to_vec();
@@ -4744,11 +4758,16 @@ async fn sync_single_mailbox(
                 }
                 break 'outer;
             };
-            if cutoff
+            let is_old = cutoff
                 .as_ref()
-                .is_some_and(|threshold| mail_date_before_threshold(&mail.date, threshold))
-            {
-                break 'outer;
+                .is_some_and(|threshold| mail_date_before_threshold(&mail.date, threshold));
+            match day_window_step(&mut consecutive_old, is_old) {
+                DayWindowStep::Keep => {}
+                DayWindowStep::Skip => {
+                    max_uid_synced = bump_max_uid_synced(max_uid_synced, uid);
+                    continue;
+                }
+                DayWindowStep::Stop => break 'outer,
             }
 
             let destination = blocked_rules
@@ -4826,6 +4845,29 @@ async fn sync_single_mailbox(
 
 fn bump_max_uid_synced(current: u32, processed_uid: u32) -> u32 {
     current.max(processed_uid)
+}
+
+// Date headers are sender-controlled and may be out of order by UID.
+const DAY_WINDOW_OLD_RUN_LIMIT: usize = 64;
+
+#[derive(Debug, PartialEq, Eq)]
+enum DayWindowStep {
+    Keep,
+    Skip,
+    Stop,
+}
+
+fn day_window_step(consecutive_old: &mut usize, is_old: bool) -> DayWindowStep {
+    if !is_old {
+        *consecutive_old = 0;
+        return DayWindowStep::Keep;
+    }
+    *consecutive_old += 1;
+    if *consecutive_old >= DAY_WINDOW_OLD_RUN_LIMIT {
+        DayWindowStep::Stop
+    } else {
+        DayWindowStep::Skip
+    }
 }
 
 fn align_previews_to_uids(chunk_uids: &[u32], previews: &[MailPreview]) -> Vec<(u32, MailPreview)> {
@@ -5440,7 +5482,8 @@ mod tests {
                  (id, action_type, status, manual_retry, attempt_count, last_error, next_retry_at)
              VALUES (1, 'send', 'failed', 1, 2, 'unavailable', '2099-01-01'),
                     (2, 'send', 'dead', 1, 3, 'unavailable', '2099-01-01'),
-                    (3, 'send', 'dead', 0, 1, 'delivery uncertain', NULL);
+                    (3, 'send', 'dead', 0, 1, 'delivery uncertain', NULL),
+                    (4, 'send', 'dead', 0, 1, 'delivery uncertain', NULL);
              INSERT INTO outbox_mails
                  (id, queue_id, status, attempt_count, last_error, next_retry_at)
              SELECT id + 10, id, status, attempt_count, last_error, next_retry_at
@@ -5456,6 +5499,11 @@ mod tests {
             .into_response()
             .status();
         assert_eq!(malformed, StatusCode::BAD_REQUEST);
+        let missing_id = retry(Bytes::from_static(br#"{"confirm_duplicate_send":true}"#))
+            .await
+            .into_response()
+            .status();
+        assert_eq!(missing_id, StatusCode::BAD_REQUEST);
         let status = retry(Bytes::from_static(br#"{"outbox_id":2}"#))
             .await
             .into_response()
@@ -5494,10 +5542,45 @@ mod tests {
                     Some("delivery uncertain".into()),
                     None
                 ),
+                (
+                    14,
+                    "dead".into(),
+                    1,
+                    Some("delivery uncertain".into()),
+                    None
+                ),
             ]
         );
         let Json(bulk) = retry(Bytes::new()).await.unwrap();
         assert_eq!(bulk, json!({ "retried": 1 }));
+        let confirmed_body =
+            Bytes::from_static(br#"{"outbox_id":13,"confirm_duplicate_send":true}"#);
+        let Json(confirmed) = retry(confirmed_body.clone()).await.unwrap();
+        assert_eq!(confirmed, json!({ "retried": 1 }));
+        let Json(already_pending) = retry(confirmed_body).await.unwrap();
+        assert_eq!(already_pending, json!({ "retried": 0 }));
+        let Json(bulk_again) = retry(Bytes::new()).await.unwrap();
+        assert_eq!(bulk_again, json!({ "retried": 0 }));
+        let rows: Vec<OutboxRetryState> = sqlx::query_as(
+            "SELECT id, status, attempt_count, last_error, next_retry_at
+             FROM outbox_mails WHERE id IN (13, 14) ORDER BY id",
+        )
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+        assert_eq!(
+            rows,
+            [
+                (13, "pending".into(), 0, None, None),
+                (
+                    14,
+                    "dead".into(),
+                    1,
+                    Some("delivery uncertain".into()),
+                    None
+                ),
+            ]
+        );
         pool.close().await;
         drop(state);
         tokio::fs::remove_dir_all(directory).await.unwrap();
@@ -6691,6 +6774,30 @@ mod tests {
         max_uid = bump_max_uid_synced(max_uid, 150);
 
         assert_eq!(max_uid, 150);
+    }
+
+    #[test]
+    fn day_window_skips_isolated_old_dates_and_stops_on_the_64th_consecutive_old_date() {
+        let mut consecutive_old = 0;
+        assert_eq!(
+            day_window_step(&mut consecutive_old, true),
+            DayWindowStep::Skip
+        );
+        assert_eq!(
+            day_window_step(&mut consecutive_old, false),
+            DayWindowStep::Keep
+        );
+        assert_eq!(consecutive_old, 0);
+        for _ in 0..63 {
+            assert_eq!(
+                day_window_step(&mut consecutive_old, true),
+                DayWindowStep::Skip
+            );
+        }
+        assert_eq!(
+            day_window_step(&mut consecutive_old, true),
+            DayWindowStep::Stop
+        );
     }
 
     #[tokio::test]

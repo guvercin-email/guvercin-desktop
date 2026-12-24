@@ -1775,5 +1775,8 @@
   "Comfortable": "ਖੁੱਲ੍ਹਾ",
   "Sender, subject and a one-line preview": "ਭੇਜਣ ਵਾਲਾ, ਵਿਸ਼ਾ ਅਤੇ ਇੱਕ ਲਾਈਨ ਦੀ ਝਲਕ",
   "Roomier rows that are easier to scan": "ਖੁੱਲ੍ਹੀਆਂ ਕਤਾਰਾਂ ਜਿਨ੍ਹਾਂ ਨੂੰ ਸਰਸਰੀ ਨਜ਼ਰ ਨਾਲ ਵੇਖਣਾ ਆਸਾਨ ਹੈ",
-  "Send later": "ਬਾਅਦ ਵਿੱਚ ਭੇਜੋ"
+  "Send later": "ਬਾਅਦ ਵਿੱਚ ਭੇਜੋ",
+  "Downloading your mail…": "ਤੁਹਾਡੀ ਮੇਲ ਡਾਊਨਲੋਡ ਹੋ ਰਹੀ ਹੈ…",
+  "Downloading your mail… {{done}} of {{total}}": "ਤੁਹਾਡੀ ਮੇਲ ਡਾਊਨਲੋਡ ਹੋ ਰਹੀ ਹੈ… {{total}} ਵਿੱਚੋਂ {{done}}",
+  "Download desktop": "ਡੈਸਕਟਾਪ ਐਪ ਡਾਊਨਲੋਡ ਕਰੋ"
 }

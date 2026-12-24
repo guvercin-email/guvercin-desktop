@@ -1775,5 +1775,8 @@
   "Comfortable": "Άνετη",
   "Sender, subject and a one-line preview": "Αποστολέας, θέμα και προεπισκόπηση μίας γραμμής",
   "Roomier rows that are easier to scan": "Πιο ευρύχωρες γραμμές, πιο εύκολες στο διάβασμα",
-  "Send later": "Αποστολή αργότερα"
+  "Send later": "Αποστολή αργότερα",
+  "Downloading your mail…": "Λήψη της αλληλογραφίας σας…",
+  "Downloading your mail… {{done}} of {{total}}": "Λήψη της αλληλογραφίας σας… {{done}} από {{total}}",
+  "Download desktop": "Λήψη της εφαρμογής για υπολογιστή"
 }

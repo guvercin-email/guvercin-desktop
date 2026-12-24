@@ -1775,5 +1775,8 @@
   "Comfortable": "Простора",
   "Sender, subject and a one-line preview": "Відправник, тема й один рядок попереднього перегляду",
   "Roomier rows that are easier to scan": "Просторіші рядки, які легше переглядати",
-  "Send later": "Надіслати пізніше"
+  "Send later": "Надіслати пізніше",
+  "Downloading your mail…": "Завантаження вашої пошти…",
+  "Downloading your mail… {{done}} of {{total}}": "Завантаження вашої пошти… {{done}} з {{total}}",
+  "Download desktop": "Завантажити застосунок для комп’ютера"
 }

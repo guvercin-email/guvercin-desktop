@@ -1775,5 +1775,8 @@
   "Comfortable": "Selesa",
   "Sender, subject and a one-line preview": "Pengirim, subjek dan pratonton satu baris",
   "Roomier rows that are easier to scan": "Baris lebih lapang yang mudah diimbas",
-  "Send later": "Hantar kemudian"
+  "Send later": "Hantar kemudian",
+  "Downloading your mail…": "Memuat turun mel anda…",
+  "Downloading your mail… {{done}} of {{total}}": "Memuat turun mel anda… {{done}} daripada {{total}}",
+  "Download desktop": "Muat turun apl desktop"
 }

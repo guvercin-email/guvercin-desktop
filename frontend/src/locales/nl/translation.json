@@ -1775,5 +1775,8 @@
   "Comfortable": "Ruim",
   "Sender, subject and a one-line preview": "Afzender, onderwerp en een regel voorbeeld",
   "Roomier rows that are easier to scan": "Ruimere rijen die makkelijker te scannen zijn",
-  "Send later": "Later verzenden"
+  "Send later": "Later verzenden",
+  "Downloading your mail…": "Je e-mail wordt gedownload…",
+  "Downloading your mail… {{done}} of {{total}}": "Je e-mail wordt gedownload… {{done}} van {{total}}",
+  "Download desktop": "Desktop-app downloaden"
 }

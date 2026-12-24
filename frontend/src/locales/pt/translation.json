@@ -1775,5 +1775,8 @@
   "Comfortable": "Confortável",
   "Sender, subject and a one-line preview": "Remetente, assunto e uma linha de pré-visualização",
   "Roomier rows that are easier to scan": "Linhas mais espaçosas e fáceis de percorrer",
-  "Send later": "Enviar mais tarde"
+  "Send later": "Enviar mais tarde",
+  "Downloading your mail…": "Baixando seus e-mails…",
+  "Downloading your mail… {{done}} of {{total}}": "Baixando seus e-mails… {{done}} de {{total}}",
+  "Download desktop": "Baixar o app para computador"
 }

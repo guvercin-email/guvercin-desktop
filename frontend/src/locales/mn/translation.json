@@ -1775,5 +1775,8 @@
   "Comfortable": "Өргөн",
   "Sender, subject and a one-line preview": "Илгээгч, гарчиг болон нэг мөр урьдчилан харах",
   "Roomier rows that are easier to scan": "Гүйлгэн харахад хялбар илүү өргөн мөрүүд",
-  "Send later": "Дараа илгээх"
+  "Send later": "Дараа илгээх",
+  "Downloading your mail…": "Таны шууданг татаж байна…",
+  "Downloading your mail… {{done}} of {{total}}": "Таны шууданг татаж байна… {{total}}-с {{done}}",
+  "Download desktop": "Компьютерийн аппыг татах"
 }

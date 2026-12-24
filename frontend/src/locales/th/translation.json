@@ -1775,5 +1775,8 @@
   "Comfortable": "สบายตา",
   "Sender, subject and a one-line preview": "ผู้ส่ง หัวเรื่อง และตัวอย่างหนึ่งบรรทัด",
   "Roomier rows that are easier to scan": "แถวที่โปร่งขึ้น กวาดตาดูได้ง่ายกว่า",
-  "Send later": "ส่งภายหลัง"
+  "Send later": "ส่งภายหลัง",
+  "Downloading your mail…": "กำลังดาวน์โหลดอีเมลของคุณ…",
+  "Downloading your mail… {{done}} of {{total}}": "กำลังดาวน์โหลดอีเมลของคุณ… {{done}} จาก {{total}}",
+  "Download desktop": "ดาวน์โหลดแอปเดสก์ท็อป"
 }

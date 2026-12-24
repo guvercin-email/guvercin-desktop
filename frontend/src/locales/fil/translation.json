@@ -1775,5 +1775,8 @@
   "Comfortable": "Maluwag",
   "Sender, subject and a one-line preview": "Nagpadala, paksa at isang linyang preview",
   "Roomier rows that are easier to scan": "Mas maluluwag na hanay na madaling basahin nang mabilis",
-  "Send later": "Ipadala mamaya"
+  "Send later": "Ipadala mamaya",
+  "Downloading your mail…": "Dina-download ang iyong mail…",
+  "Downloading your mail… {{done}} of {{total}}": "Dina-download ang iyong mail… {{done}} sa {{total}}",
+  "Download desktop": "I-download ang desktop app"
 }

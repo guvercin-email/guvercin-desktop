@@ -1775,5 +1775,8 @@
   "Comfortable": "Keng",
   "Sender, subject and a one-line preview": "Yuboruvchi, mavzu va bir qatorli oldindan ko'rish",
   "Roomier rows that are easier to scan": "Ko'zdan kechirish oson bo'lgan kengroq qatorlar",
-  "Send later": "Keyinroq yuborish"
+  "Send later": "Keyinroq yuborish",
+  "Downloading your mail…": "Pochtangiz yuklab olinmoqda…",
+  "Downloading your mail… {{done}} of {{total}}": "Pochtangiz yuklab olinmoqda… {{total}} tadan {{done}} ta",
+  "Download desktop": "Kompyuter ilovasini yuklab olish"
 }

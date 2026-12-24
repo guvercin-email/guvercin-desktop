@@ -2742,6 +2742,8 @@ const DashboardPage = () => {
                                 prefetchInlineAssets={prefetchInlineAssets}
                                 isSyncing={isSyncing}
                                 setIsSyncing={setIsSyncing}
+                                downloadingMail={downloadingMail}
+                                mailDownload={transfer?.receiving ?? null}
                                 openMail={openMail}
                                 detachMailToWindow={detachMailToWindow}
                                 detachMailToWindowFromList={detachMailToWindowFromList}

@@ -42,6 +42,7 @@ import { ComposeEditorProvider } from '../../context/ComposeEditorContext.jsx'
 import { CollapsedTab, buildAdvancedSearchPayload, EMPTY_OBJECT, LABEL_NAMESPACE_ROOTS, LayoutFrame, MAIL_FILTER_OPTIONS, MAIL_IDS_DRAG_MIME, MAIL_SORT_OPTIONS, MailDynamicLayout, MarkOpenThreadMessageRead, ROLE_SIDEBAR_PRIORITY, ResizableHtmlIframe, applyMailboxNamespace, attachmentUrl, createComposeSessionId, downloadMailAttachment, fetchMessageContent, folderDisplayName, folderInfo, getMailCategory, getMailLabels, getMailType, getMailboxNamespacePrefix, getSortDirectionLabel, isCurrentLabelMailbox, isLabelMailbox, isMailboxSectionRoot, isMoveTargetMailbox, isValidImapLabelKeyword, mailHasAttachments, mailboxPathLabel, normalizeMailText, normalizeToolbarStyle, parseDraggedMailIds, requestWindowClose, stripLabelMailboxNamespace, systemHour12Preference, toggleMailLabelState } from './dashboardShared.jsx'
 import { buildExportBaseName, buildFallbackEmlContent, buildMailHtmlDocument, buildMailPlainText, buildSimplePdfBytes, buildVisualPdfBytesFromHtml, htmlToPlainText, printMailHtml, saveBlobWithPicker } from '../../utils/mailExport.js'
 import { uiLocale } from '../../utils/uiLocale.js'
+import { mailListEmptyKind } from '../../utils/mailListEmptyState.js'
 import { confirmDialog, promptDialog } from '../../utils/dialog.js'
 import { notify } from '../../utils/notify.js'
 import MailAuthBanner from '../../components/MailAuthBanner.jsx'
@@ -132,6 +133,7 @@ export function MailSection({
 	    folders, labels, mailboxRoles = {}, noselectMailboxes = [], selectedFolder, setSelectedFolder, mails, setMails,
     selectedMail, setSelectedMail, mailContent, setMailContent, loadingMails, loadingContent, setLoadingContent,
 	    connecting, loadMailsFromCache, syncMailsFromRemote, prefetchInlineAssets, isSyncing, setIsSyncing,
+    downloadingMail = false, mailDownload = null,
 	    openMail, detachMailToWindow, detachMailToWindowFromList, getShortTime,
     currentPage, setCurrentPage, maxPage: _maxPage, perPage, setPerPage,
     isMailFullscreen, toggleMailFullscreen,
@@ -4008,11 +4010,19 @@ export function MailSection({
         },
         {
             key: 'archive', icon: 'archive', label: t('Archive'), groupStart: true,
-            onClick: () => { void (toolbarInTab ? handleActiveTabArchiveAction() : handleArchiveAction()) },
+            onClick: (event) => {
+                // Second click of a double-click: the selection has already advanced to the
+                // next message, which the user never saw. Keyboard activation reports 0.
+                if (event?.detail > 1) return
+                void (toolbarInTab ? handleActiveTabArchiveAction() : handleArchiveAction())
+            },
         },
         {
             key: 'delete', icon: 'recycle-bin', label: t('Delete'),
-            onClick: () => { void (toolbarInTab ? handleActiveTabDeleteAction() : handleDeleteAction()) },
+            onClick: (event) => {
+                if (event?.detail > 1) return // see Archive above
+                void (toolbarInTab ? handleActiveTabDeleteAction() : handleDeleteAction())
+            },
         },
         {
             key: 'move', icon: 'folder', label: t('Move'), wrapRef: moveMenuRef, open: isMoveMenuOpen,
@@ -4247,6 +4257,9 @@ export function MailSection({
                         aria-label={action.label}
                         onClick={(event) => {
                             event.stopPropagation()
+                            // After a removal the next row slides under the pointer; the
+                            // second click of a double-click must not act on it.
+                            if (event.detail > 1) return
                             void action.run()
                         }}
                     >
@@ -4836,21 +4849,37 @@ export function MailSection({
                                 ) : loadingMails ? (
                                     <div className="db-loading"><div className="db-spinner" />{t('Loading...')}</div>
                                 ) : mails.length === 0 ? (
-                                    listMode === 'search' ? (
-                                        activeSearch?.failed ? null : (
+                                    {
+                                        none: null,
+                                        'no-results': (
                                             <EmptyState
                                                 icon={<img alt="" src="/img/icons/search.svg" style={{ width: '120px', height: 'auto' }} />}
                                                 title={t('No results found.')}
                                                 actionLabel={onClearSearch ? t('Clear search') : ''}
                                                 onAction={onClearSearch || null}
                                             />
-                                        )
-                                    ) : (
-                                        <EmptyState
-                                            icon={<img alt="" src="/img/icons/inbox.svg" style={{ width: '120px', height: 'auto' }} />}
-                                            title={t('This folder is empty')}
-                                        />
-                                    )
+                                        ),
+                                        // A new account's first sync must not look like an empty mailbox.
+                                        downloading: (
+                                            <div className="db-loading" role="status" aria-live="polite">
+                                                <div className="db-spinner" />
+                                                {Number.isFinite(mailDownload?.total) && Number.isFinite(mailDownload?.done)
+                                                    ? t('Downloading your mail… {{done}} of {{total}}', { done: mailDownload.done, total: mailDownload.total })
+                                                    : t('Downloading your mail…')}
+                                            </div>
+                                        ),
+                                        empty: (
+                                            <EmptyState
+                                                icon={<img alt="" src="/img/icons/inbox.svg" style={{ width: '120px', height: 'auto' }} />}
+                                                title={t('This folder is empty')}
+                                            />
+                                        ),
+                                    }[mailListEmptyKind({
+                                        listMode,
+                                        searchFailed: Boolean(activeSearch?.failed),
+                                        downloading: downloadingMail,
+                                        syncing: isSyncing,
+                                    })]
                                 ) : visibleMails.length === 0 ? (
                                     <EmptyState
                                         icon={<img alt="" src="/img/icons/search.svg" style={{ width: '120px', height: 'auto' }} />}

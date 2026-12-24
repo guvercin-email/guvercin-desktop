@@ -1775,5 +1775,8 @@
   "Comfortable": "Amplio",
   "Sender, subject and a one-line preview": "Remitente, asunto y una línea de vista previa",
   "Roomier rows that are easier to scan": "Filas más amplias y fáciles de recorrer",
-  "Send later": "Enviar más tarde"
+  "Send later": "Enviar más tarde",
+  "Downloading your mail…": "Descargando tu correo…",
+  "Downloading your mail… {{done}} of {{total}}": "Descargando tu correo… {{done}} de {{total}}",
+  "Download desktop": "Descargar la app de escritorio"
 }
