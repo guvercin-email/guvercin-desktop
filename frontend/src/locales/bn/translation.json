@@ -1792,5 +1792,20 @@
   "Could not rename the list.": "তালিকার নাম পরিবর্তন করা যায়নি।",
   "Could not delete the list.": "তালিকা মুছে ফেলা যায়নি।",
   "Enter a valid email address, like name@example.com.": "একটি বৈধ ইমেল ঠিকানা লিখুন, যেমন name@example.com।",
-  "Mailboxes are checked every {{minutes}} min.": "মেলবক্সগুলো প্রতি {{minutes}} মিনিটে পরীক্ষা করা হয়।"
+  "Mailboxes are checked every {{minutes}} min.": "মেলবক্সগুলো প্রতি {{minutes}} মিনিটে পরীক্ষা করা হয়।",
+  "Sync & Health Doctor": "সিঙ্ক ও সিস্টেমের অবস্থা পরীক্ষা",
+  "Database integrity": "ডেটাবেসের অখণ্ডতা",
+  "Search index consistency": "অনুসন্ধান সূচকের সামঞ্জস্য",
+  "Missing cached message bodies": "ক্যাশে অনুপস্থিত বার্তার মূল অংশ",
+  "Stuck outbox items": "আউটবক্সে আটকে থাকা বার্তা",
+  "Warning": "সতর্কতা",
+  "Error": "ত্রুটি",
+  "Not checked": "পরীক্ষা করা হয়নি",
+  "Could not run health checks.": "সিস্টেমের অবস্থা পরীক্ষা করা যায়নি।",
+  "Could not copy the report.": "প্রতিবেদনটি কপি করা যায়নি।",
+  "Copy redacted report": "সংবেদনশীল তথ্য বাদ দেওয়া প্রতিবেদন কপি করুন",
+  "Download redacted report": "সংবেদনশীল তথ্য বাদ দেওয়া প্রতিবেদন ডাউনলোড করুন",
+  "Running health checks…": "সিস্টেমের অবস্থা পরীক্ষা করা হচ্ছে…",
+  "Stop": "থামান",
+  "Running the local model. This can take a few minutes on a CPU.": "স্থানীয় মডেল চলছে। সিপিইউতে এতে কয়েক মিনিট সময় লাগতে পারে।"
 }

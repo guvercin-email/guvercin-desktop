@@ -1,6 +1,8 @@
-import React, { useEffect, useId, useRef, useState } from 'react'
+import React, { useCallback, useEffect, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { assistWithLocalAi } from '../utils/localAiApi.js'
+import { getActiveAccountSessionId } from '../utils/accountStorage.js'
+import { apiFetch, apiReady, apiUrl } from '../utils/api.js'
+import { assistWithLocalAi, getLocalAiPreferences } from '../utils/localAiApi.js'
 import './LocalAiPanel.css'
 
 export function LocalAiError({ code }) {
@@ -19,6 +21,12 @@ export function LocalAiError({ code }) {
             break
         case 'timeout':
             message = t('The local AI server took too long to respond.')
+            break
+        case 'source_not_cached':
+            message = t('Message not downloaded for offline use.')
+            break
+        case 'source_unavailable':
+            message = t('Message source could not be loaded.')
             break
         case 'insert_failed':
             message = t('Could not open the reply composer.')
@@ -43,6 +51,48 @@ function emailText(content) {
     return template.content.textContent.trim()
 }
 
+function selectedMessageIdentity(mail, content) {
+    const accountId = Number(getActiveAccountSessionId() ?? localStorage.getItem('current_account_id'))
+    const uid = String(mail?.id ?? '')
+    const mailbox = mail?.mailbox
+    if (!Number.isSafeInteger(accountId) || accountId <= 0 || !/^\d+$/.test(uid) || Number(uid) <= 0 || Number(uid) > 0xffffffff
+        || typeof mailbox !== 'string' || !mailbox.trim() || String(content.id) !== uid) return null
+    const uidValidity = Number(content.uid_validity ?? mail.uid_validity)
+    return {
+        account_id: accountId,
+        mailbox,
+        uid,
+        ...(uidValidity > 0 && uidValidity <= 0xffffffff && Number.isInteger(uidValidity) && { uid_validity: uidValidity }),
+    }
+}
+
+async function summarizeSelectedMessage(payload, identity, signal) {
+    const path = '/api/local-ai/assist'
+    const startupError = await apiReady
+    signal.throwIfAborted()
+    if (startupError) throw startupError
+    const { enabled, endpoint_url, provider, model } = getLocalAiPreferences()
+    const url = new URL(apiUrl(path))
+    if (!enabled || url.protocol !== 'http:' || !['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname)) {
+        throw new Error('server_error')
+    }
+    const response = await apiFetch(path, {
+        method: 'POST',
+        cache: 'no-store',
+        redirect: 'error',
+        headers: { 'Content-Type': 'application/json' },
+        signal,
+        body: JSON.stringify({ endpoint_url: endpoint_url.trim(), provider, model, ...payload, ...identity }),
+    })
+    const data = await response.json().catch(() => null)
+    if (!response.ok || data?.task !== payload.task || typeof data.result !== 'string' || !data.result.trim()) {
+        throw Object.assign(new Error('Local AI request failed'), {
+            code: response.ok ? 'server_error' : data?.code || (response.status === 413 ? 'input_too_long' : 'server_error'),
+        })
+    }
+    return data
+}
+
 export default function LocalAiPanel({ preferences, mail, content, onInsertReply }) {
     const { t, i18n } = useTranslation()
     const panelId = useId()
@@ -56,17 +106,31 @@ export default function LocalAiPanel({ preferences, mail, content, onInsertReply
     const requestRef = useRef(null)
     const insertionRef = useRef(false)
 
-    useEffect(() => () => requestRef.current?.abort(), [])
+    const cancelRequest = useCallback(() => {
+        requestRef.current?.abort()
+        requestRef.current = null
+        setPending(false)
+    }, [])
 
-    const toggle = () => {
-        if (open) {
+    const closePanel = useCallback(() => {
+        cancelRequest()
+        setOpen(false)
+        setResult(null)
+        setError('')
+    }, [cancelRequest])
+
+    useEffect(() => {
+        window.addEventListener('guvercin-account-session-changed', closePanel)
+        return () => {
+            window.removeEventListener('guvercin-account-session-changed', closePanel)
             requestRef.current?.abort()
             requestRef.current = null
-            setPending(false)
-            setResult(null)
-            setError('')
         }
-        setOpen(!open)
+    }, [closePanel])
+
+    const toggle = () => {
+        if (open) closePanel()
+        else setOpen(true)
     }
 
     const runTask = async (task) => {
@@ -78,14 +142,16 @@ export default function LocalAiPanel({ preferences, mail, content, onInsertReply
         setResult(null)
         try {
             const language = i18n.resolvedLanguage || i18n.language || 'en'
-            const data = await assistWithLocalAi({
-                task,
-                tone,
-                subject: content.subject || mail.subject || '',
-                sender: content.from_address || mail.address || '',
-                body: emailText(content),
-                language,
-            }, { signal: request.signal })
+            const payload = { task, tone, language }
+            const identity = task === 'summarize' ? selectedMessageIdentity(mail, content) : null
+            const data = identity
+                ? await summarizeSelectedMessage(payload, identity, request.signal)
+                : await assistWithLocalAi({
+                    ...payload,
+                    subject: content.subject || mail?.subject || '',
+                    sender: content.from_address || mail?.address || '',
+                    body: emailText(content),
+                }, { signal: request.signal })
             if (!request.signal.aborted) setResult(data)
         } catch (failure) {
             if (!request.signal.aborted) setError(failure.code || 'server_error')
@@ -126,7 +192,7 @@ export default function LocalAiPanel({ preferences, mail, content, onInsertReply
                 {t('Local AI')}
             </button>
             {open && (
-                <section className="local-ai-panel" id={panelId} aria-label={t('Local AI')} aria-busy={pending || inserting}>
+                <section className="local-ai-panel" id={panelId} aria-label={t('Local AI')}>
                     <div className="local-ai-controls">
                         <button type="button" disabled={actionsDisabled} onClick={() => void runTask('summarize')}>{t('Summarize')}</button>
                         <button type="button" disabled={actionsDisabled} onClick={() => void runTask('action_items')}>{t('Action Items')}</button>
@@ -139,7 +205,11 @@ export default function LocalAiPanel({ preferences, mail, content, onInsertReply
                         <button type="button" disabled={actionsDisabled} onClick={() => void runTask('draft_reply')}>{t('Draft Reply')}</button>
                     </div>
                     {!preferences.model && <p>{t('Load and select a model in Local AI settings.')}</p>}
-                    {pending && <p role="status">{t('Waiting for the local AI model…')}</p>}
+                    <div className="local-ai-progress" hidden={!pending}>
+                        <span className="local-ai-progress__spinner" aria-hidden="true" />
+                        <p role="status">{pending && t('Running the local model. This can take a few minutes on a CPU.')}</p>
+                        <button type="button" onClick={cancelRequest}>{t('Stop')}</button>
+                    </div>
                     <LocalAiError code={error} />
                     {result && (
                         <>

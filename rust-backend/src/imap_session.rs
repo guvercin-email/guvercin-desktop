@@ -2433,22 +2433,12 @@ fn build_mail_content_with_options(
     let cc = headers.get_first_value("Cc").unwrap_or_default();
     let bcc = headers.get_first_value("Bcc").unwrap_or_default();
 
-    let mut plain = None;
-    let mut html = None;
     let mut auth_status = crate::mail_auth::analyze_parsed_message(parsed);
-    match auth_status
+    let opaque = auth_status
         .smime
         .as_mut()
-        .and_then(|status| status.opaque_body.take())
-    {
-        Some(crate::smime::OpaqueBody::Verified(bytes)) => {
-            if let Ok(inner) = parse_bounded_mime(&bytes) {
-                collect_text_parts(&inner, &mut plain, &mut html);
-            }
-        }
-        Some(crate::smime::OpaqueBody::Unavailable) => {}
-        None => collect_text_parts(parsed, &mut plain, &mut html),
-    }
+        .and_then(|status| status.opaque_body.take());
+    let (plain_body, html_body) = reader_body(parsed, opaque.as_ref()).unwrap_or_default();
 
     MailContent {
         id: uid,
@@ -2458,8 +2448,8 @@ fn build_mail_content_with_options(
         cc,
         bcc,
         date,
-        html_body: html.unwrap_or_default(),
-        plain_body: plain.unwrap_or_default(),
+        html_body,
+        plain_body,
         attachments: collect_attachment_infos(parsed, include_attachment_data),
         list_unsubscribe: crate::list_unsubscribe::parse(&parsed.headers),
         auth_status: Some(auth_status),
@@ -2467,41 +2457,298 @@ fn build_mail_content_with_options(
     }
 }
 
-pub(crate) fn collect_text_parts(
-    part: &ParsedMail,
-    plain: &mut Option<String>,
-    html: &mut Option<String>,
-) {
-    if plain.is_some() && html.is_some() {
-        return;
-    }
-    if part.subparts.is_empty() {
-        if should_treat_as_attachment(part) {
-            return;
+pub(crate) fn reader_body(
+    parsed: &ParsedMail,
+    opaque: Option<&crate::smime::OpaqueBody>,
+) -> Option<(String, String)> {
+    use crate::smime::OpaqueBody;
+
+    let inner;
+    let parsed = match opaque {
+        Some(OpaqueBody::Verified(bytes)) => {
+            inner = parse_bounded_mime(bytes).ok()?;
+            &inner
         }
-        let mimetype = part.ctype.mimetype.to_ascii_lowercase();
-        let target = match mimetype.as_str() {
-            "text/plain" => plain,
-            "text/html" => html,
-            _ => return,
+        Some(OpaqueBody::Unavailable) => return None,
+        None => parsed,
+    };
+    let body = select_body_parts(parsed);
+    Some((
+        body.plain.map(|part| part.text).unwrap_or_default(),
+        body.html.map(|part| part.text).unwrap_or_default(),
+    ))
+}
+
+struct BodyPart<'a> {
+    part: &'a ParsedMail<'a>,
+    text: String,
+}
+
+#[derive(Default)]
+pub(crate) struct BodyParts<'a> {
+    plain: Option<BodyPart<'a>>,
+    html: Option<BodyPart<'a>>,
+}
+
+// This preference also selects the rendered branch for cached bodies that
+// predate raw-message caching.
+fn displays_html(html: &str) -> bool {
+    !html.is_empty()
+}
+
+impl<'a> BodyParts<'a> {
+    pub(crate) fn displayed_part(&self) -> Option<&'a ParsedMail<'a>> {
+        self.html
+            .as_ref()
+            .filter(|part| displays_html(&part.text))
+            .or(self.plain.as_ref().filter(|part| !part.text.is_empty()))
+            .map(|part| part.part)
+    }
+}
+
+pub(crate) fn select_body_parts<'a>(root: &'a ParsedMail<'a>) -> BodyParts<'a> {
+    let mut body = BodyParts::default();
+    for part in root.parts().filter(|part| part.subparts.is_empty()) {
+        let target = match part.ctype.mimetype.as_str() {
+            kind if kind.eq_ignore_ascii_case("text/plain") => &mut body.plain,
+            kind if kind.eq_ignore_ascii_case("text/html") => &mut body.html,
+            _ => continue,
         };
-        if target.is_none() {
-            // Some exports contain UTF-8 bytes without declaring a charset.
-            // Preserve explicit encodings and the parser's legacy fallback.
-            *target = if part.ctype.params.contains_key("charset") {
-                None
-            } else {
-                part.get_body_raw()
-                    .ok()
-                    .and_then(|bytes| String::from_utf8(bytes).ok())
-            }
-            .or_else(|| part.get_body().ok());
+        if target.is_some() || should_treat_as_attachment(part) {
+            continue;
         }
-    } else {
-        for child in &part.subparts {
-            collect_text_parts(child, plain, html);
+        // Some exports contain UTF-8 bytes without declaring a charset.
+        let utf8 = if part.ctype.params.contains_key("charset") {
+            None
+        } else {
+            part.get_body_raw()
+                .ok()
+                .and_then(|bytes| String::from_utf8(bytes).ok())
+        };
+        if let Some(text) = utf8.or_else(|| part.get_body().ok()) {
+            *target = Some(BodyPart { part, text });
+            if body.plain.is_some() && body.html.is_some() {
+                break;
+            }
         }
     }
+    body
+}
+
+pub(crate) struct AiSafeText(pub String);
+
+pub(crate) fn extract_visible_ai_text(plain: &str, html: &str) -> Option<AiSafeText> {
+    let mut text = if displays_html(html) {
+        visible_html_text(html)?
+    } else {
+        plain.to_owned()
+    };
+    text.retain(|ch| {
+        !matches!(ch, '\u{00ad}' | '\u{034f}' | '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}'
+            | '\u{2066}'..='\u{2069}' | '\u{feff}' | '\u{e0000}'..='\u{e007f}' | '\u{e0100}'..='\u{e01ef}')
+    });
+    Some(AiSafeText(text))
+}
+
+fn visible_html_text(html: &str) -> Option<String> {
+    use scraper::{ElementRef, Html, Selector};
+
+    // Keep the entire stylesheet in scope, including rules following the body.
+    if html.len() > 2 * 1024 * 1024 {
+        return None;
+    }
+    let document = Html::parse_document(html);
+    let style_tag = Selector::parse("style").expect("valid style selector");
+    let mut hidden_selectors = Vec::new();
+    let mut css_bytes = 0;
+    let mut css_rules = 0;
+    for style in document.select(&style_tag) {
+        let css: String = style.text().collect();
+        css_bytes += css.len();
+        if css_bytes > 64 * 1024 {
+            return None;
+        }
+        // Escapes can spell either declarations or delimiters. An unsupported
+        // stylesheet must not cause its hidden content to reach the model.
+        if css.contains(['\\', '\0']) {
+            return None;
+        }
+        let css = strip_css_comments(&css);
+        let mut depth = 0usize;
+        let mut selector = None;
+        for chunk in css.split_inclusive(['{', '}']) {
+            if let Some(header) = chunk.strip_suffix('{') {
+                css_rules += 1;
+                if css_rules > 256 || selector.is_some() {
+                    return None;
+                }
+                let header = header.trim();
+                if header.contains(';') {
+                    return None;
+                }
+                if !header.starts_with('@') {
+                    selector = Some(header);
+                }
+                depth += 1;
+            } else if let Some(declarations) = chunk.strip_suffix('}') {
+                depth = depth.checked_sub(1)?;
+                if let Some(header) = selector.take() {
+                    if css_hides(declarations) {
+                        hidden_selectors.push(Selector::parse(header).ok()?);
+                    }
+                } else if !declarations.trim().is_empty() && depth != 0 {
+                    return None;
+                }
+            } else if !chunk.trim().is_empty() {
+                return None;
+            }
+        }
+        if depth != 0 {
+            return None;
+        }
+    }
+
+    // Keep traversal iterative for deeply nested messages.
+    let mut out = String::new();
+    let root = document.root_element();
+    let mut stack = vec![Some(*root)];
+    while let Some(node) = stack.pop() {
+        let Some(node) = node else {
+            if !out.is_empty() && !out.ends_with('\n') {
+                out.push('\n');
+            }
+            continue;
+        };
+        if let Some(text) = node.value().as_text() {
+            out.push_str(text);
+        }
+        let Some(element) = ElementRef::wrap(node) else {
+            continue;
+        };
+        let value = element.value();
+        if matches!(
+            value.name(),
+            "head"
+                | "title"
+                | "style"
+                | "script"
+                | "noscript"
+                | "template"
+                | "svg"
+                | "math"
+                | "iframe"
+                | "object"
+                | "embed"
+                | "select"
+                | "option"
+                | "input"
+                | "textarea"
+        ) || value.attr("hidden").is_some()
+            || value
+                .attr("aria-hidden")
+                .is_some_and(|attr| attr.trim().eq_ignore_ascii_case("true"))
+            || value.attr("style").is_some_and(|style| {
+                style.contains(['\\', '\0']) || css_hides(&strip_css_comments(style))
+            })
+            || hidden_selectors
+                .iter()
+                .any(|selector| selector.matches(&element))
+        {
+            continue;
+        }
+        let block = matches!(
+            value.name(),
+            "address"
+                | "article"
+                | "aside"
+                | "blockquote"
+                | "br"
+                | "dd"
+                | "div"
+                | "dt"
+                | "h1"
+                | "h2"
+                | "h3"
+                | "h4"
+                | "h5"
+                | "h6"
+                | "hr"
+                | "li"
+                | "p"
+                | "pre"
+                | "section"
+                | "td"
+                | "th"
+                | "tr"
+        );
+        if block {
+            if !out.is_empty() && !out.ends_with('\n') {
+                out.push('\n');
+            }
+            stack.push(None);
+        }
+        let children: Vec<_> = element.children().collect();
+        stack.extend(children.into_iter().rev().map(Some));
+    }
+    Some(out.trim().to_owned())
+}
+
+fn strip_css_comments(css: &str) -> String {
+    let mut clean = String::with_capacity(css.len());
+    let mut quote = None;
+    let mut chars = css.chars().peekable();
+    while let Some(ch) = chars.next() {
+        if let Some(end) = quote {
+            clean.push(ch);
+            if ch == end {
+                quote = None;
+            }
+        } else if ch == '/' && chars.next_if_eq(&'*').is_some() {
+            while let Some(comment) = chars.next() {
+                if comment == '*' && chars.next_if_eq(&'/').is_some() {
+                    break;
+                }
+            }
+        } else {
+            if matches!(ch, '\'' | '"') {
+                quote = Some(ch);
+            }
+            clean.push(ch);
+        }
+    }
+    clean
+}
+
+fn css_hides(css: &str) -> bool {
+    css.split(';')
+        .filter_map(|decl| decl.split_once(':'))
+        .any(|(name, value)| {
+            let value = value.to_ascii_lowercase();
+            let value = value.split('!').next().unwrap_or_default().trim();
+            let dynamic = value.contains(['(', ')']);
+            let number = |unit: &str| value.strip_suffix(unit).and_then(|n| n.parse::<f64>().ok());
+            match name.trim().to_ascii_lowercase().as_str() {
+                "display" => value == "none" || dynamic,
+                "visibility" => matches!(value, "hidden" | "collapse") || dynamic,
+                "content-visibility" => value == "hidden" || dynamic,
+                "opacity" => {
+                    dynamic
+                        || number("").is_some_and(|n| n <= 0.05)
+                        || number("%").is_some_and(|n| n <= 5.0)
+                }
+                "font-size" => {
+                    dynamic
+                        || value
+                            .trim_end_matches(|ch: char| ch.is_ascii_alphabetic() || ch == '%')
+                            .parse::<f64>()
+                            .is_ok_and(|n| n <= 0.0)
+                        || number("px").is_some_and(|n| n < 1.0)
+                }
+                "mso-hide" => value == "all",
+                "color" => value == "transparent",
+                _ => false,
+            }
+        })
 }
 
 fn extract_sender(parsed: &ParsedMail) -> (String, String) {
@@ -2815,6 +3062,46 @@ mod tests {
         );
         assert_eq!(content.from_name, "A > B");
         assert_eq!(content.from_address, "sender@example.test");
+    }
+
+    #[test]
+    fn ai_text_uses_the_readers_html_and_omits_hidden_subtrees() {
+        let raw = concat!(
+            "Content-Type: multipart/alternative; boundary=alt\r\n\r\n",
+            "--alt\r\nContent-Type: text/plain\r\n\r\nRejected alternative\r\n",
+            "--alt\r\nContent-Type: text/html; charset=utf-8\r\n\r\n",
+            "<p>Merhaba &amp; hello</p><!-- comment -->",
+            "<script>script secret</script><style>",
+            "@media screen { .secret { DISPLAY: nOnE !important } }",
+            "#zero { opacity: 0% }</style>",
+            "<div style='display:/**/none'><span>inline secret</span></div>",
+            "<div style='visibility: collapse'>collapsed secret</div>",
+            "<div style='visibility: hidden'>hidden secret</div>",
+            "<div style='opacity: 0.0'>transparent secret</div>",
+            "<div style='font-size: 0ch !important'>tiny secret</div>",
+            "<span style='content: \"/*\"; display: none'>quoted comment secret</span>",
+            "<span hidden>attribute secret</span><span aria-hidden='true'>aria secret</span>",
+            "<div class='secret'>stylesheet secret</div><div id='zero'>zero secret</div>",
+            "<div>İyi\u{200b} günler!</div>\r\n--alt--\r\n",
+        );
+        let content = super::parse_mail_content("1".into(), raw.as_bytes());
+        assert!(content.plain_body.contains("Rejected alternative"));
+        assert!(content.html_body.contains("inline secret"));
+        let visible =
+            super::extract_visible_ai_text(&content.plain_body, &content.html_body).unwrap();
+        assert_eq!(visible.0, "Merhaba & hello\nİyi günler!");
+    }
+
+    #[test]
+    fn an_unavailable_html_projection_never_falls_back_to_the_plain_alternative() {
+        let html = r"<style>.secret { display: n\6f ne }</style><p class=secret>CSS secret</p>";
+        assert!(super::extract_visible_ai_text("Rejected alternative", html).is_none());
+        assert_eq!(
+            super::extract_visible_ai_text("Reader plain text", "")
+                .unwrap()
+                .0,
+            "Reader plain text"
+        );
     }
 
     #[test]

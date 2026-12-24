@@ -1792,5 +1792,20 @@
   "Could not rename the list.": "Loendit ei õnnestunud ümber nimetada.",
   "Could not delete the list.": "Loendit ei õnnestunud kustutada.",
   "Enter a valid email address, like name@example.com.": "Sisestage kehtiv e-posti aadress, näiteks name@example.com.",
-  "Mailboxes are checked every {{minutes}} min.": "Postkaste kontrollitakse iga {{minutes}} min järel."
+  "Mailboxes are checked every {{minutes}} min.": "Postkaste kontrollitakse iga {{minutes}} min järel.",
+  "Sync & Health Doctor": "Sünkroonimise ja süsteemi diagnostika",
+  "Database integrity": "Andmebaasi terviklus",
+  "Search index consistency": "Otsinguindeksi kooskõla",
+  "Missing cached message bodies": "Vahemälust puuduvad kirjade sisud",
+  "Stuck outbox items": "Saatmiskausta kinni jäänud kirjad",
+  "Warning": "Hoiatus",
+  "Error": "Viga",
+  "Not checked": "Kontrollimata",
+  "Could not run health checks.": "Süsteemi kontrolle ei saanud käivitada.",
+  "Could not copy the report.": "Aruannet ei saanud kopeerida.",
+  "Copy redacted report": "Kopeeri tundlike andmeteta aruanne",
+  "Download redacted report": "Laadi tundlike andmeteta aruanne alla",
+  "Running health checks…": "Süsteemi kontrollimine…",
+  "Stop": "Peata",
+  "Running the local model. This can take a few minutes on a CPU.": "Kohalik mudel töötab. Protsessoril võib see võtta mõne minuti."
 }

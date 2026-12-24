@@ -10,7 +10,6 @@ import {
     COMPOSE_WINDOW_ACK_EVENT,
     bindDetachedComposeAccount,
     buildDraftSavePayload,
-    detachedComposeRecoveryKey,
     isComposeDraftDirty,
     isComposeDraftModified,
     normalizeComposeDraft,
@@ -18,7 +17,8 @@ import {
     rememberDraftMessageContext,
 } from '../utils/compose.js'
 import { bulkSendConfirmMessage, queueComposeSend } from '../utils/composeSend.js'
-import { persistDraftRecovery } from '../utils/draftRecovery.js'
+import { clearComposeRecovery, loadComposeRecovery, saveComposeRecovery } from '../utils/composeRecovery.js'
+import { ComposeExitDialog } from './dashboard/MailDialogs.jsx'
 import { getComposeSettings } from '../utils/composeSettings.js'
 import './DashboardPage.css'
 import { invoke } from '@tauri-apps/api/core'
@@ -83,7 +83,11 @@ export default function DetachedComposeWindow({ initialLabel = '' } = {}) {
     const draftRef = useRef(draft)
     const baselineDraftRef = useRef(baselineDraft)
     const sentRef = useRef(sent)
-    const recoveryKey = detachedComposeRecoveryKey(data?.accountId)
+    const recoveryAccountId = data?.accountId
+    const forgetRecovery = useCallback(() => {
+        hasRecoveryRef.current = false
+        void clearComposeRecovery({ accountId: recoveryAccountId, slot: 'detached' })
+    }, [recoveryAccountId])
 
     useEffect(() => { dataRef.current = data }, [data])
     useEffect(() => { draftRef.current = draft }, [draft])
@@ -244,38 +248,38 @@ export default function DetachedComposeWindow({ initialLabel = '' } = {}) {
         setDraft(normalizeComposeDraft(draftSource))
     }, [data])
 
-    // Persist a sanitized local recovery copy (no attachment bytes or Bcc) before
-    // the server draft queue runs.
+    // Keep a sanitized recovery copy (no attachment bytes or Bcc) in the
+    // encrypted store before the server draft queue runs (utils/composeRecovery.js).
     useEffect(() => {
         if (!data || data.linkedEditor || !windowLabel || sent) return undefined
         if (!isComposeDraftDirty(draft)) {
-            if (hasRecoveryRef.current) {
-                try { localStorage.removeItem(recoveryKey) } catch { /* ignore */ }
-                hasRecoveryRef.current = false
-            }
+            if (hasRecoveryRef.current) forgetRecovery()
             return undefined
         }
+        let active = true
         const timer = window.setTimeout(() => {
-            const result = persistDraftRecovery(recoveryKey, draft, () => {
-                setRecoveryStorageNotice(t('Local draft recovery could not be saved (storage full or unavailable).'))
+            void saveComposeRecovery({ accountId: recoveryAccountId, slot: 'detached', draft }).then((result) => {
+                if (!active) return
+                if (result.ok) {
+                    hasRecoveryRef.current = true
+                    setRecoveryStorageNotice('')
+                } else if (result.storage === 'memory') {
+                    hasRecoveryRef.current = true
+                    setRecoveryStorageNotice(t('Local draft recovery could not be saved (storage full or unavailable).'))
+                }
             })
-            if (result.ok) {
-                hasRecoveryRef.current = true
-                setRecoveryStorageNotice('')
-            }
         }, 1200)
-        return () => window.clearTimeout(timer)
-    }, [data, draft, recoveryKey, sent, t, windowLabel])
+        return () => {
+            active = false
+            window.clearTimeout(timer)
+        }
+    }, [data, draft, forgetRecovery, recoveryAccountId, sent, t, windowLabel])
 
     useEffect(() => {
-        if (!data || data.linkedEditor || !windowLabel) return
-        try {
-            const stored = safeParse(localStorage.getItem(recoveryKey) || '')
-            if (!stored?.draft) return
-            if (Date.now() - Number(stored.savedAt || 0) > 7 * 86400000) {
-                try { localStorage.removeItem(recoveryKey) } catch { /* ignore */ }
-                return
-            }
+        if (!data || data.linkedEditor || !windowLabel) return undefined
+        let active = true
+        void loadComposeRecovery({ accountId: recoveryAccountId, slot: 'detached' }).then((stored) => {
+            if (!active || !stored?.draft) return
             // Files handed over by the file manager arrive as top-level
             // attachments; such a window is never blank and must keep them.
             const payloadHasContent = isComposeDraftDirty(data.draft)
@@ -284,8 +288,9 @@ export default function DetachedComposeWindow({ initialLabel = '' } = {}) {
                 hasRecoveryRef.current = true
                 setDraft(normalizeComposeDraft(stored.draft))
             }
-        } catch { /* recovery is best effort */ }
-    }, [data, recoveryKey, windowLabel])
+        }).catch(() => { /* recovery is best effort */ })
+        return () => { active = false }
+    }, [data, recoveryAccountId, windowLabel])
 
     useEffect(() => () => {
         if (sendTimeoutRef.current) {
@@ -369,8 +374,7 @@ export default function DetachedComposeWindow({ initialLabel = '' } = {}) {
 
             sentRef.current = true
             setSent(true)
-            hasRecoveryRef.current = false
-            try { localStorage.removeItem(recoveryKey) } catch { /* ignore */ }
+            forgetRecovery()
             closeTimeoutRef.current = window.setTimeout(() => closeWindow(), 1500)
             return true
         } catch (error) {
@@ -381,7 +385,7 @@ export default function DetachedComposeWindow({ initialLabel = '' } = {}) {
             sendInFlightRef.current = false
             setSending(false)
         }
-    }, [accountId, accountEmail, closeWindow, queueOfflineAction, recoveryKey, t])
+    }, [accountId, accountEmail, closeWindow, forgetRecovery, queueOfflineAction, t])
 
     // Resolves only once the server confirmed the save (it answers with the
     // saved draft id). Anything else throws, so callers keep the window open
@@ -473,20 +477,13 @@ export default function DetachedComposeWindow({ initialLabel = '' } = {}) {
             return
         }
 
+        // The prompt has no Send action: someone leaving the window must never
+        // be one Enter away from sending an unfinished mail.
         setActionBusy(true)
         try {
-            if (action === 'send') {
-                const queued = startDelayedSend(draft)
-                if (queued) {
-                    setExitPromptOpen(false)
-                }
-                return
-            }
-
             if (action === 'discard') {
                 clearPendingSend()
-                hasRecoveryRef.current = false
-                try { localStorage.removeItem(recoveryKey) } catch { /* ignore */ }
+                forgetRecovery()
                 await closeWindow()
                 return
             }
@@ -494,8 +491,7 @@ export default function DetachedComposeWindow({ initialLabel = '' } = {}) {
             if (action === 'save') {
                 clearPendingSend()
                 await handleSaveDraft(draft)
-                hasRecoveryRef.current = false
-                try { localStorage.removeItem(recoveryKey) } catch { /* ignore */ }
+                forgetRecovery()
                 await closeWindow()
             }
         } catch (error) {
@@ -504,7 +500,7 @@ export default function DetachedComposeWindow({ initialLabel = '' } = {}) {
         } finally {
             setActionBusy(false)
         }
-    }, [t, clearPendingSend, closeWindow, draft, handleSaveDraft, recoveryKey, startDelayedSend])
+    }, [t, clearPendingSend, closeWindow, draft, forgetRecovery, handleSaveDraft])
 
     if (sent) {
         return (
@@ -610,54 +606,7 @@ export default function DetachedComposeWindow({ initialLabel = '' } = {}) {
                 </div>
             )}
             {exitPromptOpen && (
-                <div className="db-advanced-search-modal" onMouseDown={() => handleExitAction('cancel')}>
-                    <div
-                        className="db-compose-exit-panel"
-                        onMouseDown={(event) => event.stopPropagation()}
-                        role="dialog"
-                        aria-modal="true"
-                        aria-label={t('Leave message')}
-                    >
-                        <div className="db-compose-exit-panel__header">
-                            <div className="db-compose-exit-panel__title">{t('Unsaved Changes')}</div>
-                        </div>
-                        <div className="db-compose-exit-panel__body">{t('This message has unsaved changes. Do you want to save it to drafts or discard?')}</div>
-                        <div className="db-compose-exit-panel__actions">
-                            <button
-                                type="button"
-                                className="db-advanced-search-btn db-compose-exit-panel__btn db-compose-exit-panel__btn--send"
-                                onClick={() => handleExitAction('send')}
-                                disabled={actionBusy}
-                            >
-                                {actionBusy ? t('Working...') : t('Send')}
-                            </button>
-                            <button
-                                type="button"
-                                className="db-advanced-search-btn db-compose-exit-panel__btn db-compose-exit-panel__btn--save"
-                                onClick={() => handleExitAction('save')}
-                                disabled={actionBusy}
-                            >
-                                {actionBusy ? t('Working...') : t('Save to Drafts')}
-                            </button>
-                            <button
-                                type="button"
-                                className="db-advanced-search-btn db-advanced-search-btn--secondary db-compose-exit-panel__btn"
-                                onClick={() => handleExitAction('discard')}
-                                disabled={actionBusy}
-                            >
-                                {t('Discard')}
-                            </button>
-                            <button
-                                type="button"
-                                className="db-advanced-search-btn db-advanced-search-btn--secondary db-compose-exit-panel__btn"
-                                onClick={() => handleExitAction('cancel')}
-                                disabled={actionBusy}
-                            >
-                                {t('Continue Editing')}
-                            </button>
-                        </div>
-                    </div>
-                </div>
+                <ComposeExitDialog handleComposeExitAction={handleExitAction} composeActionBusy={actionBusy} />
             )}
         </div>
         </ComposeEditorProvider>

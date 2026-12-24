@@ -1792,5 +1792,20 @@
   "Could not rename the list.": "Не вдалося перейменувати список.",
   "Could not delete the list.": "Не вдалося видалити список.",
   "Enter a valid email address, like name@example.com.": "Введіть дійсну адресу електронної пошти, наприклад name@example.com.",
-  "Mailboxes are checked every {{minutes}} min.": "Поштові скриньки перевіряються кожні {{minutes}} хв."
+  "Mailboxes are checked every {{minutes}} min.": "Поштові скриньки перевіряються кожні {{minutes}} хв.",
+  "Sync & Health Doctor": "Діагностика синхронізації та стану системи",
+  "Database integrity": "Цілісність бази даних",
+  "Search index consistency": "Узгодженість пошукового індексу",
+  "Missing cached message bodies": "Тексти листів, відсутні в кеші",
+  "Stuck outbox items": "Листи, що застрягли у вихідних",
+  "Warning": "Попередження",
+  "Error": "Помилка",
+  "Not checked": "Не перевірено",
+  "Could not run health checks.": "Не вдалося виконати перевірки стану.",
+  "Could not copy the report.": "Не вдалося скопіювати звіт.",
+  "Copy redacted report": "Копіювати звіт без конфіденційних даних",
+  "Download redacted report": "Завантажити звіт без конфіденційних даних",
+  "Running health checks…": "Виконуються перевірки стану…",
+  "Stop": "Зупинити",
+  "Running the local model. This can take a few minutes on a CPU.": "Локальна модель працює. На центральному процесорі це може тривати кілька хвилин."
 }

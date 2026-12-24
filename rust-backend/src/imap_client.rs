@@ -46,6 +46,19 @@ pub fn resolve_smtp_ssl_mode(
     }
 }
 
+/// Inspect post-authentication CAPABILITY results. A selected mailbox must
+/// still be checked for NOMODSEQ before using incremental flag sync.
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "Available for incremental flag sync")
+)]
+pub(crate) fn supports_condstore(capabilities: &imap::types::Capabilities) -> bool {
+    capabilities.iter().any(|capability| {
+        matches!(capability, imap_proto::Capability::Atom(name)
+            if name.eq_ignore_ascii_case("CONDSTORE") || name.eq_ignore_ascii_case("QRESYNC"))
+    })
+}
+
 /// SASL XOAUTH2 sends the credentials on the first empty continuation.
 /// Gmail's error challenge is acknowledged with an empty response.
 pub(crate) struct XOAuth2<'a> {
@@ -402,6 +415,47 @@ mod security_mode_tests {
             });
             assert_eq!(
                 super::probe_single_server("127.0.0.1", address.port(), "NONE").is_ok(),
+                expected
+            );
+            server.join().unwrap();
+        }
+    }
+
+    #[test]
+    fn condstore_detection_uses_exact_case_insensitive_capability_atoms() {
+        use std::io::{BufRead, BufReader, Write};
+        use std::net::{TcpListener, TcpStream};
+
+        for (advertised, expected) in [
+            ("IMAP4rev1 IDLE cOnDsToRe", true),
+            ("IMAP4rev1 ENABLE QRESYNC", true),
+            ("IMAP4rev1 X-CONDSTORE AUTH=CONDSTORE", false),
+        ] {
+            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+            let address = listener.local_addr().unwrap();
+            let server = std::thread::spawn(move || {
+                let mut stream = BufReader::new(listener.accept().unwrap().0);
+                stream.get_mut().write_all(b"* OK ready\r\n").unwrap();
+                let mut line = String::new();
+                stream.read_line(&mut line).unwrap();
+                let tag = line.split_whitespace().next().unwrap();
+                assert!(line.contains(" LOGIN "));
+                write!(stream.get_mut(), "{tag} OK logged in\r\n").unwrap();
+                line.clear();
+                stream.read_line(&mut line).unwrap();
+                let tag = line.split_whitespace().next().unwrap();
+                assert!(line.contains(" CAPABILITY"));
+                write!(
+                    stream.get_mut(),
+                    "* CAPABILITY {advertised}\r\n{tag} OK capabilities\r\n"
+                )
+                .unwrap();
+            });
+            let mut client = imap::Client::new(TcpStream::connect(address).unwrap());
+            crate::imap_session::read_greeting(&mut client).unwrap();
+            let mut session = client.login("test", "password").unwrap();
+            assert_eq!(
+                super::supports_condstore(&session.capabilities().unwrap()),
                 expected
             );
             server.join().unwrap();

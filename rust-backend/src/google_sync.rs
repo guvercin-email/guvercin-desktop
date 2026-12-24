@@ -9,18 +9,23 @@
 //! only for an explicit local tombstone, and a local row is dropped for a remote
 //! deletion only when it is clean and inside the fetched scope.
 
-use std::collections::{HashMap, HashSet};
-use std::sync::Arc;
+use std::{
+    collections::{hash_map::DefaultHasher, HashMap, HashSet},
+    hash::{Hash, Hasher},
+    sync::{Arc, LazyLock, Mutex},
+    time::Duration as StdDuration,
+};
 
 use axum::{
     extract::{Path, State},
     Json,
 };
 use chrono::{Duration, Local, NaiveDate, NaiveDateTime, TimeZone};
-use reqwest::{Method, StatusCode, Url};
+use reqwest::{header, Method, Response, StatusCode, Url};
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use serde_json::{json, Value};
 use sqlx::{Row, SqlitePool};
+use tokio::time::Instant;
 
 use crate::{
     calendar_routes as cal, contacts_routes as con, db,
@@ -104,6 +109,165 @@ async fn google_pages<T: DeserializeOwned>(
     ))
 }
 
+enum GoogleRequestError {
+    RateLimited { retry_after: u64 },
+    Other(AppError),
+}
+
+impl From<AppError> for GoogleRequestError {
+    fn from(error: AppError) -> Self {
+        Self::Other(error)
+    }
+}
+
+impl From<GoogleRequestError> for AppError {
+    fn from(error: GoogleRequestError) -> Self {
+        match error {
+            GoogleRequestError::RateLimited { retry_after } => Self::BadRequest(format!(
+                "Google's API rate limit was reached. Try again in {retry_after} seconds. Local changes were kept."
+            )),
+            GoogleRequestError::Other(error) => error,
+        }
+    }
+}
+
+struct GoogleCooldown {
+    until: Instant,
+    attempts: u32,
+}
+
+static GOOGLE_COOLDOWNS: LazyLock<Mutex<HashMap<u64, GoogleCooldown>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
+
+fn cooldown_key(url: &Url, token: &str) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    // Calendar and Tasks share a host. Use the API's first path segment too.
+    (url.origin(), url.path().split('/').nth(1), token).hash(&mut hasher);
+    hasher.finish()
+}
+
+fn remaining_seconds(until: Instant, now: Instant) -> u64 {
+    let remaining = until.saturating_duration_since(now);
+    remaining.as_secs() + u64::from(remaining.subsec_nanos() != 0)
+}
+
+fn record_rate_limit(key: u64, retry_after: Option<StdDuration>) -> GoogleRequestError {
+    let now = Instant::now();
+    let mut cooldowns = GOOGLE_COOLDOWNS.lock().unwrap();
+    cooldowns.retain(|_, entry| now.saturating_duration_since(entry.until).as_secs() < 900);
+    let entry = cooldowns.entry(key).or_insert(GoogleCooldown {
+        until: now,
+        attempts: 0,
+    });
+    let delay = retry_after.unwrap_or_else(|| {
+        let base = 5 * (1 << entry.attempts.min(6));
+        StdDuration::from_secs(base + rand::random::<u64>() % base)
+    });
+    entry.attempts = entry.attempts.saturating_add(1);
+    entry.until = entry.until.max(now + delay);
+    GoogleRequestError::RateLimited {
+        retry_after: remaining_seconds(entry.until, now),
+    }
+}
+
+fn retry_after(value: &str) -> Option<StdDuration> {
+    let seconds = value.trim().parse::<u64>().ok().or_else(|| {
+        let date = chrono::DateTime::parse_from_rfc2822(value).ok()?;
+        Some((date.timestamp() - chrono::Utc::now().timestamp()).max(0) as u64)
+    })?;
+    Some(StdDuration::from_secs(seconds.min(86_400)))
+}
+
+fn is_quota_reason(reason: &str) -> bool {
+    matches!(
+        reason,
+        "rateLimitExceeded"
+            | "userRateLimitExceeded"
+            | "quotaExceeded"
+            | "dailyLimitExceeded"
+            | "RATE_LIMIT_EXCEEDED"
+            | "QUOTA_EXCEEDED"
+            | "RESOURCE_EXHAUSTED"
+    )
+}
+
+fn google_error_reasons(error: &Value) -> impl Iterator<Item = &str> {
+    ["errors", "details"]
+        .into_iter()
+        .flat_map(|key| error[key].as_array().into_iter().flatten())
+        .filter_map(|entry| entry["reason"].as_str())
+        .chain(error["reason"].as_str())
+        .chain(error["status"].as_str())
+        .chain(error.as_str())
+}
+
+async fn google_response(
+    http: &reqwest::Client,
+    method: Method,
+    url: &str,
+    token: &str,
+    body: Option<&Value>,
+) -> Result<Response, GoogleRequestError> {
+    let request_error = |error| AppError::BadRequest(format!("Google request failed: {error}"));
+    let mut request = http.request(method.clone(), url).bearer_auth(token);
+    if let Some(body) = body {
+        request = request.json(body);
+    }
+    let request = request.build().map_err(request_error)?;
+    let key = cooldown_key(request.url(), token);
+    let now = Instant::now();
+    if let Some(retry_after) = GOOGLE_COOLDOWNS
+        .lock()
+        .unwrap()
+        .get(&key)
+        .map(|entry| remaining_seconds(entry.until, now))
+        .filter(|seconds| *seconds > 0)
+    {
+        return Err(GoogleRequestError::RateLimited { retry_after });
+    }
+
+    let response = http.execute(request).await.map_err(request_error)?;
+    let status = response.status();
+    if status.is_success()
+        || (method == Method::DELETE && matches!(status, StatusCode::NOT_FOUND | StatusCode::GONE))
+    {
+        return Ok(response);
+    }
+    let delay = response
+        .headers()
+        .get(header::RETRY_AFTER)
+        .and_then(|value| value.to_str().ok())
+        .and_then(retry_after);
+    if status == StatusCode::TOO_MANY_REQUESTS {
+        return Err(record_rate_limit(key, delay));
+    }
+
+    let body = response.text().await.unwrap_or_default();
+    let error = serde_json::from_str::<Value>(&body).unwrap_or_default();
+    if status == StatusCode::FORBIDDEN && google_error_reasons(&error["error"]).any(is_quota_reason)
+    {
+        return Err(record_rate_limit(key, delay));
+    }
+    if status == StatusCode::UNAUTHORIZED
+        || google_error_reasons(&error["error"]).any(|reason| {
+            matches!(
+                reason,
+                "authError"
+                    | "invalid_grant"
+                    | "invalid_token"
+                    | "insufficientPermissions"
+                    | "ACCESS_TOKEN_SCOPE_INSUFFICIENT"
+                    | "UNAUTHENTICATED"
+            )
+        })
+    {
+        return Err(AppError::BadRequest(RECONNECT_MSG.into()).into());
+    }
+
+    let snippet: String = body.chars().take(200).collect();
+    Err(AppError::BadRequest(format!("Google API error ({}): {snippet}", status.as_u16())).into())
+}
+
 async fn google_send<T: DeserializeOwned>(
     http: &reqwest::Client,
     method: Method,
@@ -111,51 +275,17 @@ async fn google_send<T: DeserializeOwned>(
     token: &str,
     body: Option<&Value>,
 ) -> Result<T, AppError> {
-    let mut req = http.request(method, url).bearer_auth(token);
-    if let Some(b) = body {
-        req = req.json(b);
-    }
-    let resp = req
-        .send()
-        .await
-        .map_err(|e| AppError::BadRequest(format!("Google request failed: {e}")))?;
-    let status = resp.status();
-    if status == StatusCode::UNAUTHORIZED || status == StatusCode::FORBIDDEN {
-        return Err(AppError::BadRequest(RECONNECT_MSG.into()));
-    }
-    if !status.is_success() {
-        let body = resp.text().await.unwrap_or_default();
-        let snippet: String = body.chars().take(200).collect();
-        return Err(AppError::BadRequest(format!(
-            "Google API error ({}): {}",
-            status.as_u16(),
-            snippet
-        )));
-    }
-    resp.json::<T>()
+    google_response(http, method, url, token, body)
+        .await?
+        .json::<T>()
         .await
         .map_err(|e| AppError::BadRequest(format!("Could not parse Google response: {e}")))
 }
 
 /// DELETE that tolerates already-gone (404/410) as success.
 async fn google_delete(http: &reqwest::Client, url: &str, token: &str) -> Result<(), AppError> {
-    let resp = http
-        .delete(url)
-        .bearer_auth(token)
-        .send()
-        .await
-        .map_err(|e| AppError::BadRequest(format!("Google request failed: {e}")))?;
-    let status = resp.status();
-    if status.is_success() || status == StatusCode::NOT_FOUND || status == StatusCode::GONE {
-        Ok(())
-    } else if status == StatusCode::UNAUTHORIZED || status == StatusCode::FORBIDDEN {
-        Err(AppError::BadRequest(RECONNECT_MSG.into()))
-    } else {
-        Err(AppError::BadRequest(format!(
-            "Google delete failed ({})",
-            status.as_u16()
-        )))
-    }
+    google_response(http, Method::DELETE, url, token, None).await?;
+    Ok(())
 }
 
 fn label_of(t: &Option<String>) -> String {
@@ -314,8 +444,7 @@ pub async fn google_status(
 /// in; it can't tell whether the *calendar* / *contacts* / *tasks* scope was
 /// granted. Accounts that signed in before a scope was added keep a token without
 /// it, so a real API call is the only reliable signal. Each probe is one cheap
-/// list request (a 401/403 ⇒ not granted). Used by the three tabs to decide whether
-/// to prompt the user to reconnect.
+/// list request. A quota failure leaves the service available with a cooldown.
 async fn service_access(
     state: &Arc<AppState>,
     account_id: i64,
@@ -334,18 +463,24 @@ async fn service_access(
             json!({ "gmail": is_gmail, "configured": configured, "granted": false }),
         ));
     }
-    // Best-effort: any failure (no token, revoked scope, transient) ⇒ not granted.
-    let granted =
+    let access =
         match oauth::access_token_for_account(&general, account_id, oauth::PROVIDER_GMAIL).await {
-            Ok(token) => {
-                let http = &*oauth::HTTP;
-                google_get::<Value>(http, probe_url, &token).await.is_ok()
-            }
-            Err(_) => false,
+            Ok(token) => google_response(&oauth::HTTP, Method::GET, probe_url, &token, None).await,
+            Err(error) => Err(AppError::BadRequest(error).into()),
         };
-    Ok(Json(
-        json!({ "gmail": true, "configured": true, "granted": granted }),
-    ))
+    Ok(Json(service_access_result(access)))
+}
+
+fn service_access_result(access: Result<Response, GoogleRequestError>) -> Value {
+    match access {
+        // The frontend uses granted=false as a reconnect signal. Keep the service
+        // available during quota cooldown so it doesn't ask for consent again.
+        Err(GoogleRequestError::RateLimited { retry_after }) => json!({
+            "gmail": true, "configured": true, "granted": true,
+            "rateLimited": true, "retryAfter": retry_after,
+        }),
+        access => json!({ "gmail": true, "configured": true, "granted": access.is_ok() }),
+    }
 }
 
 pub async fn calendar_access(
@@ -2340,6 +2475,123 @@ mod tests {
 
     use super::*;
     use axum::{extract::Query, routing::get, Router};
+
+    #[tokio::test]
+    async fn quota_responses_pause_reads_and_writes_without_requesting_reconnect() {
+        use axum::routing::any;
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        for (status, body) in [
+            (
+                StatusCode::FORBIDDEN,
+                json!({"error":{"errors":[{"reason":"rateLimitExceeded"}]}}),
+            ),
+            (
+                StatusCode::FORBIDDEN,
+                json!({"error":{"errors":[{"reason":"userRateLimitExceeded"}]}}),
+            ),
+            (
+                StatusCode::FORBIDDEN,
+                json!({"error":{"errors":[{"reason":"quotaExceeded"}]}}),
+            ),
+            (
+                StatusCode::FORBIDDEN,
+                json!({"error":{"status":"RESOURCE_EXHAUSTED"}}),
+            ),
+            (StatusCode::TOO_MANY_REQUESTS, Value::Null),
+        ] {
+            let requests = Arc::new(AtomicUsize::new(0));
+            let app = Router::new().fallback(any({
+                let requests = requests.clone();
+                move || {
+                    let body = body.clone();
+                    let call = requests.fetch_add(1, Ordering::SeqCst);
+                    async move {
+                        if call == 0 {
+                            (status, [(header::RETRY_AFTER, "120")], Json(body))
+                        } else {
+                            (
+                                StatusCode::OK,
+                                [(header::RETRY_AFTER, "0")],
+                                Json(json!({})),
+                            )
+                        }
+                    }
+                }
+            }));
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let url = format!("http://{}/calendar/list", listener.local_addr().unwrap());
+            let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+            let http = reqwest::Client::builder().no_proxy().build().unwrap();
+            let access = service_access_result(
+                google_response(&http, Method::GET, &url, "test-token", None).await,
+            );
+            assert_eq!(access["granted"], true);
+            assert_eq!(access["rateLimited"], true);
+            assert_eq!(access["retryAfter"], 120);
+            let error = google_delete(&http, &url, "test-token")
+                .await
+                .unwrap_err()
+                .to_string();
+            assert!(error.contains("rate limit"), "{error}");
+            assert!(!error.contains("Reconnect"), "{error}");
+            assert_eq!(requests.load(Ordering::SeqCst), 1);
+
+            // Expire the cooldown with the same lookup the request uses.
+            let key = cooldown_key(&Url::parse(&url).unwrap(), "test-token");
+            GOOGLE_COOLDOWNS
+                .lock()
+                .unwrap()
+                .get_mut(&key)
+                .unwrap()
+                .until = Instant::now();
+            google_get::<Value>(&http, &url, "test-token")
+                .await
+                .unwrap();
+            assert_eq!(requests.load(Ordering::SeqCst), 2);
+            server.abort();
+        }
+    }
+
+    #[tokio::test]
+    async fn reconnect_is_reserved_for_credentials_or_missing_consent() {
+        for (status, body, reconnect) in [
+            (StatusCode::UNAUTHORIZED, Value::Null, true),
+            (
+                StatusCode::BAD_REQUEST,
+                json!({"error":"invalid_grant"}),
+                true,
+            ),
+            (
+                StatusCode::FORBIDDEN,
+                json!({"error":{"errors":[{"reason":"insufficientPermissions"}]}}),
+                true,
+            ),
+            (
+                StatusCode::FORBIDDEN,
+                json!({"error":{"errors":[{"reason":"forbidden"}]}}),
+                false,
+            ),
+        ] {
+            let app = Router::new().fallback(get(move || async move { (status, Json(body)) }));
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let url = format!("http://{}/calendar/list", listener.local_addr().unwrap());
+            let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+            let http = reqwest::Client::builder().no_proxy().build().unwrap();
+
+            let error = google_get::<Value>(&http, &url, "auth-test-token")
+                .await
+                .unwrap_err();
+            assert_eq!(error.to_string().contains("Reconnect"), reconnect);
+            if reconnect {
+                let access = service_access_result(
+                    google_response(&http, Method::GET, &url, "auth-test-token", None).await,
+                );
+                assert_eq!(access["granted"], false);
+            }
+            server.abort();
+        }
+    }
 
     #[tokio::test]
     async fn google_contact_absence_only_reconciles_people_connections() {

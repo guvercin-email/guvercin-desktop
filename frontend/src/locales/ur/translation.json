@@ -1792,5 +1792,20 @@
   "Could not rename the list.": "فہرست کا نام تبدیل نہیں ہو سکا۔",
   "Could not delete the list.": "فہرست حذف نہیں ہو سکی۔",
   "Enter a valid email address, like name@example.com.": "درست ای میل پتہ درج کریں، مثلاً name@example.com۔",
-  "Mailboxes are checked every {{minutes}} min.": "میل باکس ہر {{minutes}} منٹ بعد چیک کیے جاتے ہیں۔"
+  "Mailboxes are checked every {{minutes}} min.": "میل باکس ہر {{minutes}} منٹ بعد چیک کیے جاتے ہیں۔",
+  "Sync & Health Doctor": "ہم وقت سازی اور نظام کی حالت کی تشخیص",
+  "Database integrity": "ڈیٹابیس کی سالمیت",
+  "Search index consistency": "تلاش کے اشاریے کی مطابقت",
+  "Missing cached message bodies": "کیش میں موجود نہ ہونے والے پیغامات کے متن",
+  "Stuck outbox items": "آؤٹ باکس میں اٹکے ہوئے پیغامات",
+  "Warning": "انتباہ",
+  "Error": "خرابی",
+  "Not checked": "جانچ نہیں کی گئی",
+  "Could not run health checks.": "نظام کی حالت کی جانچ نہیں کی جا سکی۔",
+  "Could not copy the report.": "رپورٹ نقل نہیں کی جا سکی۔",
+  "Copy redacted report": "حساس معلومات سے پاک رپورٹ نقل کریں",
+  "Download redacted report": "حساس معلومات سے پاک رپورٹ ڈاؤن لوڈ کریں",
+  "Running health checks…": "نظام کی حالت کی جانچ ہو رہی ہے…",
+  "Stop": "روکیں",
+  "Running the local model. This can take a few minutes on a CPU.": "مقامی ماڈل چل رہا ہے۔ سی پی یو پر اس میں چند منٹ لگ سکتے ہیں۔"
 }

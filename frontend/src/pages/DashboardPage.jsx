@@ -14,6 +14,7 @@ import { dedupeMailboxes, mailKey, mailQuery, mailboxIdentity, queueMailActions,
 import { refreshAfterMailMutation } from '../utils/mailMutationRefresh.js'
 import { markAuthenticationComplete, saveWindowPreferences, shouldUseFullscreen } from '../utils/windowPreferences.js'
 import { formatCombo, getActiveComboMap, isMac, matchShortcut } from '../utils/keyboardShortcuts.js'
+import { createShortcutMatcher } from '../utils/shortcuts.js'
 import { subscribeNavigate } from '../utils/crossLinks.js'
 import { apiFetch } from '../utils/api'
 import CommandPalette from '../components/CommandPalette.jsx'
@@ -520,11 +521,19 @@ const DashboardPage = () => {
         return () => window.removeEventListener('keydown', onKeyDown)
     }, [activeSection, shortcutHelpOpen, commandPaletteOpen, settingsPageOpen, isAdvancedSearchOpen, externalLinkPromptUrl, globalShortcutComboMap])
 
+    // Same keymap and matcher as MailSection, so a two-step sequence bound to
+    // an app-level action works here too.
+    const globalShortcutMatcherRef = useRef(null)
+    if (!globalShortcutMatcherRef.current) globalShortcutMatcherRef.current = createShortcutMatcher()
     useEffect(() => {
+        const matcher = globalShortcutMatcherRef.current
         const onKeyDown = (event) => {
             if (event.defaultPrevented || commandPaletteOpen || settingsPageOpen || isAdvancedSearchOpen || externalLinkPromptUrl || shortcutHelpOpen || outboxOpen || attachmentsOpen || waitingOpen || subscriptionsOpen
-                || document.querySelector('dialog[open]')) return
-            const actionId = matchShortcut(event, globalShortcutComboMap)
+                || document.querySelector('dialog[open]')) {
+                matcher.reset()
+                return
+            }
+            const actionId = matcher.match(event, globalShortcutComboMap)
             if (!actionId) return
             const action = globalShortcutActionsRef.current[actionId]
             if (!action) return

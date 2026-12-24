@@ -1,7 +1,28 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { JSDOM } from 'jsdom'
-import { createShortcutRegistry, formatShortcut } from './shortcutRegistry.js'
+import { formatShortcut } from './shortcutRegistry.js'
+import { createShortcutMatcher } from './shortcuts.js'
+
+// The old hard-coded registry, now ordinary keymap entries.
+const KEYMAP = {
+  J: 'next_mail', K: 'prev_mail', E: 'archive', S: 'toggle_star', R: 'reply', A: 'reply_all',
+  F: 'forward', '#': 'delete', C: 'compose_new',
+  'G I': 'go_inbox', 'G S': 'go_sent', 'G D': 'go_drafts', 'G T': 'go_trash', 'G A': 'go_archive',
+}
+const FOLDER_ACTIONS = { i: 'go_inbox', s: 'go_sent', d: 'go_drafts', t: 'go_trash', a: 'go_archive' }
+
+function createShortcutRegistry(options) {
+  const matcher = createShortcutMatcher({ isMac: false, ...options })
+  return {
+    match: (event) => {
+      const id = matcher.match(event, KEYMAP)
+      if (!id) return null
+      return id.startsWith('go_') ? { folder: id } : { action: id }
+    },
+    reset: matcher.reset,
+  }
+}
 
 test('matches every single-key mail action', () => {
   const { match } = createShortcutRegistry()
@@ -15,14 +36,14 @@ test('matches every single-key mail action', () => {
   assert.deepEqual(match({ key: 'J' }), { action: 'next_mail' })
   assert.deepEqual(match({ key: '#', shiftKey: true }), { action: 'delete' })
   assert.equal(match({ key: 'S', shiftKey: true }), null)
+  // Turkish-Q: AltGr+3 (reported as Ctrl+Alt on Windows) types '#'.
+  assert.deepEqual(match({ key: '#', ctrlKey: true, altKey: true, code: 'Digit3' }), { action: 'delete' })
   assert.equal(match({ key: 'Enter' }), null)
 })
 
 test('matches every folder chord and consumes its second key', () => {
   const { match } = createShortcutRegistry()
-  for (const [key, folder] of Object.entries({
-    i: 'INBOX', s: 'Sent', d: 'Drafts', t: 'Trash', a: 'Archive',
-  })) {
+  for (const [key, folder] of Object.entries(FOLDER_ACTIONS)) {
     assert.equal(match({ key: 'g', timeStamp: 10 }), null)
     assert.deepEqual(match({ key, timeStamp: 20 }), { folder })
     assert.equal(match({ key: 'i', timeStamp: 30 }), null)
@@ -32,7 +53,7 @@ test('matches every folder chord and consumes its second key', () => {
 test('respects the configured chord window and falls back to single keys', () => {
   const { match, reset } = createShortcutRegistry({ chordTimeout: 50 })
   match({ key: 'g', timeStamp: 10 })
-  assert.deepEqual(match({ key: 's', timeStamp: 60 }), { folder: 'Sent' })
+  assert.deepEqual(match({ key: 's', timeStamp: 60 }), { folder: 'go_sent' })
   match({ key: 'g', timeStamp: 100 })
   assert.deepEqual(match({ key: 's', timeStamp: 151 }), { action: 'toggle_star' })
   match({ key: 'g', timeStamp: 200 })
@@ -48,7 +69,7 @@ test('uses a one-second default timeout and keeps registry state independent', (
   const second = createShortcutRegistry()
   first.match({ key: 'g', timeStamp: 0 })
   assert.equal(second.match({ key: 'i', timeStamp: 10 }), null)
-  assert.deepEqual(first.match({ key: 'i', timeStamp: 999 }), { folder: 'INBOX' })
+  assert.deepEqual(first.match({ key: 'i', timeStamp: 999 }), { folder: 'go_inbox' })
   first.match({ key: 'g', timeStamp: 2000 })
   assert.equal(first.match({ key: 'i', timeStamp: 3001 }), null)
 })

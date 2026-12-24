@@ -1,4 +1,6 @@
-import { isEditingEvent } from './shortcutRegistry.js'
+import {
+  canonicalSequence, chordFromEvent, detectMac, matchChord,
+} from './shortcuts.js'
 
 /**
  * Keyboard shortcuts registry, storage, and matching engine.
@@ -8,15 +10,20 @@ import { isEditingEvent } from './shortcutRegistry.js'
  * default enabled flag. Users can rebind the combo or toggle it on/off; those
  * overrides are stored and merged over the defaults on read.
  *
- * Combos are stored in a canonical, platform-neutral string form. The token
- * `Ctrl` means the platform's primary command modifier — Cmd (⌘) on macOS,
- * Ctrl elsewhere — so a single default like `Ctrl+N` does the right thing on
- * every OS. Modifiers are always serialized in the fixed order Ctrl, Alt,
- * Shift, followed by the main key, e.g. `Ctrl+Shift+R`, `Delete`, `E`.
+ * A shortcut can have several keys (`Delete` and `#` both delete). Each key is
+ * a canonical, platform-neutral sequence string (see utils/shortcuts.js): the
+ * token `Ctrl` means the platform's primary command modifier — Cmd (⌘) on
+ * macOS, Ctrl elsewhere — so a single default like `Ctrl+N` does the right
+ * thing on every OS. Modifiers are always serialized in the fixed order Ctrl,
+ * Alt, Shift, followed by the main key, e.g. `Ctrl+Shift+R`, `Delete`, `E`;
+ * two-step sequences are joined by a space, e.g. `G I`.
+ *
+ * This catalogue is the only keymap. The mail list, the dashboard, the help
+ * dialog and Settings all read it, so disabling or rebinding a shortcut here
+ * also disables or rebinds its single-key form (WCAG 2.1.4).
  */
 
-export const isMac = typeof navigator !== 'undefined'
-  && /Mac|iPhone|iPad|iPod/.test(navigator.platform || navigator.userAgent || '')
+export const isMac = typeof navigator !== 'undefined' && detectMac()
 
 const STORAGE_KEY = 'keyboard_shortcuts_global'
 
@@ -30,18 +37,20 @@ export const SHORTCUT_CATEGORIES = [
 ]
 
 /**
- * The full shortcut catalogue. `defaultKeys: null` means "no default binding"
- * (user can assign one). `enabled: false` means the shortcut ships defined but
+ * The full shortcut catalogue. `defaultKeys` is one sequence or a list of
+ * them; `null` means "no default binding" (user can assign one). `enabled: false` means the shortcut ships defined but
  * inactive — the user can turn it on. The commonly-known actions are enabled
  * with conventional bindings by default.
  */
 export const SHORTCUT_DEFINITIONS = [
   /* ── Mail actions ─────────────────────────────────────────────── */
-  { id: 'compose_new', category: 'mail', label: 'New message', defaultKeys: 'Ctrl+N', enabled: true },
-  { id: 'reply', category: 'mail', label: 'Reply', defaultKeys: 'Ctrl+R', enabled: true },
-  { id: 'reply_all', category: 'mail', label: 'Reply all', defaultKeys: 'Ctrl+Shift+R', enabled: true },
-  { id: 'forward', category: 'mail', label: 'Forward', defaultKeys: 'Ctrl+Shift+F', enabled: true },
-  { id: 'delete', category: 'mail', label: 'Delete', defaultKeys: 'Delete', enabled: true },
+  { id: 'compose_new', category: 'mail', label: 'New message', defaultKeys: ['Ctrl+N', 'C'], enabled: true },
+  { id: 'reply', category: 'mail', label: 'Reply', defaultKeys: ['Ctrl+R', 'R'], enabled: true },
+  { id: 'reply_all', category: 'mail', label: 'Reply all', defaultKeys: ['Ctrl+Shift+R', 'A'], enabled: true },
+  { id: 'forward', category: 'mail', label: 'Forward', defaultKeys: ['Ctrl+Shift+F', 'F'], enabled: true },
+  // The Mac "delete" key reports Backspace. `#` is AltGr+3 / Option+3 on
+  // Turkish-Q and AZERTY, which chordFromEvent matches as the character.
+  { id: 'delete', category: 'mail', label: 'Delete', defaultKeys: isMac ? ['Delete', 'Backspace', '#'] : ['Delete', '#'], enabled: true },
   { id: 'move_to_trash', category: 'mail', label: 'Move to Trash', defaultKeys: 'Ctrl+Backspace', enabled: false },
   { id: 'archive', category: 'mail', label: 'Archive', defaultKeys: 'E', enabled: true },
   { id: 'mark_spam', category: 'mail', label: 'Mark as spam', defaultKeys: 'Shift+S', enabled: true },
@@ -58,6 +67,11 @@ export const SHORTCUT_DEFINITIONS = [
   { id: 'advanced_search', category: 'navigation', label: 'Advanced search', defaultKeys: 'Ctrl+Shift+K', enabled: false },
   { id: 'refresh', category: 'navigation', label: 'Refresh / sync', defaultKeys: 'F5', enabled: true },
   { id: 'close_tab', category: 'navigation', label: 'Close current tab', defaultKeys: 'Ctrl+W', enabled: true },
+  { id: 'go_inbox', category: 'navigation', label: 'Go to Inbox', defaultKeys: 'G I', enabled: true },
+  { id: 'go_sent', category: 'navigation', label: 'Go to Sent', defaultKeys: 'G S', enabled: true },
+  { id: 'go_drafts', category: 'navigation', label: 'Go to Drafts', defaultKeys: 'G D', enabled: true },
+  { id: 'go_trash', category: 'navigation', label: 'Go to Trash', defaultKeys: 'G T', enabled: true },
+  { id: 'go_archive', category: 'navigation', label: 'Go to Archive', defaultKeys: 'G A', enabled: true },
   { id: 'go_mail', category: 'navigation', label: 'Go to Mail', defaultKeys: 'Ctrl+Alt+1', enabled: false },
   { id: 'go_calendar', category: 'navigation', label: 'Go to Calendar', defaultKeys: 'Ctrl+Alt+2', enabled: false },
   { id: 'go_contacts', category: 'navigation', label: 'Go to Contacts', defaultKeys: 'Ctrl+Alt+3', enabled: false },
@@ -81,72 +95,27 @@ const DEFINITION_BY_ID = SHORTCUT_DEFINITIONS.reduce((acc, def) => {
   return acc
 }, {})
 
-/* ── Key / combo normalization ────────────────────────────────────── */
-
-const NAMED_KEYS = {
-  ' ': 'Space',
-  spacebar: 'Space',
-  esc: 'Escape',
-  escape: 'Escape',
-  del: 'Delete',
-  delete: 'Delete',
-  backspace: 'Backspace',
-  enter: 'Enter',
-  return: 'Enter',
-  tab: 'Tab',
-  arrowup: 'ArrowUp',
-  arrowdown: 'ArrowDown',
-  arrowleft: 'ArrowLeft',
-  arrowright: 'ArrowRight',
-  up: 'ArrowUp',
-  down: 'ArrowDown',
-  left: 'ArrowLeft',
-  right: 'ArrowRight',
-  home: 'Home',
-  end: 'End',
-  pageup: 'PageUp',
-  pagedown: 'PageDown',
-}
-
-const MODIFIER_KEY_NAMES = new Set(['Control', 'Shift', 'Alt', 'Meta', 'CapsLock', 'OS'])
-
-/** Convert a raw KeyboardEvent.key into our canonical key token. */
-function normalizeKey(rawKey) {
-  if (!rawKey) return null
-  if (MODIFIER_KEY_NAMES.has(rawKey)) return null
-  const lower = rawKey.toLowerCase()
-  if (NAMED_KEYS[lower]) return NAMED_KEYS[lower]
-  // Function keys F1..F24
-  if (/^f\d{1,2}$/.test(lower)) return lower.toUpperCase()
-  // Single letters → uppercase; digits & symbols kept verbatim
-  if (rawKey.length === 1) {
-    return /[a-z]/i.test(rawKey) ? rawKey.toUpperCase() : rawKey
+/** Canonical, de-duplicated key list from a stored or default value. */
+export function normalizeKeyList(value) {
+  const list = Array.isArray(value) ? value : (value ? [value] : [])
+  const out = []
+  for (const entry of list) {
+    const sequence = canonicalSequence(entry)
+    if (sequence && !out.includes(sequence)) out.push(sequence)
   }
-  return rawKey
+  return out
 }
+
+const sameKeys = (a, b) => a.length === b.length && a.every((key, index) => key === b[index])
+
+/* ── Display ──────────────────────────────────────────────────────── */
 
 /**
- * Build the canonical combo string from a keyboard event, or null if only
- * modifier keys are held (no actionable key).
+ * Canonical chord for a keyboard event (see utils/shortcuts.js), or null if
+ * only modifier keys are held (no actionable key).
  */
 export function comboFromEvent(event) {
-  const nativeEvent = event.nativeEvent ?? event
-  if (nativeEvent.isComposing || nativeEvent.keyCode === 229 || event.getModifierState?.('AltGraph')
-      || (isMac ? event.ctrlKey : event.metaKey)) return null
-  const key = normalizeKey(event.key)
-  if (!key) return null
-  const parts = []
-  const primary = isMac ? event.metaKey : event.ctrlKey
-  if (primary) parts.push('Ctrl')
-  if (event.altKey) parts.push('Alt')
-  if (event.shiftKey) parts.push('Shift')
-  parts.push(key)
-  return parts.join('+')
-}
-
-/** True when the combo carries a primary (Ctrl/Cmd) or Alt modifier. */
-function hasCommandModifier(combo) {
-  return /(^|\+)Ctrl(\+|$)/.test(combo) || /(^|\+)Alt(\+|$)/.test(combo)
+  return chordFromEvent(event, { isMac })
 }
 
 const SYMBOL_LABELS = {
@@ -157,11 +126,10 @@ const SYMBOL_LABELS = {
   ArrowRight: '→',
 }
 
-/** Human-readable rendering of a combo for display in the UI. */
-export function formatCombo(combo) {
-  if (!combo) return ''
-  return combo
-    .split('+')
+function formatChord(chord) {
+  // "Ctrl++" ends with the plus key itself.
+  const parts = chord.endsWith('++') ? [...chord.slice(0, -2).split('+'), '+'] : chord.split('+')
+  return parts
     .map((part) => {
       if (part === 'Ctrl') return isMac ? '⌘' : 'Ctrl'
       if (part === 'Alt') return isMac ? '⌥' : 'Alt'
@@ -171,6 +139,12 @@ export function formatCombo(combo) {
     .join(isMac ? '' : '+')
 }
 
+/** Human-readable rendering of a key or sequence ("G I" stays two steps). */
+export function formatCombo(combo) {
+  if (!combo) return ''
+  return combo.trim().split(/\s+/).map(formatChord).join(' ')
+}
+
 /* ── Storage ──────────────────────────────────────────────────────── */
 
 function readOverrides() {
@@ -178,7 +152,7 @@ function readOverrides() {
     const raw = localStorage.getItem(STORAGE_KEY)
     if (!raw) return {}
     const parsed = JSON.parse(raw)
-    return parsed && typeof parsed === 'object' ? parsed : {}
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {}
   } catch {
     return {}
   }
@@ -197,45 +171,66 @@ function writeOverrides(overrides) {
 
 /**
  * Resolved list of every shortcut merged with the user's overrides. Each item:
- * { id, category, label, keys, enabled, defaultKeys, defaultEnabled, isCustom }
+ * { id, category, label, keys: string[], enabled, defaultKeys: string[],
+ *   defaultEnabled, isCustom }
+ *
+ * Overrides written before shortcuts could hold several keys stored one
+ * string (`keys: 'Y'`) or `null`; they read as `['Y']` and `[]`.
  */
 export function getShortcuts() {
   const overrides = readOverrides()
   return SHORTCUT_DEFINITIONS.map((def) => {
-    const override = overrides[def.id] || {}
+    const override = overrides[def.id] && typeof overrides[def.id] === 'object' ? overrides[def.id] : {}
+    const defaultKeys = normalizeKeyList(def.defaultKeys)
     const keys = Object.prototype.hasOwnProperty.call(override, 'keys')
-      ? override.keys
-      : def.defaultKeys
+      ? normalizeKeyList(override.keys)
+      : defaultKeys
     const enabled = typeof override.enabled === 'boolean' ? override.enabled : def.enabled
     return {
       id: def.id,
       category: def.category,
       label: def.label,
-      keys: keys || null,
+      keys,
       enabled,
-      defaultKeys: def.defaultKeys,
+      defaultKeys,
       defaultEnabled: def.enabled,
-      isCustom: (keys || null) !== def.defaultKeys || enabled !== def.enabled,
+      isCustom: !sameKeys(keys, defaultKeys) || enabled !== def.enabled,
     }
   })
 }
 
-/** Runtime lookup map: canonical combo → action id, for enabled shortcuts only. */
+/**
+ * Runtime lookup map: canonical sequence → action id, for enabled shortcuts
+ * only. A disabled shortcut contributes none of its keys.
+ */
 export function getActiveComboMap() {
   const map = {}
   for (const s of getShortcuts()) {
-    if (s.enabled && s.keys) map[s.keys] = s.id
+    if (!s.enabled) continue
+    for (const key of s.keys) {
+      if (!Object.hasOwn(map, key)) map[key] = s.id
+    }
   }
-  if (isMac && map.Delete === 'delete' && !map.Backspace) map.Backspace = 'delete'
   return map
 }
 
-/** Persist a single shortcut's keys and/or enabled flag. */
+/** The enabled keys of one shortcut, for hints such as menu labels. */
+export function getShortcutKeys(id) {
+  const shortcut = getShortcuts().find((s) => s.id === id)
+  return shortcut?.enabled ? shortcut.keys : []
+}
+
+/**
+ * Persist a single shortcut's keys and/or enabled flag. `keys` takes a list,
+ * a single sequence, or null/[] for "no key".
+ */
 export function setShortcut(id, patch) {
   if (!DEFINITION_BY_ID[id]) return
   const overrides = readOverrides()
-  const next = { ...(overrides[id] || {}) }
-  if (Object.prototype.hasOwnProperty.call(patch, 'keys')) next.keys = patch.keys || null
+  const previous = overrides[id] && typeof overrides[id] === 'object' ? overrides[id] : {}
+  const next = { ...previous }
+  if (Object.prototype.hasOwnProperty.call(previous, 'keys')) next.keys = normalizeKeyList(previous.keys)
+  if (Object.prototype.hasOwnProperty.call(patch, 'keys')) next.keys = normalizeKeyList(patch.keys)
   if (Object.prototype.hasOwnProperty.call(patch, 'enabled')) next.enabled = Boolean(patch.enabled)
   overrides[id] = next
   writeOverrides(overrides)
@@ -256,29 +251,30 @@ export function resetAllShortcuts() {
 }
 
 /**
- * Find which enabled shortcut (if any) an event matches, honoring the
- * editable-field guard: shortcuts without a command modifier (Ctrl/Cmd/Alt)
+ * Find which enabled shortcut (if any) a single key press matches, honoring
+ * the editable-field guard: shortcuts without a command modifier (Ctrl/Cmd/Alt)
  * are ignored while the user is typing in an input, textarea, select, or
  * contenteditable element, so plain keys like `E` or `Delete` don't hijack
- * text entry.
+ * text entry. Two-step sequences need a matcher from utils/shortcuts.js.
  */
 export function matchShortcut(event, comboMap) {
-  if (event.defaultPrevented) return null
-  const combo = comboFromEvent(event)
-  if (!combo || !Object.hasOwn(comboMap, combo)) return null
-  if (!hasCommandModifier(combo) && isEditingEvent(event)) return null
-  return comboMap[combo]
+  return matchChord(event, comboMap, { isMac })
 }
 
+const overlaps = (a, b) => a === b || a.startsWith(`${b} `) || b.startsWith(`${a} `)
+
 /**
- * Detect combo collisions: returns the id of another enabled shortcut already
- * bound to `combo`, or null. Used by the settings editor to warn on conflicts.
+ * Detect key collisions: returns the id of another enabled shortcut already
+ * bound to `combo` — or to a sequence that starts with it, or that it starts
+ * with (`G` blocks `G I`) — or null. Used by the settings editor to warn.
  */
 export function findConflict(combo, excludeId) {
-  if (!combo) return null
+  const sequence = canonicalSequence(combo)
+  if (!sequence) return null
   for (const s of getShortcuts()) {
-    if (s.id === excludeId) continue
-    if (s.enabled && s.keys === combo) return s.id
+    if (s.id === excludeId || !s.enabled) continue
+    if (s.keys.some((key) => overlaps(key, sequence))) return s.id
   }
   return null
 }
+

@@ -1792,5 +1792,20 @@
   "Could not rename the list.": "Nepavyko pervardyti sąrašo.",
   "Could not delete the list.": "Nepavyko ištrinti sąrašo.",
   "Enter a valid email address, like name@example.com.": "Įveskite galiojantį el. pašto adresą, pvz., name@example.com.",
-  "Mailboxes are checked every {{minutes}} min.": "Pašto dėžutės tikrinamos kas {{minutes}} min."
+  "Mailboxes are checked every {{minutes}} min.": "Pašto dėžutės tikrinamos kas {{minutes}} min.",
+  "Sync & Health Doctor": "Sinchronizavimo ir sistemos būklės diagnostika",
+  "Database integrity": "Duomenų bazės vientisumas",
+  "Search index consistency": "Paieškos indekso nuoseklumas",
+  "Missing cached message bodies": "Podėlyje trūkstamas laiškų turinys",
+  "Stuck outbox items": "Siunčiamųjų aplanke įstrigę laiškai",
+  "Warning": "Įspėjimas",
+  "Error": "Klaida",
+  "Not checked": "Nepatikrinta",
+  "Could not run health checks.": "Nepavyko atlikti būklės patikrų.",
+  "Could not copy the report.": "Nepavyko nukopijuoti ataskaitos.",
+  "Copy redacted report": "Kopijuoti ataskaitą be konfidencialių duomenų",
+  "Download redacted report": "Atsisiųsti ataskaitą be konfidencialių duomenų",
+  "Running health checks…": "Atliekamos būklės patikros…",
+  "Stop": "Stabdyti",
+  "Running the local model. This can take a few minutes on a CPU.": "Vietinis modelis veikia. Naudojant procesorių, tai gali trukti kelias minutes."
 }

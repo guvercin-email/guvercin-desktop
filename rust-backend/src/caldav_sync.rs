@@ -260,16 +260,6 @@ async fn fetch_events(
     dav::calendar_report(resp, collection)
 }
 
-async fn put_event(
-    http: &reqwest::Client,
-    cfg: &DavConfig,
-    href: &str,
-    ics: &str,
-    if_match: Option<&str>,
-) -> Result<Option<String>, AppError> {
-    dav::put_resource(http, cfg, href, dav::ICAL_CT, ics, if_match).await
-}
-
 // ─────────────────────────── local rows ───────────────────────────
 
 struct LocalRow {
@@ -317,7 +307,7 @@ async fn push_series(
     card: &cal::EventCard,
     changes: &[cal::OccurrenceChange],
     resource: SeriesResource<'_>,
-) -> Result<(), AppError> {
+) -> Result<(), dav::DavWriteError> {
     let SeriesResource {
         href,
         etag,
@@ -336,7 +326,7 @@ async fn push_series(
     } else {
         cal::build_ics_series(card, changes)
     };
-    let new_etag = put_event(http, cfg, href, &payload, etag).await?;
+    let new_etag = dav::put_resource(http, cfg, href, dav::ICAL_CT, &payload, etag).await?;
     cal::sync_mark_pushed(
         pool,
         "events",
@@ -460,6 +450,8 @@ pub(crate) async fn run_sync(
     let mut pushed = 0i64;
     let mut deleted_remote = 0i64;
 
+    let mut conflicts = Vec::new();
+
     // 3. Reconcile each remote event against local (ETag drives change detection).
     for (local_cal, collection, ev) in &remote {
         let cards = cal::parse_ics(&ev.ics);
@@ -498,8 +490,23 @@ pub(crate) async fn run_sync(
                 seen.insert(i);
                 let local = &locals[i];
                 if local.state.deleted {
-                    let etag = dav::matching_etag(cfg.kind, local.etag.as_deref(), remote_etag)?;
-                    dav::delete_resource(http, cfg, &ev.href, etag).await?;
+                    let Some(etag) = dav::record_conflict(
+                        dav::matching_etag(cfg.kind, local.etag.as_deref(), remote_etag),
+                        &ev.href,
+                        &mut conflicts,
+                    )?
+                    else {
+                        continue;
+                    };
+                    if dav::record_conflict(
+                        dav::delete_resource(http, cfg, &ev.href, etag).await,
+                        &ev.href,
+                        &mut conflicts,
+                    )?
+                    .is_none()
+                    {
+                        continue;
+                    }
                     cal::dav_delete_if_unchanged(
                         pool,
                         "events",
@@ -525,8 +532,14 @@ pub(crate) async fn run_sync(
                     };
                     let edits = cal::occurrence_changes(pool, local.id, &master).await?;
                     if local.state.dirty || edits.iter().any(|change| change.revision != 0) {
-                        let etag =
-                            dav::matching_etag(cfg.kind, local.etag.as_deref(), remote_etag)?;
+                        let Some(etag) = dav::record_conflict(
+                            dav::matching_etag(cfg.kind, local.etag.as_deref(), remote_etag),
+                            &ev.href,
+                            &mut conflicts,
+                        )?
+                        else {
+                            continue;
+                        };
                         let mut merged: std::collections::BTreeMap<_, _> = remote_changes
                             .into_iter()
                             .map(|change| (change.occurrence_start, change))
@@ -535,20 +548,28 @@ pub(crate) async fn run_sync(
                             merged.insert(change.occurrence_start, change);
                         }
                         let changes: Vec<_> = merged.into_values().collect();
-                        push_series(
-                            http,
-                            cfg,
-                            pool,
-                            local,
-                            &master,
-                            &changes,
-                            SeriesResource {
-                                href: &ev.href,
-                                etag: Some(etag),
-                                original: Some((&ev.ics, &card)),
-                            },
-                        )
-                        .await?;
+                        if dav::record_conflict(
+                            push_series(
+                                http,
+                                cfg,
+                                pool,
+                                local,
+                                &master,
+                                &changes,
+                                SeriesResource {
+                                    href: &ev.href,
+                                    etag: Some(etag),
+                                    original: Some((&ev.ics, &card)),
+                                },
+                            )
+                            .await,
+                            &ev.href,
+                            &mut conflicts,
+                        )?
+                        .is_none()
+                        {
+                            continue;
+                        }
                         pushed += 1;
                     } else if (local.etag.as_deref() != remote_etag
                         || local.calendar_id != *local_cal)
@@ -650,27 +671,37 @@ pub(crate) async fn run_sync(
                         continue;
                     };
                     let edits = cal::occurrence_changes(pool, local.id, &lcard).await?;
-                    push_series(
-                        http,
-                        cfg,
-                        pool,
-                        local,
-                        &lcard,
-                        &edits,
-                        SeriesResource {
-                            href: href.as_str(),
-                            etag: None,
-                            original: None,
-                        },
-                    )
-                    .await?;
+                    if dav::record_conflict(
+                        push_series(
+                            http,
+                            cfg,
+                            pool,
+                            local,
+                            &lcard,
+                            &edits,
+                            SeriesResource {
+                                href: href.as_str(),
+                                etag: None,
+                                original: None,
+                            },
+                        )
+                        .await,
+                        href.as_str(),
+                        &mut conflicts,
+                    )?
+                    .is_none()
+                    {
+                        continue;
+                    }
                     pushed += 1;
                 }
             }
         }
     }
 
-    Ok(json!({ "pulled": pulled, "pushed": pushed, "deletedRemote": deleted_remote }))
+    Ok(json!({
+        "pulled": pulled, "pushed": pushed, "deletedRemote": deleted_remote, "conflicts": conflicts
+    }))
 }
 
 async fn ensure_collection_calendar(
@@ -728,6 +759,123 @@ async fn ensure_collection_calendar(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn an_event_conflict_and_missing_etag_do_not_block_other_events() {
+        use axum::{extract::Request, routing::any, Router};
+
+        let start = chrono::Utc::now().format("%Y%m%dT%H%M%SZ");
+        let event = |uid: &str, title: &str| {
+            format!("BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:{uid}\r\nDTSTART:{start}\r\nSUMMARY:{title}\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n")
+        };
+        let mut report = String::from(
+            r#"<d:multistatus xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav">"#,
+        );
+        for (uid, etag) in [
+            ("conflict", r#"<d:getetag>"base"</d:getetag>"#),
+            ("missing", ""),
+            ("remote", r#"<d:getetag>"remote"</d:getetag>"#),
+        ] {
+            report.push_str(&format!(
+                r#"<d:response><d:href>/calendar/{uid}.ics</d:href><d:propstat><d:prop>{etag}<c:calendar-data>{}</c:calendar-data></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>"#,
+                event(uid, "Remote copy"),
+            ));
+        }
+        report.push_str("</d:multistatus>");
+        let app = Router::new().fallback(any(move |request: Request| {
+            let report = report.clone();
+            async move {
+                let (status, body) = match (request.method().as_str(), request.uri().path()) {
+                    ("PROPFIND", _) => (
+                        207,
+                        r#"<d:multistatus xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:caldav">
+                        <d:response><d:href>/calendar/</d:href><d:propstat><d:prop>
+                        <d:resourcetype><d:collection/><c:calendar/></d:resourcetype>
+                        <d:displayname>Fixture</d:displayname>
+                        </d:prop></d:propstat></d:response></d:multistatus>"#
+                            .to_owned(),
+                    ),
+                    ("REPORT", "/calendar/") => (207, report),
+                    ("PUT", "/calendar/conflict.ics") => {
+                        assert_eq!(request.headers()["if-match"], "\"base\"");
+                        (412, String::new())
+                    }
+                    _ => panic!(
+                        "unexpected DAV request: {} {}",
+                        request.method(),
+                        request.uri()
+                    ),
+                };
+                (reqwest::StatusCode::from_u16(status).unwrap(), body)
+            }
+        }));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = Url::parse(&format!(
+            "http://{}/calendar/",
+            listener.local_addr().unwrap()
+        ))
+        .unwrap();
+        let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let cfg = DavConfig {
+            kind: DavKind::CalDav,
+            url: url.to_string(),
+            username: "u".into(),
+            password: "p".into(),
+        };
+        let pool = SqlitePool::connect("sqlite::memory:").await.unwrap();
+        db::init_user_db(&pool).await.unwrap();
+        let calendar_id = ensure_collection_calendar(
+            &pool,
+            &dav::Collection {
+                url: url.clone(),
+                display_name: "Fixture".into(),
+                color: "#246bce".into(),
+            },
+        )
+        .await
+        .unwrap();
+
+        for uid in ["conflict", "missing"] {
+            let mut card = cal::parse_ics(&event(uid, "Local edit")).remove(0);
+            card.calendar_id = Some(calendar_id);
+            cal::receive_dav_series(
+                &pool,
+                None,
+                &card,
+                url.join(&format!("{uid}.ics")).unwrap().as_str(),
+                "\"base\"",
+                &[],
+            )
+            .await
+            .unwrap();
+        }
+        sqlx::query("UPDATE events SET dirty = 1")
+            .execute(&pool)
+            .await
+            .unwrap();
+        let stats = run_sync(&dav::dav_client().unwrap(), &cfg, &pool)
+            .await
+            .unwrap();
+        assert_eq!(stats["pulled"], 1);
+        assert_eq!(stats["pushed"], 0);
+        assert_eq!(
+            stats["conflicts"],
+            json!([url.join("conflict.ics").unwrap().as_str()])
+        );
+        let pending: Vec<(String, String)> =
+            sqlx::query_as("SELECT uid, title FROM events WHERE dirty = 1 ORDER BY uid")
+                .fetch_all(&pool)
+                .await
+                .unwrap();
+        assert_eq!(
+            pending,
+            [
+                ("conflict".into(), "Local edit".into()),
+                ("missing".into(), "Local edit".into())
+            ]
+        );
+        server.abort();
+    }
 
     #[tokio::test]
     async fn caldav_collection_identity_survives_duplicate_names_and_renames() {

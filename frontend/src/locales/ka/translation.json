@@ -1792,5 +1792,20 @@
   "Could not rename the list.": "სიის გადარქმევა ვერ მოხერხდა.",
   "Could not delete the list.": "სიის წაშლა ვერ მოხერხდა.",
   "Enter a valid email address, like name@example.com.": "შეიყვანეთ სწორი ელფოსტის მისამართი, მაგალითად name@example.com.",
-  "Mailboxes are checked every {{minutes}} min.": "საფოსტო ყუთები მოწმდება ყოველ {{minutes}} წუთში."
+  "Mailboxes are checked every {{minutes}} min.": "საფოსტო ყუთები მოწმდება ყოველ {{minutes}} წუთში.",
+  "Sync & Health Doctor": "სინქრონიზაციისა და სისტემის მდგომარეობის დიაგნოსტიკა",
+  "Database integrity": "მონაცემთა ბაზის მთლიანობა",
+  "Search index consistency": "ძიების ინდექსის თანმიმდევრულობა",
+  "Missing cached message bodies": "ქეშში გამოტოვებული წერილების ტექსტი",
+  "Stuck outbox items": "გასაგზავნ ყუთში გაჩერებული წერილები",
+  "Warning": "გაფრთხილება",
+  "Error": "შეცდომა",
+  "Not checked": "არ შემოწმებულა",
+  "Could not run health checks.": "სისტემის მდგომარეობის შემოწმება ვერ მოხერხდა.",
+  "Could not copy the report.": "ანგარიშის კოპირება ვერ მოხერხდა.",
+  "Copy redacted report": "ანგარიშის კოპირება სენსიტიური მონაცემების გარეშე",
+  "Download redacted report": "ანგარიშის ჩამოტვირთვა სენსიტიური მონაცემების გარეშე",
+  "Running health checks…": "სისტემის მდგომარეობა მოწმდება…",
+  "Stop": "შეჩერება",
+  "Running the local model. This can take a few minutes on a CPU.": "ლოკალური მოდელი მუშაობს. პროცესორზე ამას შეიძლება რამდენიმე წუთი დასჭირდეს."
 }

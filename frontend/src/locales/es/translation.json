@@ -1792,5 +1792,20 @@
   "Could not rename the list.": "No se pudo cambiar el nombre de la lista.",
   "Could not delete the list.": "No se pudo eliminar la lista.",
   "Enter a valid email address, like name@example.com.": "Ingrese una dirección de correo electrónico válida, por ejemplo name@example.com.",
-  "Mailboxes are checked every {{minutes}} min.": "Los buzones se comprueban cada {{minutes}} min."
+  "Mailboxes are checked every {{minutes}} min.": "Los buzones se comprueban cada {{minutes}} min.",
+  "Sync & Health Doctor": "Diagnóstico de sincronización y estado",
+  "Database integrity": "Integridad de la base de datos",
+  "Search index consistency": "Coherencia del índice de búsqueda",
+  "Missing cached message bodies": "Cuerpos de mensajes que faltan en la caché",
+  "Stuck outbox items": "Mensajes atascados en la bandeja de salida",
+  "Warning": "Advertencia",
+  "Error": "Error de comprobación",
+  "Not checked": "Sin comprobar",
+  "Could not run health checks.": "No se pudieron ejecutar las comprobaciones de estado.",
+  "Could not copy the report.": "No se pudo copiar el informe.",
+  "Copy redacted report": "Copiar informe sin datos sensibles",
+  "Download redacted report": "Descargar informe sin datos sensibles",
+  "Running health checks…": "Ejecutando comprobaciones de estado…",
+  "Stop": "Detener",
+  "Running the local model. This can take a few minutes on a CPU.": "El modelo local se está ejecutando. En una CPU, puede tardar unos minutos."
 }

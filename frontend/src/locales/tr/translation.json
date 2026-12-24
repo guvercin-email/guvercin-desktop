@@ -1792,5 +1792,20 @@
   "Could not rename the list.": "Liste yeniden adlandırılamadı.",
   "Could not delete the list.": "Liste silinemedi.",
   "Enter a valid email address, like name@example.com.": "Geçerli bir e-posta adresi girin, örneğin name@example.com.",
-  "Mailboxes are checked every {{minutes}} min.": "Posta kutuları {{minutes}} dakikada bir denetlenir."
+  "Mailboxes are checked every {{minutes}} min.": "Posta kutuları {{minutes}} dakikada bir denetlenir.",
+  "Sync & Health Doctor": "Eşitleme ve sistem tanılama",
+  "Database integrity": "Veritabanı bütünlüğü",
+  "Search index consistency": "Arama dizini tutarlılığı",
+  "Missing cached message bodies": "Önbellekte gövdesi eksik iletiler",
+  "Stuck outbox items": "Giden kutusunda takılı kalan iletiler",
+  "Warning": "Uyarı",
+  "Error": "Hata",
+  "Not checked": "Denetlenmedi",
+  "Could not run health checks.": "Sistem denetimleri çalıştırılamadı.",
+  "Could not copy the report.": "Rapor kopyalanamadı.",
+  "Copy redacted report": "Hassas verilerden arındırılmış raporu kopyala",
+  "Download redacted report": "Hassas verilerden arındırılmış raporu indir",
+  "Running health checks…": "Sistem denetimleri çalışıyor…",
+  "Stop": "Durdur",
+  "Running the local model. This can take a few minutes on a CPU.": "Yerel model çalışıyor. İşlemci kullanıldığında bu işlem birkaç dakika sürebilir."
 }

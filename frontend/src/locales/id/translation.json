@@ -1792,5 +1792,20 @@
   "Could not rename the list.": "Tidak dapat mengganti nama daftar.",
   "Could not delete the list.": "Tidak dapat menghapus daftar.",
   "Enter a valid email address, like name@example.com.": "Masukkan alamat email yang valid, misalnya name@example.com.",
-  "Mailboxes are checked every {{minutes}} min.": "Kotak surat diperiksa setiap {{minutes}} menit."
+  "Mailboxes are checked every {{minutes}} min.": "Kotak surat diperiksa setiap {{minutes}} menit.",
+  "Sync & Health Doctor": "Diagnostik Sinkronisasi dan Kondisi Sistem",
+  "Database integrity": "Integritas basis data",
+  "Search index consistency": "Konsistensi indeks pencarian",
+  "Missing cached message bodies": "Isi pesan yang hilang dari cache",
+  "Stuck outbox items": "Pesan yang tertahan di kotak keluar",
+  "Warning": "Peringatan",
+  "Error": "Kesalahan",
+  "Not checked": "Belum diperiksa",
+  "Could not run health checks.": "Pemeriksaan kondisi sistem tidak dapat dijalankan.",
+  "Could not copy the report.": "Laporan tidak dapat disalin.",
+  "Copy redacted report": "Salin laporan tanpa data sensitif",
+  "Download redacted report": "Unduh laporan tanpa data sensitif",
+  "Running health checks…": "Sedang memeriksa kondisi sistem…",
+  "Stop": "Hentikan",
+  "Running the local model. This can take a few minutes on a CPU.": "Model lokal sedang berjalan. Jika menggunakan CPU, proses ini bisa memakan waktu beberapa menit."
 }

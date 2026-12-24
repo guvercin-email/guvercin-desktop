@@ -1792,5 +1792,20 @@
   "Could not rename the list.": "Тізімнің атын өзгерту мүмкін болмады.",
   "Could not delete the list.": "Тізімді жою мүмкін болмады.",
   "Enter a valid email address, like name@example.com.": "Жарамды электрондық пошта мекенжайын енгізіңіз, мысалы name@example.com.",
-  "Mailboxes are checked every {{minutes}} min.": "Пошта жәшіктері әр {{minutes}} минут сайын тексеріледі."
+  "Mailboxes are checked every {{minutes}} min.": "Пошта жәшіктері әр {{minutes}} минут сайын тексеріледі.",
+  "Sync & Health Doctor": "Синхрондау мен жүйе күйін диагностикалау",
+  "Database integrity": "Дерекқордың тұтастығы",
+  "Search index consistency": "Іздеу индексінің сәйкестігі",
+  "Missing cached message bodies": "Кэште жоқ хат мәтіндері",
+  "Stuck outbox items": "Шығыс жәшігінде тұрып қалған хаттар",
+  "Warning": "Ескерту",
+  "Error": "Қате",
+  "Not checked": "Тексерілмеген",
+  "Could not run health checks.": "Жүйе күйін тексеру мүмкін болмады.",
+  "Could not copy the report.": "Есепті көшіру мүмкін болмады.",
+  "Copy redacted report": "Құпия деректерсіз есепті көшіру",
+  "Download redacted report": "Құпия деректерсіз есепті жүктеп алу",
+  "Running health checks…": "Жүйе күйі тексерілуде…",
+  "Stop": "Тоқтату",
+  "Running the local model. This can take a few minutes on a CPU.": "Жергілікті модель жұмыс істеп тұр. Процессорда бұл бірнеше минутқа созылуы мүмкін."
 }

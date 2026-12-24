@@ -1792,5 +1792,20 @@
   "Could not rename the list.": "Neizdevās pārdēvēt sarakstu.",
   "Could not delete the list.": "Neizdevās izdzēst sarakstu.",
   "Enter a valid email address, like name@example.com.": "Ievadiet derīgu e-pasta adresi, piemēram, name@example.com.",
-  "Mailboxes are checked every {{minutes}} min.": "Pastkastes tiek pārbaudītas ik pēc {{minutes}} min."
+  "Mailboxes are checked every {{minutes}} min.": "Pastkastes tiek pārbaudītas ik pēc {{minutes}} min.",
+  "Sync & Health Doctor": "Sinhronizācijas un sistēmas stāvokļa diagnostika",
+  "Database integrity": "Datubāzes integritāte",
+  "Search index consistency": "Meklēšanas indeksa konsekvence",
+  "Missing cached message bodies": "Kešatmiņā trūkstošais vēstuļu saturs",
+  "Stuck outbox items": "Izsūtnē iestrēgušās vēstules",
+  "Warning": "Brīdinājums",
+  "Error": "Kļūda",
+  "Not checked": "Nav pārbaudīts",
+  "Could not run health checks.": "Neizdevās veikt stāvokļa pārbaudes.",
+  "Could not copy the report.": "Neizdevās nokopēt pārskatu.",
+  "Copy redacted report": "Kopēt pārskatu bez sensitīviem datiem",
+  "Download redacted report": "Lejupielādēt pārskatu bez sensitīviem datiem",
+  "Running health checks…": "Tiek veiktas stāvokļa pārbaudes…",
+  "Stop": "Apturēt",
+  "Running the local model. This can take a few minutes on a CPU.": "Tiek darbināts lokālais modelis. Izmantojot procesoru, tas var aizņemt dažas minūtes."
 }

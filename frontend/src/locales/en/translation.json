@@ -1792,5 +1792,20 @@
   "Could not rename the list.": "Could not rename the list.",
   "Could not delete the list.": "Could not delete the list.",
   "Enter a valid email address, like name@example.com.": "Enter a valid email address, like name@example.com.",
-  "Mailboxes are checked every {{minutes}} min.": "Mailboxes are checked every {{minutes}} min."
+  "Mailboxes are checked every {{minutes}} min.": "Mailboxes are checked every {{minutes}} min.",
+  "Sync & Health Doctor": "Sync & Health Doctor",
+  "Database integrity": "Database integrity",
+  "Search index consistency": "Search index consistency",
+  "Missing cached message bodies": "Missing cached message bodies",
+  "Stuck outbox items": "Stuck outbox items",
+  "Warning": "Warning",
+  "Error": "Error",
+  "Not checked": "Not checked",
+  "Could not run health checks.": "Could not run health checks.",
+  "Could not copy the report.": "Could not copy the report.",
+  "Copy redacted report": "Copy redacted report",
+  "Download redacted report": "Download redacted report",
+  "Running health checks…": "Running health checks…",
+  "Stop": "Stop",
+  "Running the local model. This can take a few minutes on a CPU.": "Running the local model. This can take a few minutes on a CPU."
 }

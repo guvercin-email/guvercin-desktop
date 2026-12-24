@@ -1792,5 +1792,20 @@
   "Could not rename the list.": "تغییر نام فهرست ممکن نشد.",
   "Could not delete the list.": "حذف فهرست ممکن نشد.",
   "Enter a valid email address, like name@example.com.": "یک نشانی ایمیل معتبر وارد کنید، مثلاً name@example.com.",
-  "Mailboxes are checked every {{minutes}} min.": "صندوق‌های پستی هر {{minutes}} دقیقه بررسی می‌شوند."
+  "Mailboxes are checked every {{minutes}} min.": "صندوق‌های پستی هر {{minutes}} دقیقه بررسی می‌شوند.",
+  "Sync & Health Doctor": "عیب‌یابی همگام‌سازی و سلامت داده‌ها",
+  "Database integrity": "یکپارچگی پایگاه داده",
+  "Search index consistency": "سازگاری نمایهٔ جست‌وجو",
+  "Missing cached message bodies": "متن پیام‌های غایب از حافظهٔ نهان",
+  "Stuck outbox items": "پیام‌های گیرکرده در صندوق خروجی",
+  "Warning": "هشدار",
+  "Error": "خطا",
+  "Not checked": "بررسی نشده",
+  "Could not run health checks.": "بررسی‌های سلامت انجام نشد.",
+  "Could not copy the report.": "گزارش کپی نشد.",
+  "Copy redacted report": "کپی گزارش بدون اطلاعات حساس",
+  "Download redacted report": "بارگیری گزارش بدون اطلاعات حساس",
+  "Running health checks…": "در حال بررسی سلامت…",
+  "Stop": "توقف",
+  "Running the local model. This can take a few minutes on a CPU.": "مدل محلی در حال اجراست. این کار روی پردازنده ممکن است چند دقیقه طول بکشد."
 }

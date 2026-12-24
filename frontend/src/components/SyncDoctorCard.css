@@ -1,0 +1,95 @@
+.sync-doctor {
+    display: grid;
+    margin-block-start: 16px;
+    padding: 14px;
+    border: 1px solid var(--c-border-1);
+    border-radius: 10px;
+    background: var(--c-surface-1);
+    color: var(--c-text-1);
+}
+
+.sync-doctor__header,
+.sync-doctor__actions,
+.sync-doctor__check,
+.sync-doctor__check dd {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 12px;
+}
+
+.sync-doctor__header,
+.sync-doctor__check {
+    justify-content: space-between;
+}
+
+.sync-doctor__header h4,
+.sync-doctor__checks,
+.sync-doctor__check dd {
+    margin: 0;
+}
+
+.sync-doctor__checks {
+    display: grid;
+    gap: 1px;
+    overflow: hidden;
+    border: 1px solid var(--c-border-1);
+    border-radius: 8px;
+    background: var(--c-border-1);
+}
+
+.sync-doctor__check {
+    padding: 9px 12px;
+    background: var(--c-surface-2);
+}
+
+.sync-doctor__count {
+    font-variant-numeric: tabular-nums;
+}
+
+.sync-doctor__badge {
+    padding: 2px 9px;
+    border-radius: 999px;
+    font-size: 0.8rem;
+    font-weight: 600;
+    background: var(--c-surface-1);
+    color: var(--c-text-1);
+}
+
+.sync-doctor__badge--ok {
+    background: var(--c-success-bg);
+    color: var(--c-success-text);
+}
+
+.sync-doctor__badge--warning {
+    background: var(--c-warning-bg);
+    color: var(--c-warning-text);
+}
+
+.sync-doctor__badge--error {
+    background: var(--c-danger-bg);
+    color: var(--c-danger-text);
+}
+
+.sync-doctor__secondary.sp-save-btn {
+    border: 1px solid var(--c-border-2);
+    background: var(--c-surface-2);
+    color: var(--c-text-1);
+}
+
+.sync-doctor__secondary.sp-save-btn:not(:disabled):hover {
+    background: var(--overlay-hover-1);
+}
+
+.sync-doctor button:focus-visible {
+    outline: 2px solid var(--c-focus-ring);
+    outline-offset: 2px;
+}
+
+.sync-doctor__error {
+    color: var(--c-danger-text);
+}
+
+.sync-doctor > div:not(:first-child, :empty) {
+    margin-block-start: 12px;
+}

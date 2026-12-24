@@ -1792,5 +1792,20 @@
   "Could not rename the list.": "စာရင်းအမည်ကို ပြောင်း၍မရပါ။",
   "Could not delete the list.": "စာရင်းကို ဖျက်၍မရပါ။",
   "Enter a valid email address, like name@example.com.": "မှန်ကန်သော အီးမေးလ်လိပ်စာ ထည့်ပါ၊ ဥပမာ name@example.com။",
-  "Mailboxes are checked every {{minutes}} min.": "စာတိုက်ပုံးများကို {{minutes}} မိနစ်တိုင်း စစ်ဆေးသည်။"
+  "Mailboxes are checked every {{minutes}} min.": "စာတိုက်ပုံးများကို {{minutes}} မိနစ်တိုင်း စစ်ဆေးသည်။",
+  "Sync & Health Doctor": "စင့်ခ်နှင့် စနစ်အခြေအနေ စစ်ဆေးမှု",
+  "Database integrity": "ဒေတာဘေ့စ်၏ ပြည့်စုံမှန်ကန်မှု",
+  "Search index consistency": "ရှာဖွေမှုအညွှန်း၏ ကိုက်ညီမှု",
+  "Missing cached message bodies": "ကက်ရှ်တွင် ပျောက်နေသော စာကိုယ်များ",
+  "Stuck outbox items": "အထွက်စာပုံးထဲတွင် ပိတ်မိနေသော စာများ",
+  "Warning": "သတိပေးချက်",
+  "Error": "အမှား",
+  "Not checked": "မစစ်ဆေးရသေးပါ",
+  "Could not run health checks.": "စနစ်အခြေအနေကို မစစ်ဆေးနိုင်ပါ။",
+  "Could not copy the report.": "အစီရင်ခံစာကို ကူးယူ၍မရပါ။",
+  "Copy redacted report": "အထိခိုက်မခံသော အချက်အလက်များ ဖယ်ထားသည့် အစီရင်ခံစာကို ကူးယူရန်",
+  "Download redacted report": "အထိခိုက်မခံသော အချက်အလက်များ ဖယ်ထားသည့် အစီရင်ခံစာကို ဒေါင်းလုဒ်လုပ်ရန်",
+  "Running health checks…": "စနစ်အခြေအနေကို စစ်ဆေးနေသည်…",
+  "Stop": "ရပ်ရန်",
+  "Running the local model. This can take a few minutes on a CPU.": "စက်တွင်းမော်ဒယ် အလုပ်လုပ်နေသည်။ CPU သုံးလျှင် မိနစ်အနည်းငယ် ကြာနိုင်သည်။"
 }

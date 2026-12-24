@@ -996,7 +996,28 @@ route('DELETE', P('/api/muted-threads/:id'), (_m, _p, _b, url) =>
 route('POST', P('/api/mail/list-unsubscribe'), () => ok())
 route('POST', P('/api/mail/:id/unsubscribe'), () => ok())
 
-registerWorkflowRoutes((method, template, handler) => route(method, P(template), handler), {
+registerWorkflowRoutes((method, template, handler) => {
+  if (method === 'GET' && template === '/api/security/diagnostics') {
+    route(method, P(template), async (...args) => {
+      const bundle = await handler(...args).json()
+      // Synthetic results for the demo's in-memory profile.
+      const response = json({
+        ...bundle,
+        schema_version: 2,
+        sync_doctor: {
+          sqlite_integrity: { passed: 2, failed: 0, blocked: 0, skipped: 0 },
+          fts5_consistency: { passed: 1, failed: 0, blocked: 0, skipped: 0 },
+          stranded_missing_bodies: { count: 1, checked_accounts: 1, blocked_accounts: 0, skipped_accounts: 0 },
+          stuck_outbox: { count: 0, checked_accounts: 1, blocked_accounts: 0, skipped_accounts: 0 },
+        },
+      })
+      response.headers.set('Cache-Control', 'no-store')
+      return response
+    })
+    return
+  }
+  route(method, P(template), handler)
+}, {
   json, notFound, findMail, mailsIn, applyAction, naiveMs, calendarInstances, collections,
 })
 

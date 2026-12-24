@@ -1792,5 +1792,20 @@
   "Could not rename the list.": "Sanawyň adyny üýtgedip bolmady.",
   "Could not delete the list.": "Sanawy öçürip bolmady.",
   "Enter a valid email address, like name@example.com.": "Dogry e-poçta salgysyny giriziň, mysal üçin name@example.com.",
-  "Mailboxes are checked every {{minutes}} min.": "Poçta gutulary her {{minutes}} minutdan barlanýar."
+  "Mailboxes are checked every {{minutes}} min.": "Poçta gutulary her {{minutes}} minutdan barlanýar.",
+  "Sync & Health Doctor": "Sinhronlaşdyrma we ulgamyň ýagdaýyny anyklamak",
+  "Database integrity": "Maglumat binýadynyň bitewiligi",
+  "Search index consistency": "Gözleg indeksiniň yzygiderliligi",
+  "Missing cached message bodies": "Keşde ýok hat mazmuny",
+  "Stuck outbox items": "Çykyş gutusynda saklanyp galan hatlar",
+  "Warning": "Duýduryş",
+  "Error": "Ýalňyşlyk",
+  "Not checked": "Barlanmady",
+  "Could not run health checks.": "Ulgamyň ýagdaýyny barlap bolmady.",
+  "Could not copy the report.": "Hasabaty göçürip bolmady.",
+  "Copy redacted report": "Gizlin maglumatlary aýrylan hasabaty göçüriň",
+  "Download redacted report": "Gizlin maglumatlary aýrylan hasabaty ýükläp alyň",
+  "Running health checks…": "Ulgamyň ýagdaýy barlanýar…",
+  "Stop": "Duruz",
+  "Running the local model. This can take a few minutes on a CPU.": "Ýerli model işleýär. Prosessorda bu birnäçe minut dowam edip biler."
 }

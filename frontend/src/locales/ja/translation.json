@@ -1792,5 +1792,20 @@
   "Could not rename the list.": "リストの名前を変更できませんでした。",
   "Could not delete the list.": "リストを削除できませんでした。",
   "Enter a valid email address, like name@example.com.": "有効なメールアドレスを入力してください（例: name@example.com）。",
-  "Mailboxes are checked every {{minutes}} min.": "メールボックスは {{minutes}} 分ごとに確認されます。"
+  "Mailboxes are checked every {{minutes}} min.": "メールボックスは {{minutes}} 分ごとに確認されます。",
+  "Sync & Health Doctor": "同期とシステムの診断",
+  "Database integrity": "データベースの整合性",
+  "Search index consistency": "検索インデックスの整合性",
+  "Missing cached message bodies": "キャッシュにないメール本文",
+  "Stuck outbox items": "送信トレイに滞留しているメール",
+  "Warning": "警告",
+  "Error": "エラー",
+  "Not checked": "未確認",
+  "Could not run health checks.": "診断を実行できませんでした。",
+  "Could not copy the report.": "レポートをコピーできませんでした。",
+  "Copy redacted report": "機密情報を除いたレポートをコピー",
+  "Download redacted report": "機密情報を除いたレポートをダウンロード",
+  "Running health checks…": "診断を実行中…",
+  "Stop": "停止",
+  "Running the local model. This can take a few minutes on a CPU.": "ローカルモデルを実行中です。CPU を使用する場合は数分かかることがあります。"
 }

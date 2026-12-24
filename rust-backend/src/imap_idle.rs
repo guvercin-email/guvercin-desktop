@@ -979,6 +979,33 @@ mod tests {
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn quiet_idle_renewals_keep_the_authenticated_connection() {
+        let server = mock_imap(true, OnIdle::Silent);
+        let (backend, mut syncs) = LoopbackBackend::new(server.port);
+        let config = IdleConfig {
+            refresh: Duration::from_millis(100),
+            ..fast_config()
+        };
+        let handle = IdleHandle::spawn(
+            ACCOUNT,
+            backend.clone(),
+            config,
+            Arc::new(IdleStatusRegistry::default()),
+        );
+
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while server.idles.load(Ordering::SeqCst) < 4 {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("IDLE must renew on the same socket");
+        handle.shutdown().await;
+        assert_eq!(backend.connects.load(Ordering::SeqCst), 1);
+        assert!(syncs.try_recv().is_err());
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn server_without_idle_falls_back_to_polling() {
         let server = mock_imap(false, OnIdle::Silent);
         let (backend, mut syncs) = LoopbackBackend::new(server.port);

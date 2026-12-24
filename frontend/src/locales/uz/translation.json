@@ -1792,5 +1792,20 @@
   "Could not rename the list.": "Ro‘yxat nomini o‘zgartirib bo‘lmadi.",
   "Could not delete the list.": "Ro‘yxatni o‘chirib bo‘lmadi.",
   "Enter a valid email address, like name@example.com.": "Yaroqli elektron pochta manzilini kiriting, masalan name@example.com.",
-  "Mailboxes are checked every {{minutes}} min.": "Pochta qutilari har {{minutes}} daqiqada tekshiriladi."
+  "Mailboxes are checked every {{minutes}} min.": "Pochta qutilari har {{minutes}} daqiqada tekshiriladi.",
+  "Sync & Health Doctor": "Sinxronlash va tizim holati diagnostikasi",
+  "Database integrity": "Ma’lumotlar bazasi yaxlitligi",
+  "Search index consistency": "Qidiruv indeksi izchilligi",
+  "Missing cached message bodies": "Keshda yo‘q xat matnlari",
+  "Stuck outbox items": "Chiqish qutisida tiqilib qolgan xatlar",
+  "Warning": "Ogohlantirish",
+  "Error": "Xato",
+  "Not checked": "Tekshirilmagan",
+  "Could not run health checks.": "Tizim holatini tekshirib bo‘lmadi.",
+  "Could not copy the report.": "Hisobotdan nusxa olib bo‘lmadi.",
+  "Copy redacted report": "Maxfiy ma’lumotlarsiz hisobotni nusxalash",
+  "Download redacted report": "Maxfiy ma’lumotlarsiz hisobotni yuklab olish",
+  "Running health checks…": "Tizim holati tekshirilmoqda…",
+  "Stop": "To‘xtatish",
+  "Running the local model. This can take a few minutes on a CPU.": "Mahalliy model ishlayapti. Protsessorda bu bir necha daqiqa vaqt olishi mumkin."
 }

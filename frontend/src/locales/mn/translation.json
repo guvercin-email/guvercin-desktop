@@ -1792,5 +1792,20 @@
   "Could not rename the list.": "Жагсаалтын нэрийг өөрчилж чадсангүй.",
   "Could not delete the list.": "Жагсаалтыг устгаж чадсангүй.",
   "Enter a valid email address, like name@example.com.": "Хүчинтэй имэйл хаяг оруулна уу, жишээ нь name@example.com.",
-  "Mailboxes are checked every {{minutes}} min.": "Шуудангийн хайрцгийг {{minutes}} минут тутамд шалгана."
+  "Mailboxes are checked every {{minutes}} min.": "Шуудангийн хайрцгийг {{minutes}} минут тутамд шалгана.",
+  "Sync & Health Doctor": "Синк ба системийн төлөвийн оношилгоо",
+  "Database integrity": "Өгөгдлийн сангийн бүрэн бүтэн байдал",
+  "Search index consistency": "Хайлтын индексийн нийцтэй байдал",
+  "Missing cached message bodies": "Кэшэд дутуу байгаа захидлын агуулга",
+  "Stuck outbox items": "Илгээх хавтаст гацсан захидлууд",
+  "Warning": "Анхааруулга",
+  "Error": "Алдаа",
+  "Not checked": "Шалгаагүй",
+  "Could not run health checks.": "Системийн төлөвийг шалгаж чадсангүй.",
+  "Could not copy the report.": "Тайланг хуулж чадсангүй.",
+  "Copy redacted report": "Эмзэг мэдээллийг хассан тайланг хуулах",
+  "Download redacted report": "Эмзэг мэдээллийг хассан тайланг татах",
+  "Running health checks…": "Системийн төлөвийг шалгаж байна…",
+  "Stop": "Зогсоох",
+  "Running the local model. This can take a few minutes on a CPU.": "Дотоод загвар ажиллаж байна. CPU ашиглавал хэдэн минут шаардагдаж магадгүй."
 }

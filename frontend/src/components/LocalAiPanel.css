@@ -94,3 +94,32 @@
   background: var(--c-danger-bg);
   color: var(--c-danger-text);
 }
+
+.local-ai-progress:not([hidden]) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: var(--c-surface-2);
+}
+
+.local-ai-progress__spinner {
+  inline-size: 12px;
+  block-size: 12px;
+  border: 2px solid var(--c-border-2);
+  border-block-start-color: var(--c-text-1);
+  border-radius: 50%;
+  animation: local-ai-progress-spin 0.9s linear infinite;
+}
+
+@keyframes local-ai-progress-spin {
+  to { transform: rotate(360deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .local-ai-progress__spinner {
+    animation: none;
+  }
+}

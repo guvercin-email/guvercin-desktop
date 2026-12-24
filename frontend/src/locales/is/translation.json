@@ -1792,5 +1792,20 @@
   "Could not rename the list.": "Ekki tókst að endurnefna listann.",
   "Could not delete the list.": "Ekki tókst að eyða listanum.",
   "Enter a valid email address, like name@example.com.": "Sláðu inn gilt netfang, t.d. name@example.com.",
-  "Mailboxes are checked every {{minutes}} min.": "Pósthólf eru athuguð á {{minutes}} mín. fresti."
+  "Mailboxes are checked every {{minutes}} min.": "Pósthólf eru athuguð á {{minutes}} mín. fresti.",
+  "Sync & Health Doctor": "Greining á samstillingu og ástandi kerfis",
+  "Database integrity": "Heilleiki gagnagrunns",
+  "Search index consistency": "Samræmi leitarvísis",
+  "Missing cached message bodies": "Meginmál skilaboða vantar í skyndiminni",
+  "Stuck outbox items": "Skilaboð föst í úthólfi",
+  "Warning": "Viðvörun",
+  "Error": "Villa",
+  "Not checked": "Óathugað",
+  "Could not run health checks.": "Ekki tókst að athuga ástand kerfisins.",
+  "Could not copy the report.": "Ekki tókst að afrita skýrsluna.",
+  "Copy redacted report": "Afrita skýrslu án viðkvæmra upplýsinga",
+  "Download redacted report": "Sækja skýrslu án viðkvæmra upplýsinga",
+  "Running health checks…": "Athuga ástand kerfisins…",
+  "Stop": "Stöðva",
+  "Running the local model. This can take a few minutes on a CPU.": "Staðbundna líkanið er í gangi. Þetta getur tekið nokkrar mínútur á örgjörva."
 }

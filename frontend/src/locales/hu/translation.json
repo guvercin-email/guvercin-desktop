@@ -1792,5 +1792,20 @@
   "Could not rename the list.": "Nem sikerült átnevezni a listát.",
   "Could not delete the list.": "Nem sikerült törölni a listát.",
   "Enter a valid email address, like name@example.com.": "Adjon meg egy érvényes e-mail-címet, például name@example.com.",
-  "Mailboxes are checked every {{minutes}} min.": "A postafiókok ellenőrzése {{minutes}} percenként történik."
+  "Mailboxes are checked every {{minutes}} min.": "A postafiókok ellenőrzése {{minutes}} percenként történik.",
+  "Sync & Health Doctor": "Szinkronizálási és állapotdiagnosztika",
+  "Database integrity": "Az adatbázis sértetlensége",
+  "Search index consistency": "A keresési index konzisztenciája",
+  "Missing cached message bodies": "A gyorsítótárból hiányzó levéltörzsek",
+  "Stuck outbox items": "Elakadt levelek a kimenő üzenetek között",
+  "Warning": "Figyelmeztetés",
+  "Error": "Hiba",
+  "Not checked": "Nincs ellenőrizve",
+  "Could not run health checks.": "Nem sikerült elvégezni az állapotellenőrzéseket.",
+  "Could not copy the report.": "Nem sikerült másolni a jelentést.",
+  "Copy redacted report": "Jelentés másolása érzékeny adatok nélkül",
+  "Download redacted report": "Jelentés letöltése érzékeny adatok nélkül",
+  "Running health checks…": "Állapotellenőrzések futnak…",
+  "Stop": "Leállítás",
+  "Running the local model. This can take a few minutes on a CPU.": "A helyi modell fut. Processzoron ez néhány percig tarthat."
 }

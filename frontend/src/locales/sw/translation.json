@@ -1792,5 +1792,20 @@
   "Could not rename the list.": "Haikuweza kubadilisha jina la orodha.",
   "Could not delete the list.": "Haikuweza kufuta orodha.",
   "Enter a valid email address, like name@example.com.": "Weka anwani sahihi ya barua pepe, kwa mfano name@example.com.",
-  "Mailboxes are checked every {{minutes}} min.": "Visanduku vya barua hukaguliwa kila dakika {{minutes}}."
+  "Mailboxes are checked every {{minutes}} min.": "Visanduku vya barua hukaguliwa kila dakika {{minutes}}.",
+  "Sync & Health Doctor": "Uchunguzi wa usawazishaji na hali ya mfumo",
+  "Database integrity": "Uadilifu wa hifadhidata",
+  "Search index consistency": "Uthabiti wa faharasa ya utafutaji",
+  "Missing cached message bodies": "Maudhui ya ujumbe yanayokosekana kwenye akiba",
+  "Stuck outbox items": "Ujumbe uliokwama kwenye kikasha cha kutoka",
+  "Warning": "Onyo",
+  "Error": "Hitilafu",
+  "Not checked": "Haijakaguliwa",
+  "Could not run health checks.": "Imeshindikana kukagua hali ya mfumo.",
+  "Could not copy the report.": "Imeshindikana kunakili ripoti.",
+  "Copy redacted report": "Nakili ripoti isiyo na taarifa nyeti",
+  "Download redacted report": "Pakua ripoti isiyo na taarifa nyeti",
+  "Running health checks…": "Hali ya mfumo inakaguliwa…",
+  "Stop": "Simamisha",
+  "Running the local model. This can take a few minutes on a CPU.": "Modeli ya kwenye kifaa inaendeshwa. Kwenye CPU huenda ikachukua dakika chache."
 }

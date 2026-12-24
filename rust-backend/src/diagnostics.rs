@@ -5,13 +5,24 @@
 //! information and secrets (no email addresses, usernames, server hostnames,
 //! passwords, OAuth tokens, or database keys).
 
-use std::collections::BTreeMap;
+use std::{
+    collections::BTreeMap,
+    io::ErrorKind,
+    time::{Duration, Instant},
+};
 
 use serde::{Deserialize, Serialize};
+use sqlx::{sqlite::SqliteConnectOptions, ConnectOptions, Connection, SqliteConnection};
 
-use crate::{db::AppState, error::AppError};
+use crate::{
+    db::{AppState, AppStateInner},
+    error::AppError,
+    offline_routes::VISIBLE_CACHED_MAIL,
+};
 
-pub const DIAGNOSTICS_SCHEMA_VERSION: u32 = 1;
+pub const DIAGNOSTICS_SCHEMA_VERSION: u32 = 2;
+const DOCTOR_BUDGET: Duration = Duration::from_secs(20);
+const DOCTOR_BUSY_TIMEOUT: Duration = Duration::from_millis(250);
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct PlatformInfo {
@@ -40,6 +51,84 @@ pub struct DiagnosticsBundle {
     pub platform: PlatformInfo,
     pub encryption: EncryptionSummary,
     pub accounts: AccountsSummary,
+    pub sync_doctor: SyncDoctor,
+}
+
+#[derive(Debug, Default, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct SyncDoctor {
+    pub sqlite_integrity: DatabaseChecks,
+    pub fts5_consistency: DatabaseChecks,
+    pub stranded_missing_bodies: AccountCounts,
+    pub stuck_outbox: AccountCounts,
+}
+
+#[derive(Debug, Default, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct DatabaseChecks {
+    pub passed: usize,
+    pub failed: usize,
+    pub blocked: usize,
+    pub skipped: usize,
+}
+
+#[derive(Debug, Default, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct AccountCounts {
+    pub count: u64,
+    pub checked_accounts: usize,
+    pub blocked_accounts: usize,
+    pub skipped_accounts: usize,
+}
+
+#[derive(Clone, Copy)]
+enum CheckOutcome {
+    Pass,
+    Fail,
+    Blocked,
+    Skipped,
+}
+
+impl DatabaseChecks {
+    fn record(&mut self, outcome: CheckOutcome) {
+        match outcome {
+            CheckOutcome::Pass => self.passed += 1,
+            CheckOutcome::Fail => self.failed += 1,
+            CheckOutcome::Blocked => self.blocked += 1,
+            CheckOutcome::Skipped => self.skipped += 1,
+        }
+    }
+}
+
+impl AccountCounts {
+    fn record(&mut self, result: sqlx::Result<u64>) {
+        match result {
+            Ok(count) => {
+                self.checked_accounts += 1;
+                self.count += count;
+            }
+            Err(_) => self.blocked_accounts += 1,
+        }
+    }
+}
+
+impl SyncDoctor {
+    fn blocked(accounts: usize) -> Self {
+        let mut report = Self::default();
+        report.sqlite_integrity.blocked = accounts + 1;
+        report.block_accounts(accounts);
+        report
+    }
+
+    fn block_accounts(&mut self, count: usize) {
+        self.fts5_consistency.blocked += count;
+        self.stranded_missing_bodies.blocked_accounts += count;
+        self.stuck_outbox.blocked_accounts += count;
+    }
+
+    fn skip_account(&mut self) {
+        self.sqlite_integrity.skipped += 1;
+        self.fts5_consistency.skipped += 1;
+        self.stranded_missing_bodies.skipped_accounts += 1;
+        self.stuck_outbox.skipped_accounts += 1;
+    }
 }
 
 #[derive(Deserialize)]
@@ -108,16 +197,22 @@ pub async fn collect_diagnostics(state: &AppState) -> Result<DiagnosticsBundle, 
         pending_migration_count,
     };
 
-    let providers: Vec<Option<String>> = if let Some(inner) = state.ready_or_none().await {
-        sqlx::query_scalar::<_, Option<String>>("SELECT provider_type FROM accounts")
-            .fetch_all(&inner.general_pool)
-            .await
-            .map_err(|_| diagnostics_unavailable())?
+    let (accounts, sync_doctor) = if let Some(inner) = state.ready_or_none().await {
+        let rows: Vec<(i64, Option<String>)> =
+            sqlx::query_as("SELECT account_id, provider_type FROM accounts ORDER BY account_id")
+                .fetch_all(&inner.general_pool)
+                .await
+                .map_err(|_| diagnostics_unavailable())?;
+        let (ids, providers): (Vec<_>, Vec<_>) = rows.into_iter().unzip();
+        (
+            summarize_providers(providers),
+            run_sync_doctor(state, &inner, &ids).await,
+        )
     } else {
-        read_cached_providers(state).await
+        let accounts = summarize_providers(read_cached_providers(state).await);
+        let doctor = SyncDoctor::blocked(accounts.total);
+        (accounts, doctor)
     };
-
-    let accounts = summarize_providers(providers);
 
     Ok(DiagnosticsBundle {
         schema_version: DIAGNOSTICS_SCHEMA_VERSION,
@@ -129,7 +224,171 @@ pub async fn collect_diagnostics(state: &AppState) -> Result<DiagnosticsBundle, 
         },
         encryption,
         accounts,
+        sync_doctor,
     })
+}
+
+async fn run_sync_doctor(state: &AppState, inner: &AppStateInner, ids: &[i64]) -> SyncDoctor {
+    let gate = state.workspace_sync_lock(0, "sync-doctor").await;
+    let Ok(_guard) = gate.try_lock() else {
+        return SyncDoctor::blocked(ids.len());
+    };
+    let deadline = Instant::now() + DOCTOR_BUDGET;
+    let mut report = SyncDoctor::default();
+    let mut options = SqliteConnectOptions::new()
+        .create_if_missing(false)
+        .busy_timeout(DOCTOR_BUSY_TIMEOUT)
+        .pragma("temp_store", "MEMORY")
+        .disable_statement_logging();
+    if let Some(crypto) = &inner.crypto {
+        let Ok(key) = crypto.sqlcipher_key_hex() else {
+            return SyncDoctor::blocked(ids.len());
+        };
+        options = options.pragma("key", format!("\"x'{key}'\""));
+    }
+
+    let profile = options
+        .clone()
+        .filename(state.databases_dir.join("general.db"))
+        .read_only(true);
+    let outcome = match doctor_connection(&profile, deadline).await {
+        Ok(mut conn) => sqlite_integrity(&mut conn).await,
+        Err(_) => CheckOutcome::Blocked,
+    };
+    report.sqlite_integrity.record(outcome);
+
+    for (index, id) in ids.iter().enumerate() {
+        if Instant::now() >= deadline {
+            let remaining = ids.len() - index;
+            report.sqlite_integrity.blocked += remaining;
+            report.block_accounts(remaining);
+            break;
+        }
+        let path = state.databases_dir.join(format!("{id}.db"));
+        match tokio::fs::metadata(&path).await {
+            Err(err) if err.kind() == ErrorKind::NotFound => {
+                report.skip_account();
+                continue;
+            }
+            _ => {}
+        }
+        let Ok(mut conn) = doctor_connection(&options.clone().filename(path), deadline).await
+        else {
+            report.sqlite_integrity.blocked += 1;
+            report.block_accounts(1);
+            continue;
+        };
+        let integrity = sqlite_integrity(&mut conn).await;
+        report.sqlite_integrity.record(integrity);
+        report
+            .stranded_missing_bodies
+            .record(stranded_body_count(&mut conn).await);
+        report
+            .stuck_outbox
+            .record(stuck_outbox_count(&mut conn).await);
+        report.fts5_consistency.record(match integrity {
+            CheckOutcome::Pass => fts_consistency(&mut conn).await,
+            _ => CheckOutcome::Skipped,
+        });
+    }
+    report
+}
+
+async fn doctor_connection(
+    options: &SqliteConnectOptions,
+    deadline: Instant,
+) -> sqlx::Result<SqliteConnection> {
+    let mut conn = SqliteConnection::connect_with(options).await?;
+    conn.lock_handle()
+        .await?
+        .set_progress_handler(1000, move || Instant::now() < deadline);
+    Ok(conn)
+}
+
+fn corruption_outcome(error: &sqlx::Error) -> CheckOutcome {
+    let code = error.as_database_error().and_then(|err| err.code());
+    if code
+        .and_then(|code| code.parse::<i32>().ok())
+        .is_some_and(|code| (code & 0xff) == libsqlite3_sys::SQLITE_CORRUPT)
+    {
+        CheckOutcome::Fail
+    } else {
+        CheckOutcome::Blocked
+    }
+}
+
+async fn sqlite_integrity(conn: &mut SqliteConnection) -> CheckOutcome {
+    match sqlx::query_scalar::<_, String>("PRAGMA integrity_check(1)")
+        .fetch_one(conn)
+        .await
+    {
+        Ok(result) if result == "ok" => CheckOutcome::Pass,
+        Ok(_) => CheckOutcome::Fail,
+        Err(error) => corruption_outcome(&error),
+    }
+}
+
+async fn fts_consistency(conn: &mut SqliteConnection) -> CheckOutcome {
+    let Ok(mut tx) = conn.begin().await else {
+        return CheckOutcome::Blocked;
+    };
+    // Rank 1 compares the index with its external content. SQLite requires
+    // the INSERT syntax even for this check. The transaction never commits.
+    let check = sqlx::query(
+        "INSERT INTO local_mail_fts(local_mail_fts, rank) VALUES ('integrity-check', 1)",
+    )
+    .execute(&mut *tx)
+    .await;
+    if tx.rollback().await.is_err() {
+        return CheckOutcome::Blocked;
+    }
+    match check {
+        Ok(_) => CheckOutcome::Pass,
+        Err(error) => corruption_outcome(&error),
+    }
+}
+
+async fn stranded_body_count(conn: &mut SqliteConnection) -> sqlx::Result<u64> {
+    // This matches the body backfill's legacy candidates below the checkpoint.
+    // A legacy header alone cannot distinguish an interrupted download from
+    // a body deliberately cleared by storage cleanup.
+    sqlx::query_scalar::<_, i64>(&format!(
+        "SELECT COUNT(*) FROM local_mail_cache
+         JOIN sync_checkpoints AS checkpoint ON checkpoint.folder_path = local_mail_cache.folder
+           AND checkpoint.last_uid_validity = local_mail_cache.uid_validity
+         WHERE local_mail_cache.uid_validity > 0
+           AND local_mail_cache.uid = CAST(CAST(local_mail_cache.uid AS INTEGER) AS TEXT)
+           AND CAST(local_mail_cache.uid AS INTEGER) BETWEEN 1 AND checkpoint.last_synced_uid
+           AND plain_body IS NULL AND html_body IS NULL AND COALESCE(LENGTH(raw_rfc822), 0) = 0
+           AND draft_send_options IS NULL AND {VISIBLE_CACHED_MAIL}"
+    ))
+    .fetch_one(conn)
+    .await
+    .map(|count| count as u64)
+}
+
+async fn stuck_outbox_count(conn: &mut SqliteConnection) -> sqlx::Result<u64> {
+    // Send queue rows are authoritative. Also count outbox entries whose
+    // send row is missing. Allow ten minutes for active or overdue work.
+    sqlx::query_scalar::<_, i64>(
+        "SELECT COUNT(*) FROM (
+             SELECT status, updated_at, next_retry_at, 0 AS orphaned
+             FROM offline_sync_queue WHERE action_type = 'send'
+             UNION ALL
+             SELECT o.status, o.updated_at, o.next_retry_at, 1 AS orphaned FROM outbox_mails AS o
+             WHERE NOT EXISTS (SELECT 1 FROM offline_sync_queue AS q
+                               WHERE q.id = o.queue_id AND q.action_type = 'send')
+         ) WHERE status != 'done' AND (
+             orphaned OR status = 'dead'
+             OR (status = 'processing' AND unixepoch(updated_at) <= unixepoch('now', '-10 minutes'))
+             OR (status IN ('pending', 'failed')
+                 AND unixepoch(updated_at) <= unixepoch('now', '-10 minutes')
+                 AND (next_retry_at IS NULL OR unixepoch(next_retry_at) <= unixepoch('now', '-10 minutes')))
+         )",
+    )
+    .fetch_one(conn)
+    .await
+    .map(|count| count as u64)
 }
 
 /// Scrubs emails, Bearer/OAuth tokens, Basic auth headers, PRAGMA key/rekey
@@ -788,6 +1047,34 @@ mod tests {
         .await
         .unwrap();
 
+        let pool = crate::db::get_existing_user_db_pool(&state, 1)
+            .await
+            .unwrap();
+        sqlx::raw_sql(
+            "INSERT INTO sync_checkpoints (folder_path, last_synced_uid, last_uid_validity)
+             VALUES ('Private folder', 6, 7);
+             INSERT INTO local_mail_cache (uid, folder, uid_validity, plain_body, subject)
+             VALUES ('1', 'Private folder', 7, NULL, 'Private subject'),
+                    ('2', 'Private folder', 8, NULL, 'Old generation'),
+                    ('3', 'Private folder', 7, '', 'Empty but present'),
+                    ('4', 'Private folder', 7, 'Private message body', 'Cached'),
+                    ('9', 'Private folder', 7, NULL, 'Beyond checkpoint');
+             INSERT INTO offline_sync_queue (action_type, status, updated_at, next_retry_at, last_error)
+             VALUES ('send', 'dead', CURRENT_TIMESTAMP, NULL, '/Users/private-user/private-path'),
+                    ('send', 'processing', DATETIME('now', '-11 minutes'), NULL, 'Stale'),
+                    ('send', 'pending', DATETIME('now', '-1 day'), DATETIME('now', '+1 day'), 'Scheduled'),
+                    ('send', 'processing', CURRENT_TIMESTAMP, NULL, 'Active'),
+                    ('mark_read', 'dead', CURRENT_TIMESTAMP, NULL, 'Unrelated');
+             INSERT INTO outbox_mails (queue_id, status, subject)
+             VALUES (1, 'dead', 'Private outbox subject'), (NULL, 'pending', 'Orphaned');
+             DROP TRIGGER local_mail_fts_insert;
+             INSERT INTO local_mail_cache (uid, folder, uid_validity, plain_body)
+             VALUES ('5', 'Private folder', 7, 'Private unindexed text');",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+
         let app = crate::security_routes::routes().with_state(state);
         let response = app
             .oneshot(
@@ -825,6 +1112,12 @@ mod tests {
             "hunter2-imap-password",
             "another-secret-password",
             "PRAGMA",
+            "Private folder",
+            "Private subject",
+            "Private outbox subject",
+            "Private message body",
+            "Private unindexed text",
+            "/Users/private-user/private-path",
         ] {
             assert!(
                 !body_text.contains(forbidden),
@@ -843,6 +1136,31 @@ mod tests {
         assert_eq!(bundle.accounts.total, 3);
         assert_eq!(bundle.accounts.by_provider.get("gmail"), Some(&1));
         assert_eq!(bundle.accounts.by_provider.get("imap"), Some(&2));
+        assert_eq!(bundle.sync_doctor.sqlite_integrity.passed, 2);
+        assert_eq!(bundle.sync_doctor.fts5_consistency.failed, 1);
+        assert_eq!(bundle.sync_doctor.fts5_consistency.skipped, 2);
+        assert_eq!(bundle.sync_doctor.stranded_missing_bodies.count, 1);
+        assert_eq!(
+            bundle.sync_doctor.stranded_missing_bodies.checked_accounts,
+            1
+        );
+        assert_eq!(bundle.sync_doctor.stuck_outbox.count, 3);
+        for id in [2, 3] {
+            assert!(!dir.join(format!("{id}.db")).exists());
+        }
+        let sql = "INSERT INTO local_mail_fts(local_mail_fts, rank) VALUES ('integrity-check', ?)";
+        sqlx::query(sql).bind(0).execute(&pool).await.unwrap();
+        assert!(sqlx::query(sql).bind(1).execute(&pool).await.is_err());
+
+        sqlx::query("INSERT INTO local_mail_fts(local_mail_fts) VALUES ('rebuild')")
+            .execute(&pool)
+            .await
+            .unwrap();
+        let mut conn = pool.acquire().await.unwrap();
+        assert!(matches!(
+            fts_consistency(&mut conn).await,
+            CheckOutcome::Pass
+        ));
 
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -870,6 +1188,43 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn sync_doctor_opens_encrypted_databases_with_the_active_profile_key() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = AppState::initialize(Some(dir.path().to_path_buf()))
+            .await
+            .unwrap();
+        let crypto = Arc::new(crate::crypto::CryptoManager::from_raw(vec![7; 32]).unwrap());
+        let options = SqliteConnectOptions::new()
+            .create_if_missing(true)
+            .pragma(
+                "key",
+                format!("\"x'{}'\"", crypto.sqlcipher_key_hex().unwrap()),
+            )
+            .disable_statement_logging();
+        let general_pool =
+            sqlx::SqlitePool::connect_with(options.clone().filename(dir.path().join("general.db")))
+                .await
+                .unwrap();
+        sqlx::query("CREATE TABLE encrypted_profile_fixture (id INTEGER PRIMARY KEY)")
+            .execute(&general_pool)
+            .await
+            .unwrap();
+        let account_pool =
+            sqlx::SqlitePool::connect_with(options.filename(dir.path().join("1.db")))
+                .await
+                .unwrap();
+        crate::db::init_user_db(&account_pool).await.unwrap();
+        let inner = AppStateInner {
+            general_pool,
+            crypto: Some(crypto),
+        };
+        let doctor = run_sync_doctor(&state, &inner, &[1]).await;
+        assert_eq!(doctor.sqlite_integrity.passed, 2);
+        assert_eq!(doctor.fts5_consistency.passed, 1);
+        assert_eq!(doctor.stuck_outbox.checked_accounts, 1);
+    }
+
+    #[tokio::test]
     async fn diagnostics_bundle_reports_pending_encryption_migrations_without_keys() {
         let dir = temp_db_dir("encrypted-pending");
         // Write a plaintext SQLite header file so plaintext_databases() detects 1 pending migration
@@ -891,6 +1246,8 @@ mod tests {
         assert_eq!(bundle.encryption.pending_migration_count, 1);
         assert_eq!(bundle.accounts.total, 1);
         assert_eq!(bundle.accounts.by_provider.get("gmail"), Some(&1));
+        assert_eq!(bundle.sync_doctor.sqlite_integrity.blocked, 2);
+        assert_eq!(bundle.sync_doctor.stuck_outbox.blocked_accounts, 1);
         assert!(!serialized.contains("hidden@example.com"));
         assert!(!serialized.contains("Hidden"));
         assert!(!serialized.contains("general.db"));

@@ -13,7 +13,7 @@ import { intersectVisibleSelection } from '../../utils/mailSafety.js'
 import { buildThreads } from '../../utils/threading.js'
 import { MAIL_LIST_ESTIMATED_ROW_HEIGHT, computeMailListWindow, nextMailRowHeight, scrollTopForMailIndex, panelResizeDirection, resizedPanelWidth, shouldWindowMailList } from '../../utils/mailListWindow.js'
 import { applyDraftMessageContext, createComposeWindowLabel, getComposeTitle, listenForComposeWindowAck, isComposeDraftDirty, isComposeDraftModified, normalizeComposeDraft, parseComposeBody, parseComposeRecipients, recallDraftMessageContext } from '../../utils/compose.js'
-import { persistDraftRecovery } from '../../utils/draftRecovery.js'
+import { clearComposeRecovery, loadComposeRecovery, saveComposeRecovery } from '../../utils/composeRecovery.js'
 import { formatAttachmentSize } from '../../utils/composeAttachments.js'
 import { invoke } from '@tauri-apps/api/core'
 import { requestNewCompose, subscribeMailto } from '../../utils/mailtoInbox.js'
@@ -26,8 +26,8 @@ import { subscribeEml } from '../../utils/emlInbox.js'
 import { getSystemPreferredThemeName } from '../../theme/themeManager.js'
 import { defaultMailboxSidebarPriority, indexInOrderIgnoreCase } from '../../utils/mailboxes'
 import { requestNewEvent, requestNewTask } from '../../utils/crossLinks.js'
-import { getActiveComboMap, matchShortcut } from '../../utils/keyboardShortcuts.js'
-import { createShortcutRegistry } from '../../utils/shortcutRegistry.js'
+import { getActiveComboMap } from '../../utils/keyboardShortcuts.js'
+import { createShortcutMatcher, cursorGapAfterRemoval, indexFromCursorGap } from '../../utils/shortcuts.js'
 import EmptyState from '../../components/common/EmptyState.jsx'
 import './MailSidebarExtras.css'
 // The editor itself is lazy, but the format dock measures its tool groups on
@@ -519,6 +519,27 @@ export function MailSection({
         ? Math.floor(selectedThreadGlobalIndex / perPageValue) + 1
         : 1
 
+    // The rows J/K walk, in the order they are displayed: messages in the flat
+    // list, threads (by their latest message) in the threaded list. Keys are
+    // stable across re-sorts, so the keyboard cursor survives removals.
+    const keyboardRows = useMemo(() => (threadedEnabled
+        ? visibleThreads.map((thread) => {
+            const mails = Array.isArray(thread?.mails) ? thread.mails : []
+            return { key: `thread:${thread?.id}`, mail: mails[mails.length - 1] ?? null, mails }
+        })
+        : visibleMails.map((mail) => ({ key: mailKey(mail, selectedFolder), mail, mails: [mail] }))
+    ), [selectedFolder, threadedEnabled, visibleMails, visibleThreads])
+    const keyboardRowIndex = threadedEnabled ? selectedThreadGlobalIndex : selectedGlobalIndex
+    // Where the cursor sits after rows were archived or deleted without a
+    // successor being opened (bulk selections, Drafts, an open tab or composer).
+    const cursorGapRef = useRef(null)
+    useEffect(() => {
+        if (selectedMail) cursorGapRef.current = null
+    }, [selectedMail])
+    useEffect(() => {
+        cursorGapRef.current = null
+    }, [selectedFolder, listMode, threadedEnabled])
+
     const fetchMailContentForThreadReader = useCallback(async (mail) => {
         if (!mail || !accountId || !backendReachable) return null
         try {
@@ -821,11 +842,12 @@ export function MailSection({
         const source = sessionOrDraft?.source || fallbackSource
         let recoveredDraft = sessionOrDraft?.draft || sessionOrDraft
         try {
-            const key = `compose_recovery_${accountId || 'default'}_tab`
-            const recovered = JSON.parse(localStorage.getItem(key) || 'null')
-            if (!isComposeDraftDirty(recoveredDraft) && recovered?.draft && Date.now() - Number(recovered.savedAt || 0) < 7 * 86400000) {
-                if (await confirmDialog(t('A recovered draft is available. Restore it?'))) recoveredDraft = recovered.draft
-                else localStorage.removeItem(key)
+            if (!isComposeDraftDirty(recoveredDraft)) {
+                const recovered = await loadComposeRecovery({ accountId, slot: 'tab' })
+                if (recovered?.draft && isComposeDraftDirty(recovered.draft)) {
+                    if (await confirmDialog(t('A recovered draft is available. Restore it?'))) recoveredDraft = recovered.draft
+                    else void clearComposeRecovery({ accountId, slot: 'tab' })
+                }
             }
         } catch { /* recovery is best effort */ }
         const normalizedDraft = createEmptyComposeDraft(recoveredDraft)
@@ -950,12 +972,12 @@ export function MailSection({
 
         let composeDraft = draft
         try {
-            const recoveryKey = `compose_recovery_${accountId || 'default'}_inline`
-            const recovery = JSON.parse(localStorage.getItem(recoveryKey) || 'null')
-            const isBlank = !isComposeDraftDirty(draft)
-            if (isBlank && recovery?.draft && Date.now() - Number(recovery.savedAt || 0) < 7 * 86400000) {
-                if (await confirmDialog(t('A recovered draft is available. Restore it?'))) composeDraft = recovery.draft
-                else localStorage.removeItem(recoveryKey)
+            if (!isComposeDraftDirty(draft)) {
+                const recovery = await loadComposeRecovery({ accountId, slot: 'inline' })
+                if (recovery?.draft && isComposeDraftDirty(recovery.draft)) {
+                    if (await confirmDialog(t('A recovered draft is available. Restore it?'))) composeDraft = recovery.draft
+                    else void clearComposeRecovery({ accountId, slot: 'inline' })
+                }
             }
         } catch { /* recovery is best effort */ }
         const normalizedDraft = createEmptyComposeDraft(composeDraft)
@@ -1127,7 +1149,7 @@ export function MailSection({
                         restoreComposeTarget(target, draft)
                         return
                     }
-                    try { localStorage.removeItem(`compose_recovery_${accountId || 'default'}_${target?.type === 'inline' ? 'inline' : 'tab'}`) } catch { /* ignore */ }
+                    void clearComposeRecovery({ accountId, slot: target?.type === 'inline' ? 'inline' : 'tab' })
                     await onCommitted?.()
                 } catch (error) {
                     notify.error(error?.message || t('Failed to send email.'))
@@ -1157,7 +1179,7 @@ export function MailSection({
                     restoreComposeTarget(target, draft)
                     return
                 }
-                try { localStorage.removeItem(`compose_recovery_${accountId || 'default'}_${target?.type === 'inline' ? 'inline' : 'tab'}`) } catch { /* ignore */ }
+                void clearComposeRecovery({ accountId, slot: target?.type === 'inline' ? 'inline' : 'tab' })
                 await onCommitted?.()
             },
         })
@@ -1227,7 +1249,7 @@ export function MailSection({
 
             if (action === 'discard') {
                 closeComposeTarget(prompt.target)
-                try { localStorage.removeItem(`compose_recovery_${accountId || 'default'}_${prompt.target?.type === 'inline' ? 'inline' : 'tab'}`) } catch { /* ignore */ }
+                void clearComposeRecovery({ accountId, slot: prompt.target?.type === 'inline' ? 'inline' : 'tab' })
                 closeComposeExitPrompt()
                 await continueComposeExitIntent(prompt)
                 return
@@ -1236,7 +1258,7 @@ export function MailSection({
             if (action === 'save') {
                 await saveComposeDraft(prompt.draft)
                 closeComposeTarget(prompt.target)
-                try { localStorage.removeItem(`compose_recovery_${accountId || 'default'}_${prompt.target?.type === 'inline' ? 'inline' : 'tab'}`) } catch { /* ignore */ }
+                void clearComposeRecovery({ accountId, slot: prompt.target?.type === 'inline' ? 'inline' : 'tab' })
                 closeComposeExitPrompt()
                 await continueComposeExitIntent(prompt)
             }
@@ -2188,7 +2210,7 @@ export function MailSection({
                 : isComposeDraftDirty(session.draft)
             if (hasMeaningfulChanges) {
                 if (accountId) {
-                    persistDraftRecovery(`compose_recovery_${accountId}_inline`, session.draft)
+                    void saveComposeRecovery({ accountId, slot: 'inline', draft: session.draft })
                 }
                 nextTabId.current += 1
                 preservedDraftTabs.push({
@@ -3025,17 +3047,42 @@ export function MailSection({
         })
     }
 
+    // Removing rows leaves the keyboard cursor in the gap they leave: J then
+    // opens the row below it and K the row above, instead of starting over at
+    // the top of the list. `removedKeys` are mail keys; a thread row only goes
+    // once all of its messages do.
+    const cursorGapForRemoval = (removedKeys) => {
+        const removed = new Set(removedKeys)
+        const goneRows = new Set(keyboardRows
+            .filter((row) => row.mails.length > 0 && row.mails.every((mail) => removed.has(mailKey(mail, selectedFolder))))
+            .map((row) => row.key))
+        if (goneRows.size === 0) return null
+        const order = keyboardRows.map((row) => row.key)
+        const anchor = keyboardRowIndex >= 0 ? order[keyboardRowIndex] : null
+        const gap = cursorGapAfterRemoval(order, goneRows, anchor)
+        return gap ? { ...gap, folder: selectedFolder, listMode } : null
+    }
+
     // Archiving or deleting the open message moves on to its neighbour in the
     // list (the next row, or the previous one when it was the last) rather than
     // leaving an empty reading pane. Only the single open message advances:
     // bulk selections, mail tabs, an open composer and Drafts (where opening a
-    // row means editing it) keep the reading pane as it was.
-    const neighbourAfterRemoving = (mail) => {
+    // row means editing it) keep the reading pane as it was. In the threaded
+    // list the neighbour is the next thread row, or the rest of the same thread.
+    const neighbourAfterRemoving = (mail, gap) => {
         if (!mail || !selectedMail || isBulkSelection || activeTabId || inlineComposeSession) return null
         if (!sameMail(mail, selectedMail, selectedFolder)) return null
-        const index = visibleMails.findIndex((item) => sameMail(item, mail, selectedFolder))
-        if (index < 0) return null
-        const neighbour = visibleMails[index + 1] ?? visibleMails[index - 1] ?? null
+        let neighbour = null
+        const row = keyboardRowIndex >= 0 ? keyboardRows[keyboardRowIndex] : null
+        const sameThreadRest = threadedEnabled && row
+            ? row.mails.filter((item) => !sameMail(item, mail, selectedFolder))
+            : []
+        if (sameThreadRest.length > 0) {
+            neighbour = sameThreadRest[sameThreadRest.length - 1]
+        } else if (gap) {
+            const target = gap.next ?? gap.previous
+            neighbour = keyboardRows.find((item) => item.key === target)?.mail ?? null
+        }
         const mailbox = neighbour?.mailbox || selectedFolder || 'INBOX'
         if (!neighbour || mailboxRoles[mailbox] === 'drafts' || folderInfo(mailbox).label === 'Drafts') return null
         return neighbour
@@ -3049,20 +3096,28 @@ export function MailSection({
 
     const handleDeleteAction = async () => {
         if (!hasAnyActionMail) return
-        const neighbour = actionableMails.length === 1 ? neighbourAfterRemoving(actionableMails[0]) : null
+        const gap = cursorGapForRemoval(actionableMailIds)
+        const neighbour = actionableMails.length === 1 ? neighbourAfterRemoving(actionableMails[0], gap) : null
         const removed = await deleteMailsOptimistic(actionableMailIds, bulkVisibilityGuard)
         closeActionMenus()
         resetBulkSelection()
-        if (removed > 0) openNeighbour(neighbour)
+        if (removed > 0) {
+            cursorGapRef.current = gap
+            openNeighbour(neighbour)
+        }
     }
 
     const handleMoveAction = async (destination) => {
         if (!hasAnyActionMail || !destination) return
-        const neighbour = actionableMails.length === 1 ? neighbourAfterRemoving(actionableMails[0]) : null
+        const gap = cursorGapForRemoval(actionableMailIds)
+        const neighbour = actionableMails.length === 1 ? neighbourAfterRemoving(actionableMails[0], gap) : null
         const removed = await moveMailsOptimistic(actionableMailIds, destination, bulkVisibilityGuard)
         closeActionMenus()
         resetBulkSelection()
-        if (removed > 0) openNeighbour(neighbour)
+        if (removed > 0) {
+            cursorGapRef.current = gap
+            openNeighbour(neighbour)
+        }
     }
 
     const handleArchiveAction = async () => {
@@ -3506,18 +3561,26 @@ export function MailSection({
 
     const handleMailItemMenuDelete = async () => {
         if (!mailItemMenu?.mail) return
-        const neighbour = neighbourAfterRemoving(mailItemMenu.mail)
+        const gap = cursorGapForRemoval([mailKey(mailItemMenu.mail, selectedFolder)])
+        const neighbour = neighbourAfterRemoving(mailItemMenu.mail, gap)
         const removed = await deleteMailsOptimistic([mailKey(mailItemMenu.mail, selectedFolder)])
         closeMailItemMenu()
-        if (removed > 0) openNeighbour(neighbour)
+        if (removed > 0) {
+            cursorGapRef.current = gap
+            openNeighbour(neighbour)
+        }
     }
 
     const handleMailItemMenuMove = async (destination) => {
         if (!mailItemMenu?.mail || !destination) return
-        const neighbour = neighbourAfterRemoving(mailItemMenu.mail)
+        const gap = cursorGapForRemoval([mailKey(mailItemMenu.mail, selectedFolder)])
+        const neighbour = neighbourAfterRemoving(mailItemMenu.mail, gap)
         const removed = await moveMailsOptimistic([mailKey(mailItemMenu.mail, selectedFolder)], destination)
         closeMailItemMenu()
-        if (removed > 0) openNeighbour(neighbour)
+        if (removed > 0) {
+            cursorGapRef.current = gap
+            openNeighbour(neighbour)
+        }
     }
 
     const handleMailItemMenuSpam = async () => {
@@ -3718,11 +3781,10 @@ export function MailSection({
     useEffect(() => {
         const sessionId = inlineComposeSession?.id
         if (!sessionId || !accountId) return undefined
-        const recoveryKey = `compose_recovery_${accountId}_inline`
         const timer = window.setInterval(() => {
             const session = inlineComposeSessionRef.current
             if (!session || !isComposeDraftDirty(session.draft)) return
-            persistDraftRecovery(recoveryKey, session.draft)
+            void saveComposeRecovery({ accountId, slot: 'inline', draft: session.draft })
         }, 1500)
         return () => window.clearInterval(timer)
     }, [accountId, inlineComposeSession?.id])
@@ -3730,11 +3792,10 @@ export function MailSection({
     useEffect(() => {
         const tabId = activeComposeTab?.id
         if (!tabId || !accountId) return undefined
-        const key = `compose_recovery_${accountId}_tab`
         const timer = window.setInterval(() => {
             const tab = activeComposeTabRef.current
             if (!tab || !isComposeDraftDirty(tab.draft)) return
-            persistDraftRecovery(key, tab.draft)
+            void saveComposeRecovery({ accountId, slot: 'tab', draft: tab.draft })
         }, 1500)
         return () => window.clearInterval(timer)
     }, [accountId, activeComposeTab?.id])
@@ -3871,25 +3932,37 @@ export function MailSection({
         },
     }
 
-    // J/K move through the visible list (across pages) and open the message.
+    // J/K move through the visible rows (across pages, in displayed order) and
+    // open the message. With nothing open after a removal, they continue from
+    // the gap the removed rows left.
     const stepSelectedMail = (delta) => {
-        if (activeTabId || visibleMails.length === 0) return
-        const nextIndex = selectedGlobalIndex < 0
-            ? (delta > 0 ? 0 : visibleMails.length - 1)
-            : selectedGlobalIndex + delta
-        if (nextIndex < 0 || nextIndex >= visibleMails.length) return
-        const nextMail = visibleMails[nextIndex]
+        if (activeTabId || keyboardRows.length === 0) return
+        const order = keyboardRows.map((row) => row.key)
+        let nextIndex
+        if (keyboardRowIndex >= 0) {
+            nextIndex = keyboardRowIndex + delta
+        } else {
+            const gap = cursorGapRef.current
+            const gapIndex = gap && gap.folder === selectedFolder && gap.listMode === listMode
+                ? indexFromCursorGap(order, gap, delta)
+                : -1
+            nextIndex = gapIndex >= 0 ? gapIndex : (delta > 0 ? 0 : keyboardRows.length - 1)
+        }
+        if (nextIndex < 0 || nextIndex >= keyboardRows.length) return
+        const nextMail = keyboardRows[nextIndex].mail
+        if (!nextMail) return
         const nextPage = Math.floor(nextIndex / perPageValue) + 1
         if (nextPage !== currentPage) setCurrentPage(nextPage)
         const thread = threadedEnabled ? threadData.threadByMailId.get(mailKey(nextMail, selectedFolder)) : null
         void attemptOpenMail(nextMail, thread?.id ?? null)
     }
 
-    // Single-key mail shortcuts (J/K/E/S/R/A/F/#/C) and G-chord folder jumps
-    // (G I / G S / G D / G T / G A). The registry ignores editable targets and
-    // modified keys; user-configured combos above take priority.
-    const shortcutRegistryRef = useRef(null)
-    if (!shortcutRegistryRef.current) shortcutRegistryRef.current = createShortcutRegistry()
+    // Every shortcut, including the single-key mail actions (J/K/E/S/R/A/F/#/C)
+    // and the G-chord folder jumps (G I / G S / G D / G T / G A), comes from the
+    // one user-editable keymap, so disabling or rebinding one in Settings takes
+    // its key away here too. The matcher ignores editable targets for plain keys.
+    const shortcutMatcherRef = useRef(null)
+    if (!shortcutMatcherRef.current) shortcutMatcherRef.current = createShortcutMatcher()
     const jumpToFolderShortcut = (folder) => {
         if (activeTabId) setActiveTabId(null)
         const target = folder === 'INBOX'
@@ -3899,8 +3972,11 @@ export function MailSection({
         if (onSelectFolder) onSelectFolder(target)
         else setSelectedFolder(target)
     }
-    const jumpToFolderShortcutRef = useRef(jumpToFolderShortcut)
-    jumpToFolderShortcutRef.current = jumpToFolderShortcut
+    shortcutActionsRef.current.go_inbox = () => jumpToFolderShortcut('INBOX')
+    shortcutActionsRef.current.go_sent = () => jumpToFolderShortcut('Sent')
+    shortcutActionsRef.current.go_drafts = () => jumpToFolderShortcut('Drafts')
+    shortcutActionsRef.current.go_trash = () => jumpToFolderShortcut('Trash')
+    shortcutActionsRef.current.go_archive = () => jumpToFolderShortcut('Archive')
 
     const [shortcutComboMap, setShortcutComboMap] = useState(() => getActiveComboMap())
     useEffect(() => {
@@ -3910,25 +3986,17 @@ export function MailSection({
     }, [])
 
     useEffect(() => {
-        const registry = shortcutRegistryRef.current
+        const matcher = shortcutMatcherRef.current
         const onKeyDown = (event) => {
             if (shortcutsBlocked || composeExitPrompt || event.defaultPrevented
                 || document.querySelector('dialog[open]')) {
-                registry.reset()
+                matcher.reset()
                 return
             }
-            // The chord matcher runs first so "G S" reaches Sent even though a
-            // bare S is also bound to "toggle star".
-            const hit = registry.match(event)
-            if (hit?.folder) {
-                event.preventDefault()
-                jumpToFolderShortcutRef.current(hit.folder)
-                return
-            }
-            const actionId = matchShortcut(event, shortcutComboMap)
-            const action = actionId ? shortcutActionsRef.current[actionId] : null
-            const registryAction = hit?.action ? shortcutActionsRef.current[hit.action] : null
-            const run = action || registryAction
+            // Sequences resolve before single keys, so "G S" reaches Sent even
+            // though a bare S is also bound to "toggle star".
+            const actionId = matcher.match(event, shortcutComboMap)
+            const run = actionId ? shortcutActionsRef.current[actionId] : null
             if (!run) return
             event.preventDefault()
             run()

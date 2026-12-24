@@ -1792,5 +1792,20 @@
   "Could not rename the list.": "Seznama ni bilo mogoče preimenovati.",
   "Could not delete the list.": "Seznama ni bilo mogoče izbrisati.",
   "Enter a valid email address, like name@example.com.": "Vnesite veljaven e-poštni naslov, na primer name@example.com.",
-  "Mailboxes are checked every {{minutes}} min.": "Poštni predali se preverjajo vsakih {{minutes}} min."
+  "Mailboxes are checked every {{minutes}} min.": "Poštni predali se preverjajo vsakih {{minutes}} min.",
+  "Sync & Health Doctor": "Diagnostika sinhronizacije in stanja",
+  "Database integrity": "Celovitost zbirke podatkov",
+  "Search index consistency": "Skladnost iskalnega indeksa",
+  "Missing cached message bodies": "Manjkajoča vsebina sporočil v predpomnilniku",
+  "Stuck outbox items": "Zastala sporočila v odhodni pošti",
+  "Warning": "Opozorilo",
+  "Error": "Napaka",
+  "Not checked": "Ni preverjeno",
+  "Could not run health checks.": "Preverjanj stanja ni bilo mogoče izvesti.",
+  "Could not copy the report.": "Poročila ni bilo mogoče kopirati.",
+  "Copy redacted report": "Kopiraj poročilo brez občutljivih podatkov",
+  "Download redacted report": "Prenesi poročilo brez občutljivih podatkov",
+  "Running health checks…": "Poteka preverjanje stanja…",
+  "Stop": "Ustavi",
+  "Running the local model. This can take a few minutes on a CPU.": "Lokalni model deluje. Na procesorju lahko to traja nekaj minut."
 }
