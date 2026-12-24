@@ -1792,5 +1792,20 @@
   "Could not rename the list.": "Det gick inte att byta namn på listan.",
   "Could not delete the list.": "Det gick inte att ta bort listan.",
   "Enter a valid email address, like name@example.com.": "Ange en giltig e-postadress, till exempel name@example.com.",
-  "Mailboxes are checked every {{minutes}} min.": "Postlådorna kontrolleras var {{minutes}}:e minut."
+  "Mailboxes are checked every {{minutes}} min.": "Postlådorna kontrolleras var {{minutes}}:e minut.",
+  "Sync & Health Doctor": "Diagnostik för synkronisering och systemstatus",
+  "Database integrity": "Databasens integritet",
+  "Search index consistency": "Sökindexets konsistens",
+  "Missing cached message bodies": "Meddelandeinnehåll som saknas i cachen",
+  "Stuck outbox items": "Meddelanden som har fastnat i utkorgen",
+  "Warning": "Varning",
+  "Error": "Fel",
+  "Not checked": "Inte kontrollerat",
+  "Could not run health checks.": "Det gick inte att köra statuskontrollerna.",
+  "Could not copy the report.": "Det gick inte att kopiera rapporten.",
+  "Copy redacted report": "Kopiera rapport utan känsliga uppgifter",
+  "Download redacted report": "Ladda ner rapport utan känsliga uppgifter",
+  "Running health checks…": "Kör statuskontroller…",
+  "Stop": "Stoppa",
+  "Running the local model. This can take a few minutes on a CPU.": "Den lokala modellen körs. Med en processor kan det ta några minuter."
 }

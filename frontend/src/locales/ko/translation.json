@@ -1792,5 +1792,20 @@
   "Could not rename the list.": "목록 이름을 바꾸지 못했습니다.",
   "Could not delete the list.": "목록을 삭제하지 못했습니다.",
   "Enter a valid email address, like name@example.com.": "올바른 이메일 주소를 입력하십시오(예: name@example.com).",
-  "Mailboxes are checked every {{minutes}} min.": "메일함은 {{minutes}}분마다 확인됩니다."
+  "Mailboxes are checked every {{minutes}} min.": "메일함은 {{minutes}}분마다 확인됩니다.",
+  "Sync & Health Doctor": "동기화 및 시스템 상태 진단",
+  "Database integrity": "데이터베이스 무결성",
+  "Search index consistency": "검색 색인 일관성",
+  "Missing cached message bodies": "캐시에서 누락된 메시지 본문",
+  "Stuck outbox items": "보낼 편지함에 걸려 있는 메시지",
+  "Warning": "경고",
+  "Error": "오류",
+  "Not checked": "확인하지 않음",
+  "Could not run health checks.": "상태 검사를 실행할 수 없습니다.",
+  "Could not copy the report.": "보고서를 복사할 수 없습니다.",
+  "Copy redacted report": "민감한 정보를 제거한 보고서 복사",
+  "Download redacted report": "민감한 정보를 제거한 보고서 다운로드",
+  "Running health checks…": "상태 검사 중…",
+  "Stop": "중지",
+  "Running the local model. This can take a few minutes on a CPU.": "로컬 모델을 실행하고 있습니다. CPU를 사용하면 몇 분 걸릴 수 있습니다."
 }

@@ -1792,5 +1792,20 @@
   "Could not rename the list.": "Magaca liiska lama beddeli karin.",
   "Could not delete the list.": "Liiska lama tirtiri karin.",
   "Enter a valid email address, like name@example.com.": "Geli ciwaan iimayl oo sax ah, tusaale ahaan name@example.com.",
-  "Mailboxes are checked every {{minutes}} min.": "Sanduuqyada boostada waxaa la hubiyaa {{minutes}} daqiiqo kasta."
+  "Mailboxes are checked every {{minutes}} min.": "Sanduuqyada boostada waxaa la hubiyaa {{minutes}} daqiiqo kasta.",
+  "Sync & Health Doctor": "Baaritaanka iswaafajinta iyo xaaladda nidaamka",
+  "Database integrity": "Dhammaystirnaanta kaydka xogta",
+  "Search index consistency": "Isku xirnaanta tusmada raadinta",
+  "Missing cached message bodies": "Qoraallada farriimaha ee ka maqan kaydka ku meel gaarka ah",
+  "Stuck outbox items": "Farriimaha ku xanniban sanduuqa dirista",
+  "Warning": "Digniin",
+  "Error": "Khalad",
+  "Not checked": "Lama hubin",
+  "Could not run health checks.": "Hubinta xaaladda nidaamka lama samayn karin.",
+  "Could not copy the report.": "Warbixinta lama koobiyeyn karin.",
+  "Copy redacted report": "Koobi garee warbixinta laga saaray xogta xasaasiga ah",
+  "Download redacted report": "Soo dejiso warbixinta laga saaray xogta xasaasiga ah",
+  "Running health checks…": "Xaaladda nidaamka ayaa la hubinayaa…",
+  "Stop": "Jooji",
+  "Running the local model. This can take a few minutes on a CPU.": "Moodeelka maxalliga ah ayaa shaqaynaya. Marka CPU la isticmaalayo, tani waxay qaadan kartaa dhowr daqiiqo."
 }

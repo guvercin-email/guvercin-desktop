@@ -1792,5 +1792,20 @@
   "Could not rename the list.": "Списъкът не можа да се преименува.",
   "Could not delete the list.": "Списъкът не можа да се изтрие.",
   "Enter a valid email address, like name@example.com.": "Въведете валиден имейл адрес, например name@example.com.",
-  "Mailboxes are checked every {{minutes}} min.": "Пощенските кутии се проверяват на всеки {{minutes}} мин."
+  "Mailboxes are checked every {{minutes}} min.": "Пощенските кутии се проверяват на всеки {{minutes}} мин.",
+  "Sync & Health Doctor": "Диагностика на синхронизацията и състоянието",
+  "Database integrity": "Цялост на базата данни",
+  "Search index consistency": "Съгласуваност на индекса за търсене",
+  "Missing cached message bodies": "Липсващо съдържание на кеширани писма",
+  "Stuck outbox items": "Блокирани писма в изходящата кутия",
+  "Warning": "Предупреждение",
+  "Error": "Грешка",
+  "Not checked": "Непроверено",
+  "Could not run health checks.": "Проверките на състоянието не можаха да се изпълнят.",
+  "Could not copy the report.": "Отчетът не можа да се копира.",
+  "Copy redacted report": "Копирай отчета без поверителни данни",
+  "Download redacted report": "Изтегли отчета без поверителни данни",
+  "Running health checks…": "Извършват се проверки на състоянието…",
+  "Stop": "Спри",
+  "Running the local model. This can take a few minutes on a CPU.": "Локалният модел работи. При използване на процесора това може да отнеме няколко минути."
 }

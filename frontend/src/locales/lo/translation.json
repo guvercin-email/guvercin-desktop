@@ -1792,5 +1792,20 @@
   "Could not rename the list.": "ບໍ່ສາມາດປ່ຽນຊື່ລາຍການໄດ້.",
   "Could not delete the list.": "ບໍ່ສາມາດລຶບລາຍການໄດ້.",
   "Enter a valid email address, like name@example.com.": "ປ້ອນທີ່ຢູ່ອີເມວທີ່ຖືກຕ້ອງ, ເຊັ່ນ name@example.com.",
-  "Mailboxes are checked every {{minutes}} min.": "ກ່ອງຈົດໝາຍຈະຖືກກວດທຸກໆ {{minutes}} ນາທີ."
+  "Mailboxes are checked every {{minutes}} min.": "ກ່ອງຈົດໝາຍຈະຖືກກວດທຸກໆ {{minutes}} ນາທີ.",
+  "Sync & Health Doctor": "ການກວດສອບການຊິງຄ໌ ແລະສະຖານະລະບົບ",
+  "Database integrity": "ຄວາມສົມບູນຂອງຖານຂໍ້ມູນ",
+  "Search index consistency": "ຄວາມສອດຄ່ອງຂອງດັດຊະນີຄົ້ນຫາ",
+  "Missing cached message bodies": "ເນື້ອໃນຂໍ້ຄວາມທີ່ຂາດຫາຍຈາກແຄຊ",
+  "Stuck outbox items": "ຂໍ້ຄວາມທີ່ຄ້າງໃນກ່ອງຂາອອກ",
+  "Warning": "ຄຳເຕືອນ",
+  "Error": "ຂໍ້ຜິດພາດ",
+  "Not checked": "ຍັງບໍ່ໄດ້ກວດສອບ",
+  "Could not run health checks.": "ບໍ່ສາມາດກວດສອບສະຖານະລະບົບໄດ້.",
+  "Could not copy the report.": "ບໍ່ສາມາດສຳເນົາລາຍງານໄດ້.",
+  "Copy redacted report": "ສຳເນົາລາຍງານທີ່ຕັດຂໍ້ມູນລະອຽດອ່ອນແລ້ວ",
+  "Download redacted report": "ດາວໂຫຼດລາຍງານທີ່ຕັດຂໍ້ມູນລະອຽດອ່ອນແລ້ວ",
+  "Running health checks…": "ກຳລັງກວດສອບສະຖານະລະບົບ…",
+  "Stop": "ຢຸດ",
+  "Running the local model. This can take a few minutes on a CPU.": "ໂມເດວໃນອຸປະກອນກຳລັງເຮັດວຽກ. ການໃຊ້ CPU ອາດໃຊ້ເວລາຫຼາຍນາທີ."
 }

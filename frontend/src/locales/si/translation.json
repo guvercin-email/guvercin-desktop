@@ -1792,5 +1792,20 @@
   "Could not rename the list.": "ලැයිස්තුව නැවත නම් කළ නොහැකි විය.",
   "Could not delete the list.": "ලැයිස්තුව මැකිය නොහැකි විය.",
   "Enter a valid email address, like name@example.com.": "වලංගු ඊමේල් ලිපිනයක් ඇතුළත් කරන්න, උදා: name@example.com.",
-  "Mailboxes are checked every {{minutes}} min.": "තැපැල් පෙට්ටි සෑම මිනිත්තු {{minutes}} කට වරක් පරීක්ෂා කෙරේ."
+  "Mailboxes are checked every {{minutes}} min.": "තැපැල් පෙට්ටි සෑම මිනිත්තු {{minutes}} කට වරක් පරීක්ෂා කෙරේ.",
+  "Sync & Health Doctor": "සමමුහුර්තකරණය සහ පද්ධති තත්ත්වය පරීක්ෂා කිරීම",
+  "Database integrity": "දත්ත සමුදායේ අඛණ්ඩතාව",
+  "Search index consistency": "සෙවුම් සුචියේ අනුකූලතාව",
+  "Missing cached message bodies": "හැඹිලියේ නොමැති පණිවිඩ අන්තර්ගතය",
+  "Stuck outbox items": "පිටත් පෙට්ටියේ සිරවූ පණිවිඩ",
+  "Warning": "අනතුරු ඇඟවීම",
+  "Error": "දෝෂය",
+  "Not checked": "පරීක්ෂා කර නැත",
+  "Could not run health checks.": "පද්ධති තත්ත්වය පරීක්ෂා කිරීමට නොහැකි විය.",
+  "Could not copy the report.": "වාර්තාව පිටපත් කිරීමට නොහැකි විය.",
+  "Copy redacted report": "සංවේදී දත්ත ඉවත් කළ වාර්තාව පිටපත් කරන්න",
+  "Download redacted report": "සංවේදී දත්ත ඉවත් කළ වාර්තාව බාගන්න",
+  "Running health checks…": "පද්ධති තත්ත්වය පරීක්ෂා කරමින්…",
+  "Stop": "නවත්වන්න",
+  "Running the local model. This can take a few minutes on a CPU.": "ස්ථානීය ආකෘතිය ක්‍රියාත්මක වේ. CPU භාවිතයෙන් මෙයට මිනිත්තු කිහිපයක් ගත විය හැක."
 }

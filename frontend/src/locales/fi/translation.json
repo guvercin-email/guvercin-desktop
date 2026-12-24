@@ -1792,5 +1792,20 @@
   "Could not rename the list.": "Luettelon nimeäminen uudelleen epäonnistui.",
   "Could not delete the list.": "Luettelon poistaminen epäonnistui.",
   "Enter a valid email address, like name@example.com.": "Anna kelvollinen sähköpostiosoite, esimerkiksi name@example.com.",
-  "Mailboxes are checked every {{minutes}} min.": "Postilaatikot tarkistetaan {{minutes}} minuutin välein."
+  "Mailboxes are checked every {{minutes}} min.": "Postilaatikot tarkistetaan {{minutes}} minuutin välein.",
+  "Sync & Health Doctor": "Synkronoinnin ja järjestelmän diagnostiikka",
+  "Database integrity": "Tietokannan eheys",
+  "Search index consistency": "Hakuindeksin johdonmukaisuus",
+  "Missing cached message bodies": "Välimuistista puuttuvat viestien sisällöt",
+  "Stuck outbox items": "Lähteviin juuttuneet viestit",
+  "Warning": "Varoitus",
+  "Error": "Virhe",
+  "Not checked": "Ei tarkistettu",
+  "Could not run health checks.": "Kuntotarkistuksia ei voitu suorittaa.",
+  "Could not copy the report.": "Raporttia ei voitu kopioida.",
+  "Copy redacted report": "Kopioi raportti ilman arkaluonteisia tietoja",
+  "Download redacted report": "Lataa raportti ilman arkaluonteisia tietoja",
+  "Running health checks…": "Kuntotarkistukset käynnissä…",
+  "Stop": "Pysäytä",
+  "Running the local model. This can take a few minutes on a CPU.": "Paikallinen malli on käynnissä. Suorittimella tämä voi kestää muutaman minuutin."
 }

@@ -1792,5 +1792,20 @@
   "Could not rename the list.": "Siyahının adını dəyişmək mümkün olmadı.",
   "Could not delete the list.": "Siyahını silmək mümkün olmadı.",
   "Enter a valid email address, like name@example.com.": "Etibarlı e-poçt ünvanı daxil edin, məsələn name@example.com.",
-  "Mailboxes are checked every {{minutes}} min.": "Poçt qutuları hər {{minutes}} dəqiqədən bir yoxlanılır."
+  "Mailboxes are checked every {{minutes}} min.": "Poçt qutuları hər {{minutes}} dəqiqədən bir yoxlanılır.",
+  "Sync & Health Doctor": "Sinxronizasiya və sistem yoxlaması",
+  "Database integrity": "Verilənlər bazasının bütövlüyü",
+  "Search index consistency": "Axtarış indeksinin tutarlılığı",
+  "Missing cached message bodies": "Keşdə çatışmayan mesaj mətnləri",
+  "Stuck outbox items": "Göndərilənlər qutusunda ilişib qalan mesajlar",
+  "Warning": "Xəbərdarlıq",
+  "Error": "Xəta",
+  "Not checked": "Yoxlanılmayıb",
+  "Could not run health checks.": "Sistem yoxlamalarını icra etmək mümkün olmadı.",
+  "Could not copy the report.": "Hesabatı kopyalamaq mümkün olmadı.",
+  "Copy redacted report": "Məxfi məlumatları çıxarılmış hesabatı kopyala",
+  "Download redacted report": "Məxfi məlumatları çıxarılmış hesabatı endir",
+  "Running health checks…": "Sistem yoxlamaları aparılır…",
+  "Stop": "Dayandır",
+  "Running the local model. This can take a few minutes on a CPU.": "Yerli model işləyir. Prosessordan istifadə edildikdə bu, bir neçə dəqiqə çəkə bilər."
 }

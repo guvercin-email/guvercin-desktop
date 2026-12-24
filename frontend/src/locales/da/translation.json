@@ -1792,5 +1792,20 @@
   "Could not rename the list.": "Listen kunne ikke omdøbes.",
   "Could not delete the list.": "Listen kunne ikke slettes.",
   "Enter a valid email address, like name@example.com.": "Angiv en gyldig e-mailadresse, f.eks. name@example.com.",
-  "Mailboxes are checked every {{minutes}} min.": "Postkasserne tjekkes hvert {{minutes}}. minut."
+  "Mailboxes are checked every {{minutes}} min.": "Postkasserne tjekkes hvert {{minutes}}. minut.",
+  "Sync & Health Doctor": "Diagnostik af synkronisering og systemtilstand",
+  "Database integrity": "Databasens integritet",
+  "Search index consistency": "Søgeindeksets konsistens",
+  "Missing cached message bodies": "Manglende meddelelsestekst i cachen",
+  "Stuck outbox items": "Fastlåste meddelelser i udbakken",
+  "Warning": "Advarsel",
+  "Error": "Fejl",
+  "Not checked": "Ikke kontrolleret",
+  "Could not run health checks.": "Kunne ikke køre tilstandskontrollerne.",
+  "Could not copy the report.": "Kunne ikke kopiere rapporten.",
+  "Copy redacted report": "Kopiér rapport uden følsomme oplysninger",
+  "Download redacted report": "Download rapport uden følsomme oplysninger",
+  "Running health checks…": "Kører tilstandskontroller…",
+  "Stop": "Stands",
+  "Running the local model. This can take a few minutes on a CPU.": "Den lokale model kører. På en CPU kan det tage et par minutter."
 }

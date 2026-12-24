@@ -5,10 +5,10 @@ import {
     BACKUP_INTERVALS, BACKUP_PASSPHRASE_MAX_BYTES, BACKUP_RETENTION_MAX, BACKUP_RETENTION_MIN, exportBackup, getBackupSchedule, inspectBackup,
     restoreBackup, runScheduledBackupNow, saveBackupSchedule, snapshotBackupSettings,
 } from '../../utils/backupApi.js'
-import { exportDiagnosticsBundle } from '../../utils/diagnosticsApi.js'
 import MailImportModal, { FilePicker } from '../../components/MailImportModal.jsx'
 import PgpKeyManager from '../../components/PgpKeyManager.jsx'
 import { LocalAiError } from '../../components/LocalAiPanel.jsx'
+import SyncDoctorCard from '../../components/SyncDoctorCard.jsx'
 import { getLocalAiPreferences, loadLocalAiModels, saveLocalAiPreferences, useLocalAiPreferences } from '../../utils/localAiApi.js'
 import { notify } from '../../utils/notify.js'
 import { HighlightMatch } from './settingsShared.jsx'
@@ -456,27 +456,9 @@ function EncryptedBackupCard({ searchQuery }) {
 function LocalDiagnosticsCard({ searchQuery }) {
     const { t } = useTranslation()
     const id = useId()
-    const [busy, setBusy] = useState(false)
-
-    const handleExportDiagnostics = async () => {
-        if (busy) return
-        setBusy(true)
-        try {
-            const { status } = await exportDiagnosticsBundle()
-            if (status === 'saved') {
-                notify.success(t('Local diagnostics saved.'))
-            } else if (status === 'started') {
-                notify.success(t('Local diagnostics download started.'))
-            }
-        } catch (error) {
-            notify.error(error, { t, fallback: 'Could not export local diagnostics.' })
-        } finally {
-            setBusy(false)
-        }
-    }
 
     return (
-        <section aria-labelledby={`${id}-title`} aria-busy={busy} style={{
+        <section aria-labelledby={`${id}-title`} style={{
             marginTop: 24, padding: 16, border: '1px solid var(--c-border-1)', borderRadius: 12,
         }}>
             <h3 id={`${id}-title`} style={{ margin: 0 }}>
@@ -488,14 +470,7 @@ function LocalDiagnosticsCard({ searchQuery }) {
                     query={searchQuery}
                 />
             </p>
-            <button
-                type="button"
-                className="sp-save-btn"
-                onClick={handleExportDiagnostics}
-                disabled={busy}
-            >
-                {busy ? t('Exporting…') : t('Export Local Diagnostics')}
-            </button>
+            <SyncDoctorCard />
         </section>
     )
 }

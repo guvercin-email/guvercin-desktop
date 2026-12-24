@@ -1792,5 +1792,20 @@
   "Could not rename the list.": "Lista nuk mund të riemërtohej.",
   "Could not delete the list.": "Lista nuk mund të fshihej.",
   "Enter a valid email address, like name@example.com.": "Shkruani një adresë email të vlefshme, p.sh. name@example.com.",
-  "Mailboxes are checked every {{minutes}} min.": "Kutitë postare kontrollohen çdo {{minutes}} min."
+  "Mailboxes are checked every {{minutes}} min.": "Kutitë postare kontrollohen çdo {{minutes}} min.",
+  "Sync & Health Doctor": "Diagnostikimi i sinkronizimit dhe gjendjes së sistemit",
+  "Database integrity": "Integriteti i bazës së të dhënave",
+  "Search index consistency": "Përputhshmëria e indeksit të kërkimit",
+  "Missing cached message bodies": "Përmbajtjet e mesazheve që mungojnë në kujtesën e përkohshme",
+  "Stuck outbox items": "Mesazhet e bllokuara në kutinë e daljes",
+  "Warning": "Paralajmërim",
+  "Error": "Gabim",
+  "Not checked": "Nuk është kontrolluar",
+  "Could not run health checks.": "Nuk u kryen dot kontrollet e gjendjes.",
+  "Could not copy the report.": "Raporti nuk u kopjua dot.",
+  "Copy redacted report": "Kopjo raportin pa të dhëna delikate",
+  "Download redacted report": "Shkarko raportin pa të dhëna delikate",
+  "Running health checks…": "Po kryhen kontrollet e gjendjes…",
+  "Stop": "Ndalo",
+  "Running the local model. This can take a few minutes on a CPU.": "Modeli lokal është duke punuar. Në procesor, kjo mund të zgjasë disa minuta."
 }

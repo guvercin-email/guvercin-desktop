@@ -1792,5 +1792,20 @@
   "Could not rename the list.": "Δεν ήταν δυνατή η μετονομασία της λίστας.",
   "Could not delete the list.": "Δεν ήταν δυνατή η διαγραφή της λίστας.",
   "Enter a valid email address, like name@example.com.": "Εισαγάγετε μια έγκυρη διεύθυνση email, π.χ. name@example.com.",
-  "Mailboxes are checked every {{minutes}} min.": "Τα γραμματοκιβώτια ελέγχονται κάθε {{minutes}} λεπτά."
+  "Mailboxes are checked every {{minutes}} min.": "Τα γραμματοκιβώτια ελέγχονται κάθε {{minutes}} λεπτά.",
+  "Sync & Health Doctor": "Διαγνωστικός έλεγχος συγχρονισμού και κατάστασης",
+  "Database integrity": "Ακεραιότητα βάσης δεδομένων",
+  "Search index consistency": "Συνέπεια ευρετηρίου αναζήτησης",
+  "Missing cached message bodies": "Σώματα μηνυμάτων που λείπουν από την προσωρινή μνήμη",
+  "Stuck outbox items": "Μηνύματα που έχουν κολλήσει στα εξερχόμενα",
+  "Warning": "Προειδοποίηση",
+  "Error": "Σφάλμα",
+  "Not checked": "Δεν ελέγχθηκε",
+  "Could not run health checks.": "Δεν ήταν δυνατή η εκτέλεση των ελέγχων κατάστασης.",
+  "Could not copy the report.": "Δεν ήταν δυνατή η αντιγραφή της αναφοράς.",
+  "Copy redacted report": "Αντιγραφή αναφοράς χωρίς ευαίσθητα δεδομένα",
+  "Download redacted report": "Λήψη αναφοράς χωρίς ευαίσθητα δεδομένα",
+  "Running health checks…": "Εκτελούνται έλεγχοι κατάστασης…",
+  "Stop": "Διακοπή",
+  "Running the local model. This can take a few minutes on a CPU.": "Το τοπικό μοντέλο εκτελείται. Σε CPU μπορεί να χρειαστούν λίγα λεπτά."
 }

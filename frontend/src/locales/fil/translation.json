@@ -1792,5 +1792,20 @@
   "Could not rename the list.": "Hindi mapalitan ang pangalan ng listahan.",
   "Could not delete the list.": "Hindi ma-delete ang listahan.",
   "Enter a valid email address, like name@example.com.": "Maglagay ng wastong email address, halimbawa name@example.com.",
-  "Mailboxes are checked every {{minutes}} min.": "Sinusuri ang mga mailbox tuwing {{minutes}} minuto."
+  "Mailboxes are checked every {{minutes}} min.": "Sinusuri ang mga mailbox tuwing {{minutes}} minuto.",
+  "Sync & Health Doctor": "Pagsusuri sa pag-sync at kalagayan ng system",
+  "Database integrity": "Integridad ng database",
+  "Search index consistency": "Pagkakatugma ng index sa paghahanap",
+  "Missing cached message bodies": "Nilalaman ng mga mensaheng wala sa cache",
+  "Stuck outbox items": "Mga mensaheng natigil sa outbox",
+  "Warning": "Babala",
+  "Error": "May problema",
+  "Not checked": "Hindi nasuri",
+  "Could not run health checks.": "Hindi naisagawa ang mga pagsusuri sa kalagayan ng system.",
+  "Could not copy the report.": "Hindi nakopya ang ulat.",
+  "Copy redacted report": "Kopyahin ang ulat na walang sensitibong detalye",
+  "Download redacted report": "I-download ang ulat na walang sensitibong detalye",
+  "Running health checks…": "Sinusuri ang kalagayan ng system…",
+  "Stop": "Ihinto",
+  "Running the local model. This can take a few minutes on a CPU.": "Tumatakbo ang lokal na modelo. Maaaring abutin ito ng ilang minuto sa CPU."
 }

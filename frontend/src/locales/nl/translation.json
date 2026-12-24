@@ -1792,5 +1792,20 @@
   "Could not rename the list.": "De lijst kon niet worden hernoemd.",
   "Could not delete the list.": "De lijst kon niet worden verwijderd.",
   "Enter a valid email address, like name@example.com.": "Voer een geldig e-mailadres in, bijvoorbeeld name@example.com.",
-  "Mailboxes are checked every {{minutes}} min.": "Postvakken worden elke {{minutes}} min. gecontroleerd."
+  "Mailboxes are checked every {{minutes}} min.": "Postvakken worden elke {{minutes}} min. gecontroleerd.",
+  "Sync & Health Doctor": "Diagnose van synchronisatie en systeemstatus",
+  "Database integrity": "Database-integriteit",
+  "Search index consistency": "Consistentie van de zoekindex",
+  "Missing cached message bodies": "Ontbrekende berichtinhoud in de cache",
+  "Stuck outbox items": "Vastgelopen berichten in Postvak UIT",
+  "Warning": "Waarschuwing",
+  "Error": "Fout",
+  "Not checked": "Niet gecontroleerd",
+  "Could not run health checks.": "De statuscontroles konden niet worden uitgevoerd.",
+  "Could not copy the report.": "Het rapport kon niet worden gekopieerd.",
+  "Copy redacted report": "Rapport zonder gevoelige gegevens kopiëren",
+  "Download redacted report": "Rapport zonder gevoelige gegevens downloaden",
+  "Running health checks…": "Statuscontroles worden uitgevoerd…",
+  "Stop": "Stoppen",
+  "Running the local model. This can take a few minutes on a CPU.": "Het lokale model is bezig. Op een CPU kan dit enkele minuten duren."
 }

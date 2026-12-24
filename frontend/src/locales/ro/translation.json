@@ -1792,5 +1792,20 @@
   "Could not rename the list.": "Lista nu a putut fi redenumită.",
   "Could not delete the list.": "Lista nu a putut fi ștearsă.",
   "Enter a valid email address, like name@example.com.": "Introduceți o adresă de e-mail validă, de exemplu name@example.com.",
-  "Mailboxes are checked every {{minutes}} min.": "Căsuțele poștale sunt verificate la fiecare {{minutes}} min."
+  "Mailboxes are checked every {{minutes}} min.": "Căsuțele poștale sunt verificate la fiecare {{minutes}} min.",
+  "Sync & Health Doctor": "Diagnosticarea sincronizării și a stării sistemului",
+  "Database integrity": "Integritatea bazei de date",
+  "Search index consistency": "Coerența indexului de căutare",
+  "Missing cached message bodies": "Conținutul mesajelor care lipsește din memoria cache",
+  "Stuck outbox items": "Mesaje blocate în cutia de ieșire",
+  "Warning": "Avertisment",
+  "Error": "Eroare",
+  "Not checked": "Neverificat",
+  "Could not run health checks.": "Verificările de stare nu au putut fi efectuate.",
+  "Could not copy the report.": "Raportul nu a putut fi copiat.",
+  "Copy redacted report": "Copiază raportul fără date sensibile",
+  "Download redacted report": "Descarcă raportul fără date sensibile",
+  "Running health checks…": "Se efectuează verificările de stare…",
+  "Stop": "Oprește",
+  "Running the local model. This can take a few minutes on a CPU.": "Modelul local rulează. Pe procesor, operațiunea poate dura câteva minute."
 }

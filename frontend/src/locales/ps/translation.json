@@ -1792,5 +1792,20 @@
   "Could not rename the list.": "د لیست نوم بدل نه شو.",
   "Could not delete the list.": "لیست ړنګ نه شو.",
   "Enter a valid email address, like name@example.com.": "یوه سمه برېښنالیک پته ولیکئ، د بېلګې په توګه name@example.com.",
-  "Mailboxes are checked every {{minutes}} min.": "لیک بکسونه هر {{minutes}} دقیقې وروسته کتل کېږي."
+  "Mailboxes are checked every {{minutes}} min.": "لیک بکسونه هر {{minutes}} دقیقې وروسته کتل کېږي.",
+  "Sync & Health Doctor": "د همغږۍ او سیسټم د حالت ارزونه",
+  "Database integrity": "د ډیټابېس بشپړتیا",
+  "Search index consistency": "د لټون د فهرست همغږي",
+  "Missing cached message bodies": "په لنډمهالې زېرمه کې د پیغامونو ورک متنونه",
+  "Stuck outbox items": "په وتونکي صندوق کې بند پیغامونه",
+  "Warning": "خبرداری",
+  "Error": "تېروتنه",
+  "Not checked": "نه دی کتل شوی",
+  "Could not run health checks.": "د سیسټم حالت ونه کتل شو.",
+  "Could not copy the report.": "راپور کاپي نه شو.",
+  "Copy redacted report": "له حساسو معلوماتو پاک راپور کاپي کړئ",
+  "Download redacted report": "له حساسو معلوماتو پاک راپور ښکته کړئ",
+  "Running health checks…": "د سیسټم حالت کتل کېږي…",
+  "Stop": "ودروئ",
+  "Running the local model. This can take a few minutes on a CPU.": "ځايي ماډل چلېږي. پر پروسېسر دا کار څو دقیقې وخت نیولی شي."
 }

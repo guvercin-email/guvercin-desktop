@@ -1792,5 +1792,20 @@
   "Could not rename the list.": "No s'ha pogut canviar el nom de la llista.",
   "Could not delete the list.": "No s'ha pogut suprimir la llista.",
   "Enter a valid email address, like name@example.com.": "Introduïu una adreça electrònica vàlida, per exemple name@example.com.",
-  "Mailboxes are checked every {{minutes}} min.": "Les bústies es comproven cada {{minutes}} min."
+  "Mailboxes are checked every {{minutes}} min.": "Les bústies es comproven cada {{minutes}} min.",
+  "Sync & Health Doctor": "Diagnòstic de sincronització i estat",
+  "Database integrity": "Integritat de la base de dades",
+  "Search index consistency": "Coherència de l’índex de cerca",
+  "Missing cached message bodies": "Cossos de missatge que falten a la memòria cau",
+  "Stuck outbox items": "Missatges encallats a la safata de sortida",
+  "Warning": "Avís",
+  "Error": "Error de comprovació",
+  "Not checked": "Sense comprovar",
+  "Could not run health checks.": "No s’han pogut executar les comprovacions d’estat.",
+  "Could not copy the report.": "No s’ha pogut copiar l’informe.",
+  "Copy redacted report": "Copia l’informe sense dades sensibles",
+  "Download redacted report": "Baixa l’informe sense dades sensibles",
+  "Running health checks…": "S’estan executant les comprovacions d’estat…",
+  "Stop": "Atura",
+  "Running the local model. This can take a few minutes on a CPU.": "S’està executant el model local. En una CPU, això pot trigar uns minuts."
 }

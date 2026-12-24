@@ -1792,5 +1792,20 @@
   "Could not rename the list.": "Չհաջողվեց վերանվանել ցանկը։",
   "Could not delete the list.": "Չհաջողվեց ջնջել ցանկը։",
   "Enter a valid email address, like name@example.com.": "Մուտքագրեք վավեր էլ. փոստի հասցե, օրինակ՝ name@example.com։",
-  "Mailboxes are checked every {{minutes}} min.": "Փոստարկղերը ստուգվում են {{minutes}} րոպեն մեկ։"
+  "Mailboxes are checked every {{minutes}} min.": "Փոստարկղերը ստուգվում են {{minutes}} րոպեն մեկ։",
+  "Sync & Health Doctor": "Համաժամացման և համակարգի վիճակի ստուգում",
+  "Database integrity": "Տվյալների բազայի ամբողջականություն",
+  "Search index consistency": "Որոնման ինդեքսի համապատասխանություն",
+  "Missing cached message bodies": "Քեշում բացակայող նամակների բովանդակություն",
+  "Stuck outbox items": "Ելքային արկղում խրված նամակներ",
+  "Warning": "Զգուշացում",
+  "Error": "Սխալ",
+  "Not checked": "Չի ստուգվել",
+  "Could not run health checks.": "Չհաջողվեց կատարել վիճակի ստուգումները։",
+  "Could not copy the report.": "Չհաջողվեց պատճենել հաշվետվությունը։",
+  "Copy redacted report": "Պատճենել հաշվետվությունն առանց զգայուն տվյալների",
+  "Download redacted report": "Ներբեռնել հաշվետվությունն առանց զգայուն տվյալների",
+  "Running health checks…": "Կատարվում են վիճակի ստուգումները…",
+  "Stop": "Կանգնեցնել",
+  "Running the local model. This can take a few minutes on a CPU.": "Տեղային մոդելն աշխատում է։ Պրոցեսորով դա կարող է տևել մի քանի րոպե։"
 }

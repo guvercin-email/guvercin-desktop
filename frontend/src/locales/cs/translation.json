@@ -1792,5 +1792,20 @@
   "Could not rename the list.": "Seznam se nepodařilo přejmenovat.",
   "Could not delete the list.": "Seznam se nepodařilo odstranit.",
   "Enter a valid email address, like name@example.com.": "Zadejte platnou e-mailovou adresu, například name@example.com.",
-  "Mailboxes are checked every {{minutes}} min.": "Poštovní schránky se kontrolují každých {{minutes}} min."
+  "Mailboxes are checked every {{minutes}} min.": "Poštovní schránky se kontrolují každých {{minutes}} min.",
+  "Sync & Health Doctor": "Diagnostika synchronizace a stavu",
+  "Database integrity": "Integrita databáze",
+  "Search index consistency": "Konzistence vyhledávacího indexu",
+  "Missing cached message bodies": "Chybějící těla zpráv v mezipaměti",
+  "Stuck outbox items": "Uvízlé zprávy ve složce K odeslání",
+  "Warning": "Varování",
+  "Error": "Chyba",
+  "Not checked": "Nezkontrolováno",
+  "Could not run health checks.": "Kontroly stavu se nepodařilo spustit.",
+  "Could not copy the report.": "Zprávu se nepodařilo zkopírovat.",
+  "Copy redacted report": "Zkopírovat zprávu bez citlivých údajů",
+  "Download redacted report": "Stáhnout zprávu bez citlivých údajů",
+  "Running health checks…": "Probíhají kontroly stavu…",
+  "Stop": "Zastavit",
+  "Running the local model. This can take a few minutes on a CPU.": "Místní model pracuje. Na procesoru to může trvat několik minut."
 }

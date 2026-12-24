@@ -1792,5 +1792,20 @@
   "Could not rename the list.": "Không thể đổi tên danh sách.",
   "Could not delete the list.": "Không thể xóa danh sách.",
   "Enter a valid email address, like name@example.com.": "Nhập địa chỉ email hợp lệ, ví dụ name@example.com.",
-  "Mailboxes are checked every {{minutes}} min.": "Hộp thư được kiểm tra mỗi {{minutes}} phút."
+  "Mailboxes are checked every {{minutes}} min.": "Hộp thư được kiểm tra mỗi {{minutes}} phút.",
+  "Sync & Health Doctor": "Chẩn đoán đồng bộ và tình trạng hệ thống",
+  "Database integrity": "Tính toàn vẹn của cơ sở dữ liệu",
+  "Search index consistency": "Tính nhất quán của chỉ mục tìm kiếm",
+  "Missing cached message bodies": "Nội dung thư còn thiếu trong bộ nhớ đệm",
+  "Stuck outbox items": "Thư bị kẹt trong hộp thư đi",
+  "Warning": "Cảnh báo",
+  "Error": "Lỗi",
+  "Not checked": "Chưa kiểm tra",
+  "Could not run health checks.": "Không thể chạy kiểm tra tình trạng hệ thống.",
+  "Could not copy the report.": "Không thể sao chép báo cáo.",
+  "Copy redacted report": "Sao chép báo cáo đã loại bỏ dữ liệu nhạy cảm",
+  "Download redacted report": "Tải báo cáo đã loại bỏ dữ liệu nhạy cảm",
+  "Running health checks…": "Đang kiểm tra tình trạng hệ thống…",
+  "Stop": "Dừng",
+  "Running the local model. This can take a few minutes on a CPU.": "Mô hình cục bộ đang chạy. Khi dùng CPU, quá trình này có thể mất vài phút."
 }

@@ -1792,5 +1792,20 @@
   "Could not rename the list.": "无法重命名列表。",
   "Could not delete the list.": "无法删除列表。",
   "Enter a valid email address, like name@example.com.": "请输入有效的电子邮件地址，例如 name@example.com。",
-  "Mailboxes are checked every {{minutes}} min.": "每 {{minutes}} 分钟检查一次邮箱。"
+  "Mailboxes are checked every {{minutes}} min.": "每 {{minutes}} 分钟检查一次邮箱。",
+  "Sync & Health Doctor": "同步与系统健康诊断",
+  "Database integrity": "数据库完整性",
+  "Search index consistency": "搜索索引一致性",
+  "Missing cached message bodies": "缓存中缺失的邮件正文",
+  "Stuck outbox items": "卡在发件箱中的邮件",
+  "Warning": "警告",
+  "Error": "错误",
+  "Not checked": "未检查",
+  "Could not run health checks.": "无法运行健康检查。",
+  "Could not copy the report.": "无法复制报告。",
+  "Copy redacted report": "复制脱敏报告",
+  "Download redacted report": "下载脱敏报告",
+  "Running health checks…": "正在运行健康检查…",
+  "Stop": "停止",
+  "Running the local model. This can take a few minutes on a CPU.": "正在运行本地模型。使用 CPU 可能需要几分钟。"
 }

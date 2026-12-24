@@ -1792,5 +1792,20 @@
   "Could not rename the list.": "تعذرت إعادة تسمية القائمة.",
   "Could not delete the list.": "تعذر حذف القائمة.",
   "Enter a valid email address, like name@example.com.": "أدخل عنوان بريد إلكتروني صالحًا، مثل name@example.com.",
-  "Mailboxes are checked every {{minutes}} min.": "يتم فحص صناديق البريد كل {{minutes}} دقيقة."
+  "Mailboxes are checked every {{minutes}} min.": "يتم فحص صناديق البريد كل {{minutes}} دقيقة.",
+  "Sync & Health Doctor": "فاحص المزامنة وسلامة البيانات",
+  "Database integrity": "سلامة قاعدة البيانات",
+  "Search index consistency": "اتساق فهرس البحث",
+  "Missing cached message bodies": "نصوص الرسائل المفقودة من ذاكرة التخزين المؤقت",
+  "Stuck outbox items": "الرسائل العالقة في صندوق الصادر",
+  "Warning": "تحذير",
+  "Error": "خطأ",
+  "Not checked": "لم يتم الفحص",
+  "Could not run health checks.": "تعذّر إجراء فحوص السلامة.",
+  "Could not copy the report.": "تعذّر نسخ التقرير.",
+  "Copy redacted report": "نسخ التقرير المنقّح",
+  "Download redacted report": "تنزيل التقرير المنقّح",
+  "Running health checks…": "جارٍ إجراء فحوص السلامة…",
+  "Stop": "إيقاف",
+  "Running the local model. This can take a few minutes on a CPU.": "النموذج المحلي قيد التشغيل. قد يستغرق ذلك بضع دقائق عند استخدام المعالج."
 }

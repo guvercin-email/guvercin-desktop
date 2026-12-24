@@ -1792,5 +1792,20 @@
   "Could not rename the list.": "ਸੂਚੀ ਦਾ ਨਾਂ ਬਦਲਿਆ ਨਹੀਂ ਜਾ ਸਕਿਆ।",
   "Could not delete the list.": "ਸੂਚੀ ਮਿਟਾਈ ਨਹੀਂ ਜਾ ਸਕੀ।",
   "Enter a valid email address, like name@example.com.": "ਇੱਕ ਵੈਧ ਈਮੇਲ ਪਤਾ ਦਰਜ ਕਰੋ, ਜਿਵੇਂ name@example.com।",
-  "Mailboxes are checked every {{minutes}} min.": "ਮੇਲਬਾਕਸ ਹਰ {{minutes}} ਮਿੰਟ ਬਾਅਦ ਜਾਂਚੇ ਜਾਂਦੇ ਹਨ।"
+  "Mailboxes are checked every {{minutes}} min.": "ਮੇਲਬਾਕਸ ਹਰ {{minutes}} ਮਿੰਟ ਬਾਅਦ ਜਾਂਚੇ ਜਾਂਦੇ ਹਨ।",
+  "Sync & Health Doctor": "ਸਿੰਕ ਅਤੇ ਸਿਸਟਮ ਦੀ ਹਾਲਤ ਦੀ ਜਾਂਚ",
+  "Database integrity": "ਡਾਟਾਬੇਸ ਦੀ ਇਕਸਾਰਤਾ",
+  "Search index consistency": "ਖੋਜ ਸੂਚਕਾਂਕ ਦੀ ਇਕਸਾਰਤਾ",
+  "Missing cached message bodies": "ਕੈਸ਼ ਵਿੱਚੋਂ ਗੁੰਮ ਸੁਨੇਹਿਆਂ ਦੀ ਸਮੱਗਰੀ",
+  "Stuck outbox items": "ਆਊਟਬਾਕਸ ਵਿੱਚ ਫਸੇ ਸੁਨੇਹੇ",
+  "Warning": "ਚੇਤਾਵਨੀ",
+  "Error": "ਗਲਤੀ",
+  "Not checked": "ਜਾਂਚ ਨਹੀਂ ਹੋਈ",
+  "Could not run health checks.": "ਸਿਸਟਮ ਦੀ ਹਾਲਤ ਦੀ ਜਾਂਚ ਨਹੀਂ ਹੋ ਸਕੀ।",
+  "Could not copy the report.": "ਰਿਪੋਰਟ ਕਾਪੀ ਨਹੀਂ ਹੋ ਸਕੀ।",
+  "Copy redacted report": "ਸੰਵੇਦਨਸ਼ੀਲ ਜਾਣਕਾਰੀ ਹਟਾਈ ਰਿਪੋਰਟ ਕਾਪੀ ਕਰੋ",
+  "Download redacted report": "ਸੰਵੇਦਨਸ਼ੀਲ ਜਾਣਕਾਰੀ ਹਟਾਈ ਰਿਪੋਰਟ ਡਾਊਨਲੋਡ ਕਰੋ",
+  "Running health checks…": "ਸਿਸਟਮ ਦੀ ਹਾਲਤ ਦੀ ਜਾਂਚ ਹੋ ਰਹੀ ਹੈ…",
+  "Stop": "ਰੋਕੋ",
+  "Running the local model. This can take a few minutes on a CPU.": "ਸਥਾਨਕ ਮਾਡਲ ਚੱਲ ਰਿਹਾ ਹੈ। CPU ਵਰਤਣ ’ਤੇ ਕੁਝ ਮਿੰਟ ਲੱਗ ਸਕਦੇ ਹਨ।"
 }

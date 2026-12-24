@@ -1792,5 +1792,20 @@
   "Could not rename the list.": "सूची का नाम नहीं बदला जा सका।",
   "Could not delete the list.": "सूची हटाई नहीं जा सकी।",
   "Enter a valid email address, like name@example.com.": "कोई मान्य ईमेल पता दर्ज करें, जैसे name@example.com।",
-  "Mailboxes are checked every {{minutes}} min.": "मेलबॉक्स हर {{minutes}} मिनट में जाँचे जाते हैं।"
+  "Mailboxes are checked every {{minutes}} min.": "मेलबॉक्स हर {{minutes}} मिनट में जाँचे जाते हैं।",
+  "Sync & Health Doctor": "सिंक और सिस्टम की स्थिति की जाँच",
+  "Database integrity": "डेटाबेस की अखंडता",
+  "Search index consistency": "खोज इंडेक्स की संगति",
+  "Missing cached message bodies": "कैश में संदेशों के गुम मुख्य भाग",
+  "Stuck outbox items": "आउटबॉक्स में अटके संदेश",
+  "Warning": "चेतावनी",
+  "Error": "त्रुटि",
+  "Not checked": "जाँच नहीं हुई",
+  "Could not run health checks.": "सिस्टम की स्थिति की जाँच नहीं हो सकी।",
+  "Could not copy the report.": "रिपोर्ट कॉपी नहीं हो सकी।",
+  "Copy redacted report": "संवेदनशील जानकारी हटाई गई रिपोर्ट कॉपी करें",
+  "Download redacted report": "संवेदनशील जानकारी हटाई गई रिपोर्ट डाउनलोड करें",
+  "Running health checks…": "सिस्टम की स्थिति की जाँच हो रही है…",
+  "Stop": "रोकें",
+  "Running the local model. This can take a few minutes on a CPU.": "स्थानीय मॉडल चल रहा है। सीपीयू पर इसमें कुछ मिनट लग सकते हैं।"
 }

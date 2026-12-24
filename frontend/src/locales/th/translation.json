@@ -1792,5 +1792,20 @@
   "Could not rename the list.": "ไม่สามารถเปลี่ยนชื่อรายการได้",
   "Could not delete the list.": "ไม่สามารถลบรายการได้",
   "Enter a valid email address, like name@example.com.": "ป้อนที่อยู่อีเมลที่ถูกต้อง เช่น name@example.com",
-  "Mailboxes are checked every {{minutes}} min.": "ระบบจะตรวจสอบกล่องจดหมายทุก {{minutes}} นาที"
+  "Mailboxes are checked every {{minutes}} min.": "ระบบจะตรวจสอบกล่องจดหมายทุก {{minutes}} นาที",
+  "Sync & Health Doctor": "การวินิจฉัยการซิงค์และสถานะระบบ",
+  "Database integrity": "ความสมบูรณ์ของฐานข้อมูล",
+  "Search index consistency": "ความสอดคล้องของดัชนีการค้นหา",
+  "Missing cached message bodies": "เนื้อหาข้อความที่หายไปจากแคช",
+  "Stuck outbox items": "ข้อความที่ค้างในกล่องขาออก",
+  "Warning": "คำเตือน",
+  "Error": "ข้อผิดพลาด",
+  "Not checked": "ยังไม่ได้ตรวจสอบ",
+  "Could not run health checks.": "ไม่สามารถตรวจสอบสถานะระบบได้",
+  "Could not copy the report.": "ไม่สามารถคัดลอกรายงานได้",
+  "Copy redacted report": "คัดลอกรายงานที่ตัดข้อมูลละเอียดอ่อนออกแล้ว",
+  "Download redacted report": "ดาวน์โหลดรายงานที่ตัดข้อมูลละเอียดอ่อนออกแล้ว",
+  "Running health checks…": "กำลังตรวจสอบสถานะระบบ…",
+  "Stop": "หยุด",
+  "Running the local model. This can take a few minutes on a CPU.": "โมเดลในเครื่องกำลังทำงาน เมื่อใช้ CPU อาจใช้เวลาสองสามนาที"
 }

@@ -1792,5 +1792,20 @@
   "Could not rename the list.": "Не удалось переименовать список.",
   "Could not delete the list.": "Не удалось удалить список.",
   "Enter a valid email address, like name@example.com.": "Введите действительный адрес электронной почты, например name@example.com.",
-  "Mailboxes are checked every {{minutes}} min.": "Почтовые ящики проверяются каждые {{minutes}} мин."
+  "Mailboxes are checked every {{minutes}} min.": "Почтовые ящики проверяются каждые {{minutes}} мин.",
+  "Sync & Health Doctor": "Диагностика синхронизации и состояния системы",
+  "Database integrity": "Целостность базы данных",
+  "Search index consistency": "Согласованность поискового индекса",
+  "Missing cached message bodies": "Тексты писем, отсутствующие в кэше",
+  "Stuck outbox items": "Письма, застрявшие в исходящих",
+  "Warning": "Предупреждение",
+  "Error": "Ошибка",
+  "Not checked": "Не проверено",
+  "Could not run health checks.": "Не удалось выполнить проверки состояния.",
+  "Could not copy the report.": "Не удалось скопировать отчёт.",
+  "Copy redacted report": "Копировать отчёт без конфиденциальных данных",
+  "Download redacted report": "Скачать отчёт без конфиденциальных данных",
+  "Running health checks…": "Выполняются проверки состояния…",
+  "Stop": "Остановить",
+  "Running the local model. This can take a few minutes on a CPU.": "Локальная модель работает. На центральном процессоре это может занять несколько минут."
 }

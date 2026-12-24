@@ -1792,5 +1792,20 @@
   "Could not rename the list.": "Тизменин атын өзгөртүү мүмкүн болгон жок.",
   "Could not delete the list.": "Тизмени өчүрүү мүмкүн болгон жок.",
   "Enter a valid email address, like name@example.com.": "Жарактуу электрондук почта дарегин киргизиңиз, мисалы name@example.com.",
-  "Mailboxes are checked every {{minutes}} min.": "Почта кутулары ар бир {{minutes}} мүнөт сайын текшерилет."
+  "Mailboxes are checked every {{minutes}} min.": "Почта кутулары ар бир {{minutes}} мүнөт сайын текшерилет.",
+  "Sync & Health Doctor": "Шайкештирүүнү жана системанын абалын текшерүү",
+  "Database integrity": "Маалымат базасынын бүтүндүгү",
+  "Search index consistency": "Издөө индексинин ырааттуулугу",
+  "Missing cached message bodies": "Кэште жок каттардын тексти",
+  "Stuck outbox items": "Чыгуучу каттар кутусунда кармалып калган каттар",
+  "Warning": "Эскертүү",
+  "Error": "Ката",
+  "Not checked": "Текшерилген жок",
+  "Could not run health checks.": "Системанын абалын текшерүү мүмкүн болгон жок.",
+  "Could not copy the report.": "Отчётту көчүрүү мүмкүн болгон жок.",
+  "Copy redacted report": "Купуя маалыматтары жок отчётту көчүрүү",
+  "Download redacted report": "Купуя маалыматтары жок отчётту жүктөп алуу",
+  "Running health checks…": "Системанын абалы текшерилүүдө…",
+  "Stop": "Токтотуу",
+  "Running the local model. This can take a few minutes on a CPU.": "Жергиликтүү модель иштеп жатат. Процессордо бул бир нече мүнөткө созулушу мүмкүн."
 }

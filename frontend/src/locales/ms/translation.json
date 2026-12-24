@@ -1792,5 +1792,20 @@
   "Could not rename the list.": "Tidak dapat menamakan semula senarai.",
   "Could not delete the list.": "Tidak dapat memadamkan senarai.",
   "Enter a valid email address, like name@example.com.": "Masukkan alamat e-mel yang sah, contohnya name@example.com.",
-  "Mailboxes are checked every {{minutes}} min.": "Peti mel disemak setiap {{minutes}} minit."
+  "Mailboxes are checked every {{minutes}} min.": "Peti mel disemak setiap {{minutes}} minit.",
+  "Sync & Health Doctor": "Diagnostik Penyegerakan dan Keadaan Sistem",
+  "Database integrity": "Integriti pangkalan data",
+  "Search index consistency": "Ketekalan indeks carian",
+  "Missing cached message bodies": "Kandungan mesej yang tiada dalam cache",
+  "Stuck outbox items": "Mesej tersekat dalam peti keluar",
+  "Warning": "Amaran",
+  "Error": "Ralat",
+  "Not checked": "Belum disemak",
+  "Could not run health checks.": "Semakan keadaan sistem tidak dapat dijalankan.",
+  "Could not copy the report.": "Laporan tidak dapat disalin.",
+  "Copy redacted report": "Salin laporan tanpa maklumat sensitif",
+  "Download redacted report": "Muat turun laporan tanpa maklumat sensitif",
+  "Running health checks…": "Sedang menyemak keadaan sistem…",
+  "Stop": "Hentikan",
+  "Running the local model. This can take a few minutes on a CPU.": "Model setempat sedang berjalan. Pada CPU, proses ini mungkin mengambil masa beberapa minit."
 }
