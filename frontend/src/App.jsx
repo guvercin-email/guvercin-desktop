@@ -2,21 +2,9 @@ import { lazy, Suspense, useEffect, useState } from 'react'
 import { Routes, Route, Navigate, useLocation, useNavigate } from 'react-router-dom'
 import { apiFetch, apiReady } from './utils/api'
 import { invoke } from '@tauri-apps/api/core'
-import LoginPage from './pages/LoginPage.jsx'
-import OfflineSetupPage from './pages/OfflineSetupPage.jsx'
-import NotAuthPage from './pages/NotAuthPage.jsx'
 import PromptModal from './components/PromptModal.jsx'
 import ErrorBoundary from './components/ErrorBoundary.jsx'
 import NotifyHost from './components/NotifyHost.jsx'
-import DashboardPage from './pages/DashboardPage.jsx'
-import AccountSelectionPage from './pages/AccountSelectionPage.jsx'
-
-// Split out of the main bundle. The detached windows are small popups that the
-// main window never renders (and vice versa), and the settings screens are only
-// reached after the dashboard is already up — none of them need to be parsed at
-// startup.
-const DetachedMailWindow = lazy(() => import('./pages/DetachedMailWindow.jsx'))
-const DetachedComposeWindow = lazy(() => import('./pages/DetachedComposeWindow.jsx'))
 // Imported for its side effect: the module initialises i18next on load.
 import './i18n'
 import { useTranslation } from 'react-i18next'
@@ -26,6 +14,15 @@ import { initEmlInbox } from './utils/emlInbox.js'
 import { initAttachmentInbox } from './utils/attachmentInbox.js'
 import { initNotifications } from './utils/notifications.js'
 import { applyMailSyncInterval, getGeneralSettings } from './utils/generalSettings.js'
+
+// Startup resolves the window or account before loading its route.
+const DashboardPage = lazy(() => import('./pages/DashboardPage.jsx'))
+const LoginPage = lazy(() => import('./pages/LoginPage.jsx'))
+const OfflineSetupPage = lazy(() => import('./pages/OfflineSetupPage.jsx'))
+const NotAuthPage = lazy(() => import('./pages/NotAuthPage.jsx'))
+const AccountSelectionPage = lazy(() => import('./pages/AccountSelectionPage.jsx'))
+const DetachedMailWindow = lazy(() => import('./pages/DetachedMailWindow.jsx'))
+const DetachedComposeWindow = lazy(() => import('./pages/DetachedComposeWindow.jsx'))
 const ThemePage = lazy(() => import('./pages/ThemePage.jsx'))
 const SettingsPage = lazy(() => import('./pages/SettingsPage.jsx'))
 const AccountSettingsPage = lazy(() => import('./pages/AccountSettingsPage.jsx'))
@@ -44,6 +41,7 @@ function getDetachedHint() {
 }
 
 function App() {
+  const { t } = useTranslation()
   const location = useLocation()
   const [windowLabel, setWindowLabel] = useState(() => getDetachedHint()?.label || '')
   const detachedHint = getDetachedHint()
@@ -153,7 +151,9 @@ function App() {
 
   return (
     <ErrorBoundary>
-      <Suspense fallback={null}>{content}</Suspense>
+      <Suspense fallback={<div className="startup-router" role="status">{t('Loading…')}</div>}>
+        {content}
+      </Suspense>
       <PromptModal />
       <NotifyHost />
     </ErrorBoundary>
