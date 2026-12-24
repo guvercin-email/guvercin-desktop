@@ -16,18 +16,19 @@
 //! requested window, and returned as individual [`EventInstance`]s.
 
 use crate::offline_search_helpers::fold_for_search;
-use std::sync::Arc;
+use std::{collections::HashSet, sync::Arc};
 
 use axum::{
-    extract::{Path, Query, State},
+    body::Bytes,
+    extract::{FromRequest, Path, Query, Request, State},
     http::{header::CONTENT_DISPOSITION, header::CONTENT_TYPE},
-    response::Response,
+    response::{IntoResponse, Response},
     Json,
 };
 use chrono::{DateTime, Datelike, Duration, Months, NaiveDate, NaiveDateTime, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use sqlx::{Row, SqlitePool};
+use sqlx::{Row, SqliteConnection, SqlitePool};
 
 use crate::{db, db::AppState, error::AppError};
 
@@ -58,7 +59,7 @@ pub struct Attendee {
     #[serde(default)]
     pub email: String,
     #[serde(default)]
-    pub status: String, // "", "accepted", "declined", "tentative"
+    pub status: String, // "", "accepted", "declined", "tentative", "needs-action", "delegated"
 }
 
 #[derive(Serialize, Deserialize, Clone)]
@@ -549,10 +550,15 @@ fn row_to_card(row: &sqlx::sqlite::SqliteRow) -> (i64, EventCard) {
 }
 
 async fn ensure_default_calendar(pool: &SqlitePool) -> Result<i64, AppError> {
+    let mut conn = pool.acquire().await?;
+    default_calendar(&mut conn).await
+}
+
+async fn default_calendar(conn: &mut SqliteConnection) -> Result<i64, AppError> {
     let select =
         "SELECT calendar_id FROM calendars ORDER BY is_default DESC, calendar_id ASC LIMIT 1";
     if let Some(id) = sqlx::query_scalar::<_, i64>(select)
-        .fetch_optional(pool)
+        .fetch_optional(&mut *conn)
         .await?
     {
         return Ok(id);
@@ -561,9 +567,9 @@ async fn ensure_default_calendar(pool: &SqlitePool) -> Result<i64, AppError> {
         "INSERT INTO calendars (name, color, is_visible, is_default, sort_order)
          SELECT 'My Calendar', '#246bce', 1, 1, 0 WHERE NOT EXISTS (SELECT 1 FROM calendars)",
     )
-    .execute(pool)
+    .execute(&mut *conn)
     .await?;
-    Ok(sqlx::query_scalar(select).fetch_one(pool).await?)
+    Ok(sqlx::query_scalar(select).fetch_one(conn).await?)
 }
 
 async fn calendar_lookup(pool: &SqlitePool) -> std::collections::HashMap<i64, (String, String)> {
@@ -584,6 +590,15 @@ async fn calendar_lookup(pool: &SqlitePool) -> std::collections::HashMap<i64, (S
 
 async fn upsert_event(
     pool: &SqlitePool,
+    id: Option<i64>,
+    card: &EventCard,
+) -> Result<i64, AppError> {
+    let mut conn = pool.acquire().await?;
+    write_event(&mut conn, id, card).await
+}
+
+async fn write_event(
+    conn: &mut SqliteConnection,
     id: Option<i64>,
     card: &EventCard,
 ) -> Result<i64, AppError> {
@@ -617,7 +632,7 @@ async fn upsert_event(
         .bind(&event_json)
         .bind(now_ms)
         .bind(id)
-        .execute(pool)
+        .execute(conn)
         .await?;
         Ok(id)
     } else {
@@ -641,7 +656,7 @@ async fn upsert_event(
         .bind(until_ms)
         .bind(&event_json)
         .bind(now_ms)
-        .execute(pool)
+        .execute(conn)
         .await?;
         Ok(res.last_insert_rowid())
     }
@@ -869,16 +884,24 @@ pub async fn get_event(
 }
 
 async fn resolve_calendar_id(pool: &SqlitePool, requested: Option<i64>) -> Result<i64, AppError> {
+    let mut conn = pool.acquire().await?;
+    resolve_calendar(&mut conn, requested).await
+}
+
+async fn resolve_calendar(
+    conn: &mut SqliteConnection,
+    requested: Option<i64>,
+) -> Result<i64, AppError> {
     if let Some(cid) = requested {
         let exists = sqlx::query_scalar::<_, i64>("SELECT 1 FROM calendars WHERE calendar_id = ?")
             .bind(cid)
-            .fetch_optional(pool)
+            .fetch_optional(&mut *conn)
             .await?;
         if exists.is_some() {
             return Ok(cid);
         }
     }
-    ensure_default_calendar(pool).await
+    default_calendar(conn).await
 }
 
 pub async fn create_event(
@@ -1614,42 +1637,190 @@ pub struct ImportBody {
 pub async fn import_events(
     State(state): State<Arc<AppState>>,
     Path(account_id): Path<i64>,
-    Json(body): Json<ImportBody>,
-) -> Result<Json<serde_json::Value>, AppError> {
-    let pool = db::get_user_db_pool(&state, account_id).await?;
-    let target = resolve_calendar_id(&pool, body.calendar_id).await?;
-    let cards = parse_ics(&body.ics);
+    request: Request,
+) -> Result<Json<serde_json::Value>, Response> {
+    let raw_calendar = request
+        .headers()
+        .get(CONTENT_TYPE)
+        .and_then(|value| value.to_str().ok())
+        .is_some_and(|value| {
+            value
+                .split(';')
+                .next()
+                .unwrap_or_default()
+                .trim()
+                .eq_ignore_ascii_case("text/calendar")
+        });
+    let (calendar_id, cards) = if raw_calendar {
+        let Query(query) = Query::<ImportBody>::try_from_uri(request.uri())
+            .map_err(IntoResponse::into_response)?;
+        let bytes = Bytes::from_request(request, &state)
+            .await
+            .map_err(IntoResponse::into_response)?;
+        let lines = unfold_ics_bytes(&bytes).map_err(|_| {
+            AppError::BadRequest("The calendar file contains invalid UTF-8.".into()).into_response()
+        })?;
+        (query.calendar_id, parse_ics_lines(&lines))
+    } else {
+        let Json(body) = Json::<ImportBody>::from_request(request, &state)
+            .await
+            .map_err(IntoResponse::into_response)?;
+        (body.calendar_id, parse_ics(&body.ics))
+    };
+    let pool = db::get_user_db_pool(&state, account_id)
+        .await
+        .map_err(IntoResponse::into_response)?;
+    import_calendar_cards(&pool, calendar_id, cards)
+        .await
+        .map(Json)
+        .map_err(IntoResponse::into_response)
+}
+
+async fn import_calendar_cards(
+    pool: &SqlitePool,
+    calendar_id: Option<i64>,
+    cards: Vec<EventCard>,
+) -> Result<serde_json::Value, AppError> {
     if cards.is_empty() {
         return Err(AppError::BadRequest(
             "No calendar events found in this file. Choose an .ics file exported from another calendar app.".into(),
         ));
     }
-    let mut imported = 0i64;
-    let mut skipped = 0i64;
+    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
+    let target = resolve_calendar(&mut tx, calendar_id).await?;
+    // A local or remote edit of the occurrence itself relinquishes file
+    // ownership. A sync acknowledgement only changes the revision.
+    sqlx::query(
+        "CREATE TABLE IF NOT EXISTS calendar_imported_occurrences (
+            event_id INTEGER NOT NULL,
+            occurrence_start INTEGER NOT NULL,
+            PRIMARY KEY (event_id, occurrence_start),
+            FOREIGN KEY (event_id, occurrence_start)
+                REFERENCES calendar_occurrence_moves(event_id, occurrence_start) ON DELETE CASCADE
+         )",
+    )
+    .execute(&mut *tx)
+    .await?;
+    sqlx::query(
+        "CREATE TRIGGER IF NOT EXISTS calendar_occurrence_edited
+         AFTER UPDATE OF start_ms, end_ms, override_json, is_deleted ON calendar_occurrence_moves
+         BEGIN
+             DELETE FROM calendar_imported_occurrences
+             WHERE event_id = OLD.event_id AND occurrence_start = OLD.occurrence_start;
+         END",
+    )
+    .execute(&mut *tx)
+    .await?;
+    let mut seen = HashSet::new();
+    let mut imported = 0;
+    let mut updated = 0;
     for mut card in cards
         .iter()
         .filter(|card| card.recurrence_id.is_none())
         .cloned()
     {
-        if card.start.trim().is_empty() {
-            skipped += 1;
-            continue;
-        }
         if card.uid.trim().is_empty() {
             card.uid = new_uid();
         }
+        if !seen.insert(card.uid.clone()) {
+            return Err(AppError::BadRequest(format!(
+                "The calendar file contains more than one event with UID {}.",
+                card.uid
+            )));
+        }
         card.calendar_id = Some(target);
-        let id = upsert_event(&pool, None, &card).await?;
-        receive_occurrences(&pool, id, &ics_occurrences(&card, &cards), false).await?;
-        if card.recurrence.is_active() {
-            sqlx::query("UPDATE calendar_occurrence_moves SET revision = 1 WHERE event_id = ?")
-                .bind(id)
-                .execute(&pool)
-                .await?;
+        let rows = sqlx::query(&format!(
+            "SELECT {SELECT_COLS}, deleted FROM events WHERE calendar_id = ? AND uid = ? LIMIT 2"
+        ))
+        .bind(target)
+        .bind(&card.uid)
+        .fetch_all(&mut *tx)
+        .await?;
+        let changes = ics_occurrences(&card, &cards);
+        match rows.as_slice() {
+            [] => {
+                let id = write_event(&mut tx, None, &card).await?;
+                import_occurrences(&mut tx, id, &changes).await?;
+            }
+            [row] if !row.try_get::<bool, _>("deleted")? => {
+                let (id, existing) = row_to_card(row);
+                let changed_card = serde_json::to_value(&card).ok()
+                    != serde_json::to_value(&existing).ok();
+                let changed_occurrences = import_occurrences(&mut tx, id, &changes).await?;
+                if changed_card || changed_occurrences {
+                    write_event(&mut tx, Some(id), &card).await?;
+                    updated += 1;
+                }
+            }
+            _ => return Err(AppError::BadRequest(format!(
+                "Event UID {} matches multiple events or a pending deletion in this calendar. Resolve the matching events before importing again.",
+                card.uid
+            ))),
         }
         imported += 1;
     }
-    Ok(Json(json!({ "imported": imported, "skipped": skipped })))
+    tx.commit().await?;
+    Ok(json!({ "imported": imported, "updated": updated, "skipped": 0 }))
+}
+
+async fn import_occurrences(
+    conn: &mut SqliteConnection,
+    event_id: i64,
+    changes: &[OccurrenceChange],
+) -> Result<bool, AppError> {
+    let owned: Vec<i64> = sqlx::query_scalar(
+        "SELECT occurrence_start FROM calendar_imported_occurrences WHERE event_id = ?",
+    )
+    .bind(event_id)
+    .fetch_all(&mut *conn)
+    .await?;
+    let incoming: HashSet<_> = changes
+        .iter()
+        .map(|change| change.occurrence_start)
+        .collect();
+    let mut changed = false;
+    for key in owned.into_iter().filter(|key| !incoming.contains(key)) {
+        sqlx::query(
+            "DELETE FROM calendar_occurrence_moves WHERE event_id = ? AND occurrence_start = ?",
+        )
+        .bind(event_id)
+        .bind(key)
+        .execute(&mut *conn)
+        .await?;
+        changed = true;
+    }
+    for change in changes {
+        let result = sqlx::query(
+            "INSERT INTO calendar_occurrence_moves
+                (event_id, occurrence_start, start_ms, end_ms, override_json, is_deleted, revision)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, 1) ON CONFLICT(event_id, occurrence_start)
+             DO UPDATE SET start_ms = excluded.start_ms, end_ms = excluded.end_ms,
+                 override_json = excluded.override_json, is_deleted = excluded.is_deleted,
+                 revision = calendar_occurrence_moves.revision + 1
+             WHERE EXISTS (SELECT 1 FROM calendar_imported_occurrences
+                           WHERE event_id = ?1 AND occurrence_start = ?2)
+                 AND (start_ms, end_ms, override_json, is_deleted) IS NOT (?3, ?4, ?5, ?6)",
+        )
+        .bind(event_id)
+        .bind(change.occurrence_start)
+        .bind(change.start_ms)
+        .bind(change.end_ms)
+        .bind(&change.override_json)
+        .bind(change.is_deleted)
+        .execute(&mut *conn)
+        .await?;
+        if result.rows_affected() > 0 {
+            sqlx::query(
+                "INSERT INTO calendar_imported_occurrences (event_id, occurrence_start) VALUES (?, ?)",
+            )
+            .bind(event_id)
+            .bind(change.occurrence_start)
+            .execute(&mut *conn)
+            .await?;
+            changed = true;
+        }
+    }
+    Ok(changed)
 }
 
 #[derive(Deserialize)]
@@ -1747,10 +1918,21 @@ fn changed_event_properties(
         let mut output = String::new();
         push_vevent(&mut output, card, &[]);
         let mut properties = std::collections::BTreeMap::<_, Vec<_>>::new();
+        let mut components = IcsComponents::default();
         for line in ics_unfold(&output) {
             if let Some(prop) = parse_prop(&line) {
-                if !matches!(prop.name.as_str(), "BEGIN" | "END" | "UID" | "DTSTAMP") {
-                    properties.entry(prop.name).or_default().push(line);
+                match prop.name.as_str() {
+                    "BEGIN" => {
+                        components.begin(&prop.value, "VEVENT");
+                    }
+                    "END" => {
+                        components.end(&prop.value, "VEVENT");
+                    }
+                    "UID" | "DTSTAMP" => {}
+                    _ if components.in_object("VEVENT") => {
+                        properties.entry(prop.name).or_default().push(line);
+                    }
+                    _ => {}
                 }
             }
         }
@@ -1780,6 +1962,9 @@ pub(crate) fn patch_ics_occurrences(
     let replacements = original_master
         .map(|original| changed_event_properties(original, master))
         .unwrap_or_default();
+    let replace_alarms = original_master.is_some_and(|original| {
+        reminder_minutes(&original.reminders).ne(reminder_minutes(&master.reminders))
+    });
     let edits: std::collections::BTreeMap<_, _> = changes
         .iter()
         .filter(|change| change.revision != 0)
@@ -1832,12 +2017,41 @@ pub(crate) fn patch_ics_occurrences(
             if matches && recurrence_id.is_none() {
                 master_found = true;
                 let mut depth = 0usize;
+                let mut alarm = None;
+                let mut alarm_lines = Vec::new();
                 for line in &event {
                     let prop = parse_prop(line);
+                    if let Some(prop) = &prop {
+                        if replace_alarms
+                            && depth == 1
+                            && prop.name == "BEGIN"
+                            && prop.value.trim().eq_ignore_ascii_case("VALARM")
+                        {
+                            alarm = Some(DisplayAlarm::default());
+                        }
+                    }
+                    let property_depth = depth;
                     match prop.as_ref().map(|prop| prop.name.as_str()) {
                         Some("BEGIN") => depth += 1,
                         Some("END") => depth = depth.checked_sub(1)?,
                         _ => {}
+                    }
+                    if let Some(active) = &mut alarm {
+                        alarm_lines.push(*line);
+                        if depth == 1 {
+                            if active.minutes().is_none() {
+                                for still_used in &alarm_lines {
+                                    fold_line(&mut output, still_used);
+                                }
+                            }
+                            alarm_lines.clear();
+                            alarm = None;
+                        } else if property_depth == 2 {
+                            if let Some(prop) = &prop {
+                                active.read(prop);
+                            }
+                        }
+                        continue;
                     }
                     if depth > 1 {
                         fold_line(&mut output, line);
@@ -1873,6 +2087,9 @@ pub(crate) fn patch_ics_occurrences(
                                         &mut output,
                                         &original_property("EXDATE", change.occurrence_start),
                                     );
+                                }
+                                if replace_alarms {
+                                    push_display_alarms(&mut output, master);
                                 }
                             }
                             fold_line(&mut output, line);
@@ -2121,12 +2338,51 @@ fn push_vevent(out: &mut String, card: &EventCard, extra: &[String]) {
             // `:`, `;` and `,` stay inside it.
             format!(";CN=\"{}\"", encode_param_value(&a.name))
         };
-        fold_line(out, &format!("ATTENDEE{cn}:mailto:{email}"));
+        let partstat = attendee_partstat(&a.status)
+            .map(|status| format!(";PARTSTAT={status}"))
+            .unwrap_or_default();
+        fold_line(out, &format!("ATTENDEE{cn}{partstat}:mailto:{email}"));
     }
     if let Some(rrule) = build_rrule(card) {
         fold_line(out, &format!("RRULE:{rrule}"));
     }
+    push_display_alarms(out, card);
     out.push_str("END:VEVENT\r\n");
+}
+
+fn attendee_partstat(value: &str) -> Option<&'static str> {
+    [
+        "ACCEPTED",
+        "DECLINED",
+        "TENTATIVE",
+        "NEEDS-ACTION",
+        "DELEGATED",
+    ]
+    .into_iter()
+    .find(|status| value.trim().eq_ignore_ascii_case(status))
+}
+
+fn reminder_minutes(values: &[i64]) -> impl Iterator<Item = i64> + '_ {
+    let mut seen = HashSet::new();
+    values
+        .iter()
+        .copied()
+        .filter(move |&value| value >= 0 && seen.insert(value))
+}
+
+fn push_display_alarms(out: &mut String, card: &EventCard) {
+    let description = if card.title.trim().is_empty() {
+        "Reminder"
+    } else {
+        &card.title
+    };
+    for minutes in reminder_minutes(&card.reminders) {
+        out.push_str("BEGIN:VALARM\r\nACTION:DISPLAY\r\n");
+        fold_line(out, &format!("DESCRIPTION:{}", escape_text(description)));
+        let sign = if minutes == 0 { "" } else { "-" };
+        fold_line(out, &format!("TRIGGER:{sign}PT{minutes}M"));
+        out.push_str("END:VALARM\r\n");
+    }
 }
 
 fn imported_until(rule: &Recurrence) -> Option<&str> {
@@ -2243,8 +2499,9 @@ pub(crate) fn ics_utc_now() -> String {
 
 pub(crate) fn escape_text(s: &str) -> String {
     s.replace('\\', "\\\\")
+        .replace("\r\n", "\n")
+        .replace('\r', "\n")
         .replace('\n', "\\n")
-        .replace('\r', "")
         .replace(',', "\\,")
         .replace(';', "\\;")
 }
@@ -2302,8 +2559,12 @@ pub(crate) fn unescape_text(s: &str) -> String {
         if c == '\\' {
             match chars.next() {
                 Some('n') | Some('N') => out.push('\n'),
-                Some(other) => out.push(other),
-                None => {}
+                Some(other @ ('\\' | ',' | ';')) => out.push(other),
+                Some(other) => {
+                    out.push('\\');
+                    out.push(other);
+                }
+                None => out.push('\\'),
             }
         } else {
             out.push(c);
@@ -2341,18 +2602,28 @@ pub(crate) fn fold_line(out: &mut String, line: &str) {
 // ── ICS parsing ──
 
 pub(crate) fn ics_unfold(input: &str) -> Vec<String> {
-    let mut logical: Vec<String> = Vec::new();
-    for raw in input.split('\n') {
-        let line = raw.strip_suffix('\r').unwrap_or(raw);
-        if (line.starts_with(' ') || line.starts_with('\t')) && !logical.is_empty() {
-            if let Some(last) = logical.last_mut() {
-                last.push_str(&line[1..]);
-                continue;
+    unfold_ics_bytes(input.as_bytes())
+        .expect("unfolding valid UTF-8 preserves character boundaries")
+        .split('\n')
+        .map(str::to_owned)
+        .collect()
+}
+
+fn unfold_ics_bytes(input: &[u8]) -> Result<String, std::string::FromUtf8Error> {
+    let input = input.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(input);
+    let mut logical = Vec::with_capacity(input.len());
+    for (index, raw) in input.split(|&byte| byte == b'\n').enumerate() {
+        let line = raw.strip_suffix(b"\r").unwrap_or(raw);
+        if index > 0 && matches!(line.first(), Some(b' ' | b'\t')) {
+            logical.extend_from_slice(&line[1..]);
+        } else {
+            if index > 0 {
+                logical.push(b'\n');
             }
+            logical.extend_from_slice(line);
         }
-        logical.push(line.to_string());
     }
-    logical
+    String::from_utf8(logical)
 }
 
 pub(crate) struct IcsProp {
@@ -2467,9 +2738,7 @@ fn valid_zone_transition(property: &str, value: &str) -> bool {
             .all(|byte| byte.is_ascii_alphanumeric() || b"+-=;,".contains(&byte))
 }
 
-fn read_zone_observances(
-    lines: &[String],
-) -> std::collections::BTreeMap<String, Vec<ZoneObservance>> {
+fn read_zone_observances(lines: &str) -> std::collections::BTreeMap<String, Vec<ZoneObservance>> {
     fn read_offset(value: &str) -> Option<i32> {
         let sign = match value.as_bytes().first()? {
             b'-' => -1,
@@ -2491,7 +2760,7 @@ fn read_zone_observances(
     let (mut onset, mut from, mut to) = (None, None, None);
     let mut transitions = Vec::new();
     let mut observance_kind = None;
-    for line in lines {
+    for line in lines.split('\n') {
         let Some(prop) = parse_prop(line) else {
             continue;
         };
@@ -2579,17 +2848,108 @@ impl IcsComponents {
     fn inside(&self, component: &str) -> bool {
         self.0.last().is_some_and(|current| current == component)
     }
+
+    fn in_event_alarm(&self) -> bool {
+        self.inside("VALARM")
+            && (matches!(self.0.as_slice(), [event, _] if event == "VEVENT")
+                || matches!(self.0.as_slice(), [calendar, event, _] if calendar == "VCALENDAR" && event == "VEVENT"))
+    }
+}
+
+#[derive(Default)]
+struct DisplayAlarm {
+    display: bool,
+    trigger: Option<i64>,
+    unsupported: bool,
+}
+
+impl DisplayAlarm {
+    fn read(&mut self, prop: &IcsProp) {
+        match prop.name.as_str() {
+            "ACTION" if !self.display && prop.value.trim().eq_ignore_ascii_case("DISPLAY") => {
+                self.display = true;
+            }
+            "TRIGGER" if self.trigger.is_none() => {
+                let relative = prop.params.iter().all(|(key, value)| match key.as_str() {
+                    "RELATED" => decode_param_value(value).eq_ignore_ascii_case("START"),
+                    "VALUE" => decode_param_value(value).eq_ignore_ascii_case("DURATION"),
+                    _ => true,
+                });
+                self.trigger = relative.then(|| trigger_minutes(&prop.value)).flatten();
+                self.unsupported |= self.trigger.is_none();
+            }
+            "ACTION" | "TRIGGER" | "REPEAT" | "DURATION" => self.unsupported = true,
+            _ => {}
+        }
+    }
+
+    fn minutes(&self) -> Option<i64> {
+        self.trigger.filter(|_| self.display && !self.unsupported)
+    }
+}
+
+fn trigger_minutes(value: &str) -> Option<i64> {
+    let value = value.trim().to_ascii_uppercase();
+    let negative = value.starts_with('-');
+    let duration = value.trim_start_matches(['-', '+']);
+    // Only a single sign is valid.
+    if value.len() - duration.len() > 1 {
+        return None;
+    }
+    let duration = duration.strip_prefix('P')?;
+    let number = |digits: &str| -> Option<i128> {
+        digits
+            .bytes()
+            .all(|digit| digit.is_ascii_digit())
+            .then(|| digits.parse().ok())
+            .flatten()
+    };
+    let seconds = if let Some(weeks) = duration.strip_suffix('W') {
+        number(weeks)?.checked_mul(604_800)?
+    } else {
+        let (date, time) = duration.split_once('T').unwrap_or((duration, ""));
+        if duration.is_empty() || (duration.contains('T') && time.is_empty()) {
+            return None;
+        }
+        let mut seconds = if date.is_empty() {
+            0
+        } else {
+            number(date.strip_suffix('D')?)?.checked_mul(86_400)?
+        };
+        let mut remaining = time;
+        for (unit, scale) in [('H', 3600), ('M', 60), ('S', 1)] {
+            if let Some((digits, rest)) = remaining.split_once(unit) {
+                seconds = seconds.checked_add(number(digits)?.checked_mul(scale)?)?;
+                remaining = rest;
+            }
+        }
+        if !remaining.is_empty() {
+            return None;
+        }
+        seconds
+    };
+    if (!negative && seconds != 0) || seconds % 60 != 0 {
+        return None;
+    }
+    i64::try_from(seconds / 60).ok()
 }
 
 pub fn parse_ics(input: &str) -> Vec<EventCard> {
-    let lines = ics_unfold(input);
-    let observances = read_zone_observances(&lines);
+    let lines = unfold_ics_bytes(input.as_bytes())
+        .expect("unfolding valid UTF-8 preserves character boundaries");
+    parse_ics_lines(&lines)
+}
+
+fn parse_ics_lines(lines: &str) -> Vec<EventCard> {
+    let observances = read_zone_observances(lines);
     let mut cards: Vec<EventCard> = Vec::new();
     let mut cur: Option<EventCard> = None;
     let mut end_is_date = false;
+    let mut alarm = None;
+    let mut reminders = HashSet::new();
 
     let mut components = IcsComponents::default();
-    for line in &lines {
+    for line in lines.split('\n') {
         let Some(prop) = parse_prop(line) else {
             continue;
         };
@@ -2597,13 +2957,24 @@ pub fn parse_ics(input: &str) -> Vec<EventCard> {
             if components.begin(&prop.value, "VEVENT") {
                 cur = Some(EventCard::default());
                 end_is_date = false;
+                reminders.clear();
+            } else if components.in_event_alarm() {
+                alarm = Some(DisplayAlarm::default());
             }
             continue;
         }
         if prop.name == "END" {
+            let alarm_ended = components.in_event_alarm();
             let Some(event_ended) = components.end(&prop.value, "VEVENT") else {
                 return Vec::new();
             };
+            if alarm_ended {
+                if let Some(minutes) = alarm.take().and_then(|alarm| alarm.minutes()) {
+                    if let Some(card) = cur.as_mut().filter(|_| reminders.insert(minutes)) {
+                        card.reminders.push(minutes);
+                    }
+                }
+            }
             if !event_ended {
                 continue;
             }
@@ -2630,6 +3001,10 @@ pub fn parse_ics(input: &str) -> Vec<EventCard> {
                     cards.push(card);
                 }
             }
+            continue;
+        }
+        if let Some(alarm) = alarm.as_mut().filter(|_| components.in_event_alarm()) {
+            alarm.read(&prop);
             continue;
         }
         let Some(card) = cur.as_mut().filter(|_| components.in_object("VEVENT")) else {
@@ -2695,11 +3070,18 @@ pub fn parse_ics(input: &str) -> Vec<EventCard> {
                     .find(|(k, _)| k == "CN")
                     .map(|(_, v)| decode_param_value(v.trim()))
                     .unwrap_or_default();
+                let status = prop
+                    .params
+                    .iter()
+                    .find(|(key, _)| key == "PARTSTAT")
+                    .and_then(|(_, value)| attendee_partstat(&decode_param_value(value)))
+                    .map(str::to_ascii_lowercase)
+                    .unwrap_or_default();
                 if !email.is_empty() {
                     card.attendees.push(Attendee {
                         name,
                         email,
-                        status: String::new(),
+                        status,
                     });
                 }
             }
@@ -2730,6 +3112,255 @@ pub fn new_uid() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use axum::{
+        body::{self, Body},
+        extract::DefaultBodyLimit,
+        http::StatusCode,
+        routing::{get, post},
+        Router,
+    };
+    use tower::ServiceExt;
+
+    async fn import_test_state(dir: &std::path::Path) -> Arc<AppState> {
+        tokio::fs::write(
+            dir.join("security_settings.json"),
+            r#"{"data_encrypted":false}"#,
+        )
+        .await
+        .unwrap();
+        Arc::new(AppState::initialize(Some(dir.to_owned())).await.unwrap())
+    }
+
+    #[tokio::test]
+    async fn raw_ics_reimport_updates_the_scoped_uid_without_a_duplicate_revision() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = import_test_state(dir.path()).await;
+        let pool = db::get_user_db_pool(&state, 1).await.unwrap();
+        let first = ensure_default_calendar(&pool).await.unwrap();
+        let second: i64 = sqlx::query_scalar(
+            "INSERT INTO calendars (name) VALUES ('Second') RETURNING calendar_id",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        let app = Router::new()
+            .route(
+                "/api/calendar/{account_id}/import",
+                post(import_events).layer(DefaultBodyLimit::max(32 * 1024 * 1024)),
+            )
+            .route("/api/calendar/{account_id}/export", get(export_events))
+            .with_state(state);
+        let import = |account, calendar, content_type, contents| {
+            app.clone().oneshot(
+                Request::post(format!(
+                    "/api/calendar/{account}/import?calendarId={calendar}"
+                ))
+                .header(CONTENT_TYPE, content_type)
+                .body(Body::from(contents))
+                .unwrap(),
+            )
+        };
+        let damaged = concat!(
+            "BEGIN:VEVENT\r\nUID:split-fold@example.test\r\n",
+            "DTSTART:20260101T100000\r\nSUMMARY:Damaged\r\nEND:VEVENT\r\n"
+        );
+        let json = json!({ "ics": damaged, "calendarId": first }).to_string();
+        let initial = import(1, first, "application/json", json.into_bytes())
+            .await
+            .unwrap();
+        assert_eq!(initial.status(), StatusCode::OK);
+        let stored = || {
+            sqlx::query_as::<_, (i64, String, i64)>(
+                "SELECT event_id, title, local_updated_ms FROM events WHERE calendar_id = ?",
+            )
+            .bind(first)
+            .fetch_one(&pool)
+        };
+        let (original_id, _, original_revision) = stored().await.unwrap();
+
+        let header = b"\xef\xbb\xbfBEGIN:VEVENT\r\nUID:split-fold@example.test\r\nDTSTART:20260101T100000\r\nSUMMARY:";
+        let mut corrected = header.to_vec();
+        corrected.extend_from_slice(
+            b"T\xc3\xbcrk\xc3\xa7e \
+            \xe4\r\n \xb8\xad\n\t\xe6\x96\x87\r\n  text\\,\\;\\nnext\\\\line\r\nEND:VEVENT\r\n",
+        );
+        let expected = "Türkçe 中文 text,;\nnext\\line";
+        let request = || import(1, first, "text/calendar; charset=utf-8", corrected.clone());
+        let (a, b) = tokio::join!(request(), request());
+        let mut updated = 0;
+        for response in [a.unwrap(), b.unwrap()] {
+            assert_eq!(response.status(), StatusCode::OK);
+            let body: serde_json::Value =
+                serde_json::from_slice(&body::to_bytes(response.into_body(), 1024).await.unwrap())
+                    .unwrap();
+            assert_eq!(body["imported"], 1);
+            updated += body["updated"].as_u64().unwrap();
+        }
+        assert_eq!(updated, 1);
+        let (id, title, revision) = stored().await.unwrap();
+        assert_eq!((id, title.as_str()), (original_id, expected));
+        assert!(revision > original_revision);
+        assert_eq!(
+            import(1, second, "text/calendar", corrected.clone())
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::OK
+        );
+        assert_eq!(
+            import(2, first, "text/calendar", corrected.clone())
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::OK
+        );
+        let events: Vec<(i64, String)> =
+            sqlx::query_as("SELECT calendar_id, title FROM events ORDER BY event_id")
+                .fetch_all(&pool)
+                .await
+                .unwrap();
+        assert_eq!(
+            events,
+            [(first, expected.into()), (second, expected.into())]
+        );
+
+        let mut invalid = header.to_vec();
+        invalid.extend_from_slice(b"\xff\r\nEND:VEVENT\r\n");
+        assert_eq!(
+            import(1, first, "text/calendar", invalid)
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::BAD_REQUEST
+        );
+        assert_eq!(
+            import(1, first, "text/calendar", vec![0; 32 * 1024 * 1024 + 1])
+                .await
+                .unwrap()
+                .status(),
+            StatusCode::PAYLOAD_TOO_LARGE
+        );
+        assert_eq!(stored().await.unwrap(), (id, expected.into(), revision));
+
+        let exported = app
+            .clone()
+            .oneshot(
+                Request::get(format!("/api/calendar/1/export?calendars={first}"))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        let bytes = body::to_bytes(exported.into_body(), 4096).await.unwrap();
+        assert_eq!(
+            parse_ics(std::str::from_utf8(&bytes).unwrap())[0].title,
+            expected
+        );
+    }
+
+    #[tokio::test]
+    async fn reimport_updates_file_exceptions_and_keeps_local_edits() {
+        let pool = SqlitePool::connect("sqlite::memory:").await.unwrap();
+        db::init_user_db(&pool).await.unwrap();
+        let input = |title, exdate| {
+            format!(concat!(
+            "BEGIN:VCALENDAR\nBEGIN:VEVENT\nUID:series\nDTSTART:20260101T090000\nRRULE:FREQ=DAILY;COUNT=5\n",
+            "{1}END:VEVENT\nBEGIN:VEVENT\nUID:series\nRECURRENCE-ID:20260102T090000\n",
+            "DTSTART:20260102T100000\nSUMMARY:{0}\nEND:VEVENT\nEND:VCALENDAR\n"
+        ), title, exdate)
+        };
+        let first = input("First move", "EXDATE:20260103T090000,20260104T090000\n");
+        import_calendar_cards(&pool, None, parse_ics(&first))
+            .await
+            .unwrap();
+        let event_id: i64 = sqlx::query_scalar("SELECT event_id FROM events")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        let local_key = parse_iso_ms("2026-01-04T09:00").unwrap();
+        sqlx::query(
+            "UPDATE calendar_occurrence_moves SET start_ms = ?, end_ms = ?, is_deleted = 0, revision = revision + 1
+             WHERE event_id = ? AND occurrence_start = ?",
+        )
+        .bind(local_key + 3_600_000).bind(local_key + 7_200_000)
+        .bind(event_id).bind(local_key).execute(&pool).await.unwrap();
+
+        // Sync can mark a local edit clean, but the file still no longer owns it.
+        sqlx::query("UPDATE calendar_occurrence_moves SET revision = 0 WHERE event_id = ? AND occurrence_start = ?")
+            .bind(event_id).bind(local_key).execute(&pool).await.unwrap();
+        let second = input("Updated move", "EXDATE:20260104T090000\n");
+        let result = import_calendar_cards(&pool, None, parse_ics(&second))
+            .await
+            .unwrap();
+        assert_eq!(result, json!({ "imported": 1, "updated": 1, "skipped": 0 }));
+        let (_, master) = fetch_card(&pool, event_id).await.unwrap().unwrap();
+        let changes = occurrence_changes(&pool, event_id, &master).await.unwrap();
+        assert_eq!(changes.len(), 2);
+        assert_eq!(changes[0].card(&master).title, "Updated move");
+        assert_eq!(changes[0].revision, 2);
+        assert_eq!(changes[1].occurrence_start, local_key);
+        assert_eq!(changes[1].start_ms, local_key + 3_600_000);
+        assert!(!changes[1].is_deleted);
+        assert_eq!(
+            import_calendar_cards(&pool, None, parse_ics(&second))
+                .await
+                .unwrap()["updated"],
+            0
+        );
+
+        sqlx::query("UPDATE events SET deleted = 1 WHERE event_id = ?")
+            .bind(event_id)
+            .execute(&pool)
+            .await
+            .unwrap();
+        let new = "BEGIN:VEVENT\nUID:new\nDTSTART:20260101T090000\nEND:VEVENT\n";
+        let result = import_calendar_cards(&pool, None, parse_ics(&format!("{new}{second}"))).await;
+        assert!(
+            matches!(result, Err(AppError::BadRequest(message)) if message.contains("pending deletion"))
+        );
+        let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM events")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(
+            count, 1,
+            "the earlier event from the same file must roll back"
+        );
+
+        sqlx::query("UPDATE events SET deleted = 0 WHERE event_id = ?")
+            .bind(event_id)
+            .execute(&pool)
+            .await
+            .unwrap();
+        let result = import_calendar_cards(&pool, None, parse_ics(&format!("{new}{new}"))).await;
+        assert!(
+            matches!(result, Err(AppError::BadRequest(message)) if message.contains("more than one"))
+        );
+        let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM events")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(count, 1);
+        sqlx::query(
+            "CREATE TRIGGER reject_exception BEFORE INSERT ON calendar_occurrence_moves
+             BEGIN SELECT RAISE(ABORT, 'fixture'); END",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        let new_series = second.replace("UID:series", "UID:new-series");
+        assert!(import_calendar_cards(&pool, None, parse_ics(&new_series))
+            .await
+            .is_err());
+        let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM events")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(
+            count, 1,
+            "a failed exception write must roll back the master"
+        );
+    }
 
     #[tokio::test]
     async fn concurrent_calendar_discovery_and_recurring_overlap() {
@@ -3121,6 +3752,104 @@ mod tests {
     }
 
     #[test]
+    fn ics_import_reads_partstat_and_valarm() {
+        let source = concat!(
+            "BEGIN:VCALENDAR\nBEGIN:VEVENT\nUID:berlin\n",
+            "DTSTART;TZID=Europe/Berlin:20260327T090000\n",
+            "DTEND;TZID=Europe/Berlin:20260327T100000\n",
+            "RRULE:FREQ=DAILY;COUNT=4\nDESCRIPTION:Event description\n",
+            "ATTENDEE;CN=\"Ops: Desk; West\";partstat=\"AcCePtEd\":mailto:ops@example.test\n",
+            "BEGIN:VALARM\nTRIGGER:-PT15M\nACTION:DISPLAY\nDESCRIPTION:Alarm text\nEND:VALARM\n",
+            "BEGIN:VALARM\nTRIGGER;VALUE=\"DURATION\";RELATED=START:-PT900S\nACTION:DISPLAY\nEND:VALARM\n",
+            "BEGIN:VALARM\nTRIGGER:-PT10M\nACTION:EMAIL\nEND:VALARM\n",
+            "BEGIN:VALARM\nTRIGGER;VALUE=DATE-TIME:20260327T090000Z\nACTION:DISPLAY\nEND:VALARM\n",
+            "BEGIN:VALARM\nTRIGGER;RELATED=END:-PT7M\nACTION:DISPLAY\nEND:VALARM\n",
+            "BEGIN:VALARM\nTRIGGER:-PT1S\nACTION:DISPLAY\nEND:VALARM\n",
+            "BEGIN:VALARM\nTRIGGER:-PT9M\nACTION:DISPLAY\nREPEAT:2\nDURATION:PT1M\nEND:VALARM\n",
+            "BEGIN:X-OTHER\nBEGIN:VALARM\nTRIGGER:-PT8M\nACTION:DISPLAY\nEND:VALARM\nEND:X-OTHER\n",
+            "END:VEVENT\nEND:VCALENDAR\n",
+        );
+        let card = parse_ics(source).remove(0);
+        assert_eq!(card.description, "Event description");
+        assert_eq!(card.attendees[0].name, "Ops: Desk; West");
+        assert_eq!(card.attendees[0].email, "ops@example.test");
+        assert_eq!(card.attendees[0].status, "accepted");
+        assert_eq!(card.reminders, [15]);
+        let instances = expand_occurrences(
+            &card,
+            parse_iso_ms("2026-03-27").unwrap(),
+            parse_iso_ms("2026-04-01").unwrap(),
+        );
+        assert_eq!(instances.len(), 4);
+        for (offset, (start, end)) in instances.into_iter().enumerate() {
+            assert_eq!(
+                iso_datetime(start),
+                format!("2026-03-{}T09:00", 27 + offset)
+            );
+            assert_eq!(end - start, 3_600_000);
+        }
+        for (value, expected) in [
+            ("-P1W", Some(10_080)),
+            ("-P1DT1H30M60S", Some(1531)),
+            ("+PT0M", Some(0)),
+            ("PT1M", None),
+            ("-PT", None),
+            ("-PT1M1H", None),
+            ("-PT1M1S", None),
+            ("--PT1M", None),
+            ("-P99999999999999999999999999999999W", None),
+        ] {
+            assert_eq!(trigger_minutes(value), expected, "{value}");
+        }
+    }
+
+    #[test]
+    fn ics_export_round_trips_partstat_and_reminders() {
+        let mut card = ev("2026-07-23T09:00", "2026-07-23T10:30", false);
+        card.title = "Reminder, for the team; bring notes. 中文".repeat(3);
+        let statuses = [
+            "accepted",
+            "declined",
+            "tentative",
+            "needs-action",
+            "delegated",
+            "",
+            "unknown",
+        ];
+        card.attendees = statuses
+            .iter()
+            .map(|status| Attendee {
+                status: (*status).into(),
+                name: "Ops: Desk; West".into(),
+                email: "ops@example.test".into(),
+            })
+            .collect();
+        assert!(!build_ics(std::slice::from_ref(&card)).contains("BEGIN:VALARM"));
+        card.reminders = vec![15, 0, 15, 1440, -1, i64::MAX];
+        let exported = build_ics(std::slice::from_ref(&card));
+        assert_eq!(exported.matches("BEGIN:VALARM").count(), 4);
+        assert!(exported.contains("TRIGGER:PT0M\r\n"));
+        assert!(exported.contains("TRIGGER:-PT1440M\r\n"));
+        let parsed = parse_ics(&exported).remove(0);
+        assert_eq!(parsed.title, card.title);
+        assert!(parsed.description.is_empty());
+        assert_eq!(parsed.reminders, [15, 0, 1440, i64::MAX]);
+        let parsed_statuses: Vec<_> = parsed.attendees.iter().map(|a| a.status.as_str()).collect();
+        assert_eq!(
+            parsed_statuses,
+            [
+                "accepted",
+                "declined",
+                "tentative",
+                "needs-action",
+                "delegated",
+                "",
+                ""
+            ]
+        );
+    }
+
+    #[test]
     fn ics_all_day_roundtrip() {
         let c = ev("2026-07-23", "2026-07-24", true); // 2-day all-day event (inclusive 23–24)
         let ics = build_ics(std::slice::from_ref(&c));
@@ -3182,7 +3911,28 @@ mod tests {
         assert!(output.contains("RRULE:FREQ=MONTHLY;BYDAY=2WE"));
         assert!(output.contains("ORGANIZER:mailto:organizer@example.test"));
         assert!(output.contains("BEGIN:VALARM\r\nSUMMARY:Alarm\r\nTRIGGER:-PT15M"));
+        assert_eq!(output.matches("BEGIN:VALARM").count(), 1);
         assert!(!output.contains("SUMMARY:Original"));
+    }
+
+    #[test]
+    fn editing_reminders_replaces_display_alarms_and_preserves_email_alarms() {
+        let source = concat!(
+            "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:series\r\n",
+            "DTSTART:20261216T120000Z\r\nSUMMARY:Title\r\nDESCRIPTION:Details\r\n",
+            "BEGIN:VALARM\r\nACTION:DISPLAY\r\nTRIGGER:-PT15M\r\nEND:VALARM\r\n",
+            "BEGIN:VALARM\r\nACTION:EMAIL\r\nTRIGGER:-PT20M\r\nEND:VALARM\r\n",
+            "END:VEVENT\r\nEND:VCALENDAR\r\n"
+        );
+        let original = parse_ics(source).remove(0);
+        let mut edited = original.clone();
+        edited.reminders = vec![30, 30];
+        let output = patch_ics_occurrences(source, &edited, &[], Some(&original)).unwrap();
+        let parsed = parse_ics(&output).remove(0);
+        assert_eq!(parsed.reminders, [30]);
+        assert_eq!(parsed.description, "Details");
+        assert_eq!(output.matches("BEGIN:VALARM").count(), 2);
+        assert!(output.contains("ACTION:EMAIL\r\nTRIGGER:-PT20M"));
     }
 
     #[test]

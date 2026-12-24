@@ -24,7 +24,7 @@ use zeroize::Zeroizing;
 use crate::{
     backup::{
         self, Account, AccountConfig, BackupError, Cache, Identity, Interval, Manifest, Mode, Rule,
-        RunStatus, SavedSearch, Schedule, Signature, Summary,
+        RunStatus, SavedSearch, Schedule, Signature, SpamFeedback, SpamTraining, Summary,
     },
     db::{self, AppState},
     error::AppError,
@@ -93,6 +93,7 @@ enum RouteError {
     App(AppError),
     Worker,
     Schedule(StatusCode, &'static str),
+    NoMatchingAccounts(Vec<String>, Vec<String>),
 }
 
 impl From<BackupError> for RouteError {
@@ -135,6 +136,30 @@ impl IntoResponse for RouteError {
             }
             Self::Backup(error) => (StatusCode::BAD_REQUEST, error.to_string()),
             Self::Schedule(status, message) => (status, message.into()),
+            Self::NoMatchingAccounts(missing, incompatible) => {
+                let message = if missing.is_empty() && incompatible.is_empty() {
+                    "Zero accounts restored. This backup contains no accounts.".to_owned()
+                } else {
+                    let accounts = missing
+                        .iter()
+                        .chain(&incompatible)
+                        .map(String::as_str)
+                        .collect::<Vec<_>>()
+                        .join(", ");
+                    format!("{NO_MATCHING_ACCOUNTS} Backup accounts: {accounts}.")
+                };
+                return (
+                    StatusCode::CONFLICT,
+                    Json(json!({
+                        "status": "error",
+                        "message": message,
+                        "restored_accounts": [],
+                        "missing_accounts": missing,
+                        "incompatible_accounts": incompatible,
+                    })),
+                )
+                    .into_response();
+            }
         };
         (
             status,
@@ -303,6 +328,9 @@ async fn restore(
             if let Some(cache) = &account.cache {
                 merge_cache(&mut tx, cache).await?;
             }
+            if let Some(spam) = &account.spam {
+                merge_spam_training(&mut tx, spam).await?;
+            }
             staged.push(tx);
             restored_accounts.push(MatchedAccount { account_id, email });
         }
@@ -312,6 +340,12 @@ async fn restore(
     }
     let mut missing_accounts: Vec<_> = accounts.into_keys().map(str::to_owned).collect();
     missing_accounts.sort_unstable();
+    if restored_accounts.is_empty() {
+        return Err(RouteError::NoMatchingAccounts(
+            missing_accounts,
+            incompatible_accounts,
+        ));
+    }
     Ok(Json(RestoreResponse {
         summary,
         restored_accounts,
@@ -329,23 +363,26 @@ async fn read_account(
     remaining: &mut usize,
 ) -> Result<Account, RouteError> {
     let mut tx = pool.begin().await?;
-    let rows: Vec<(String, bool, String, String, bool)> = sqlx::query_as(
-        "SELECT name, enabled, expression, actions_json, stop_processing
+    let rows: Vec<(String, bool, String, String, bool, i64)> = sqlx::query_as(
+        "SELECT name, enabled, expression, actions_json, stop_processing, position
          FROM mail_rules ORDER BY position, id",
     )
     .fetch_all(&mut *tx)
     .await?;
     let rules = rows
         .into_iter()
-        .map(|(name, enabled, expression, actions, stop_processing)| {
-            Ok(Rule {
-                name,
-                enabled,
-                expression,
-                actions: serde_json::from_str(&actions).map_err(|_| BackupError::Manifest)?,
-                stop_processing,
-            })
-        })
+        .map(
+            |(name, enabled, expression, actions, stop_processing, position)| {
+                Ok(Rule {
+                    name,
+                    enabled,
+                    expression,
+                    actions: serde_json::from_str(&actions).map_err(|_| BackupError::Manifest)?,
+                    stop_processing,
+                    position: Some(position),
+                })
+            },
+        )
         .collect::<Result<_, BackupError>>()?;
     let searches: Vec<(String, String)> =
         sqlx::query_as("SELECT name, query_json FROM saved_searches ORDER BY id")
@@ -379,6 +416,11 @@ async fn read_account(
     } else {
         None
     };
+    let spam = if mode == Mode::Full {
+        read_spam_training(&mut tx, remaining).await?
+    } else {
+        None
+    };
     tx.commit().await?;
     Ok(Account {
         config,
@@ -387,7 +429,88 @@ async fn read_account(
         identities,
         signatures,
         cache,
+        spam,
     })
+}
+
+async fn read_spam_training(
+    tx: &mut Transaction<'_, Sqlite>,
+    remaining: &mut usize,
+) -> Result<Option<SpamTraining>, RouteError> {
+    let enabled = sqlx::query_scalar("SELECT enabled FROM spam_settings WHERE id = 1")
+        .fetch_optional(&mut **tx)
+        .await?;
+    let rows: Vec<(String, bool, String)> =
+        sqlx::query_as("SELECT message_key, spam, features FROM spam_feedback ORDER BY id")
+            .fetch_all(&mut **tx)
+            .await?;
+    if enabled.is_none() && rows.is_empty() {
+        return Ok(None);
+    }
+    let feedback = rows
+        .into_iter()
+        .map(|(message_key, spam, features)| {
+            Ok(SpamFeedback {
+                message_key,
+                spam,
+                features: serde_json::from_str(&features).map_err(|_| BackupError::Manifest)?,
+            })
+        })
+        .collect::<Result<_, BackupError>>()?;
+    let training = SpamTraining { enabled, feedback };
+    let size = serde_json::to_vec(&training)
+        .map_err(|_| BackupError::Manifest)?
+        .len();
+    *remaining = remaining.checked_sub(size).ok_or(BackupError::TooLarge)?;
+    Ok(Some(training))
+}
+
+async fn merge_spam_training(
+    tx: &mut Transaction<'_, Sqlite>,
+    training: &SpamTraining,
+) -> Result<(), RouteError> {
+    // Import as older examples so the destination's recent training and
+    // classifications take precedence, including when enforcing retention.
+    let mut oldest: i64 = sqlx::query_scalar("SELECT COALESCE(MIN(id), 1) FROM spam_feedback")
+        .fetch_one(&mut **tx)
+        .await?;
+    for entry in training.feedback.iter().rev() {
+        oldest = oldest.checked_sub(1).ok_or(BackupError::Manifest)?;
+        sqlx::query(
+            "INSERT INTO spam_feedback (id, message_key, spam, features) VALUES (?, ?, ?, ?)
+             ON CONFLICT(message_key) DO NOTHING",
+        )
+        .bind(oldest)
+        .bind(&entry.message_key)
+        .bind(entry.spam)
+        .bind(serde_json::to_string(&entry.features).map_err(|_| BackupError::Manifest)?)
+        .execute(&mut **tx)
+        .await?;
+    }
+    sqlx::query(
+        "DELETE FROM spam_feedback WHERE id <=
+            (SELECT id FROM spam_feedback ORDER BY id DESC LIMIT 1 OFFSET ?)",
+    )
+    .bind(backup::SPAM_TRAINING_LIMIT as i64)
+    .execute(&mut **tx)
+    .await?;
+    if let Some(enabled) = training.enabled {
+        // Use the destination checkpoint and cached high-water mark, including
+        // any INBOX messages merged by this restore.
+        sqlx::query(
+            "INSERT INTO spam_settings (id, enabled, start_uid, uid_validity)
+             SELECT 1, ?, MAX(COALESCE(checkpoint.last_synced_uid, 0), COALESCE((
+                 SELECT MAX(CAST(uid AS INTEGER)) FROM local_mail_cache
+                 WHERE folder = 'INBOX' AND uid_validity = checkpoint.last_uid_validity
+             ), 0)), checkpoint.last_uid_validity
+             FROM (SELECT 1) LEFT JOIN sync_checkpoints checkpoint ON checkpoint.folder_path = 'INBOX'
+             WHERE 1 ON CONFLICT(id) DO NOTHING",
+        )
+        .bind(enabled)
+        .execute(&mut **tx)
+        .await?;
+    }
+    Ok(())
 }
 
 // This is the v2 schema, independent of future database migrations. The
@@ -699,12 +822,22 @@ async fn merge_account(
     tx: &mut Transaction<'_, Sqlite>,
     account: &Account,
 ) -> Result<(), RouteError> {
+    let mut max_position: Option<i64> = sqlx::query_scalar("SELECT MAX(position) FROM mail_rules")
+        .fetch_one(&mut **tx)
+        .await?;
+    let empty = max_position.is_none();
     for rule in &account.rules {
         let actions = serde_json::to_string(&rule.actions).map_err(|_| BackupError::Manifest)?;
-        sqlx::query(
+        let next = max_position.map_or(0, |position| position.saturating_add(1));
+        let position = if empty {
+            rule.position.unwrap_or(next)
+        } else {
+            next
+        };
+        let result = sqlx::query(
             "INSERT INTO mail_rules (name, enabled, expression, actions_json, stop_processing, position)
-             SELECT ?1, ?2, ?3, ?4, ?5, (SELECT COALESCE(MAX(position), -1) + 1 FROM mail_rules)
-             WHERE NOT EXISTS (
+             SELECT ?1, ?2, ?3, ?4, ?5, ?6
+             WHERE ?7 OR NOT EXISTS (
                 SELECT 1 FROM mail_rules WHERE name = ?1 AND enabled = ?2 AND expression = ?3
                   AND json(actions_json) = json(?4) AND stop_processing = ?5
              )",
@@ -714,8 +847,13 @@ async fn merge_account(
         .bind(&rule.expression)
         .bind(actions)
         .bind(rule.stop_processing)
+        .bind(position)
+        .bind(empty)
         .execute(&mut **tx)
         .await?;
+        if result.rows_affected() > 0 {
+            max_position = Some(max_position.map_or(position, |max| max.max(position)));
+        }
     }
     for search in &account.saved_searches {
         sqlx::query(
@@ -785,6 +923,8 @@ const MAX_BACKUP_DIR_LEN: usize = 4096;
 
 const NO_PASSPHRASE: &str = "Set a backup passphrase to turn on automatic backups.";
 const KEYCHAIN_FAILED: &str = "Could not access the backup passphrase in the system keychain.";
+const NO_MATCHING_ACCOUNTS: &str =
+    "Zero accounts restored. Sign in to a matching account with the same provider and try again.";
 const ALREADY_RUNNING: &str = "A backup is already running.";
 const INVALID_DIR: &str = "Choose an absolute folder path for automatic backups.";
 const WRITE_FAILED: &str = "Could not write the backup file to the backup folder.";
@@ -1130,6 +1270,7 @@ impl RouteError {
         match self {
             Self::Backup(error) => error.to_string(),
             Self::Schedule(_, message) => (*message).to_owned(),
+            Self::NoMatchingAccounts(..) => NO_MATCHING_ACCOUNTS.to_owned(),
             Self::App(_) | Self::Worker => "The backup operation failed.".to_owned(),
         }
     }
@@ -1256,6 +1397,225 @@ mod tests {
             status,
             serde_json::from_slice(&bytes).unwrap_or(Value::Null),
         )
+    }
+
+    #[tokio::test]
+    async fn backup_round_trip_preserves_rule_positions_spam_and_reports_unmatched_accounts() {
+        use crate::rules_engine::{self, MailFacts, RuleAction};
+
+        let dir = TestDir(std::env::temp_dir().join(format!(
+            "guvercin-backup-fidelity-{:016x}",
+            rand::random::<u64>()
+        )));
+        let source = dir.state("source").await;
+        let source_pool = insert_account(&source, 8, "alice@example.test", "source-oauth").await;
+        sqlx::raw_sql(
+            r#"INSERT INTO mail_rules (name, enabled, expression, actions_json, position, stop_processing) VALUES
+                ('Later', 1, 'is:unread', '[{"type":"delete"}]', 40, 0),
+                ('First', 1, 'is:unread', '[{"type":"star"}]', 10, 0),
+                ('Stop', 1, 'is:unread', '[{"type":"mark_read"}]', 20, 1);
+                INSERT INTO spam_settings (id, enabled, start_uid, uid_validity) VALUES (1, 1, 900, 99);
+                INSERT INTO spam_feedback (message_key, spam, features) VALUES
+                ('ham1', 0, '["h1"]'), ('ham2', 0, '["h2"]'), ('ham3', 0, '["h3"]'),
+                ('spam1', 1, '["s1"]'), ('spam2', 1, '["s2"]'), ('spam3', 1, '["s3"]');"#,
+        ).execute(&source_pool).await.unwrap();
+        let source = app(source);
+        for mode in ["lightweight", "full"] {
+            let (status, exported) = call(
+                &source,
+                "export",
+                json!({
+                    "passphrase": "fidelity phrase", "mode": mode
+                }),
+                true,
+            )
+            .await;
+            assert_eq!(status, StatusCode::OK, "{exported}");
+            let request = json!({ "passphrase": "fidelity phrase", "backup_base64": exported["backup_base64"] });
+            let target = dir.state(mode).await;
+            let target_app = app(target.clone());
+            let (status, unmatched) = call(&target_app, "restore", request.clone(), true).await;
+            assert_eq!(status, StatusCode::CONFLICT);
+            assert_eq!(unmatched["status"], "error");
+            assert_eq!(unmatched["restored_accounts"], json!([]));
+            assert_eq!(unmatched["missing_accounts"], json!(["alice@example.test"]));
+            assert!(unmatched["message"]
+                .as_str()
+                .unwrap()
+                .contains("Zero accounts restored"));
+
+            let pool = insert_account(&target, 31, "alice@example.test", "target-oauth").await;
+            sqlx::raw_sql(
+                "INSERT INTO sync_checkpoints (folder_path, last_synced_uid, last_uid_validity) VALUES ('INBOX', 42, 7);
+                 INSERT INTO local_mail_cache (uid, folder, uid_validity) VALUES ('48', 'INBOX', 7), ('900', 'INBOX', 6);",
+            ).execute(&pool).await.unwrap();
+            for _ in 0..2 {
+                let (status, result) = call(&target_app, "restore", request.clone(), true).await;
+                assert_eq!(status, StatusCode::OK, "{result}");
+                assert_eq!(result["restored_accounts"][0]["account_id"], 31);
+            }
+            let rules = rules_engine::load_rules(&pool).await.unwrap();
+            let positions: Vec<_> = rules.iter().map(|rule| rule.position).collect();
+            assert_eq!(positions, [10, 20, 40]);
+            assert_eq!(
+                rules_engine::evaluate(&rules, &MailFacts::default()).actions,
+                [RuleAction::Star, RuleAction::MarkRead]
+            );
+            let feedback: Vec<(String, bool, String)> =
+                sqlx::query_as("SELECT message_key, spam, features FROM spam_feedback ORDER BY id")
+                    .fetch_all(&pool)
+                    .await
+                    .unwrap();
+            let settings: Option<(bool, i64, i64)> = sqlx::query_as(
+                "SELECT enabled, start_uid, uid_validity FROM spam_settings WHERE id = 1",
+            )
+            .fetch_optional(&pool)
+            .await
+            .unwrap();
+            if mode == "full" {
+                assert_eq!(settings, Some((true, 48, 7)));
+                assert_eq!(
+                    feedback,
+                    [
+                        ("ham1".into(), false, r#"["h1"]"#.into()),
+                        ("ham2".into(), false, r#"["h2"]"#.into()),
+                        ("ham3".into(), false, r#"["h3"]"#.into()),
+                        ("spam1".into(), true, r#"["s1"]"#.into()),
+                        ("spam2".into(), true, r#"["s2"]"#.into()),
+                        ("spam3".into(), true, r#"["s3"]"#.into()),
+                    ]
+                );
+                sqlx::raw_sql(
+                    r#"UPDATE spam_settings SET enabled = 0;
+                       UPDATE spam_feedback SET spam = 0, features = '["local"]' WHERE message_key = 'spam1';"#,
+                ).execute(&pool).await.unwrap();
+                assert_eq!(
+                    call(&target_app, "restore", request, true).await.0,
+                    StatusCode::OK
+                );
+                assert!(!crate::spam_filter::enabled(&pool).await.unwrap());
+                let collision: (bool, String) = sqlx::query_as(
+                    "SELECT spam, features FROM spam_feedback WHERE message_key = 'spam1'",
+                )
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+                assert_eq!(collision, (false, r#"["local"]"#.into()));
+            } else {
+                assert!(feedback.is_empty());
+                assert!(settings.is_none());
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn rule_merge_handles_legacy_positions_duplicates_and_saturation() {
+        let pool = SqlitePool::connect("sqlite::memory:").await.unwrap();
+        db::init_user_db(&pool).await.unwrap();
+        let mut manifest_account = json!({
+            "config": { "email": "alice@example.test", "provider": "google" },
+            "rules": [
+                { "name": "First", "enabled": true, "expression": "is:unread", "actions": [], "stop_processing": false },
+                { "name": "Second", "enabled": true, "expression": "is:unread", "actions": [], "stop_processing": false },
+                { "name": "First", "enabled": true, "expression": "is:unread", "actions": [], "stop_processing": false }
+            ],
+            "saved_searches": [], "identities": [], "signatures": []
+        });
+        let positions = || {
+            sqlx::query_as::<_, (String, i64)>(
+                "SELECT name, position FROM mail_rules ORDER BY position, id",
+            )
+            .fetch_all(&pool)
+        };
+        for (source, expected) in [
+            ([None, None, None], [0, 1, 2]),
+            ([Some(10), Some(10), Some(40)], [10, 10, 40]),
+        ] {
+            for (rule, position) in manifest_account["rules"]
+                .as_array_mut()
+                .unwrap()
+                .iter_mut()
+                .zip(source)
+            {
+                if let Some(position) = position {
+                    rule["position"] = json!(position);
+                }
+            }
+            let account = serde_json::from_value(manifest_account.clone()).unwrap();
+            for _ in 0..2 {
+                let mut tx = pool.begin_with("BEGIN IMMEDIATE").await.unwrap();
+                assert!(merge_account(&mut tx, &account).await.is_ok());
+                tx.commit().await.unwrap();
+            }
+            assert_eq!(
+                positions().await.unwrap(),
+                [
+                    ("First".into(), expected[0]),
+                    ("Second".into(), expected[1]),
+                    ("First".into(), expected[2]),
+                ]
+            );
+            sqlx::query("DELETE FROM mail_rules")
+                .execute(&pool)
+                .await
+                .unwrap();
+        }
+        sqlx::query(
+            "INSERT INTO mail_rules (name, enabled, expression, actions_json, position, stop_processing)
+             VALUES ('Local', 1, 'is:read', '[]', 100, 0),
+                    ('First', 1, 'is:unread', '[]', 9223372036854775807, 0)",
+        ).execute(&pool).await.unwrap();
+        let account = serde_json::from_value(manifest_account).unwrap();
+        let mut tx = pool.begin_with("BEGIN IMMEDIATE").await.unwrap();
+        assert!(merge_account(&mut tx, &account).await.is_ok());
+        tx.commit().await.unwrap();
+        assert_eq!(
+            positions().await.unwrap(),
+            [
+                ("Local".into(), 100),
+                ("First".into(), i64::MAX),
+                ("Second".into(), i64::MAX),
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn spam_restore_keeps_destination_training_at_the_retention_limit() {
+        let pool = SqlitePool::connect("sqlite::memory:").await.unwrap();
+        db::init_user_db(&pool).await.unwrap();
+        sqlx::query(
+            "WITH RECURSIVE ids(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM ids WHERE n < 599)
+             INSERT INTO spam_feedback (message_key, spam, features)
+             SELECT 'local-' || n, 0, '[]' FROM ids",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        let training = SpamTraining {
+            enabled: None,
+            feedback: ["older", "newer"]
+                .into_iter()
+                .map(|key| SpamFeedback {
+                    message_key: key.into(),
+                    spam: true,
+                    features: vec![],
+                })
+                .collect(),
+        };
+        for _ in 0..2 {
+            let mut tx = pool.begin_with("BEGIN IMMEDIATE").await.unwrap();
+            assert!(merge_spam_training(&mut tx, &training).await.is_ok());
+            tx.commit().await.unwrap();
+        }
+        let keys: Vec<String> =
+            sqlx::query_scalar("SELECT message_key FROM spam_feedback ORDER BY id")
+                .fetch_all(&pool)
+                .await
+                .unwrap();
+        assert_eq!(keys.len(), 600);
+        assert_eq!(keys[0], "newer");
+        assert_eq!(keys[1], "local-1");
+        assert_eq!(keys[599], "local-599");
     }
 
     #[tokio::test]

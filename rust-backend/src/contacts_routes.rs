@@ -11,7 +11,7 @@
 //! Microsoft Outlook exports — including RFC-2425 line folding, vCard-2.1
 //! QUOTED-PRINTABLE soft line breaks, and bare `TYPE` parameters (`TEL;WORK;VOICE:`).
 
-use std::sync::Arc;
+use std::{collections::HashSet, sync::Arc};
 
 use axum::{
     extract::{Path, Query, State},
@@ -347,12 +347,15 @@ async fn upsert_card(
     }
 }
 
-async fn fetch_record(pool: &SqlitePool, id: i64) -> Result<Option<ContactRecord>, AppError> {
+async fn fetch_record<'e>(
+    db: impl sqlx::SqliteExecutor<'e>,
+    id: i64,
+) -> Result<Option<ContactRecord>, AppError> {
     let row = sqlx::query(&format!(
         "SELECT {SELECT_COLS} FROM contacts WHERE contact_id = ? AND deleted = 0"
     ))
     .bind(id)
-    .fetch_optional(pool)
+    .fetch_optional(db)
     .await?;
     Ok(row.map(|r| row_to_record(&r)))
 }
@@ -381,16 +384,18 @@ pub(crate) async fn receive_dav_contact(
     etag: Option<&str>,
 ) -> Result<bool, AppError> {
     let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
-    let clean: bool = sqlx::query_scalar(
-        "SELECT EXISTS(SELECT 1 FROM contacts WHERE contact_id = ? AND dirty = 0 AND deleted = 0)",
+    let favorite: Option<bool> = sqlx::query_scalar(
+        "SELECT is_favorite FROM contacts WHERE contact_id = ? AND dirty = 0 AND deleted = 0",
     )
     .bind(id)
-    .fetch_one(&mut *tx)
+    .fetch_optional(&mut *tx)
     .await?;
-    if !clean {
+    let Some(favorite) = favorite else {
         return Ok(false);
-    }
-    write_remote_contact(&mut tx, Some(id), card, remote_id, etag, 0).await?;
+    };
+    let mut card = card.clone();
+    card.is_favorite = favorite;
+    write_remote_contact(&mut tx, Some(id), &card, remote_id, etag, 0).await?;
     tx.commit().await?;
     Ok(true)
 }
@@ -799,7 +804,7 @@ pub async fn import_contacts(
 ) -> Result<Json<ImportResult>, AppError> {
     let pool = db::get_user_db_pool(&state, account_id).await?;
     crate::carddav_sync::require_book(&pool, body.address_book.as_deref()).await?;
-    let cards = parse_vcards(&body.vcf);
+    let cards = parse_vcard_entries(&body.vcf);
     if cards.is_empty() {
         return Err(AppError::BadRequest(
             "No valid contacts found in the file.".into(),
@@ -810,36 +815,40 @@ pub async fn import_contacts(
     let mut updated = 0usize;
     let mut skipped = 0usize;
 
-    for mut card in cards {
+    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
+    for ParsedVcard { mut card, favorite } in cards {
         card.address_book = body.address_book.clone();
         if card.effective_display_name().is_empty() && card.primary_email().is_empty() {
             skipped += 1;
             continue;
         }
-        if body.merge {
-            if let Some(id) = find_existing_id(&pool, &card).await {
-                if let Some(existing) = fetch_record(&pool, id).await? {
-                    if card.address_book.is_none() {
-                        card.address_book = existing.card.address_book;
-                    }
-                    if card.uid.trim().is_empty() {
-                        card.uid = existing.card.uid;
-                    }
-                    if card.uid.trim().is_empty() {
-                        card.uid = new_uid();
-                    }
-                    save_card(&pool, Some(id), &card).await?;
-                    updated += 1;
-                    continue;
-                }
+        let id = if body.merge {
+            find_existing_id(&mut tx, &card).await?
+        } else {
+            None
+        };
+        if let Some(existing) = match id {
+            Some(id) => fetch_record(&mut *tx, id).await?,
+            None => None,
+        } {
+            card.address_book = card.address_book.or(existing.card.address_book);
+            if card.uid.trim().is_empty() {
+                card.uid = existing.card.uid;
             }
+            card.is_favorite = favorite.unwrap_or(existing.card.is_favorite);
         }
         if card.uid.trim().is_empty() {
             card.uid = new_uid();
         }
-        save_card(&pool, None, &card).await?;
-        imported += 1;
+        let saved_id = upsert_card(&mut tx, id, &card).await?;
+        reconcile_membership(&mut tx, saved_id, &card.categories).await?;
+        if id.is_some() {
+            updated += 1;
+        } else {
+            imported += 1;
+        }
     }
+    tx.commit().await?;
 
     Ok(Json(ImportResult {
         imported,
@@ -849,37 +858,39 @@ pub async fn import_contacts(
 }
 
 /// Find an existing contact matching by UID first, then by primary email.
-async fn find_existing_id(pool: &SqlitePool, card: &ContactCard) -> Option<i64> {
+async fn find_existing_id(
+    conn: &mut SqliteConnection,
+    card: &ContactCard,
+) -> Result<Option<i64>, AppError> {
     if !card.uid.trim().is_empty() {
-        if let Ok(Some(id)) = sqlx::query_scalar::<_, i64>(
+        if let Some(id) = sqlx::query_scalar::<_, i64>(
             "SELECT contact_id FROM contacts WHERE uid = ? AND deleted = 0
-                    AND (? IS NULL OR CASE WHEN json_valid(card_json) THEN json_extract(card_json, '$.addressBook') END = ?) LIMIT 1",
+                    AND (? IS NULL OR CASE WHEN json_valid(card_json) THEN json_extract(card_json, '$.addressBook') END = ?)
+                    ORDER BY contact_id LIMIT 1",
         )
         .bind(card.uid.trim())
         .bind(&card.address_book)
         .bind(&card.address_book)
-        .fetch_optional(pool)
-        .await
+        .fetch_optional(&mut *conn)
+        .await?
         {
-            return Some(id);
+            return Ok(Some(id));
         }
     }
     let email = card.primary_email();
-    if !email.is_empty() {
-        if let Ok(Some(id)) = sqlx::query_scalar::<_, i64>(
-            "SELECT contact_id FROM contacts WHERE LOWER(mail_address) = LOWER(?) AND deleted = 0
-                AND (? IS NULL OR CASE WHEN json_valid(card_json) THEN json_extract(card_json, '$.addressBook') END = ?) LIMIT 1",
-        )
-        .bind(&email)
-        .bind(&card.address_book)
-        .bind(&card.address_book)
-        .fetch_optional(pool)
-        .await
-        {
-            return Some(id);
-        }
+    if email.is_empty() {
+        return Ok(None);
     }
-    None
+    Ok(sqlx::query_scalar(
+        "SELECT contact_id FROM contacts WHERE LOWER(mail_address) = LOWER(?) AND deleted = 0
+            AND (? IS NULL OR CASE WHEN json_valid(card_json) THEN json_extract(card_json, '$.addressBook') END = ?)
+            ORDER BY contact_id LIMIT 1",
+    )
+    .bind(&email)
+    .bind(&card.address_book)
+    .bind(&card.address_book)
+    .fetch_optional(conn)
+    .await?)
 }
 
 #[derive(Deserialize)]
@@ -932,7 +943,7 @@ pub async fn export_contacts(
     attach_categories(&pool, &mut records).await?;
     let mut out = String::new();
     for rec in &records {
-        out.push_str(&card_to_vcard(&rec.card));
+        out.push_str(&encode_vcard(&rec.card, true));
     }
 
     let filename = "contacts.vcf";
@@ -1351,9 +1362,22 @@ fn label_from_types(prop: &VProp, kind: &str) -> String {
 
 /// Parse a `.vcf` payload into contact cards.
 pub fn parse_vcards(input: &str) -> Vec<ContactCard> {
+    parse_vcard_entries(input)
+        .into_iter()
+        .map(|entry| entry.card)
+        .collect()
+}
+
+#[derive(Default)]
+struct ParsedVcard {
+    card: ContactCard,
+    favorite: Option<bool>,
+}
+
+fn parse_vcard_entries(input: &str) -> Vec<ParsedVcard> {
     let lines = unfold_lines(input);
     let mut cards = Vec::new();
-    let mut current: Option<ContactCard> = None;
+    let mut current: Option<ParsedVcard> = None;
 
     for line in &lines {
         let upper = line.trim().to_ascii_uppercase();
@@ -1361,23 +1385,41 @@ pub fn parse_vcards(input: &str) -> Vec<ContactCard> {
             if current.is_some() {
                 return Vec::new();
             }
-            current = Some(ContactCard::default());
+            current = Some(ParsedVcard::default());
             continue;
         }
         if upper == "END:VCARD" {
-            let Some(card) = current.take() else {
+            let Some(mut entry) = current.take() else {
                 return Vec::new();
             };
-            cards.push(card);
+            if entry.favorite.is_none()
+                && entry.card.categories.iter().any(|category| {
+                    category.eq_ignore_ascii_case("favorites")
+                        || category.eq_ignore_ascii_case("starred")
+                })
+            {
+                entry.favorite = Some(true);
+            }
+            entry.card.is_favorite = entry.favorite.unwrap_or(false);
+            deduplicate_im(&mut entry.card.im);
+            cards.push(entry);
             continue;
         }
-        let Some(card) = current.as_mut() else {
+        let Some(entry) = current.as_mut() else {
             continue;
         };
         let Some(prop) = parse_prop_line(line) else {
             continue;
         };
-        apply_prop(card, &prop);
+        if matches!(prop.name.as_str(), "X-FAVORITE" | "X-GUVERCIN-FAVORITE") {
+            match decode_value(&prop).trim().to_ascii_uppercase().as_str() {
+                "TRUE" | "1" => entry.favorite = Some(true),
+                "FALSE" | "0" => entry.favorite = Some(false),
+                _ => {}
+            }
+        } else {
+            apply_prop(&mut entry.card, &prop);
+        }
     }
     if current.is_some() {
         return Vec::new();
@@ -1481,7 +1523,6 @@ fn apply_prop(card: &mut ContactCard, prop: &VProp) {
         }
         "UID" => card.uid = unescape_text(value.trim()),
         "PHOTO" => {
-            // Only keep inline base64 photos; ignore URI references.
             let is_uri = prop
                 .params
                 .iter()
@@ -1494,7 +1535,7 @@ fn apply_prop(card: &mut ContactCard, prop: &VProp) {
                     .params
                     .iter()
                     .find(|(k, _)| k == "TYPE")
-                    .map(|(_, v)| v.to_ascii_lowercase())
+                    .map(|(_, v)| v.trim_matches('"').to_ascii_lowercase())
                     .map(|t| {
                         if t.contains('/') {
                             t
@@ -1507,7 +1548,7 @@ fn apply_prop(card: &mut ContactCard, prop: &VProp) {
                 if !data.is_empty() {
                     card.photo = format!("data:{mime};base64,{data}");
                 }
-            } else if value.starts_with("data:") {
+            } else if value.trim().starts_with("data:") || photo_uri(value.trim()) {
                 card.photo = value.trim().to_string();
             }
         }
@@ -1516,21 +1557,69 @@ fn apply_prop(card: &mut ContactCard, prop: &VProp) {
         "X-ASSISTANTNAME" | "X-MS-ASSISTANT" => {
             card.organization.assistant_name = unescape_text(&value)
         }
-        "X-MS-IMADDRESS" | "IMPP" | "X-JABBER" | "X-SKYPE" => {
-            let v = unescape_text(value.trim())
-                .trim()
-                .trim_start_matches("xmpp:")
-                .to_string();
-            // Export writes each address as both IMPP and X-MS-IMADDRESS.
-            if !v.is_empty() && !card.im.iter().any(|im| im.value == v) {
+        "IMPP" => {
+            let value = value.trim();
+            if parse_uri(value).is_some() {
                 card.im.push(LabeledValue {
                     label: "im".into(),
-                    value: v,
+                    value: value.into(),
+                });
+            }
+        }
+        "X-MS-IMADDRESS" | "X-JABBER" | "X-SKYPE" => {
+            let value = unescape_text(value.trim());
+            let value = value.trim();
+            if !value.is_empty() && !value.chars().any(char::is_control) {
+                card.im.push(LabeledValue {
+                    label: "im".into(),
+                    value: value.into(),
                 });
             }
         }
         _ => {}
     }
+}
+
+fn parse_uri(value: &str) -> Option<url::Url> {
+    if value
+        .chars()
+        .any(|c| c.is_control() || c.is_whitespace() || c == '\\')
+        || value.as_bytes().iter().enumerate().any(|(i, &byte)| {
+            byte == b'%'
+                && !value
+                    .as_bytes()
+                    .get(i + 1..i + 3)
+                    .is_some_and(|digits| digits.iter().all(u8::is_ascii_hexdigit))
+        })
+    {
+        return None;
+    }
+    url::Url::parse(value).ok()
+}
+
+fn photo_uri(value: &str) -> bool {
+    let Some((_, authority)) = value.split_once("://") else {
+        return false;
+    };
+    let authority = authority.split(['/', '?', '#']).next().unwrap_or_default();
+    !authority.is_empty()
+        && !authority.contains('@')
+        && parse_uri(value)
+            .is_some_and(|url| matches!(url.scheme(), "http" | "https") && url.has_host())
+}
+
+fn deduplicate_im(addresses: &mut Vec<LabeledValue>) {
+    let xmpp_addresses: HashSet<_> = addresses
+        .iter()
+        .filter_map(|address| address.value.split_once(':'))
+        .filter(|(scheme, _)| scheme.eq_ignore_ascii_case("xmpp"))
+        .map(|(_, bare)| bare.to_owned())
+        .collect();
+    let mut seen = HashSet::new();
+    addresses.retain(|address| {
+        (!xmpp_addresses.contains(&address.value) || parse_uri(&address.value).is_some())
+            && seen.insert(address.value.clone())
+    });
 }
 
 fn normalize_date(value: &str) -> String {
@@ -1604,6 +1693,10 @@ fn simple_type(label: &str) -> &'static str {
 
 /// Serialize a single contact to a vCard 3.0 record (CRLF-terminated).
 pub fn card_to_vcard(card: &ContactCard) -> String {
+    encode_vcard(card, false)
+}
+
+fn encode_vcard(card: &ContactCard, file_export: bool) -> String {
     let mut out = String::new();
     push_line(&mut out, "BEGIN:VCARD".to_string());
     push_line(&mut out, "VERSION:3.0".to_string());
@@ -1721,14 +1814,14 @@ pub fn card_to_vcard(card: &ContactCard) -> String {
     }
 
     for im in &card.im {
-        if im.value.trim().is_empty() {
+        let value = im.value.trim();
+        if value.is_empty() || value.chars().any(char::is_control) {
             continue;
         }
-        push_line(&mut out, format!("IMPP:{}", escape_text(im.value.trim())));
-        push_line(
-            &mut out,
-            format!("X-MS-IMADDRESS:{}", escape_text(im.value.trim())),
-        );
+        if parse_uri(value).is_some() {
+            push_line(&mut out, format!("IMPP:{value}"));
+        }
+        push_line(&mut out, format!("X-MS-IMADDRESS:{}", escape_text(value)));
     }
 
     if !card.personal.birthday.trim().is_empty() {
@@ -1776,6 +1869,10 @@ pub fn card_to_vcard(card: &ContactCard) -> String {
             .join(",");
         push_line(&mut out, format!("CATEGORIES:{cats}"));
     }
+    if file_export {
+        let favorite = if card.is_favorite { "TRUE" } else { "FALSE" };
+        push_line(&mut out, format!("X-FAVORITE:{favorite}"));
+    }
 
     // Inline photo (data URL → PHOTO;ENCODING=b).
     if let Some((mime, b64)) = parse_data_url(&card.photo) {
@@ -1787,6 +1884,8 @@ pub fn card_to_vcard(card: &ContactCard) -> String {
                 b64
             ),
         );
+    } else if photo_uri(card.photo.trim()) {
+        push_line(&mut out, format!("PHOTO;VALUE=URI:{}", card.photo.trim()));
     }
 
     let uid = if card.uid.trim().is_empty() {
@@ -1833,6 +1932,192 @@ fn parse_data_url(photo: &str) -> Option<(String, String)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn vcard_round_trip_preserves_favorite_photo_and_im_without_duplicates() {
+        let dir = tempfile::tempdir().unwrap();
+        tokio::fs::write(
+            dir.path().join("security_settings.json"),
+            r#"{"data_encrypted":false}"#,
+        )
+        .await
+        .unwrap();
+        let state = Arc::new(
+            AppState::initialize(Some(dir.path().to_owned()))
+                .await
+                .unwrap(),
+        );
+        let import = |account, vcf: String| {
+            import_contacts(
+                State(state.clone()),
+                Path(account),
+                Json(ImportBody {
+                    vcf,
+                    merge: true,
+                    address_book: None,
+                }),
+            )
+        };
+        let vcf = concat!(
+            "BEGIN:VCARD\r\nVERSION:4.0\r\nUID:favorite\r\nFN:İpek Şen\r\nX-FAVORITE:TrUe\r\n",
+            "X-SPOUSE:Ayşe\r\nCATEGORIES:Research\\, West,Family\r\n",
+            "PHOTO:https://example.test/pictures/a%2Fb.png?size=small\r\n",
+            "X-JABBER:chat4@example.test\r\nIMPP:xmpp:chat4@example.test\r\n",
+            "IMPP:sip:chat4@example.test\r\nIMPP:xmpp:chat4@example.test/desk%20A;a,b\r\n",
+            "END:VCARD\r\n",
+            "BEGIN:VCARD\r\nVERSION:3.0\r\nUID:other\r\nFN:Other\r\nX-GUVERCIN-FAVORITE:1\r\n",
+            "PHOTO;ENCODING=b;TYPE=PNG:iVBORw0KGgo=\r\nEND:VCARD\r\n",
+        );
+        assert_eq!(import(1, vcf.into()).await.unwrap().0.imported, 2);
+        let pool = db::get_user_db_pool(&state, 1).await.unwrap();
+        let records = || async {
+            let rows = sqlx::query(&format!(
+                "SELECT {SELECT_COLS} FROM contacts ORDER BY contact_id"
+            ))
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+            rows.iter().map(row_to_record).collect::<Vec<_>>()
+        };
+        let originals = records().await;
+        assert!(originals.iter().all(|record| record.card.is_favorite));
+        for marker in ["", "X-FAVORITE:invalid\r\n"] {
+            let after = vcf.replace("X-FAVORITE:TrUe\r\n", marker);
+            assert_eq!(import(1, after).await.unwrap().0.updated, 2);
+            assert!(records().await[0].card.is_favorite);
+        }
+        assert_eq!(
+            import(1, vcf.replace("X-GUVERCIN-FAVORITE:1", "X-FAVORITE:FALSE"))
+                .await
+                .unwrap()
+                .0
+                .updated,
+            2
+        );
+
+        let response = export_contacts(
+            State(state.clone()),
+            Path(1),
+            Query(ExportQuery {
+                ids: None,
+                address_book: None,
+            }),
+        )
+        .await
+        .unwrap();
+        let exported = axum::body::to_bytes(response.into_body(), 4096)
+            .await
+            .unwrap();
+        let exported = String::from_utf8(exported.to_vec()).unwrap();
+        let unfolded = unfold_lines(&exported);
+        for line in [
+            "X-FAVORITE:TRUE",
+            "X-FAVORITE:FALSE",
+            "PHOTO;VALUE=URI:https://example.test/pictures/a%2Fb.png?size=small",
+            "PHOTO;ENCODING=b;TYPE=PNG:iVBORw0KGgo=",
+            "IMPP:xmpp:chat4@example.test/desk%20A;a,b",
+        ] {
+            assert!(unfolded.iter().any(|value| value == line), "{line}");
+        }
+        let written = import(2, exported.clone()).await.unwrap().0;
+        assert_eq!((written.imported, written.updated), (2, 0));
+        let replay = import(2, exported).await.unwrap().0;
+        assert_eq!((replay.imported, replay.updated), (0, 2));
+        assert!(!card_to_vcard(&originals[0].card).contains("X-FAVORITE"));
+        let restored = db::get_user_db_pool(&state, 2).await.unwrap();
+        let rows = sqlx::query(&format!("SELECT {SELECT_COLS} FROM contacts ORDER BY uid"))
+            .fetch_all(&restored)
+            .await
+            .unwrap();
+        let row = row_to_record(&rows[0]);
+        assert_eq!(rows.len(), 2);
+        assert!(row.card.is_favorite);
+        assert!(rows[0].get::<bool, _>("is_favorite"));
+        assert!(!row_to_record(&rows[1]).card.is_favorite);
+        assert!(!rows[1].get::<bool, _>("is_favorite"));
+        assert_eq!(row.card.personal.spouse, "Ayşe");
+        assert_eq!(row.card.categories, ["Family", "Research, West"]);
+        assert_eq!(row.card.photo, originals[0].card.photo);
+        assert_eq!(row_to_record(&rows[1]).card.photo, originals[1].card.photo);
+        let im: Vec<_> = row
+            .card
+            .im
+            .iter()
+            .map(|entry| entry.value.as_str())
+            .collect();
+        assert_eq!(
+            im,
+            [
+                "xmpp:chat4@example.test",
+                "sip:chat4@example.test",
+                "xmpp:chat4@example.test/desk%20A;a,b",
+            ]
+        );
+    }
+
+    #[test]
+    fn vcard_uri_validation_and_legacy_im_aliases() {
+        for photo in [
+            "file:///tmp/avatar.png",
+            "https://user:secret@example.test/avatar.png",
+            "https://@example.test/avatar.png",
+            "https:///no-host",
+            "https://example.test/has a space",
+            "https://example.test/%Z",
+        ] {
+            let vcf = format!("BEGIN:VCARD\nFN:Photo\nPHOTO:{photo}\nEND:VCARD\n");
+            let mut card = parse_vcards(&vcf).remove(0);
+            assert!(card.photo.is_empty(), "{photo}");
+            card.photo = photo.into();
+            assert!(!card_to_vcard(&card).contains("PHOTO"));
+        }
+        for im in [
+            "IMPP:xmpp:chat@example.test\nX-JABBER:chat@example.test\n",
+            "X-JABBER:chat@example.test\nIMPP:xmpp:chat@example.test\n",
+            "X-JABBER:chat@example.test\nX-MS-IMADDRESS:chat@example.test\n",
+        ] {
+            let vcf = format!("BEGIN:VCARD\nFN:IM\n{im}END:VCARD\n");
+            let card = parse_vcards(&vcf).remove(0);
+            assert_eq!(card.im.len(), 1);
+            let expected = if im.contains("IMPP:") {
+                "xmpp:chat@example.test"
+            } else {
+                "chat@example.test"
+            };
+            assert_eq!(card.im[0].value, expected);
+        }
+    }
+
+    #[tokio::test]
+    async fn carddav_receive_preserves_both_representations_of_local_favorite() {
+        let pool = test_pool().await;
+        let local = ContactCard {
+            is_favorite: true,
+            display_name: "Local".into(),
+            ..Default::default()
+        };
+        let id = sync_write_contact(&pool, None, &local, "remote", None, 0)
+            .await
+            .unwrap();
+        let incoming = ContactCard {
+            display_name: "Remote edit".into(),
+            ..Default::default()
+        };
+        assert!(
+            receive_dav_contact(&pool, id, &incoming, "remote", Some("new"))
+                .await
+                .unwrap()
+        );
+        let favorite: bool =
+            sqlx::query_scalar("SELECT is_favorite FROM contacts WHERE contact_id = ?")
+                .bind(id)
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        let record = fetch_record(&pool, id).await.unwrap().unwrap();
+        assert!(favorite && record.card.is_favorite);
+        assert_eq!(record.card.display_name, "Remote edit");
+    }
     use sqlx::sqlite::SqlitePoolOptions;
 
     async fn test_pool() -> SqlitePool {
@@ -1929,7 +2214,8 @@ mod tests {
         assert_eq!(rec.card.organization.company, "Analytical Engines");
 
         // Match existing by primary email (import merge path).
-        let found = find_existing_id(&pool, &card).await;
+        let mut conn = pool.acquire().await.unwrap();
+        let found = find_existing_id(&mut conn, &card).await.unwrap();
         assert_eq!(found, Some(id));
     }
 

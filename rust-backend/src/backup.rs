@@ -154,6 +154,23 @@ pub(crate) struct Account {
     pub signatures: Vec<Signature>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cache: Option<Cache>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spam: Option<SpamTraining>,
+}
+
+pub(crate) const SPAM_TRAINING_LIMIT: usize = 600;
+
+#[derive(Serialize, Deserialize)]
+pub(crate) struct SpamTraining {
+    pub enabled: Option<bool>,
+    pub feedback: Vec<SpamFeedback>,
+}
+
+#[derive(Serialize, Deserialize)]
+pub(crate) struct SpamFeedback {
+    pub message_key: String,
+    pub spam: bool,
+    pub features: Vec<String>,
 }
 
 #[derive(Serialize, Deserialize, sqlx::FromRow)]
@@ -176,6 +193,8 @@ pub(crate) struct Rule {
     pub expression: String,
     pub actions: Vec<crate::rules_engine::RuleAction>,
     pub stop_processing: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub position: Option<i64>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -490,6 +509,17 @@ fn validate_manifest(manifest: &Manifest, version: u8) -> Result<(), BackupError
     if chrono::DateTime::parse_from_rfc3339(&manifest.created_at).is_err()
         || manifest.accounts.iter().any(|account| {
             account.cache.is_some() != (version == FULL_VERSION)
+                || account.spam.as_ref().is_some_and(|spam| {
+                    version != FULL_VERSION || spam.feedback.len() > SPAM_TRAINING_LIMIT || {
+                        let mut keys = HashSet::new();
+                        spam.feedback.iter().any(|entry| {
+                            entry.message_key.len() > 1024
+                                || !keys.insert(&entry.message_key)
+                                || entry.features.len() > 112
+                                || entry.features.iter().any(|value| value.len() > 512)
+                        })
+                    }
+                })
                 || !emails.insert(account.config.email.as_str())
         })
     {
