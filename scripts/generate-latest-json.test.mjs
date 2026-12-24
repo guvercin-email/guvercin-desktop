@@ -96,6 +96,15 @@ test('versionFromTag strips the v prefix and rejects non-semver tags', () => {
   assert.throws(() => versionFromTag(undefined), ManifestError)
 })
 
+test('versionFromTag enforces strict SemVer identifiers', () => {
+  for (const tag of ['v00.9.0', 'v0.09.0', 'v1.0.0-01', 'v1.0.0-a..b', 'v1.0.0-', 'v1.0.0+', 'v1.2.3.4']) {
+    assert.throws(() => versionFromTag(tag), ManifestError, tag)
+  }
+  for (const tag of ['v1.0.0-0.3.7', 'v1.0.0-x.7.z.92', 'v1.0.0+20130313144700', 'v1.0.0-beta+exp.sha.5114f85']) {
+    assert.equal(versionFromTag(tag), tag.slice(1))
+  }
+})
+
 test('downloadUrl points at the tagged release asset and encodes the name', () => {
   assert.equal(
     downloadUrl({ repo: REPO, tag: TAG, name: 'guvercin.app.tar.gz' }),

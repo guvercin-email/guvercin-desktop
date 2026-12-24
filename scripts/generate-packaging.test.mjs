@@ -26,6 +26,15 @@ test('normalizeVersion accepts semver with or without leading v and rejects inva
   assert.throws(() => normalizeVersion('not-a-version'), /Invalid semantic version/)
 })
 
+test('normalizeVersion enforces strict SemVer identifiers', () => {
+  for (const tag of ['v00.9.0', 'v0.09.0', 'v1.0.0-01', 'v1.0.0-a..b', 'v1.0.0-', 'v1.0.0+', 'v1.2.3.4']) {
+    assert.throws(() => normalizeVersion(tag), /Invalid semantic version/, tag)
+  }
+  for (const tag of ['v1.0.0-0.3.7', 'v1.0.0-x.7.z.92', 'v1.0.0+20130313144700', 'v1.0.0-beta+exp.sha.5114f85']) {
+    assert.equal(normalizeVersion(tag), tag.slice(1))
+  }
+})
+
 test('parseChecksums parses standard sha256sum formats, comments, and paths', () => {
   const input = [
     '# Release checksums',

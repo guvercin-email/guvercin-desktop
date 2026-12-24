@@ -11,9 +11,9 @@ import { access, readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { isMainModule } from './is-main.mjs'
+import { STRICT_SEMVER as SEMVER_RE } from './semver.mjs'
 
 const RELEASE_BASE_URL = 'https://github.com/guvercin-email/guvercin-desktop/releases'
-const SEMVER_RE = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/
 const SHA256_LINE_RE = /^([a-fA-F0-9]{64})\s+\*?(.+)$/
 
 export function normalizeVersion(rawVersion) {

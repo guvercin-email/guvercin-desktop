@@ -2,6 +2,8 @@ name: release
 
 # Pushing a version tag builds installers on all three platforms and publishes them
 # as a GitHub release with SHA-256 checksums.
+# After a runner failure, “Re-run failed jobs” re-runs the failed CI jobs on the
+# same SHA and publish proceeds once CI and all builds pass.
 on:
   push:
     tags: ["v*"]
@@ -13,8 +15,42 @@ permissions:
   contents: read
 
 jobs:
+  preflight:
+    runs-on: ubuntu-latest
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+      - name: Tag matches every bundled version
+        run: |
+          node --input-type=module -e '
+            import { readFileSync } from "node:fs"
+            import { versionFromTag } from "./scripts/generate-latest-json.mjs"
+
+            const version = versionFromTag(process.argv[1])
+            const jsonVersion = (file) => JSON.parse(readFileSync(file, "utf8")).version
+            const cargoVersion = (file) => /^version\s*=\s*"([^"]+)"/m.exec(readFileSync(file, "utf8"))?.[1]
+            const versions = {
+              "frontend/src-tauri/tauri.conf.json": jsonVersion("frontend/src-tauri/tauri.conf.json"),
+              "frontend/package.json": jsonVersion("frontend/package.json"),
+              "frontend/src-tauri/Cargo.toml": cargoVersion("frontend/src-tauri/Cargo.toml"),
+              "rust-backend/Cargo.toml": cargoVersion("rust-backend/Cargo.toml"),
+            }
+            const mismatches = Object.entries(versions).filter(([, bundled]) => bundled !== version)
+            if (mismatches.length) {
+              console.error(`Tag ${version} disagrees with`, Object.fromEntries(mismatches))
+              process.exit(1)
+            }
+          ' "$GITHUB_REF_NAME"
+
   build:
     name: build (${{ matrix.os }})
+    needs: preflight
+    if: always() && (needs.preflight.result == 'success' || needs.preflight.result == 'skipped')
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -191,11 +227,16 @@ jobs:
           path: artifacts/*
           if-no-files-found: error
 
+  ci:
+    name: same-SHA CI
+    uses: ./.github/workflows/ci.yml
+    permissions:
+      contents: read
+
   publish:
     name: publish release
-    # A tag that only half-builds should not become a release, so this waits on
-    # all three and `needs` fails the job if any of them did.
-    needs: build
+    # A tag publishes only if CI passed on this exact commit and all three builds succeeded.
+    needs: [ci, build]
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     permissions:
       contents: write
@@ -220,9 +261,8 @@ jobs:
           rm SHA256SUMS-*.txt
       # latest.json is the manifest the in-app updater polls
       # (releases/latest/download/latest.json). It maps each platform to its
-      # signed bundle on this release. With no .sig files (signing secret
-      # absent) it is skipped; a partially signed set fails the release rather
-      # than strand some platforms on an old version.
+      # signed bundle on this release. Official releases require the manifest.
+      # Unsigned forks can publish installers with a warning.
       - name: Generate updater manifest
         run: |
           node scripts/generate-latest-json.mjs --dir artifacts \
@@ -230,6 +270,9 @@ jobs:
             --out artifacts/latest.json
           if [ -f artifacts/latest.json ]; then
             cat artifacts/latest.json
+          elif [ "$GITHUB_REPOSITORY" = "guvercin-email/guvercin-desktop" ]; then
+            echo "::error::Official release without latest.json: installed apps would never see it. Check TAURI_SIGNING_PRIVATE_KEY."
+            exit 1
           else
             echo "::warning::No updater signatures were built; this release has no latest.json, so installed apps will not see it."
           fi

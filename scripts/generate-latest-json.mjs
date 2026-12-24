@@ -23,7 +23,7 @@
  *
  * Outcomes:
  *   - no .sig files at all (e.g. a fork without the signing secret): nothing is
- *     written and the script exits 0, so the release still publishes;
+ *     written and the script exits 0, so the workflow can allow unsigned forks;
  *   - a signature without its bundle, a shipped package without a signature, two
  *     bundles for the same key, or a required platform missing: exit 1, because a
  *     half-signed manifest would strand some users on an old version.
@@ -37,10 +37,9 @@
 import { readdir, readFile, writeFile } from 'node:fs/promises'
 import path from 'node:path'
 import { isMainModule } from './is-main.mjs'
+import { STRICT_SEMVER as SEMVER } from './semver.mjs'
 
 export const DEFAULT_REQUIRED_PLATFORMS = ['darwin-aarch64', 'darwin-x86_64', 'windows-x86_64', 'linux-x86_64']
-
-const SEMVER = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/
 
 export class ManifestError extends Error {}
 
