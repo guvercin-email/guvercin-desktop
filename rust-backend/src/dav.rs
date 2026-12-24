@@ -967,15 +967,15 @@ pub async fn discover(
 
 /// PUT a resource (iCalendar or vCard) to `href`. `if_match` uses conditional
 /// update semantics; `None` creates with `If-None-Match: *`. Returns the new ETag
-/// when the server sends one.
-pub async fn put_resource(
+/// when it can be tied to the submitted representation.
+pub(crate) async fn put_resource(
     http: &reqwest::Client,
     cfg: &DavConfig,
     href: &str,
     content_type: &str,
     payload: &str,
     if_match: Option<&str>,
-) -> Result<Option<String>, AppError> {
+) -> Result<Option<String>, DavWriteError> {
     let extra: [(&str, &str); 1] = match if_match {
         Some(etag) => [("If-Match", etag)],
         None => [("If-None-Match", "*")],
@@ -992,29 +992,86 @@ pub async fn put_resource(
     )
     .await?;
     if is_auth_status(resp.status) {
-        return Err(cfg.kind.auth_error());
+        return Err(cfg.kind.auth_error().into());
     }
     if matches!(
         resp.status,
         StatusCode::OK | StatusCode::CREATED | StatusCode::NO_CONTENT
     ) {
-        return Ok(resp.etag);
+        if let Some(etag) = resp.etag.filter(|tag| is_strong_etag(tag)) {
+            return Ok(Some(etag));
+        }
+        // Some servers omit validators on PUT. Only adopt a version from GET
+        // when the representation is ours. Another client may have written since PUT.
+        let readback = dav_request(
+            http,
+            cfg,
+            Method::GET,
+            resp.url.as_str(),
+            None,
+            None,
+            &[("Cache-Control", "no-cache")],
+            None,
+        )
+        .await;
+        return Ok(readback
+            .ok()
+            .filter(|item| {
+                item.status == StatusCode::OK && item.url == resp.url && item.body == payload
+            })
+            .and_then(|item| item.etag)
+            .filter(|tag| is_strong_etag(tag)));
     }
-    if resp.status == StatusCode::PRECONDITION_FAILED {
-        return Err(write_conflict(cfg.kind));
+    if is_conflict_status(resp.status) {
+        return Err(DavWriteError::Conflict(cfg.kind));
     }
     Err(AppError::BadRequest(format!(
         "{} rejected an item ({})",
         cfg.kind.label(),
         resp.status.as_u16()
-    )))
+    ))
+    .into())
 }
 
-pub(crate) fn write_conflict(kind: DavKind) -> AppError {
-    AppError::BadRequest(format!(
-        "{} sync conflict: the remote resource changed or its version is unknown. Local changes were kept.",
-        kind.label()
-    ))
+#[derive(Debug)]
+pub(crate) enum DavWriteError {
+    Conflict(DavKind),
+    Other(AppError),
+}
+
+impl From<AppError> for DavWriteError {
+    fn from(error: AppError) -> Self {
+        Self::Other(error)
+    }
+}
+
+impl From<DavWriteError> for AppError {
+    fn from(error: DavWriteError) -> Self {
+        match error {
+            DavWriteError::Conflict(kind) => AppError::BadRequest(format!(
+                "{} sync conflict: the remote resource changed or its version is unknown. Local changes were kept.",
+                kind.label()
+            )),
+            DavWriteError::Other(error) => error,
+        }
+    }
+}
+
+fn is_conflict_status(status: StatusCode) -> bool {
+    matches!(
+        status,
+        StatusCode::CONFLICT | StatusCode::PRECONDITION_FAILED
+    )
+}
+
+fn is_strong_etag(tag: &str) -> bool {
+    tag.strip_prefix('"')
+        .and_then(|tag| tag.strip_suffix('"'))
+        .is_some_and(|opaque| {
+            opaque
+                .bytes()
+                .all(|byte| byte == 0x21 || (0x23..=0x7e).contains(&byte) || byte >= 0x80)
+        })
 }
 
 /// Require the version the local edit was based on to still match the remote.
@@ -1022,29 +1079,36 @@ pub(crate) fn matching_etag<'a>(
     kind: DavKind,
     local: Option<&'a str>,
     remote: Option<&str>,
-) -> Result<&'a str, AppError> {
+) -> Result<&'a str, DavWriteError> {
     local
-        .filter(|tag| {
-            Some(*tag) == remote
-                && tag
-                    .strip_prefix('"')
-                    .and_then(|tag| tag.strip_suffix('"'))
-                    .is_some_and(|opaque| {
-                        opaque.bytes().all(|byte| {
-                            byte == 0x21 || (0x23..=0x7e).contains(&byte) || byte >= 0x80
-                        })
-                    })
-        })
-        .ok_or_else(|| write_conflict(kind))
+        .filter(|tag| Some(*tag) == remote && is_strong_etag(tag))
+        .ok_or(DavWriteError::Conflict(kind))
+}
+
+/// Keep version conflicts local to the resource. Transport, auth, and database
+/// errors still fail the run so callers know the account needs attention.
+pub(crate) fn record_conflict<T>(
+    result: Result<T, DavWriteError>,
+    href: &str,
+    conflicts: &mut Vec<String>,
+) -> Result<Option<T>, AppError> {
+    match result {
+        Ok(value) => Ok(Some(value)),
+        Err(DavWriteError::Conflict(_)) => {
+            conflicts.push(href.to_owned());
+            Ok(None)
+        }
+        Err(DavWriteError::Other(error)) => Err(error),
+    }
 }
 
 /// DELETE a resource conditionally, tolerating already-gone.
-pub async fn delete_resource(
+pub(crate) async fn delete_resource(
     http: &reqwest::Client,
     cfg: &DavConfig,
     href: &str,
     if_match: &str,
-) -> Result<(), AppError> {
+) -> Result<(), DavWriteError> {
     let extra = [("If-Match", if_match)];
     let resp = dav_request(http, cfg, Method::DELETE, href, None, None, &extra, None).await?;
     let gone = |s: StatusCode| s == StatusCode::NOT_FOUND || s == StatusCode::GONE;
@@ -1052,16 +1116,17 @@ pub async fn delete_resource(
         return Ok(());
     }
     if is_auth_status(resp.status) {
-        return Err(cfg.kind.auth_error());
+        return Err(cfg.kind.auth_error().into());
     }
-    if resp.status == StatusCode::PRECONDITION_FAILED {
-        return Err(write_conflict(cfg.kind));
+    if is_conflict_status(resp.status) {
+        return Err(DavWriteError::Conflict(cfg.kind));
     }
     Err(AppError::BadRequest(format!(
         "{} delete failed ({})",
         cfg.kind.label(),
         resp.status.as_u16()
-    )))
+    ))
+    .into())
 }
 
 /// Make a UID safe to use as the last path segment of a resource href.
@@ -1087,6 +1152,7 @@ pub fn sanitize_name(uid: &str, fallback: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use axum::response::IntoResponse;
 
     #[test]
     fn xml_text_decodes_entities_and_preserves_cdata() {
@@ -1397,17 +1463,54 @@ mod tests {
         for etag in [Some("\"old\""), None] {
             assert!(matches!(
                 put_resource(&http, &cfg, &url, ICAL_CT, "local edit", etag).await,
-                Err(AppError::BadRequest(error)) if error.contains("sync conflict")
+                Err(DavWriteError::Conflict(DavKind::CalDav))
             ));
         }
         assert!(matches!(
             delete_resource(&http, &cfg, &url, "\"old\"").await,
-            Err(AppError::BadRequest(error)) if error.contains("sync conflict")
+            Err(DavWriteError::Conflict(DavKind::CalDav))
         ));
         for method in [Method::PUT, Method::PUT, Method::DELETE] {
             assert_eq!(received.try_recv().unwrap(), (method, true));
         }
         assert!(received.try_recv().is_err());
+        server.abort();
+    }
+
+    #[tokio::test]
+    async fn missing_put_etag_only_adopts_a_matching_readback_version() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let app = Router::new().fallback(any(|request: Request| async move {
+            match (request.method(), request.uri().path()) {
+                (&Method::PUT, _) => StatusCode::NO_CONTENT.into_response(),
+                (&Method::GET, "/matching") => {
+                    (StatusCode::OK, [(header::ETAG, "\"new\"")], "local edit").into_response()
+                }
+                (&Method::GET, "/changed") => (
+                    StatusCode::OK,
+                    [(header::ETAG, "\"other\"")],
+                    "another edit",
+                )
+                    .into_response(),
+                (&Method::GET, "/unversioned") => (StatusCode::OK, "local edit").into_response(),
+                _ => StatusCode::NOT_FOUND.into_response(),
+            }
+        }));
+        let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let http = dav_client().unwrap();
+        let cfg = cfg_for(&base);
+        for (path, expected) in [
+            ("matching", Some("\"new\"")),
+            ("changed", None),
+            ("unversioned", None),
+        ] {
+            let url = format!("{base}/{path}");
+            let etag = put_resource(&http, &cfg, &url, ICAL_CT, "local edit", Some("\"old\""))
+                .await
+                .unwrap();
+            assert_eq!(etag.as_deref(), expected);
+        }
         server.abort();
     }
 

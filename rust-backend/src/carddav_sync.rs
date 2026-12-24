@@ -596,6 +596,8 @@ async fn run_sync(
     let mut seen: HashSet<usize> = HashSet::new();
     let (mut pulled, mut pushed, mut deleted_remote) = (0i64, 0i64, 0i64);
 
+    let mut conflicts = Vec::new();
+
     // 3. Reconcile each remote vCard against local (ETag drives change detection).
     for rc in &remote {
         let mut card = rc.card.clone();
@@ -616,8 +618,23 @@ async fn run_sync(
                 seen.insert(i);
                 let local = &locals[i];
                 if local.state.deleted {
-                    let etag = dav::matching_etag(cfg.kind, local.etag.as_deref(), remote_etag)?;
-                    dav::delete_resource(http, cfg, &rc.href, etag).await?;
+                    let Some(etag) = dav::record_conflict(
+                        dav::matching_etag(cfg.kind, local.etag.as_deref(), remote_etag),
+                        &rc.href,
+                        &mut conflicts,
+                    )?
+                    else {
+                        continue;
+                    };
+                    if dav::record_conflict(
+                        dav::delete_resource(http, cfg, &rc.href, etag).await,
+                        &rc.href,
+                        &mut conflicts,
+                    )?
+                    .is_none()
+                    {
+                        continue;
+                    }
                     cal::dav_delete_if_unchanged(
                         pool,
                         "contacts",
@@ -633,19 +650,30 @@ async fn run_sync(
                     deleted_remote += 1;
                 } else if local.state.dirty {
                     if let Ok(lcard) = serde_json::from_str::<con::ContactCard>(&local.card_json) {
-                        let new_etag = dav::put_resource(
-                            http,
-                            cfg,
+                        let Some(etag) = dav::record_conflict(
+                            dav::matching_etag(cfg.kind, local.etag.as_deref(), remote_etag),
                             &rc.href,
-                            dav::VCARD_CT,
-                            &con::card_to_vcard(&lcard),
-                            Some(dav::matching_etag(
-                                cfg.kind,
-                                local.etag.as_deref(),
-                                remote_etag,
-                            )?),
-                        )
-                        .await?;
+                            &mut conflicts,
+                        )?
+                        else {
+                            continue;
+                        };
+                        let Some(new_etag) = dav::record_conflict(
+                            dav::put_resource(
+                                http,
+                                cfg,
+                                &rc.href,
+                                dav::VCARD_CT,
+                                &con::card_to_vcard(&lcard),
+                                Some(etag),
+                            )
+                            .await,
+                            &rc.href,
+                            &mut conflicts,
+                        )?
+                        else {
+                            continue;
+                        };
                         cal::sync_mark_pushed(
                             pool,
                             "contacts",
@@ -726,15 +754,22 @@ async fn run_sync(
                     let Ok(href) = target.join(&format!("{name}.vcf")) else {
                         continue;
                     };
-                    let new_etag = dav::put_resource(
-                        http,
-                        cfg,
+                    let Some(new_etag) = dav::record_conflict(
+                        dav::put_resource(
+                            http,
+                            cfg,
+                            href.as_str(),
+                            dav::VCARD_CT,
+                            &con::card_to_vcard(&lcard),
+                            None,
+                        )
+                        .await,
                         href.as_str(),
-                        dav::VCARD_CT,
-                        &con::card_to_vcard(&lcard),
-                        None,
-                    )
-                    .await?;
+                        &mut conflicts,
+                    )?
+                    else {
+                        continue;
+                    };
                     cal::sync_mark_pushed(
                         pool,
                         "contacts",
@@ -753,7 +788,9 @@ async fn run_sync(
         }
     }
 
-    Ok(json!({ "pulled": pulled, "pushed": pushed, "deletedRemote": deleted_remote }))
+    Ok(json!({
+        "pulled": pulled, "pushed": pushed, "deletedRemote": deleted_remote, "conflicts": conflicts
+    }))
 }
 
 #[cfg(test)]
@@ -788,6 +825,8 @@ mod tests {
         /// href suffix ("a.vcf") → (vCard, ETag)
         cards: std::collections::BTreeMap<String, (String, String)>,
         log: Vec<String>,
+        put_conflict: Option<&'static str>,
+        omit_put_etag: Option<&'static str>,
     }
 
     type Shared = Arc<Mutex<Server>>;
@@ -855,10 +894,23 @@ mod tests {
                 xml(out)
             }
             ("PUT", p) if p.starts_with(BOOK) => {
-                let name = p.trim_start_matches(BOOK).to_string();
+                let name = p.trim_start_matches(BOOK);
+                if srv.put_conflict == Some(name) {
+                    return empty(409, None);
+                }
                 let etag = format!("\"v{}\"", srv.log.len());
-                srv.cards.insert(name, (body, etag.clone()));
-                empty(201, Some(&etag))
+                srv.cards.insert(name.to_owned(), (body, etag.clone()));
+                empty(201, (srv.omit_put_etag != Some(name)).then_some(etag.as_str()))
+            }
+            ("GET", p) if p.starts_with(BOOK) => {
+                let Some((body, etag)) = srv.cards.get(p.trim_start_matches(BOOK)) else {
+                    return empty(404, None);
+                };
+                Response::builder()
+                    .status(200)
+                    .header("ETag", etag.as_str())
+                    .body(axum::body::Body::from(body.clone()))
+                    .unwrap()
             }
             ("DELETE", p) if p.starts_with(BOOK) => {
                 srv.cards.remove(p.trim_start_matches(BOOK));
@@ -943,6 +995,88 @@ mod tests {
         .await
         .unwrap();
         res.last_insert_rowid()
+    }
+
+    #[tokio::test]
+    async fn conflicted_contacts_keep_local_edits_and_other_cards_sync() {
+        let srv: Shared = Arc::new(Mutex::new(Server {
+            cards: [
+                (
+                    "conflict.vcf".into(),
+                    (vcard("conflict", "Remote copy"), "\"base\"".into()),
+                ),
+                (
+                    "missing.vcf".into(),
+                    (vcard("missing", "Remote copy"), String::new()),
+                ),
+                (
+                    "remote.vcf".into(),
+                    (vcard("remote", "Pulled contact"), "\"v1\"".into()),
+                ),
+            ]
+            .into(),
+            put_conflict: Some("conflict.vcf"),
+            omit_put_etag: Some("new.vcf"),
+            ..Server::default()
+        }));
+        let base = spawn(srv.clone()).await;
+        let book = format!("{base}books/default/");
+        let conflicting = format!("{book}conflict.vcf");
+        let missing = format!("{book}missing.vcf");
+        let pool = test_pool().await;
+        insert_local(
+            &pool,
+            "conflict",
+            "Pending edit",
+            Some(&conflicting),
+            Some("\"base\""),
+            true,
+            false,
+        )
+        .await;
+        insert_local(
+            &pool,
+            "missing",
+            "Pending delete",
+            Some(&missing),
+            Some("\"base\""),
+            true,
+            true,
+        )
+        .await;
+        insert_local(&pool, "new", "New local contact", None, None, true, false).await;
+        let cfg = DavConfig {
+            kind: DavKind::CardDav,
+            url: base,
+            username: "u".into(),
+            password: "p".into(),
+        };
+        let stats = run_sync(&dav::dav_client().unwrap(), &cfg, &pool)
+            .await
+            .unwrap();
+        assert_eq!(stats["conflicts"], json!([conflicting, missing]));
+        assert_eq!(stats["pulled"], 1);
+        assert_eq!(stats["pushed"], 1);
+
+        let pending: Vec<(String, i64)> = sqlx::query_as(
+            "SELECT display_name, deleted FROM contacts WHERE dirty = 1 ORDER BY uid",
+        )
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+        assert_eq!(
+            pending,
+            [("Pending edit".into(), 0), ("Pending delete".into(), 1)]
+        );
+        let new_etag: String =
+            sqlx::query_scalar("SELECT etag FROM contacts WHERE uid = 'new' AND dirty = 0")
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        let srv = srv.lock().unwrap();
+        assert_eq!(new_etag, srv.cards["new.vcf"].1);
+        assert!(srv.log.contains(&"GET /books/default/new.vcf".to_owned()));
+        assert!(!srv.log.iter().any(|entry| entry.starts_with("DELETE")));
     }
 
     #[tokio::test]

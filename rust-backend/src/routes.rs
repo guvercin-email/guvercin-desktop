@@ -1,4 +1,10 @@
-use std::sync::Arc;
+use std::{sync::Arc, time::Duration};
+
+use lettre::transport::smtp::{
+    authentication::{Credentials, DEFAULT_MECHANISMS},
+    client::{AsyncSmtpConnection, TlsParameters},
+    extension::ClientId,
+};
 
 use axum::{
     extract::{Form, Json, State},
@@ -202,12 +208,17 @@ pub async fn setup_account(
     let (success, message) =
         imap_client::authorize(&imap_server, &email, &password, imap_port, ssl_mode).await;
 
-    if success {
-        let body = SetupSuccessResponse {
-            status: "success",
-            message: tr("Authorization successful."),
-        };
-        (StatusCode::OK, Json(body)).into_response()
+    let failure = if success {
+        match verify_setup_smtp(&form, &email).await {
+            Ok(()) => {
+                let body = SetupSuccessResponse {
+                    status: "success",
+                    message: tr("Authorization successful."),
+                };
+                return (StatusCode::OK, Json(body)).into_response();
+            }
+            Err(message) => message,
+        }
     } else {
         let message = if password.is_empty() {
             message
@@ -222,38 +233,105 @@ pub async fn setup_account(
             crate::security_routes::diagnostics::redact_sensitive_text(&message)
         );
 
-        // Provide a more helpful user-facing message for common IMAP failures
-        let mut display_message = message.clone();
         let lower = message.to_lowercase();
-        if lower.contains("invalid credentials")
+        let hint = if lower.contains("invalid credentials")
             || lower.contains("authenticationfailed")
             || lower.contains("login failed")
             || lower.contains("no such user")
         {
-            display_message = format!("{} {}", message, tr("Your mail provider may require an app-specific password or OAuth2. Check the provider's account/security settings."));
+            Some(tr("Your mail provider may require an app-specific password or OAuth2. Check the provider's account/security settings."))
         } else if lower.contains("connect")
             || lower.contains("gai")
             || lower.contains("timed out")
             || lower.contains("connection refused")
         {
-            display_message = format!("{} {}", message, tr("Could not reach the IMAP server. Verify host, port, and SSL mode in advanced settings."));
+            Some(tr("Could not reach the IMAP server. Verify host, port, and SSL mode in advanced settings."))
         } else if lower.contains("certificate") || lower.contains("name mismatch") {
-            display_message = format!("{} {}", message, tr("TLS verification failed for the IMAP server. You can try disabling SSL verification for testing (not recommended)."));
-        }
+            Some(tr("TLS verification failed for the IMAP server. You can try disabling SSL verification for testing (not recommended)."))
+        } else {
+            None
+        };
+        hint.map_or_else(|| message.clone(), |hint| format!("{message} {hint}"))
+    };
 
-        setup_failure(
-            display_message,
-            SetupFailureFormData {
-                email,
-                display_name: form.display_name.unwrap_or_default(),
-                imap_server: form.imap_server,
-                imap_port: imap_port.to_string(),
-                smtp_server: form.smtp_server.unwrap_or_default(),
-                smtp_port: form.smtp_port.unwrap_or_default().trim().to_owned(),
-                password,
-            },
+    setup_failure(
+        failure,
+        SetupFailureFormData {
+            email,
+            display_name: form.display_name.unwrap_or_default(),
+            imap_server: form.imap_server,
+            imap_port: imap_port.to_string(),
+            smtp_server: form.smtp_server.unwrap_or_default(),
+            smtp_port: form.smtp_port.unwrap_or_default().trim().to_owned(),
+            password,
+        },
+    )
+}
+
+async fn verify_setup_smtp(form: &SetupAccountForm, email: &str) -> Result<(), String> {
+    use imap_client::SecurityMode;
+
+    let host = form
+        .smtp_server
+        .as_deref()
+        .map(str::trim)
+        .filter(|host| !host.is_empty())
+        .ok_or_else(|| tr("Enter the SMTP server to verify outgoing mail."))?;
+    let port = form
+        .smtp_port
+        .as_deref()
+        .and_then(|port| port.trim().parse::<u16>().ok())
+        .filter(|port| *port != 0)
+        .ok_or_else(|| tr("Enter a valid SMTP port between 1 and 65535."))?;
+    let mode = imap_client::resolve_smtp_ssl_mode(
+        form.smtp_ssl_mode.as_deref(),
+        Some(form.ssl_mode.as_deref().unwrap_or("STARTTLS")),
+        port,
+    );
+    let (implicit_tls, starttls) = match imap_client::parse_security_mode(&mode)
+        .map_err(|_| tr("Unsupported SMTP security mode. Choose SSL, STARTTLS, or NONE."))?
+    {
+        mode @ (SecurityMode::Ssl | SecurityMode::StartTls) => {
+            let tls = TlsParameters::new(host.to_owned())
+                .map_err(|_| tr("Could not configure SMTP TLS. Check the SMTP hostname."))?;
+            if mode == SecurityMode::Ssl {
+                (Some(tls), None)
+            } else {
+                (None, Some(tls))
+            }
+        }
+        SecurityMode::None => (None, None),
+    };
+
+    let timeout = Duration::from_secs(10);
+    let mut connection = tokio::time::timeout(timeout, async {
+        let hello = ClientId::default();
+        let mut connection = AsyncSmtpConnection::connect_tokio1(
+            (host, port),
+            Some(timeout),
+            &hello,
+            implicit_tls,
+            None,
         )
-    }
+        .await
+        .map_err(|_| tr("Could not connect to the SMTP server. Check its host, port, and TLS settings."))?;
+        if let Some(tls) = starttls {
+            connection
+                .starttls(tls, &hello)
+                .await
+                .map_err(|_| tr("SMTP STARTTLS failed. Check the server's TLS settings and certificate."))?;
+        }
+        let credentials = Credentials::new(email.to_owned(), form.password.clone());
+        connection
+            .auth(DEFAULT_MECHANISMS, &credentials)
+            .await
+            .map_err(|_| tr("SMTP authentication failed. Check the credentials and whether the provider enables SMTP authentication."))?;
+        Ok::<_, String>(connection)
+    })
+    .await
+    .map_err(|_| tr("SMTP connection or authentication timed out."))??;
+    let _ = tokio::time::timeout(Duration::from_secs(1), connection.quit()).await;
+    Ok(())
 }
 
 fn setup_failure(message: String, form_data: SetupFailureFormData) -> axum::response::Response {
@@ -966,6 +1044,102 @@ mod account_settings_tests {
         assert_eq!(payload["status"], "failure");
         assert_eq!(payload["message"], "Login failed (password=[REDACTED])");
         assert_eq!(payload["formData"]["password"], "fixture");
+    }
+
+    #[tokio::test]
+    async fn password_setup_requires_smtp_authentication_after_imap_login() {
+        use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+
+        let dir = tempfile::tempdir().unwrap();
+        let state = Arc::new(
+            AppState::initialize(Some(dir.path().to_owned()))
+                .await
+                .unwrap(),
+        );
+        for (smtp_mode, accepted, expected) in [
+            ("NONE", true, StatusCode::OK),
+            ("NONE", false, StatusCode::UNAUTHORIZED),
+            ("STARTTLS", false, StatusCode::UNAUTHORIZED),
+        ] {
+            let imap = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let smtp = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let form = SetupAccountForm {
+                email_address: "mail@example.test".into(),
+                display_name: None,
+                imap_server: "127.0.0.1".into(),
+                imap_port: Some(imap.local_addr().unwrap().port().to_string()),
+                smtp_server: Some("127.0.0.1".into()),
+                smtp_port: Some(smtp.local_addr().unwrap().port().to_string()),
+                password: "fixture".into(),
+                skip_auth: None,
+                ssl_mode: Some("NONE".into()),
+                smtp_ssl_mode: Some(smtp_mode.into()),
+            };
+            let imap_server = tokio::spawn(async move {
+                let mut stream = BufReader::new(imap.accept().await.unwrap().0);
+                stream.write_all(b"* OK ready\r\n").await.unwrap();
+                for command in ["LOGIN", "LOGOUT"] {
+                    let mut line = String::new();
+                    stream.read_line(&mut line).await.unwrap();
+                    let (tag, payload) = line.split_once(' ').unwrap();
+                    assert!(payload.starts_with(command));
+                    stream
+                        .write_all(format!("{tag} OK done\r\n").as_bytes())
+                        .await
+                        .unwrap();
+                }
+            });
+            let smtp_server = tokio::spawn(async move {
+                let mut stream = BufReader::new(smtp.accept().await.unwrap().0);
+                stream
+                    .write_all(b"220 smtp.example.test\r\n")
+                    .await
+                    .unwrap();
+                let mut line = String::new();
+                let mut commands = Vec::new();
+                while stream.read_line(&mut line).await.unwrap() > 0 {
+                    let command = line.split_whitespace().next().unwrap();
+                    commands.push(command.to_owned());
+                    let reply = match command {
+                        "EHLO" => "250-smtp.example.test\r\n250 AUTH PLAIN\r\n",
+                        "AUTH" if accepted => "235 Authentication successful\r\n",
+                        "AUTH" => "535 Authentication rejected\r\n",
+                        "STARTTLS" => "454 TLS unavailable\r\n",
+                        "QUIT" => "221 Closing connection\r\n",
+                        _ => panic!("unexpected SMTP command: {command}"),
+                    };
+                    stream.write_all(reply.as_bytes()).await.unwrap();
+                    if command == "QUIT" {
+                        break;
+                    }
+                    line.clear();
+                }
+                commands
+            });
+            let response = setup_account(State(state.clone()), Form(form))
+                .await
+                .into_response();
+            assert_eq!(response.status(), expected);
+            imap_server.await.unwrap();
+            let commands = smtp_server.await.unwrap();
+            if expected.is_success() {
+                assert_eq!(commands, ["EHLO", "AUTH", "QUIT"]);
+            } else {
+                let bytes = axum::body::to_bytes(response.into_body(), 2048)
+                    .await
+                    .unwrap();
+                let payload: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+                let message = payload["message"].as_str().unwrap();
+                assert!(message.contains("SMTP"));
+                if smtp_mode == "STARTTLS" {
+                    assert!(message.contains("STARTTLS"));
+                    assert!(!commands.iter().any(|command| command == "AUTH"));
+                } else {
+                    assert!(message.contains("authentication failed"));
+                    assert!(commands.iter().any(|command| command == "AUTH"));
+                }
+            }
+        }
     }
 
     #[tokio::test]
