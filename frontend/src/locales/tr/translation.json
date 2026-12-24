@@ -1118,7 +1118,7 @@
   "Sync: CalDAV": "Eşitleme: CalDAV",
   "Sync: Google": "Eşitleme: Google",
   "Sync: {{server}}": "Eşitleme: {{server}}",
-  "Syncing...": "eşitleniyor",
+  "Syncing...": "Eşitleniyor…",
   "System": "Sistem",
   "Tall layout, list on top": "Uzun düzen, liste üstte",
   "Target folder": "Hedef klasör",
@@ -1775,5 +1775,8 @@
   "Comfortable": "Ferah",
   "Sender, subject and a one-line preview": "Gönderen, konu ve tek satırlık önizleme",
   "Roomier rows that are easier to scan": "Göz atması kolay, daha ferah satırlar",
-  "Send later": "Sonra gönder"
+  "Send later": "Sonra gönder",
+  "Downloading your mail…": "Postalarınız indiriliyor…",
+  "Downloading your mail… {{done}} of {{total}}": "Postalarınız indiriliyor… {{done}}/{{total}}",
+  "Download desktop": "Masaüstü uygulamasını indir"
 }

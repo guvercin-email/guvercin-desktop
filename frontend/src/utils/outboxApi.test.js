@@ -231,6 +231,18 @@ test('duplicate-send guard blocks retrying uncertain or already-accepted SMTP it
     assert.deepEqual(recordedBodies, [{ outbox_id: 21, confirm_duplicate_send: true }])
 })
 
+test('a single retry that the server did not queue is reported as a failure, not a success', async (t) => {
+    t.mock.method(globalThis, 'fetch', async () => new Response(JSON.stringify({ retried: 0 }), { status: 200 }))
+    await assert.rejects(
+        () => retryOutboxItem(3, { id: 21, status: 'failed', retryable: true }),
+        (err) => err?.code === 'NOT_RETRIED',
+    )
+    await assert.rejects(
+        () => retryOutboxItem(3, { id: 21, status: 'uncertain' }, { confirmDuplicateSend: true }),
+        (err) => err?.code === 'NOT_RETRIED',
+    )
+})
+
 test('guards prevent retrying or discarding an actively sending item', async (t) => {
     let fetchCalls = 0
     t.mock.method(globalThis, 'fetch', async () => {

@@ -1775,5 +1775,8 @@
   "Comfortable": "Pana",
   "Sender, subject and a one-line preview": "Mtumaji, mada na onyesho la kukagua la mstari mmoja",
   "Roomier rows that are easier to scan": "Safu pana zaidi ambazo ni rahisi kupitia",
-  "Send later": "Tuma baadaye"
+  "Send later": "Tuma baadaye",
+  "Downloading your mail…": "Inapakua barua pepe zako…",
+  "Downloading your mail… {{done}} of {{total}}": "Inapakua barua pepe zako… {{done}} kati ya {{total}}",
+  "Download desktop": "Pakua programu ya kompyuta"
 }

@@ -1775,5 +1775,8 @@
   "Comfortable": "넓게",
   "Sender, subject and a one-line preview": "보낸 사람, 제목, 한 줄 미리보기",
   "Roomier rows that are easier to scan": "훑어보기 쉬운 넉넉한 행 간격",
-  "Send later": "나중에 보내기"
+  "Send later": "나중에 보내기",
+  "Downloading your mail…": "메일을 다운로드하는 중…",
+  "Downloading your mail… {{done}} of {{total}}": "메일을 다운로드하는 중… {{done}}/{{total}}",
+  "Download desktop": "데스크톱 앱 다운로드"
 }

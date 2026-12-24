@@ -1775,5 +1775,8 @@
   "Comfortable": "ფართო",
   "Sender, subject and a one-line preview": "გამგზავნი, თემა და ერთხაზიანი გადახედვა",
   "Roomier rows that are easier to scan": "უფრო ფართო სტრიქონები, რომელთა გადახედვაც უფრო ადვილია",
-  "Send later": "მოგვიანებით გაგზავნა"
+  "Send later": "მოგვიანებით გაგზავნა",
+  "Downloading your mail…": "თქვენი ფოსტა იტვირთება…",
+  "Downloading your mail… {{done}} of {{total}}": "თქვენი ფოსტა იტვირთება… {{done}} / {{total}}",
+  "Download desktop": "ჩამოტვირთეთ დესკტოპ აპლიკაცია"
 }

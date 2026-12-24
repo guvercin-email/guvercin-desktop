@@ -1775,5 +1775,8 @@
   "Comfortable": "Tágas",
   "Sender, subject and a one-line preview": "Feladó, tárgy és egysoros előnézet",
   "Roomier rows that are easier to scan": "Tágasabb sorok, könnyebb átfutni őket",
-  "Send later": "Küldés később"
+  "Send later": "Küldés később",
+  "Downloading your mail…": "Levelei letöltése folyamatban…",
+  "Downloading your mail… {{done}} of {{total}}": "Levelei letöltése folyamatban… {{done}}/{{total}}",
+  "Download desktop": "Asztali alkalmazás letöltése"
 }

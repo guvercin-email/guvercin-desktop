@@ -1775,5 +1775,8 @@
   "Comfortable": "Prostorné",
   "Sender, subject and a one-line preview": "Odesílatel, předmět a jednořádkový náhled",
   "Roomier rows that are easier to scan": "Prostornější řádky, které se snáze prohlížejí",
-  "Send later": "Odeslat později"
+  "Send later": "Odeslat později",
+  "Downloading your mail…": "Stahování vaší pošty…",
+  "Downloading your mail… {{done}} of {{total}}": "Stahování vaší pošty… {{done}} z {{total}}",
+  "Download desktop": "Stáhnout aplikaci pro počítač"
 }

@@ -1775,5 +1775,8 @@
   "Comfortable": "I gjerë",
   "Sender, subject and a one-line preview": "Dërguesi, subjekti dhe një paraparje me një rresht",
   "Roomier rows that are easier to scan": "Rreshta më të gjerë që shfletohen më lehtë",
-  "Send later": "Dërgo më vonë"
+  "Send later": "Dërgo më vonë",
+  "Downloading your mail…": "Po shkarkohet posta juaj…",
+  "Downloading your mail… {{done}} of {{total}}": "Po shkarkohet posta juaj… {{done}} nga {{total}}",
+  "Download desktop": "Shkarko aplikacionin për desktop"
 }

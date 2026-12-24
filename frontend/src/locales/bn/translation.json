@@ -1775,5 +1775,8 @@
   "Comfortable": "প্রশস্ত",
   "Sender, subject and a one-line preview": "প্রেরক, বিষয় এবং এক লাইনের প্রিভিউ",
   "Roomier rows that are easier to scan": "আরও প্রশস্ত সারি, সহজে চোখ বোলানো যায়",
-  "Send later": "পরে পাঠান"
+  "Send later": "পরে পাঠান",
+  "Downloading your mail…": "আপনার মেইল ডাউনলোড হচ্ছে…",
+  "Downloading your mail… {{done}} of {{total}}": "আপনার মেইল ডাউনলোড হচ্ছে… {{total}}টির মধ্যে {{done}}টি",
+  "Download desktop": "ডেস্কটপ অ্যাপ ডাউনলোড করুন"
 }

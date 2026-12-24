@@ -1775,5 +1775,8 @@
   "Comfortable": "Plašs",
   "Sender, subject and a one-line preview": "Sūtītājs, temats un vienas rindas priekšskatījums",
   "Roomier rows that are easier to scan": "Plašākas rindas, kuras vieglāk pārskatīt",
-  "Send later": "Sūtīt vēlāk"
+  "Send later": "Sūtīt vēlāk",
+  "Downloading your mail…": "Notiek jūsu pasta lejupielāde…",
+  "Downloading your mail… {{done}} of {{total}}": "Notiek jūsu pasta lejupielāde… {{done}} no {{total}}",
+  "Download desktop": "Lejupielādēt datora lietotni"
 }

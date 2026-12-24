@@ -1775,5 +1775,8 @@
   "Comfortable": "Priestranné",
   "Sender, subject and a one-line preview": "Odosielateľ, predmet a jednoriadkový náhľad",
   "Roomier rows that are easier to scan": "Priestrannejšie riadky, ktoré sa ľahšie prezerajú",
-  "Send later": "Odoslať neskôr"
+  "Send later": "Odoslať neskôr",
+  "Downloading your mail…": "Sťahuje sa vaša pošta…",
+  "Downloading your mail… {{done}} of {{total}}": "Sťahuje sa vaša pošta… {{done}} z {{total}}",
+  "Download desktop": "Stiahnuť aplikáciu pre počítač"
 }

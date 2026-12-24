@@ -1775,5 +1775,8 @@
   "Comfortable": "کشادہ",
   "Sender, subject and a one-line preview": "بھیجنے والا، موضوع اور ایک سطر کا پیش منظر",
   "Roomier rows that are easier to scan": "کشادہ قطاریں جن پر سرسری نظر ڈالنا آسان ہے",
-  "Send later": "بعد میں بھیجیں"
+  "Send later": "بعد میں بھیجیں",
+  "Downloading your mail…": "آپ کی میل ڈاؤن لوڈ ہو رہی ہے…",
+  "Downloading your mail… {{done}} of {{total}}": "آپ کی میل ڈاؤن لوڈ ہو رہی ہے… {{total}} میں سے {{done}}",
+  "Download desktop": "ڈیسک ٹاپ ایپ ڈاؤن لوڈ کریں"
 }

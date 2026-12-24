@@ -1775,5 +1775,8 @@
   "Comfortable": "ゆったり",
   "Sender, subject and a one-line preview": "差出人、件名、1 行のプレビュー",
   "Roomier rows that are easier to scan": "行間を広げて目で追いやすく",
-  "Send later": "後で送信"
+  "Send later": "後で送信",
+  "Downloading your mail…": "メールをダウンロードしています…",
+  "Downloading your mail… {{done}} of {{total}}": "メールをダウンロードしています… {{done}} / {{total}}",
+  "Download desktop": "デスクトップ版をダウンロード"
 }

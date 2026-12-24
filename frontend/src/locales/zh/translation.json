@@ -1775,5 +1775,8 @@
   "Comfortable": "宽松",
   "Sender, subject and a one-line preview": "发件人、主题和一行预览",
   "Roomier rows that are easier to scan": "行距更宽松，便于快速浏览",
-  "Send later": "稍后发送"
+  "Send later": "稍后发送",
+  "Downloading your mail…": "正在下载你的邮件…",
+  "Downloading your mail… {{done}} of {{total}}": "正在下载你的邮件… {{done}}/{{total}}",
+  "Download desktop": "下载桌面版"
 }

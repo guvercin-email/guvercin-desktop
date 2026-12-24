@@ -1775,5 +1775,8 @@
   "Comfortable": "Aerisit",
   "Sender, subject and a one-line preview": "Expeditor, subiect și o previzualizare pe un rând",
   "Roomier rows that are easier to scan": "Rânduri mai aerisite, mai ușor de parcurs",
-  "Send later": "Trimite mai târziu"
+  "Send later": "Trimite mai târziu",
+  "Downloading your mail…": "Se descarcă e-mailurile tale…",
+  "Downloading your mail… {{done}} of {{total}}": "Se descarcă e-mailurile tale… {{done}} din {{total}}",
+  "Download desktop": "Descarcă aplicația desktop"
 }

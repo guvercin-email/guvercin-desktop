@@ -1,6 +1,6 @@
 import { apiFetch } from '../utils/api'
 import { waitUnlessAborted } from '../utils/waitUnlessAborted.js'
-import { setTempAccountForm } from '../utils/setupSession'
+import { onboardingLanguage, setTempAccountForm } from '../utils/setupSession'
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
@@ -276,10 +276,9 @@ function LoginPage() {
                         flowId,
                     }
                     setTempAccountForm(gmailForm)
-                    localStorage.setItem(
-                        'temp_language',
-                        localStorage.getItem('language') || 'en',
-                    )
+                    // Keep the language detected on first launch (e.g. Turkish) instead of
+                    // overwriting it with 'en' when no explicit choice was made yet.
+                    localStorage.setItem('temp_language', onboardingLanguage())
                     clearDraft()
                     setGoogleAuthUrl(null)
                     navigate('/theme')

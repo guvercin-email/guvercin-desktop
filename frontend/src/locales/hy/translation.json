@@ -1775,5 +1775,8 @@
   "Comfortable": "Ընդարձակ",
   "Sender, subject and a one-line preview": "Ուղարկող, թեմա և մեկ տողանի նախադիտում",
   "Roomier rows that are easier to scan": "Ավելի ընդարձակ տողեր, որոնք հեշտ է թերթել",
-  "Send later": "Ուղարկել ավելի ուշ"
+  "Send later": "Ուղարկել ավելի ուշ",
+  "Downloading your mail…": "Ձեր փոստը ներբեռնվում է…",
+  "Downloading your mail… {{done}} of {{total}}": "Ձեր փոստը ներբեռնվում է… {{done}}՝ {{total}}-ից",
+  "Download desktop": "Ներբեռնել համակարգչային հավելվածը"
 }

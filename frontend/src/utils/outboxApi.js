@@ -288,6 +288,7 @@ export async function listOutboxItems(accountId, { signal } = {}) {
  *
  * Safety guard: NEVER retries an uncertain or already-accepted SMTP item unless
  * `options.confirmDuplicateSend === true` is explicitly passed after user confirmation.
+ * Rejects with code `NOT_RETRIED` when the server reset no queue row.
  */
 export async function retryOutboxItem(accountId, itemOrId, options = {}) {
     const encodedAccount = requireAccountId(accountId)
@@ -313,10 +314,16 @@ export async function retryOutboxItem(accountId, itemOrId, options = {}) {
         payload.confirm_duplicate_send = true
     }
 
-    return request(`/api/offline/${encodedAccount}/retry-actions`, {
+    const result = await request(`/api/offline/${encodedAccount}/retry-actions`, {
         method: 'POST',
         body: payload,
     })
+    // The server answers 200 with `retried: 0` when no queue row matched (for example
+    // an uncertain send the backend refused to reset). That is not a success.
+    if (!result || !(Number(result.retried) > 0)) {
+        throw createGuardError('NOT_RETRIED', 'This message could not be queued again. Refresh the Outbox and try again.')
+    }
+    return result
 }
 
 /**

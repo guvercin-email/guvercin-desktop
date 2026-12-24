@@ -1775,5 +1775,8 @@
   "Comfortable": "Ballaaran",
   "Sender, subject and a one-line preview": "Diraha, mawduuca iyo hordhac hal sadar ah",
   "Roomier rows that are easier to scan": "Safaf ballaaran oo si fudud loo dul mari karo",
-  "Send later": "Dir mar dambe"
+  "Send later": "Dir mar dambe",
+  "Downloading your mail…": "Waxaa la soo dejinayaa boostadaada…",
+  "Downloading your mail… {{done}} of {{total}}": "Waxaa la soo dejinayaa boostadaada… {{done}} ka mid ah {{total}}",
+  "Download desktop": "Soo deji barnaamijka kombiyuutarka"
 }

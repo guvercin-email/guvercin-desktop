@@ -1775,5 +1775,8 @@
   "Comfortable": "ກວ້າງຂວາງ",
   "Sender, subject and a one-line preview": "ຜູ້ສົ່ງ, ຫົວຂໍ້ ແລະ ຕົວຢ່າງໜຶ່ງແຖວ",
   "Roomier rows that are easier to scan": "ແຖວກວ້າງຂຶ້ນ ອ່ານຜ່ານໆໄດ້ງ່າຍກວ່າ",
-  "Send later": "ສົ່ງພາຍຫຼັງ"
+  "Send later": "ສົ່ງພາຍຫຼັງ",
+  "Downloading your mail…": "ກຳລັງດາວໂຫຼດອີເມວຂອງທ່ານ…",
+  "Downloading your mail… {{done}} of {{total}}": "ກຳລັງດາວໂຫຼດອີເມວຂອງທ່ານ… {{done}} ຈາກ {{total}}",
+  "Download desktop": "ດາວໂຫຼດແອັບເດັສທັອບ"
 }

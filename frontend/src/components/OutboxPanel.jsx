@@ -166,7 +166,8 @@ function AccountOutbox({
         } catch (err) {
             if (signal.aborted) return
             console.warn('[OutboxPanel] Outbox action failed:', err)
-            setError(err?.message || failure)
+            // NOT_RETRIED carries English-only detail; show the translated failure instead.
+            setError(err?.code === 'NOT_RETRIED' ? failure : (err?.message || failure))
         } finally {
             actionRef.current = false
             if (!signal.aborted) {

@@ -540,7 +540,8 @@ const removeOutboxEntry = (_m, [, id]) => {
 }
 route('POST', P('/api/offline/:id/outbox/:entryId/cancel'), removeOutboxEntry)
 route('DELETE', P('/api/offline/:id/outbox/:entryId'), removeOutboxEntry)
-route('POST', P('/api/offline/:id/retry-actions'), () => ok())
+// The demo outbox only holds scheduled sends, so nothing is ever retried.
+route('POST', P('/api/offline/:id/retry-actions'), () => json({ retried: 0 }))
 route('POST', P('/api/offline/:id/spam-feedback'), () => ok())
 
 route('POST', P('/api/offline/:id/actions'), (_m, _p, body) => {

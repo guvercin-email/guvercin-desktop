@@ -1775,5 +1775,8 @@
   "Comfortable": "Väljä",
   "Sender, subject and a one-line preview": "Lähettäjä, aihe ja yhden rivin esikatselu",
   "Roomier rows that are easier to scan": "Väljemmät rivit, joita on helpompi silmäillä",
-  "Send later": "Lähetä myöhemmin"
+  "Send later": "Lähetä myöhemmin",
+  "Downloading your mail…": "Postiasi ladataan…",
+  "Downloading your mail… {{done}} of {{total}}": "Postiasi ladataan… {{done}}/{{total}}",
+  "Download desktop": "Lataa työpöytäsovellus"
 }

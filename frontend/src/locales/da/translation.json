@@ -1775,5 +1775,8 @@
   "Comfortable": "Luftig",
   "Sender, subject and a one-line preview": "Afsender, emne og en linjes forhåndsvisning",
   "Roomier rows that are easier to scan": "Rummeligere rækker, der er lettere at skimme",
-  "Send later": "Send senere"
+  "Send later": "Send senere",
+  "Downloading your mail…": "Henter din post…",
+  "Downloading your mail… {{done}} of {{total}}": "Henter din post… {{done}} af {{total}}",
+  "Download desktop": "Hent skrivebordsappen"
 }

@@ -1775,5 +1775,8 @@
   "Comfortable": "Erdvus",
   "Sender, subject and a one-line preview": "Siuntėjas, tema ir vienos eilutės peržiūra",
   "Roomier rows that are easier to scan": "Erdvesnės eilutės, kurias lengviau peržvelgti",
-  "Send later": "Siųsti vėliau"
+  "Send later": "Siųsti vėliau",
+  "Downloading your mail…": "Atsisiunčiamas jūsų paštas…",
+  "Downloading your mail… {{done}} of {{total}}": "Atsisiunčiamas jūsų paštas… {{done}} iš {{total}}",
+  "Download desktop": "Atsisiųsti kompiuterio programą"
 }

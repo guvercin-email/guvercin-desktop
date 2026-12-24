@@ -1775,5 +1775,8 @@
   "Comfortable": "راحت",
   "Sender, subject and a one-line preview": "فرستنده، موضوع و پیش‌نمایش یک‌خطی",
   "Roomier rows that are easier to scan": "ردیف‌های جادارتر که مرور آن‌ها آسان‌تر است",
-  "Send later": "ارسال در زمان دیگر"
+  "Send later": "ارسال در زمان دیگر",
+  "Downloading your mail…": "در حال دانلود ایمیل‌های شما…",
+  "Downloading your mail… {{done}} of {{total}}": "در حال دانلود ایمیل‌های شما… {{done}} از {{total}}",
+  "Download desktop": "دانلود برنامهٔ دسکتاپ"
 }

@@ -1775,5 +1775,8 @@
   "Comfortable": "Przestronny",
   "Sender, subject and a one-line preview": "Nadawca, temat i jednowierszowy podgląd",
   "Roomier rows that are easier to scan": "Przestronniejsze wiersze, łatwiejsze do przejrzenia",
-  "Send later": "Wyślij później"
+  "Send later": "Wyślij później",
+  "Downloading your mail…": "Pobieranie poczty…",
+  "Downloading your mail… {{done}} of {{total}}": "Pobieranie poczty… {{done}} z {{total}}",
+  "Download desktop": "Pobierz aplikację na komputer"
 }

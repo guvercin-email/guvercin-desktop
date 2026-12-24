@@ -28,6 +28,25 @@
   text-overflow: ellipsis;
 }
 
+.demo-badge__download {
+  flex: none;
+  font-size: 12px;
+  font-weight: 600;
+  color: inherit;
+  white-space: nowrap;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+  user-select: auto;
+}
+
+/* Outside the media query below: the way back to the installers stays on phones. */
+.demo-badge__download:focus-visible {
+  outline: 2px solid var(--c-focus-ring);
+  outline-offset: 2px;
+  border-radius: 2px;
+}
+
 /* The navbar gives up horizontal room to the search bar first; below this the
    sentence goes and the pill alone carries the message. */
 @media (max-width: 1100px) {

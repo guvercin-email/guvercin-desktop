@@ -1775,5 +1775,8 @@
   "Comfortable": "Кең",
   "Sender, subject and a one-line preview": "Жіберуші, тақырып және бір жолдық алдын ала қарау",
   "Roomier rows that are easier to scan": "Шолуға оңай кеңірек жолдар",
-  "Send later": "Кейінірек жіберу"
+  "Send later": "Кейінірек жіберу",
+  "Downloading your mail…": "Поштаңыз жүктеп алынуда…",
+  "Downloading your mail… {{done}} of {{total}}": "Поштаңыз жүктеп алынуда… {{total}} ішінен {{done}}",
+  "Download desktop": "Жұмыс үстелі қолданбасын жүктеп алу"
 }

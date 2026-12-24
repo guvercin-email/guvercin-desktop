@@ -9,6 +9,7 @@ import {
   clearTempAccountForm,
   scrubLegacySetupStorage,
   LEGACY_SETUP_STORAGE_KEYS,
+  onboardingLanguage,
 } from './setupSession.js'
 
 function fakeStorage(initial = {}) {
@@ -69,4 +70,15 @@ test('setup pages never persist temp_account_form or password to Web Storage', a
       `${page} must not persist password to Web Storage`,
     )
   }
+})
+
+test('onboarding keeps the detected language when no explicit choice exists', () => {
+  const storage = fakeStorage()
+  storage.setItem('temp_language', 'tr')
+  assert.equal(onboardingLanguage(storage), 'tr')
+  storage.setItem('language', 'de')
+  assert.equal(onboardingLanguage(storage), 'de')
+  assert.equal(onboardingLanguage({ getItem: () => null }), 'en')
+  assert.equal(onboardingLanguage(null), 'en')
+  assert.equal(onboardingLanguage({ getItem: () => { throw new Error('denied') } }), 'en')
 })

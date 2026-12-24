@@ -1775,5 +1775,8 @@
   "Comfortable": "Còmode",
   "Sender, subject and a one-line preview": "Remitent, assumpte i una línia de previsualització",
   "Roomier rows that are easier to scan": "Files més àmplies i fàcils de repassar",
-  "Send later": "Envia més tard"
+  "Send later": "Envia més tard",
+  "Downloading your mail…": "S’està baixant el correu…",
+  "Downloading your mail… {{done}} of {{total}}": "S’està baixant el correu… {{done}} de {{total}}",
+  "Download desktop": "Baixa l’aplicació d’escriptori"
 }

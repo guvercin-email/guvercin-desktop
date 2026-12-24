@@ -1775,5 +1775,8 @@
   "Comfortable": "Просторно",
   "Sender, subject and a one-line preview": "Испраќач, тема и преглед во еден ред",
   "Roomier rows that are easier to scan": "Попространи редови што полесно се прегледуваат",
-  "Send later": "Испрати подоцна"
+  "Send later": "Испрати подоцна",
+  "Downloading your mail…": "Вашата пошта се презема…",
+  "Downloading your mail… {{done}} of {{total}}": "Вашата пошта се презема… {{done}} од {{total}}",
+  "Download desktop": "Преземете ја десктоп апликацијата"
 }

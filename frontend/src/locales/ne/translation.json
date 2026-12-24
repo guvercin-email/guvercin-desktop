@@ -1775,5 +1775,8 @@
   "Comfortable": "फराकिलो",
   "Sender, subject and a one-line preview": "प्रेषक, विषय र एक लाइनको पूर्वावलोकन",
   "Roomier rows that are easier to scan": "सजिलै हेर्न सकिने फराकिला पङ्क्तिहरू",
-  "Send later": "पछि पठाउनुहोस्"
+  "Send later": "पछि पठाउनुहोस्",
+  "Downloading your mail…": "तपाईंको मेल डाउनलोड हुँदैछ…",
+  "Downloading your mail… {{done}} of {{total}}": "तपाईंको मेल डाउनलोड हुँदैछ… {{total}} मध्ये {{done}}",
+  "Download desktop": "डेस्कटप एप डाउनलोड गर्नुहोस्"
 }

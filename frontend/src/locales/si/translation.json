@@ -1775,5 +1775,8 @@
   "Comfortable": "ඉඩකඩ සහිත",
   "Sender, subject and a one-line preview": "යවන්නා, මාතෘකාව සහ එක් පේළියක පෙරදසුන",
   "Roomier rows that are easier to scan": "පහසුවෙන් බැලිය හැකි ඉඩකඩ සහිත පේළි",
-  "Send later": "පසුව යවන්න"
+  "Send later": "පසුව යවන්න",
+  "Downloading your mail…": "ඔබගේ තැපෑල බාගනිමින්…",
+  "Downloading your mail… {{done}} of {{total}}": "ඔබගේ තැපෑල බාගනිමින්… {{total}} න් {{done}}",
+  "Download desktop": "ඩෙස්ක්ටොප් යෙදුම බාගන්න"
 }
