@@ -1,7 +1,7 @@
 use std::{net::SocketAddr, sync::Arc, time::Duration};
 
 use axum::{
-    extract::DefaultBodyLimit,
+    extract::{DefaultBodyLimit, State},
     http::StatusCode,
     response::{IntoResponse, Response},
     routing::post,
@@ -10,11 +10,20 @@ use axum::{
 use reqwest::{redirect::Policy, Client, RequestBuilder, Url};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use sqlx::Row;
 
-use crate::db::AppState;
+use crate::{
+    db::{self, AppState},
+    error::AppError,
+    imap_session::{self, extract_visible_ai_text, AiSafeText},
+    offline_routes::{decode_header_value, VISIBLE_CACHED_MAIL},
+};
 
 const MAX_INPUT_CHARS: usize = 24_000;
 const MAX_RESPONSE_BYTES: usize = 1024 * 1024;
+const MAX_CACHED_SOURCE_BYTES: i64 = 16 * 1024 * 1024;
+const OLLAMA_CONTEXT_TOKENS: u32 = 8192;
+const INFERENCE_TIMEOUT: Duration = Duration::from_secs(180);
 
 pub(crate) fn routes() -> Router<Arc<AppState>> {
     Router::new()
@@ -59,9 +68,15 @@ struct AssistRequest {
     model: String,
     task: Task,
     tone: Tone,
+    #[serde(default)]
     subject: String,
+    #[serde(default)]
     sender: String,
-    body: String,
+    body: Option<String>,
+    account_id: Option<i64>,
+    mailbox: Option<String>,
+    uid: Option<String>,
+    uid_validity: Option<u32>,
     language: String,
 }
 
@@ -70,6 +85,8 @@ enum LocalAiError {
     InvalidEndpoint,
     InvalidInput,
     InputTooLong,
+    SourceNotCached,
+    SourceUnavailable,
     ModelUnavailable,
     ServerError,
     Timeout,
@@ -81,6 +98,8 @@ impl IntoResponse for LocalAiError {
             Self::InvalidEndpoint => (StatusCode::BAD_REQUEST, "invalid_endpoint"),
             Self::InvalidInput => (StatusCode::BAD_REQUEST, "invalid_input"),
             Self::InputTooLong => (StatusCode::PAYLOAD_TOO_LARGE, "input_too_long"),
+            Self::SourceNotCached => (StatusCode::NOT_FOUND, "source_not_cached"),
+            Self::SourceUnavailable => (StatusCode::SERVICE_UNAVAILABLE, "source_unavailable"),
             Self::ModelUnavailable => (StatusCode::BAD_GATEWAY, "model_unavailable"),
             Self::ServerError => (StatusCode::BAD_GATEWAY, "server_error"),
             Self::Timeout => (StatusCode::GATEWAY_TIMEOUT, "timeout"),
@@ -180,7 +199,77 @@ async fn models(Json(connection): Json<Connection>) -> Result<Json<Value>, Local
     Ok(Json(json!({ "models": models })))
 }
 
-async fn assist(Json(input): Json<AssistRequest>) -> Result<Json<Value>, LocalAiError> {
+async fn cached_email(
+    state: &AppState,
+    account_id: i64,
+    mailbox: &str,
+    uid: &str,
+    uid_validity: Option<u32>,
+) -> Result<(String, String, AiSafeText), LocalAiError> {
+    let pool = db::get_existing_user_db_pool(state, account_id)
+        .await
+        .map_err(|err| match err {
+            AppError::BadRequest(_) => LocalAiError::SourceNotCached,
+            _ => LocalAiError::SourceUnavailable,
+        })?;
+    let row = sqlx::query(&format!(
+        "SELECT subject, sender_name, sender_address, plain_body, html_body, raw_rfc822
+         FROM local_mail_cache
+         WHERE uid = ? AND folder = ? AND (? IS NULL OR uid_validity = ?)
+           AND {VISIBLE_CACHED_MAIL}
+           AND COALESCE(LENGTH(raw_rfc822), 0) + COALESCE(LENGTH(CAST(plain_body AS BLOB)), 0)
+             + COALESCE(LENGTH(CAST(html_body AS BLOB)), 0) <= ?"
+    ))
+    .bind(uid)
+    .bind(mailbox)
+    .bind(uid_validity)
+    .bind(uid_validity)
+    .bind(MAX_CACHED_SOURCE_BYTES)
+    .fetch_optional(&pool)
+    .await
+    .map_err(|_| LocalAiError::SourceUnavailable)?
+    .ok_or(LocalAiError::SourceNotCached)?;
+
+    let subject: Option<String> = row.get("subject");
+    let sender: Option<String> = row.get("sender_address");
+    let sender = sender
+        .filter(|address| !address.is_empty())
+        .or_else(|| row.get("sender_name"));
+    let plain: Option<String> = row.get("plain_body");
+    let html: Option<String> = row.get("html_body");
+    let raw: Option<Vec<u8>> = row.get("raw_rfc822");
+    let project = move || {
+        let (plain, html) = if let Some(raw) = raw.filter(|raw| !raw.is_empty()) {
+            let parsed = imap_session::parse_bounded_mime(&raw)
+                .map_err(|_| LocalAiError::SourceUnavailable)?;
+            let auth = crate::mail_auth::analyze_parsed_message(&parsed);
+            let opaque = auth
+                .smime
+                .as_ref()
+                .and_then(|status| status.opaque_body.as_ref());
+            imap_session::reader_body(&parsed, opaque).ok_or(LocalAiError::SourceUnavailable)?
+        } else {
+            if plain.is_none() && html.is_none() {
+                return Err(LocalAiError::SourceNotCached);
+            }
+            (plain.unwrap_or_default(), html.unwrap_or_default())
+        };
+        let text = extract_visible_ai_text(&plain, &html).ok_or(LocalAiError::SourceUnavailable)?;
+        Ok((
+            decode_header_value(subject.as_deref().unwrap_or_default()),
+            decode_header_value(sender.as_deref().unwrap_or_default()),
+            text,
+        ))
+    };
+    tokio::task::spawn_blocking(project)
+        .await
+        .map_err(|_| LocalAiError::SourceUnavailable)?
+}
+
+async fn assist(
+    State(state): State<Arc<AppState>>,
+    Json(input): Json<AssistRequest>,
+) -> Result<Json<Value>, LocalAiError> {
     let action = match input.task {
         Task::Summarize => "Summarize the email accurately and briefly.",
         Task::DraftReply => "Draft a reply ready for the user to review. Do not invent commitments or facts.",
@@ -190,7 +279,10 @@ async fn assist(Json(input): Json<AssistRequest>) -> Result<Json<Value>, LocalAi
         Provider::Ollama => "/api/generate",
         Provider::OpenaiCompat => "/v1/chat/completions",
     };
-    let request = input.connection.request(reqwest::Method::POST, path)?;
+    let request = input
+        .connection
+        .request(reqwest::Method::POST, path)?
+        .timeout(INFERENCE_TIMEOUT);
     if input.model.trim().is_empty()
         || input.model.chars().count() > 256
         || input.language.is_empty()
@@ -202,7 +294,38 @@ async fn assist(Json(input): Json<AssistRequest>) -> Result<Json<Value>, LocalAi
     {
         return Err(LocalAiError::InvalidInput);
     }
-    let input_chars = [&input.subject, &input.sender, &input.body]
+    let (subject, sender, AiSafeText(body)) = match (&input.account_id, &input.mailbox, &input.uid)
+    {
+        (None, None, None) if input.uid_validity.is_none() => {
+            let body = input.body.as_deref().ok_or(LocalAiError::InvalidInput)?;
+            let has_markup = body.rfind('>').is_some_and(|end| {
+                body.as_bytes()[..end].windows(2).any(|pair| {
+                    pair[0] == b'<'
+                        && (pair[1].is_ascii_alphabetic() || matches!(pair[1], b'/' | b'!'))
+                })
+            });
+            let text = if has_markup {
+                extract_visible_ai_text("", body)
+            } else {
+                extract_visible_ai_text(body, "")
+            }
+            .ok_or(LocalAiError::SourceUnavailable)?;
+            (input.subject, input.sender, text)
+        }
+        (Some(account_id), Some(mailbox), Some(uid))
+            if *account_id > 0
+                && !mailbox.is_empty()
+                && mailbox.len() <= 1024
+                && !mailbox.contains(['\0', '\r', '\n'])
+                && uid.parse::<u32>().is_ok_and(|uid| uid > 0)
+                && uid.bytes().all(|byte| byte.is_ascii_digit())
+                && input.uid_validity != Some(0) =>
+        {
+            cached_email(&state, *account_id, mailbox, uid, input.uid_validity).await?
+        }
+        _ => return Err(LocalAiError::InvalidInput),
+    };
+    let input_chars = [&subject, &sender, &body]
         .into_iter()
         .map(|field| field.chars().count())
         .sum::<usize>();
@@ -215,13 +338,14 @@ async fn assist(Json(input): Json<AssistRequest>) -> Result<Json<Value>, LocalAi
     );
     let email = json!({
         "language": input.language, "tone": input.tone,
-        "subject": input.subject, "sender": input.sender, "body": input.body,
+        "subject": subject, "sender": sender, "body": body,
     })
     .to_string();
 
     let payload = match input.connection.provider {
         Provider::Ollama => json!({
             "model": input.model, "system": system, "prompt": email, "stream": false,
+            "options": { "num_ctx": OLLAMA_CONTEXT_TOKENS },
         }),
         Provider::OpenaiCompat => json!({
             "model": input.model, "stream": false,
@@ -231,6 +355,8 @@ async fn assist(Json(input): Json<AssistRequest>) -> Result<Json<Value>, LocalAi
             ],
         }),
     };
+    // Await the upstream request directly so dropping the handler also drops
+    // the request or response body. Reqwest's deadline covers both phases.
     let data = read_response(request.json(&payload), true).await?;
     let result = match input.connection.provider {
         Provider::Ollama => &data["response"],
@@ -309,9 +435,31 @@ mod tests {
             tone: Tone::Friendly,
             subject: "Project update".into(),
             sender: "Ada".into(),
-            body: "Please send the report on Tuesday.".into(),
+            body: Some("Please send the report on Tuesday.".into()),
+            account_id: None,
+            mailbox: None,
+            uid: None,
+            uid_validity: None,
             language: "tr".into(),
         }
+    }
+
+    async fn test_state() -> (tempfile::TempDir, Arc<AppState>) {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(
+            dir.path().join("security_settings.json"),
+            r#"{"data_encrypted":false}"#,
+        )
+        .unwrap();
+        let state = AppState::initialize(Some(dir.path().to_path_buf()))
+            .await
+            .unwrap();
+        (dir, Arc::new(state))
+    }
+
+    async fn assist_legacy(input: AssistRequest) -> Result<Json<Value>, LocalAiError> {
+        let (_dir, state) = test_state().await;
+        assist(State(state), Json(input)).await
     }
 
     fn check_email(text: &str) {
@@ -336,6 +484,7 @@ mod tests {
                 .route("/api/generate", post(|Json(body): Json<Value>| async move {
                     assert_eq!(body["model"], "local-model");
                     assert_eq!(body["stream"], false);
+                    assert_eq!(body["options"]["num_ctx"], 8192);
                     assert!(body["system"].as_str().unwrap().contains("Summarize"));
                     check_email(body["prompt"].as_str().unwrap());
                     Json(json!({ "response": " Rapor salı günü isteniyor. " }))
@@ -350,7 +499,7 @@ mod tests {
             json!({ "models": ["local-model"] })
         );
         assert_eq!(
-            assist(Json(email(connection(), Task::Summarize)))
+            assist_legacy(email(connection(), Task::Summarize))
                 .await
                 .unwrap()
                 .0,
@@ -394,7 +543,7 @@ mod tests {
             json!({ "models": ["local-model"] })
         );
         assert_eq!(
-            assist(Json(email(connection(), Task::DraftReply)))
+            assist_legacy(email(connection(), Task::DraftReply))
                 .await
                 .unwrap()
                 .0,
@@ -442,7 +591,7 @@ mod tests {
             Err(LocalAiError::ServerError)
         ));
         assert!(matches!(
-            assist(Json(email(connection(), Task::ActionItems))).await,
+            assist_legacy(email(connection(), Task::ActionItems)).await,
             Err(LocalAiError::ServerError)
         ));
         assert!(!reached.load(Ordering::Relaxed));
@@ -489,6 +638,164 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn lookup_projects_the_readers_cached_body_and_ignores_inline_fields() {
+        use axum::{body::Body, http::Request};
+        use tower::ServiceExt;
+
+        let (_dir, state) = test_state().await;
+        sqlx::query(
+            "INSERT INTO accounts (account_id, email_address) VALUES (1, 'test@example.test')",
+        )
+        .execute(&state.require_general_pool().await.unwrap())
+        .await
+        .unwrap();
+        let pool = db::get_existing_user_db_pool(&state, 1).await.unwrap();
+        let raw = concat!(
+            "Content-Type: multipart/alternative; boundary=alt\r\n\r\n",
+            "--alt\r\nContent-Type: text/plain\r\n\r\nRejected sibling\r\n",
+            "--alt\r\nContent-Type: text/html\r\n\r\n",
+            "<p>Cached text</p><span style='display:none'>Hidden sibling</span>\r\n--alt--\r\n",
+        );
+        for (uid, raw, html) in [
+            ("1", Some(raw.as_bytes()), "<p>Older projection</p>"),
+            (
+                "2",
+                None,
+                "<p>Cached text</p><div style='opacity:0'>Hidden legacy HTML</div>",
+            ),
+        ] {
+            sqlx::query(
+                "INSERT INTO local_mail_cache (uid, folder, uid_validity, subject, sender_address,
+                                              plain_body, html_body, raw_rfc822)
+                 VALUES (?, 'INBOX', 7, 'Cached subject', 'sender@example.test', 'Rejected plain', ?, ?)",
+            )
+            .bind(uid)
+            .bind(html)
+            .bind(raw)
+            .execute(&pool)
+            .await
+            .unwrap();
+        }
+        let (port, server) = mock_server(Router::new().route(
+            "/api/generate",
+            post(|Json(body): Json<Value>| async move {
+                let prompt: Value = serde_json::from_str(body["prompt"].as_str().unwrap()).unwrap();
+                assert_eq!(prompt["body"], "Cached text");
+                assert_eq!(prompt["subject"], "Cached subject");
+                assert_eq!(prompt["sender"], "sender@example.test");
+                Json(json!({ "response": "Done" }))
+            }),
+        ))
+        .await;
+        let app = routes().with_state(state);
+        let request = |uid: Option<&str>, validity: u32| {
+            let mut payload = json!({
+                "provider": "ollama", "endpoint_url": format!("http://127.0.0.1:{port}"),
+                "model": "test", "task": "summarize", "tone": "concise", "language": "en",
+                "account_id": 1, "mailbox": "INBOX", "uid_validity": validity,
+                "subject": "Inline subject", "sender": "Inline sender", "body": "Inline body",
+            });
+            if let Some(uid) = uid {
+                payload["uid"] = json!(uid);
+            }
+            Request::post("/api/local-ai/assist")
+                .header("content-type", "application/json")
+                .body(Body::from(payload.to_string()))
+                .unwrap()
+        };
+        for (uid, generation, status) in [
+            (Some("1"), 7, StatusCode::OK),
+            (Some("2"), 7, StatusCode::OK),
+            (Some("3"), 7, StatusCode::NOT_FOUND),
+            (Some("1"), 8, StatusCode::NOT_FOUND),
+            (None, 7, StatusCode::BAD_REQUEST),
+        ] {
+            let response = app.clone().oneshot(request(uid, generation)).await.unwrap();
+            assert_eq!(response.status(), status);
+        }
+        server.abort();
+    }
+
+    async fn stalled_provider() -> (u16, tokio::sync::oneshot::Receiver<()>, JoinHandle<()>) {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let (started, waiting) = tokio::sync::oneshot::channel();
+        let server = tokio::spawn(async move {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let mut request = Vec::new();
+            while !request.ends_with(b"\r\n\r\n") {
+                request.push(socket.read_u8().await.unwrap());
+            }
+            let headers = String::from_utf8(request).unwrap();
+            let length = headers
+                .lines()
+                .filter_map(|line| line.split_once(':'))
+                .find(|(name, _)| name.eq_ignore_ascii_case("content-length"))
+                .map(|(_, value)| value.trim().parse().unwrap())
+                .unwrap_or(0);
+            socket.read_exact(&mut vec![0; length]).await.unwrap();
+            socket
+                .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n{")
+                .await
+                .unwrap();
+            let _ = started.send(());
+            assert_eq!(socket.read(&mut [0]).await.unwrap(), 0);
+        });
+        (port, waiting, server)
+    }
+
+    #[tokio::test]
+    async fn provider_deadline_closes_a_stalled_body() {
+        let (port, _started, server) = stalled_provider().await;
+        let connection = Connection {
+            endpoint_url: format!("http://127.0.0.1:{port}"),
+            provider: Provider::Ollama,
+        };
+        let request = connection
+            .request(reqwest::Method::GET, "/")
+            .unwrap()
+            .timeout(Duration::from_millis(250));
+        assert!(matches!(
+            read_response(request, true).await,
+            Err(LocalAiError::Timeout)
+        ));
+        tokio::time::timeout(Duration::from_secs(2), server)
+            .await
+            .unwrap()
+            .unwrap();
+    }
+
+    #[tokio::test]
+    async fn disconnecting_the_assist_client_cancels_the_provider_request() {
+        let (_dir, state) = test_state().await;
+        let (provider, started, upstream) = stalled_provider().await;
+        let (backend, server) = mock_server(routes().with_state(state)).await;
+        let request = tokio::spawn(async move {
+            Client::new()
+                .post(format!("http://127.0.0.1:{backend}/api/local-ai/assist"))
+                .json(&json!({
+                    "provider": "ollama", "endpoint_url": format!("http://127.0.0.1:{provider}"),
+                    "model": "test", "task": "summarize", "tone": "concise", "language": "en",
+                    "body": "Visible email",
+                }))
+                .send()
+                .await
+        });
+        tokio::time::timeout(Duration::from_secs(2), started)
+            .await
+            .unwrap()
+            .unwrap();
+        request.abort();
+        tokio::time::timeout(Duration::from_secs(2), upstream)
+            .await
+            .unwrap()
+            .unwrap();
+        server.abort();
+    }
+
+    #[tokio::test]
     async fn rejects_over_limit_email_before_sending_it() {
         let mut input = email(
             Connection {
@@ -497,9 +804,10 @@ mod tests {
             },
             Task::ActionItems,
         );
-        input.body = "é".repeat(MAX_INPUT_CHARS - input.subject.len() - input.sender.len() + 1);
+        input.body =
+            Some("é".repeat(MAX_INPUT_CHARS - input.subject.len() - input.sender.len() + 1));
         assert!(matches!(
-            assist(Json(input)).await,
+            assist_legacy(input).await,
             Err(LocalAiError::InputTooLong)
         ));
     }

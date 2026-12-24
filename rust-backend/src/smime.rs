@@ -160,7 +160,23 @@ fn detect_with_trust<'a>(
     from_address: Option<&str>,
     trust: impl FnOnce() -> Option<&'a X509StoreRef>,
 ) -> Option<SmimeStatus> {
-    let (mut status, _) = find(parsed, 0, trust)?;
+    let (mut status, signed_entity) = find(parsed, 0, trust)?;
+    if status.signature_verified == Some(true)
+        && crate::imap_session::select_body_parts(parsed)
+            .displayed_part()
+            .is_some_and(|displayed| {
+                !signed_entity
+                    .is_some_and(|entity| entity.parts().any(|part| std::ptr::eq(part, displayed)))
+            })
+    {
+        status.signature_verified = Some(false);
+        status.chain_trusted = None;
+        if status.opaque_body.is_some() {
+            status.opaque_body = Some(OpaqueBody::Unavailable);
+        }
+        status.verification_error =
+            Some("the signature does not cover all of the message text".to_owned());
+    }
     if let (Some(signer), Some(from)) = (&status.signer, from_address.map(str::trim)) {
         status.matches_sender = signer.matches_sender(from);
     }
@@ -186,41 +202,14 @@ impl SmimeCertificate {
     }
 }
 
-/// Which kinds of readable body text a MIME tree holds, as the reading pane
-/// picks them: the first inline `text/plain` and the first inline `text/html`
-/// leaf, depth first, with attachments skipped.
-#[derive(Clone, Copy, Default, PartialEq, Eq)]
-struct BodyText {
-    plain: bool,
-    html: bool,
-}
-
-impl BodyText {
-    fn of(part: &ParsedMail) -> Self {
-        let (mut plain, mut html) = (None, None);
-        crate::imap_session::collect_text_parts(part, &mut plain, &mut html);
-        Self {
-            plain: plain.is_some(),
-            html: html.is_some(),
-        }
-    }
-
-    /// Whether some kind of text in `self` is missing from `covered`, so the
-    /// reading pane would show it instead of the signed text.
-    fn adds_to(self, covered: Self) -> bool {
-        (self.plain && !covered.plain) || (self.html && !covered.html)
-    }
-}
-
-/// The S/MIME layer and the body text its signature covers. Text the
-/// signature does not cover may not be what the reading pane shows: the pane
-/// takes the first text of each kind, and the signed entity always comes
-/// first, so only a kind the signed entity lacks can come from elsewhere.
-fn find<'a>(
-    part: &ParsedMail,
+/// Locate the S/MIME layer on the primary MIME branch. Detached signatures
+/// cover the first child of their own container. Opaque content lives inside
+/// CMS and covers no outer MIME leaf.
+fn find<'a, 'raw, 'trust>(
+    part: &'a ParsedMail<'raw>,
     depth: usize,
-    trust: impl FnOnce() -> Option<&'a X509StoreRef>,
-) -> Option<(SmimeStatus, BodyText)> {
+    trust: impl FnOnce() -> Option<&'trust X509StoreRef>,
+) -> Option<(SmimeStatus, Option<&'a ParsedMail<'raw>>)> {
     if depth > MAX_MIME_DEPTH {
         return None;
     }
@@ -245,52 +234,13 @@ fn find<'a>(
                 },
                 None => Content::Unavailable,
             };
-            let status = inspect(signature.as_deref(), content, trust);
-            let covered = if status.signature_verified == Some(true) {
-                entity.map(BodyText::of).unwrap_or_default()
-            } else {
-                BodyText::default()
-            };
-            // The reading pane can find body text in extra parts even when
-            // the multipart/signed entity has the wrong number of children.
-            let siblings = part.subparts.get(1..).unwrap_or_default();
-            return Some((check_text_coverage(status, covered, siblings), covered));
+            return Some((inspect(signature.as_deref(), content, trust), entity));
         }
     }
-    // The body of multipart/mixed, /alternative, /related and multipart/signed
-    // with another protocol comes first.
-    let Some((body, rest)) = part.subparts.split_first() else {
-        // The content of opaque signed data is inside the CMS structure, so
-        // it covers none of the text the reading pane finds in the MIME tree.
-        return leaf(part, &mimetype, trust).map(|status| (status, BodyText::default()));
-    };
-    let (status, covered) = find(body, depth + 1, trust)?;
-    Some((check_text_coverage(status, covered, rest), covered))
-}
-
-fn check_text_coverage(
-    mut status: SmimeStatus,
-    covered: BodyText,
-    siblings: &[ParsedMail],
-) -> SmimeStatus {
-    if status.signature_verified == Some(true)
-        && !(covered.plain && covered.html)
-        && siblings
-            .iter()
-            .any(|sibling| BodyText::of(sibling).adds_to(covered))
-    {
-        // A footer in a kind the signed body also has is shadowed by it. Text
-        // of another kind, such as an HTML part beside signed plain text, is
-        // what the reader would see, and nobody signed it.
-        status.signature_verified = Some(false);
-        status.chain_trusted = None;
-        if status.opaque_body.is_some() {
-            status.opaque_body = Some(OpaqueBody::Unavailable);
-        }
-        status.verification_error =
-            Some("the signature does not cover all of the message text".to_owned());
+    if let Some(body) = part.subparts.first() {
+        return find(body, depth + 1, trust);
     }
-    status
+    leaf(part, &mimetype, trust).map(|status| (status, None))
 }
 
 fn allows_crlf_repair(entity: &ParsedMail) -> bool {
@@ -1252,7 +1202,9 @@ mod tests {
         )
         .unwrap();
         assert!(part.get_body().is_err());
-        assert!(BodyText::of(&part) == BodyText::default());
+        assert!(crate::imap_session::select_body_parts(&part)
+            .displayed_part()
+            .is_none());
     }
 
     #[test]
@@ -1266,6 +1218,27 @@ mod tests {
         let result = detect_with_trust(&parsed, None, || None).unwrap();
         assert_eq!(result.signature_verified, Some(false));
         assert_eq!(result.chain_trusted, None);
+    }
+
+    #[test]
+    fn an_empty_unsigned_html_part_does_not_replace_signed_plain_text() {
+        let mut parsed =
+            mailparse::parse_mail(include_bytes!("testdata/smime/detached.eml")).unwrap();
+        parsed
+            .subparts
+            .push(mailparse::parse_mail(b"Content-Type: text/html\r\n\r\n").unwrap());
+        let content = crate::imap_session::build_mail_content("1".into(), &parsed);
+        assert!(content.html_body.is_empty());
+        assert!(content.plain_body.contains("Hello signed world"));
+        assert_eq!(
+            content
+                .auth_status
+                .unwrap()
+                .smime
+                .unwrap()
+                .signature_verified,
+            Some(true)
+        );
     }
 
     #[test]
