@@ -1807,5 +1807,14 @@
   "Download redacted report": "Gizlin maglumatlary aýrylan hasabaty ýükläp alyň",
   "Running health checks…": "Ulgamyň ýagdaýy barlanýar…",
   "Stop": "Duruz",
-  "Running the local model. This can take a few minutes on a CPU.": "Ýerli model işleýär. Prosessorda bu birnäçe minut dowam edip biler."
+  "Running the local model. This can take a few minutes on a CPU.": "Ýerli model işleýär. Prosessorda bu birnäçe minut dowam edip biler.",
+  "In ImportExportTools NG, right-click a folder and choose Export Folder.": "ImportExportTools NG-de bukja sag düwme bilen basyň we «Bukjany eksport et» saýlaň.",
+  "Choose the exported MBOX file.": "Eksport edilen MBOX faýlyny saýlaň.",
+  "In Mail, choose Mailbox → Export Mailbox.": "Mail-de «Poçta gutusy → Poçta gutusyny eksport et» saýlaň.",
+  "Open the exported package and choose the file named {{file}}.": "Eksport edilen bukjany açyň we {{file}} atly faýly saýlaň.",
+  "Export Gmail from Google Takeout and extract the download.": "Google Takeout arkaly Gmail hatlaryny eksport ediň we göçürip alan arhiwiňizi açyň.",
+  "Save a message as EML in Outlook or export mail with the Proton Mail Export Tool.": "Outlook-da haty EML görnüşinde ýatda saklaň ýa-da hatlary Proton Mail Export Tool arkaly eksport ediň.",
+  "Choose an EML file from your export.": "Eksport edilen hatlaryň arasyndan EML faýlyny saýlaň.",
+  "MBOX keeps read status, stars, and Gmail labels when available.": "MBOX bar bolsa okalyş ýagdaýyny, ýyldyzlary we Gmail belliklerini saklaýar.",
+  "Drop a mail file here": "Poçta faýlyny şu ýere goýuň"
 }

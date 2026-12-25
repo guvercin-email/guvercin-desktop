@@ -1807,5 +1807,14 @@
   "Download redacted report": "Descarcă raportul fără date sensibile",
   "Running health checks…": "Se efectuează verificările de stare…",
   "Stop": "Oprește",
-  "Running the local model. This can take a few minutes on a CPU.": "Modelul local rulează. Pe procesor, operațiunea poate dura câteva minute."
+  "Running the local model. This can take a few minutes on a CPU.": "Modelul local rulează. Pe procesor, operațiunea poate dura câteva minute.",
+  "In ImportExportTools NG, right-click a folder and choose Export Folder.": "În ImportExportTools NG, faceți clic dreapta pe un dosar și alegeți „Exportă dosarul”.",
+  "Choose the exported MBOX file.": "Alegeți fișierul MBOX exportat.",
+  "In Mail, choose Mailbox → Export Mailbox.": "În Mail, alegeți „Cutie poștală → Exportă cutia poștală”.",
+  "Open the exported package and choose the file named {{file}}.": "Deschideți pachetul exportat și alegeți fișierul numit {{file}}.",
+  "Export Gmail from Google Takeout and extract the download.": "Exportați mesajele Gmail prin Google Takeout și dezarhivați fișierul descărcat.",
+  "Save a message as EML in Outlook or export mail with the Proton Mail Export Tool.": "Salvați un mesaj ca EML în Outlook sau exportați mesajele cu Proton Mail Export Tool.",
+  "Choose an EML file from your export.": "Alegeți un fișier EML din mesajele exportate.",
+  "MBOX keeps read status, stars, and Gmail labels when available.": "MBOX păstrează starea de citire, marcajele cu stea și etichetele Gmail când sunt disponibile.",
+  "Drop a mail file here": "Plasați aici un fișier de e-mail"
 }

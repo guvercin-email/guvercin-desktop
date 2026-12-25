@@ -1807,5 +1807,14 @@
   "Download redacted report": "Ներբեռնել հաշվետվությունն առանց զգայուն տվյալների",
   "Running health checks…": "Կատարվում են վիճակի ստուգումները…",
   "Stop": "Կանգնեցնել",
-  "Running the local model. This can take a few minutes on a CPU.": "Տեղային մոդելն աշխատում է։ Պրոցեսորով դա կարող է տևել մի քանի րոպե։"
+  "Running the local model. This can take a few minutes on a CPU.": "Տեղային մոդելն աշխատում է։ Պրոցեսորով դա կարող է տևել մի քանի րոպե։",
+  "In ImportExportTools NG, right-click a folder and choose Export Folder.": "ImportExportTools NG-ում աջ սեղմեք պանակի վրա և ընտրեք «Արտահանել պանակը»։",
+  "Choose the exported MBOX file.": "Ընտրեք արտահանված MBOX ֆայլը։",
+  "In Mail, choose Mailbox → Export Mailbox.": "Mail-ում ընտրեք «Փոստարկղ → Արտահանել փոստարկղը»։",
+  "Open the exported package and choose the file named {{file}}.": "Բացեք արտահանված փաթեթը և ընտրեք {{file}} անունով ֆայլը։",
+  "Export Gmail from Google Takeout and extract the download.": "Արտահանեք Gmail-ի նամակները Google Takeout-ի միջոցով և ապափաթեթավորեք ներբեռնված արխիվը։",
+  "Save a message as EML in Outlook or export mail with the Proton Mail Export Tool.": "Outlook-ում պահեք նամակը EML ձևաչափով կամ արտահանեք նամակները Proton Mail Export Tool-ի միջոցով։",
+  "Choose an EML file from your export.": "Արտահանված ֆայլերից ընտրեք EML ֆայլ։",
+  "MBOX keeps read status, stars, and Gmail labels when available.": "MBOX-ը պահպանում է ընթերցման կարգավիճակը, աստղերն ու Gmail-ի պիտակները, եթե դրանք առկա են։",
+  "Drop a mail file here": "Փոստի ֆայլը գցեք այստեղ"
 }

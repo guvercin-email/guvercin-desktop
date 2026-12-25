@@ -1807,5 +1807,14 @@
   "Download redacted report": "Rapport zonder gevoelige gegevens downloaden",
   "Running health checks…": "Statuscontroles worden uitgevoerd…",
   "Stop": "Stoppen",
-  "Running the local model. This can take a few minutes on a CPU.": "Het lokale model is bezig. Op een CPU kan dit enkele minuten duren."
+  "Running the local model. This can take a few minutes on a CPU.": "Het lokale model is bezig. Op een CPU kan dit enkele minuten duren.",
+  "In ImportExportTools NG, right-click a folder and choose Export Folder.": "Klik in ImportExportTools NG met de rechtermuisknop op een map en kies ‘Map exporteren’.",
+  "Choose the exported MBOX file.": "Kies het geëxporteerde MBOX-bestand.",
+  "In Mail, choose Mailbox → Export Mailbox.": "Kies in Mail ‘Postbus → Exporteer postbus’.",
+  "Open the exported package and choose the file named {{file}}.": "Open het geëxporteerde pakket en kies het bestand met de naam {{file}}.",
+  "Export Gmail from Google Takeout and extract the download.": "Exporteer Gmail via Google Takeout en pak het gedownloade archief uit.",
+  "Save a message as EML in Outlook or export mail with the Proton Mail Export Tool.": "Sla in Outlook een bericht op als EML of exporteer e-mail met Proton Mail Export Tool.",
+  "Choose an EML file from your export.": "Kies een EML-bestand uit de export.",
+  "MBOX keeps read status, stars, and Gmail labels when available.": "MBOX bewaart de leesstatus, sterren en Gmail-labels als die beschikbaar zijn.",
+  "Drop a mail file here": "Zet hier een e-mailbestand neer"
 }

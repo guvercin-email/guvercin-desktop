@@ -674,6 +674,38 @@ export const MAILS = [
     ageMs: 34 * DAY,
     paragraphs: ['Payment received, thank you.'],
   }),
+  mail({
+    mailbox: 'Archive',
+    name: 'Omar Haddad',
+    address: 'omar.haddad@fastmail.com',
+    subject: 'Saturday photo walk',
+    ageMs: 2 * DAY,
+    paragraphs: ['Shall we meet at the ferry terminal? I’ll bring the spare camera.'],
+  }),
+  mail({
+    mailbox: 'Archive',
+    name: 'Grace Mbeki',
+    address: 'grace.mbeki@lumenhealth.org',
+    subject: 'Workshop room confirmed',
+    ageMs: 3 * DAY,
+    paragraphs: ['We have the room for an hour. I’ll send the agenda ahead of the planning call.'],
+  }),
+  mail({
+    mailbox: 'Archive',
+    name: 'Jonas Meyer',
+    address: 'jonas.meyer@posteo.de',
+    subject: 'Birthday dinner',
+    ageMs: 4 * DAY,
+    paragraphs: ['I booked a table for six. Let me know if you can make it.'],
+  }),
+  mail({
+    mailbox: 'Projects/Redesign',
+    name: 'Amara Diallo',
+    address: 'amara@diallo.design',
+    subject: 'Illustrations for the design review',
+    ageMs: 5 * DAY,
+    paragraphs: ['I’ll bring both illustration directions so we can choose together.'],
+  }),
 ]
 
 const roadmapDraft = MAILS.find(({ preview }) => preview.subject === 'Q3 roadmap — draft for review')
@@ -958,6 +990,7 @@ export const EVENTS = [
     start: dayOn(1),
     end: dayOn(1),
     busy: false,
+    attendees: [{ name: 'Jonas Meyer', email: 'jonas.meyer@posteo.de', status: 'accepted' }],
   }),
   event({
     calendarId: 1,
@@ -976,6 +1009,7 @@ export const EVENTS = [
     attendees: [
       { name: 'Maya Osei', email: 'maya@studioquarter.co', status: 'accepted' },
       { name: 'Amara Diallo', email: 'amara@diallo.design', status: 'needs-action' },
+      { name: 'Elena Novak', email: 'elena@novakstudio.cz', status: 'accepted' },
     ],
   }),
   event({
@@ -1009,6 +1043,7 @@ export const EVENTS = [
     start: dayOn(9),
     end: dayOn(11),
     busy: false,
+    description: 'Trip details: sofia@lindqvist.se.',
   }),
   event({
     calendarId: 2,
@@ -1022,5 +1057,29 @@ export const EVENTS = [
     title: 'Retro',
     start: dayAt(-4, 16, 0),
     end: dayAt(-4, 17, 0),
+  }),
+  event({
+    title: 'Plan the photo walk with Omar',
+    start: dayAt(-1, 18),
+    end: dayAt(-1, 18, 30),
+    attendees: [{ name: 'Omar Haddad', email: 'omar.haddad@fastmail.com', status: 'accepted' }],
+  }),
+  event({
+    calendarId: 2,
+    title: 'Lumen Health workshop planning',
+    start: dayAt(-1, 15),
+    end: dayAt(-1, 16),
+    attendees: [{ name: 'Grace Mbeki', email: 'grace.mbeki@lumenhealth.org', status: 'accepted' }],
+  }),
+  event({
+    calendarId: 2,
+    title: 'Migration handoff',
+    start: dayAt(-3, 10),
+    end: dayAt(-3, 11),
+    attendees: [
+      { name: 'Lucas Bianchi', email: 'lucas.bianchi@northwind.io', status: 'accepted' },
+      { name: 'Hannah Weiss', email: 'hannah.weiss@meridianlegal.com', status: 'accepted' },
+      { name: 'Tomás Herrera', email: 'tomas@herrera.dev', status: 'accepted' },
+    ],
   }),
 ]

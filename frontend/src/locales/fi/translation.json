@@ -1807,5 +1807,14 @@
   "Download redacted report": "Lataa raportti ilman arkaluonteisia tietoja",
   "Running health checks…": "Kuntotarkistukset käynnissä…",
   "Stop": "Pysäytä",
-  "Running the local model. This can take a few minutes on a CPU.": "Paikallinen malli on käynnissä. Suorittimella tämä voi kestää muutaman minuutin."
+  "Running the local model. This can take a few minutes on a CPU.": "Paikallinen malli on käynnissä. Suorittimella tämä voi kestää muutaman minuutin.",
+  "In ImportExportTools NG, right-click a folder and choose Export Folder.": "Napsauta kansiota ImportExportTools NG:ssä hiiren oikealla painikkeella ja valitse ”Vie kansio”.",
+  "Choose the exported MBOX file.": "Valitse viety MBOX-tiedosto.",
+  "In Mail, choose Mailbox → Export Mailbox.": "Valitse Mailissa ”Postilaatikko → Vie postilaatikko”.",
+  "Open the exported package and choose the file named {{file}}.": "Avaa viety paketti ja valitse tiedosto nimeltä {{file}}.",
+  "Export Gmail from Google Takeout and extract the download.": "Vie Gmailin viestit Google Takeoutilla ja pura ladattu arkisto.",
+  "Save a message as EML in Outlook or export mail with the Proton Mail Export Tool.": "Tallenna viesti Outlookissa EML-muodossa tai vie viestit Proton Mail Export Toolilla.",
+  "Choose an EML file from your export.": "Valitse viedyistä tiedostoista EML-tiedosto.",
+  "MBOX keeps read status, stars, and Gmail labels when available.": "MBOX säilyttää lukutilan, tähtimerkinnät ja Gmail-tunnisteet, jos ne ovat saatavilla.",
+  "Drop a mail file here": "Pudota sähköpostitiedosto tähän"
 }

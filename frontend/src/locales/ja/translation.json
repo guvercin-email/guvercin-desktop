@@ -1807,5 +1807,14 @@
   "Download redacted report": "機密情報を除いたレポートをダウンロード",
   "Running health checks…": "診断を実行中…",
   "Stop": "停止",
-  "Running the local model. This can take a few minutes on a CPU.": "ローカルモデルを実行中です。CPU を使用する場合は数分かかることがあります。"
+  "Running the local model. This can take a few minutes on a CPU.": "ローカルモデルを実行中です。CPU を使用する場合は数分かかることがあります。",
+  "In ImportExportTools NG, right-click a folder and choose Export Folder.": "ImportExportTools NG でフォルダーを右クリックし、「フォルダーをエクスポート」を選択します。",
+  "Choose the exported MBOX file.": "エクスポートした MBOX ファイルを選択します。",
+  "In Mail, choose Mailbox → Export Mailbox.": "「メール」で「メールボックス → メールボックスを書き出す」を選択します。",
+  "Open the exported package and choose the file named {{file}}.": "書き出したパッケージを開き、{{file}} という名前のファイルを選択します。",
+  "Export Gmail from Google Takeout and extract the download.": "Google データ エクスポートで Gmail をエクスポートし、ダウンロードしたアーカイブを展開します。",
+  "Save a message as EML in Outlook or export mail with the Proton Mail Export Tool.": "Outlook でメッセージを EML として保存するか、Proton Mail Export Tool でメールをエクスポートします。",
+  "Choose an EML file from your export.": "エクスポートしたメールから EML ファイルを選択します。",
+  "MBOX keeps read status, stars, and Gmail labels when available.": "MBOX では、エクスポートに含まれる既読状態、スター、Gmail のラベルが保持されます。",
+  "Drop a mail file here": "ここにメールファイルをドロップ"
 }

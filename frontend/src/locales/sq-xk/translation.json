@@ -1807,5 +1807,14 @@
   "Download redacted report": "Shkarko raportin pa të dhëna delikate",
   "Running health checks…": "Po kryhen kontrollet e gjendjes…",
   "Stop": "Ndalo",
-  "Running the local model. This can take a few minutes on a CPU.": "Modeli lokal është duke punuar. Në procesor, kjo mund të zgjasë disa minuta."
+  "Running the local model. This can take a few minutes on a CPU.": "Modeli lokal është duke punuar. Në procesor, kjo mund të zgjasë disa minuta.",
+  "In ImportExportTools NG, right-click a folder and choose Export Folder.": "Në ImportExportTools NG, kliko me të djathtën mbi një dosje dhe zgjidh «Eksporto dosjen».",
+  "Choose the exported MBOX file.": "Zgjidh skedarin MBOX të eksportuar.",
+  "In Mail, choose Mailbox → Export Mailbox.": "Në Mail, zgjidh «Kutia postare → Eksporto kutinë postare».",
+  "Open the exported package and choose the file named {{file}}.": "Hap paketën e eksportuar dhe zgjidh skedarin me emrin {{file}}.",
+  "Export Gmail from Google Takeout and extract the download.": "Eksporto postën e Gmail me Google Takeout dhe shpaketo arkivin e shkarkuar.",
+  "Save a message as EML in Outlook or export mail with the Proton Mail Export Tool.": "Ruaj një mesazh si EML në Outlook ose eksporto postën me Proton Mail Export Tool.",
+  "Choose an EML file from your export.": "Zgjidh një skedar EML nga posta e eksportuar.",
+  "MBOX keeps read status, stars, and Gmail labels when available.": "MBOX ruan gjendjen e leximit, yjet dhe etiketat e Gmail kur janë të disponueshme.",
+  "Drop a mail file here": "Lësho këtu një skedar poste"
 }

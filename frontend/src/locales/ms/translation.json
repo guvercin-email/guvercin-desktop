@@ -1807,5 +1807,14 @@
   "Download redacted report": "Muat turun laporan tanpa maklumat sensitif",
   "Running health checks…": "Sedang menyemak keadaan sistem…",
   "Stop": "Hentikan",
-  "Running the local model. This can take a few minutes on a CPU.": "Model setempat sedang berjalan. Pada CPU, proses ini mungkin mengambil masa beberapa minit."
+  "Running the local model. This can take a few minutes on a CPU.": "Model setempat sedang berjalan. Pada CPU, proses ini mungkin mengambil masa beberapa minit.",
+  "In ImportExportTools NG, right-click a folder and choose Export Folder.": "Dalam ImportExportTools NG, klik kanan pada folder dan pilih “Eksport Folder”.",
+  "Choose the exported MBOX file.": "Pilih fail MBOX yang dieksport.",
+  "In Mail, choose Mailbox → Export Mailbox.": "Dalam Mail, pilih “Peti Mel → Eksport Peti Mel”.",
+  "Open the exported package and choose the file named {{file}}.": "Buka pakej yang dieksport dan pilih fail bernama {{file}}.",
+  "Export Gmail from Google Takeout and extract the download.": "Eksport e-mel Gmail melalui Google Takeout dan ekstrak fail yang dimuat turun.",
+  "Save a message as EML in Outlook or export mail with the Proton Mail Export Tool.": "Simpan mesej sebagai EML dalam Outlook atau eksport mel dengan Proton Mail Export Tool.",
+  "Choose an EML file from your export.": "Pilih fail EML daripada mel yang dieksport.",
+  "MBOX keeps read status, stars, and Gmail labels when available.": "MBOX mengekalkan status bacaan, tanda bintang dan label Gmail jika tersedia.",
+  "Drop a mail file here": "Lepaskan fail mel di sini"
 }

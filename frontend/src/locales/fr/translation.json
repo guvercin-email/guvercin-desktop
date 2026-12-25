@@ -1807,5 +1807,14 @@
   "Download redacted report": "Télécharger le rapport expurgé",
   "Running health checks…": "Vérifications en cours…",
   "Stop": "Arrêter",
-  "Running the local model. This can take a few minutes on a CPU.": "Le modèle local est en cours d’exécution. Cela peut prendre quelques minutes sur un processeur."
+  "Running the local model. This can take a few minutes on a CPU.": "Le modèle local est en cours d’exécution. Cela peut prendre quelques minutes sur un processeur.",
+  "In ImportExportTools NG, right-click a folder and choose Export Folder.": "Dans ImportExportTools NG, faites un clic droit sur un dossier et choisissez « Exporter le dossier ».",
+  "Choose the exported MBOX file.": "Sélectionnez le fichier MBOX exporté.",
+  "In Mail, choose Mailbox → Export Mailbox.": "Dans Mail, choisissez « Boîte aux lettres → Exporter la boîte aux lettres ».",
+  "Open the exported package and choose the file named {{file}}.": "Ouvrez le paquet exporté et choisissez le fichier nommé {{file}}.",
+  "Export Gmail from Google Takeout and extract the download.": "Exportez vos messages Gmail avec Google Takeout et décompressez l’archive téléchargée.",
+  "Save a message as EML in Outlook or export mail with the Proton Mail Export Tool.": "Enregistrez un message au format EML dans Outlook ou exportez vos messages avec Proton Mail Export Tool.",
+  "Choose an EML file from your export.": "Sélectionnez un fichier EML parmi les messages exportés.",
+  "MBOX keeps read status, stars, and Gmail labels when available.": "MBOX conserve l’état de lecture, les étoiles et les libellés Gmail lorsqu’ils sont disponibles.",
+  "Drop a mail file here": "Déposez un fichier de messagerie ici"
 }

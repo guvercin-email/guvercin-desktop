@@ -1807,5 +1807,14 @@
   "Download redacted report": "Lejupielādēt pārskatu bez sensitīviem datiem",
   "Running health checks…": "Tiek veiktas stāvokļa pārbaudes…",
   "Stop": "Apturēt",
-  "Running the local model. This can take a few minutes on a CPU.": "Tiek darbināts lokālais modelis. Izmantojot procesoru, tas var aizņemt dažas minūtes."
+  "Running the local model. This can take a few minutes on a CPU.": "Tiek darbināts lokālais modelis. Izmantojot procesoru, tas var aizņemt dažas minūtes.",
+  "In ImportExportTools NG, right-click a folder and choose Export Folder.": "Rīkā ImportExportTools NG ar peles labo pogu noklikšķiniet uz mapes un izvēlieties «Eksportēt mapi».",
+  "Choose the exported MBOX file.": "Izvēlieties eksportēto MBOX failu.",
+  "In Mail, choose Mailbox → Export Mailbox.": "Lietotnē Mail izvēlieties «Pastkaste → Eksportēt pastkasti».",
+  "Open the exported package and choose the file named {{file}}.": "Atveriet eksportēto pakotni un izvēlieties failu ar nosaukumu {{file}}.",
+  "Export Gmail from Google Takeout and extract the download.": "Eksportējiet Gmail pastu ar Google Takeout un atspiediet lejupielādēto arhīvu.",
+  "Save a message as EML in Outlook or export mail with the Proton Mail Export Tool.": "Saglabājiet vēstuli EML formātā programmā Outlook vai eksportējiet pastu ar Proton Mail Export Tool.",
+  "Choose an EML file from your export.": "Izvēlieties EML failu no eksportētā pasta.",
+  "MBOX keeps read status, stars, and Gmail labels when available.": "MBOX saglabā lasīšanas statusu, zvaigznītes un Gmail iezīmes, ja tās ir pieejamas.",
+  "Drop a mail file here": "Nometiet pasta failu šeit"
 }

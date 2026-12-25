@@ -1807,5 +1807,14 @@
   "Download redacted report": "Laadi tundlike andmeteta aruanne alla",
   "Running health checks…": "Süsteemi kontrollimine…",
   "Stop": "Peata",
-  "Running the local model. This can take a few minutes on a CPU.": "Kohalik mudel töötab. Protsessoril võib see võtta mõne minuti."
+  "Running the local model. This can take a few minutes on a CPU.": "Kohalik mudel töötab. Protsessoril võib see võtta mõne minuti.",
+  "In ImportExportTools NG, right-click a folder and choose Export Folder.": "Paremklõpsa ImportExportTools NG-s kaustal ja vali „Ekspordi kaust“.",
+  "Choose the exported MBOX file.": "Vali eksporditud MBOX-fail.",
+  "In Mail, choose Mailbox → Export Mailbox.": "Vali Mailis „Postkast → Ekspordi postkast“.",
+  "Open the exported package and choose the file named {{file}}.": "Ava eksporditud pakett ja vali fail nimega {{file}}.",
+  "Export Gmail from Google Takeout and extract the download.": "Ekspordi Gmaili kirjad Google Takeoutiga ja paki allalaaditud arhiiv lahti.",
+  "Save a message as EML in Outlook or export mail with the Proton Mail Export Tool.": "Salvesta Outlookis üks kiri EML-vormingus või ekspordi kirjad tööriistaga Proton Mail Export Tool.",
+  "Choose an EML file from your export.": "Vali ekspordist EML-fail.",
+  "MBOX keeps read status, stars, and Gmail labels when available.": "MBOX säilitab lugemisoleku, tärnid ja Gmaili sildid, kui need on saadaval.",
+  "Drop a mail file here": "Lohista meilifail siia"
 }

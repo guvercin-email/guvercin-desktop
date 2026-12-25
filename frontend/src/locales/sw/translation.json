@@ -1807,5 +1807,14 @@
   "Download redacted report": "Pakua ripoti isiyo na taarifa nyeti",
   "Running health checks…": "Hali ya mfumo inakaguliwa…",
   "Stop": "Simamisha",
-  "Running the local model. This can take a few minutes on a CPU.": "Modeli ya kwenye kifaa inaendeshwa. Kwenye CPU huenda ikachukua dakika chache."
+  "Running the local model. This can take a few minutes on a CPU.": "Modeli ya kwenye kifaa inaendeshwa. Kwenye CPU huenda ikachukua dakika chache.",
+  "In ImportExportTools NG, right-click a folder and choose Export Folder.": "Katika ImportExportTools NG, bofya folda kwa kitufe cha kulia kisha uchague “Hamisha folda”.",
+  "Choose the exported MBOX file.": "Chagua faili la MBOX lililohamishwa.",
+  "In Mail, choose Mailbox → Export Mailbox.": "Katika Mail, chagua “Kisanduku cha barua → Hamisha kisanduku cha barua”.",
+  "Open the exported package and choose the file named {{file}}.": "Fungua kifurushi kilichohamishwa kisha uchague faili linaloitwa {{file}}.",
+  "Export Gmail from Google Takeout and extract the download.": "Hamisha barua za Gmail ukitumia Google Takeout kisha fungua faili finyu ulilopakua.",
+  "Save a message as EML in Outlook or export mail with the Proton Mail Export Tool.": "Hifadhi ujumbe kama EML katika Outlook au hamisha barua ukitumia Proton Mail Export Tool.",
+  "Choose an EML file from your export.": "Chagua faili la EML kutoka kwenye barua ulizohamisha.",
+  "MBOX keeps read status, stars, and Gmail labels when available.": "MBOX huhifadhi hali ya usomaji, nyota na lebo za Gmail zinapopatikana.",
+  "Drop a mail file here": "Dondosha faili la barua pepe hapa"
 }

@@ -1807,5 +1807,14 @@
   "Download redacted report": "সংবেদনশীল তথ্য বাদ দেওয়া প্রতিবেদন ডাউনলোড করুন",
   "Running health checks…": "সিস্টেমের অবস্থা পরীক্ষা করা হচ্ছে…",
   "Stop": "থামান",
-  "Running the local model. This can take a few minutes on a CPU.": "স্থানীয় মডেল চলছে। সিপিইউতে এতে কয়েক মিনিট সময় লাগতে পারে।"
+  "Running the local model. This can take a few minutes on a CPU.": "স্থানীয় মডেল চলছে। সিপিইউতে এতে কয়েক মিনিট সময় লাগতে পারে।",
+  "In ImportExportTools NG, right-click a folder and choose Export Folder.": "ImportExportTools NG-তে একটি ফোল্ডারে ডান ক্লিক করে «ফোল্ডার রপ্তানি» বেছে নিন।",
+  "Choose the exported MBOX file.": "রপ্তানি করা MBOX ফাইলটি বেছে নিন।",
+  "In Mail, choose Mailbox → Export Mailbox.": "Mail-এ «মেইলবক্স → মেইলবক্স রপ্তানি» বেছে নিন।",
+  "Open the exported package and choose the file named {{file}}.": "রপ্তানি করা প্যাকেজটি খুলে {{file}} নামের ফাইলটি বেছে নিন।",
+  "Export Gmail from Google Takeout and extract the download.": "Google Takeout থেকে Gmail রপ্তানি করুন এবং ডাউনলোড করা আর্কাইভটি খুলুন।",
+  "Save a message as EML in Outlook or export mail with the Proton Mail Export Tool.": "Outlook-এ একটি বার্তা EML হিসেবে সংরক্ষণ করুন বা Proton Mail Export Tool দিয়ে মেইল রপ্তানি করুন।",
+  "Choose an EML file from your export.": "রপ্তানি করা ফাইলগুলো থেকে একটি EML ফাইল বেছে নিন।",
+  "MBOX keeps read status, stars, and Gmail labels when available.": "উপলভ্য থাকলে MBOX বার্তা পড়ার অবস্থা, তারকা ও Gmail লেবেল ধরে রাখে।",
+  "Drop a mail file here": "একটি মেইল ফাইল এখানে ছেড়ে দিন"
 }

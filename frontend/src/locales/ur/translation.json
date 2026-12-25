@@ -1807,5 +1807,14 @@
   "Download redacted report": "حساس معلومات سے پاک رپورٹ ڈاؤن لوڈ کریں",
   "Running health checks…": "نظام کی حالت کی جانچ ہو رہی ہے…",
   "Stop": "روکیں",
-  "Running the local model. This can take a few minutes on a CPU.": "مقامی ماڈل چل رہا ہے۔ سی پی یو پر اس میں چند منٹ لگ سکتے ہیں۔"
+  "Running the local model. This can take a few minutes on a CPU.": "مقامی ماڈل چل رہا ہے۔ سی پی یو پر اس میں چند منٹ لگ سکتے ہیں۔",
+  "In ImportExportTools NG, right-click a folder and choose Export Folder.": "ImportExportTools NG میں کسی فولڈر پر دایاں کلک کریں اور «فولڈر برآمد کریں» منتخب کریں۔",
+  "Choose the exported MBOX file.": "برآمد کردہ MBOX فائل منتخب کریں۔",
+  "In Mail, choose Mailbox → Export Mailbox.": "Mail میں «صندوقِ ڈاک ← صندوقِ ڈاک برآمد کریں» منتخب کریں۔",
+  "Open the exported package and choose the file named {{file}}.": "برآمد کردہ پیکیج کھولیں اور {{file}} نامی فائل منتخب کریں۔",
+  "Export Gmail from Google Takeout and extract the download.": "Google Takeout سے Gmail برآمد کریں اور ڈاؤن لوڈ شدہ آرکائیو کھولیں۔",
+  "Save a message as EML in Outlook or export mail with the Proton Mail Export Tool.": "Outlook میں پیغام کو EML کے طور پر محفوظ کریں یا Proton Mail Export Tool سے میل برآمد کریں۔",
+  "Choose an EML file from your export.": "برآمد کردہ میل میں سے کوئی EML فائل منتخب کریں۔",
+  "MBOX keeps read status, stars, and Gmail labels when available.": "اگر دستیاب ہوں تو MBOX پڑھنے کی حالت، ستارے اور Gmail لیبل محفوظ رکھتا ہے۔",
+  "Drop a mail file here": "میل فائل یہاں چھوڑیں"
 }

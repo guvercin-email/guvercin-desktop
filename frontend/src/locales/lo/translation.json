@@ -1807,5 +1807,14 @@
   "Download redacted report": "ດາວໂຫຼດລາຍງານທີ່ຕັດຂໍ້ມູນລະອຽດອ່ອນແລ້ວ",
   "Running health checks…": "ກຳລັງກວດສອບສະຖານະລະບົບ…",
   "Stop": "ຢຸດ",
-  "Running the local model. This can take a few minutes on a CPU.": "ໂມເດວໃນອຸປະກອນກຳລັງເຮັດວຽກ. ການໃຊ້ CPU ອາດໃຊ້ເວລາຫຼາຍນາທີ."
+  "Running the local model. This can take a few minutes on a CPU.": "ໂມເດວໃນອຸປະກອນກຳລັງເຮັດວຽກ. ການໃຊ້ CPU ອາດໃຊ້ເວລາຫຼາຍນາທີ.",
+  "In ImportExportTools NG, right-click a folder and choose Export Folder.": "ໃນ ImportExportTools NG, ຄລິກຂວາໃສ່ໂຟນເດີ ແລ້ວເລືອກ «ສົ່ງອອກໂຟນເດີ».",
+  "Choose the exported MBOX file.": "ເລືອກໄຟລ໌ MBOX ທີ່ສົ່ງອອກແລ້ວ.",
+  "In Mail, choose Mailbox → Export Mailbox.": "ໃນ Mail, ເລືອກ «ກ່ອງເມວ → ສົ່ງອອກກ່ອງເມວ».",
+  "Open the exported package and choose the file named {{file}}.": "ເປີດຊຸດໄຟລ໌ທີ່ສົ່ງອອກ ແລ້ວເລືອກໄຟລ໌ຊື່ {{file}}.",
+  "Export Gmail from Google Takeout and extract the download.": "ສົ່ງອອກ Gmail ຜ່ານ Google Takeout ແລ້ວແຕກໄຟລ໌ທີ່ດາວໂຫຼດ.",
+  "Save a message as EML in Outlook or export mail with the Proton Mail Export Tool.": "ບັນທຶກຂໍ້ຄວາມເປັນ EML ໃນ Outlook ຫຼື ສົ່ງອອກເມວດ້ວຍ Proton Mail Export Tool.",
+  "Choose an EML file from your export.": "ເລືອກໄຟລ໌ EML ຈາກໄຟລ໌ທີ່ສົ່ງອອກ.",
+  "MBOX keeps read status, stars, and Gmail labels when available.": "MBOX ຮັກສາສະຖານະການອ່ານ, ດາວ ແລະ ປ້າຍກຳກັບ Gmail ເມື່ອມີຂໍ້ມູນນັ້ນ.",
+  "Drop a mail file here": "ລາກໄຟລ໌ເມວມາວາງທີ່ນີ້"
 }

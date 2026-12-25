@@ -1807,5 +1807,14 @@
   "Download redacted report": "له حساسو معلوماتو پاک راپور ښکته کړئ",
   "Running health checks…": "د سیسټم حالت کتل کېږي…",
   "Stop": "ودروئ",
-  "Running the local model. This can take a few minutes on a CPU.": "ځايي ماډل چلېږي. پر پروسېسر دا کار څو دقیقې وخت نیولی شي."
+  "Running the local model. This can take a few minutes on a CPU.": "ځايي ماډل چلېږي. پر پروسېسر دا کار څو دقیقې وخت نیولی شي.",
+  "In ImportExportTools NG, right-click a folder and choose Export Folder.": "په ImportExportTools NG کې پر یوه پوښۍ ښی کلیک وکړئ او «پوښۍ صادرول» وټاکئ.",
+  "Choose the exported MBOX file.": "صادر شوی MBOX دوتنه وټاکئ.",
+  "In Mail, choose Mailbox → Export Mailbox.": "په Mail کې «لیک بکس ← د لیک بکس صادرول» وټاکئ.",
+  "Open the exported package and choose the file named {{file}}.": "صادر شوې ټولګه پرانیزئ او د {{file}} په نوم دوتنه وټاکئ.",
+  "Export Gmail from Google Takeout and extract the download.": "له Google Takeout څخه د Gmail لیکونه صادر کړئ او ښکته شوی ارشیف راوسپړئ.",
+  "Save a message as EML in Outlook or export mail with the Proton Mail Export Tool.": "په Outlook کې یو لیک د EML په توګه خوندي کړئ یا لیکونه د Proton Mail Export Tool په وسیله صادر کړئ.",
+  "Choose an EML file from your export.": "له صادر شوو لیکونو څخه یوه EML دوتنه وټاکئ.",
+  "MBOX keeps read status, stars, and Gmail labels when available.": "MBOX د لوستلو حالت، ستوري او د Gmail نښانونه ساتي که موجود وي.",
+  "Drop a mail file here": "د برېښنالیک دوتنه دلته راخوشې کړئ"
 }

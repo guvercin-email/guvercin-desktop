@@ -1807,5 +1807,14 @@
   "Download redacted report": "Soo dejiso warbixinta laga saaray xogta xasaasiga ah",
   "Running health checks…": "Xaaladda nidaamka ayaa la hubinayaa…",
   "Stop": "Jooji",
-  "Running the local model. This can take a few minutes on a CPU.": "Moodeelka maxalliga ah ayaa shaqaynaya. Marka CPU la isticmaalayo, tani waxay qaadan kartaa dhowr daqiiqo."
+  "Running the local model. This can take a few minutes on a CPU.": "Moodeelka maxalliga ah ayaa shaqaynaya. Marka CPU la isticmaalayo, tani waxay qaadan kartaa dhowr daqiiqo.",
+  "In ImportExportTools NG, right-click a folder and choose Export Folder.": "Gudaha ImportExportTools NG, midig ku dhufo gal oo dooro “Dhoofi galka”.",
+  "Choose the exported MBOX file.": "Dooro faylka MBOX ee la dhoofiyey.",
+  "In Mail, choose Mailbox → Export Mailbox.": "Gudaha Mail, dooro “Sanduuqa boostada → Dhoofi sanduuqa boostada”.",
+  "Open the exported package and choose the file named {{file}}.": "Fur xirmada la dhoofiyey oo dooro faylka la yiraahdo {{file}}.",
+  "Export Gmail from Google Takeout and extract the download.": "Ka dhoofi boostada Gmail adoo adeegsanaya Google Takeout, dabadeed fur kaydka aad soo dejisay.",
+  "Save a message as EML in Outlook or export mail with the Proton Mail Export Tool.": "Farriin ugu kaydi qaabka EML gudaha Outlook ama dhoofi boostada adoo adeegsanaya Proton Mail Export Tool.",
+  "Choose an EML file from your export.": "Ka dooro fayl EML ah boostada aad dhoofisay.",
+  "MBOX keeps read status, stars, and Gmail labels when available.": "MBOX wuxuu hayaa xaaladda akhriska, xiddigaha iyo summadaha Gmail haddii ay jiraan.",
+  "Drop a mail file here": "Halkan ku rid fayl boosto"
 }

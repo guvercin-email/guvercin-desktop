@@ -1807,5 +1807,14 @@
   "Download redacted report": "민감한 정보를 제거한 보고서 다운로드",
   "Running health checks…": "상태 검사 중…",
   "Stop": "중지",
-  "Running the local model. This can take a few minutes on a CPU.": "로컬 모델을 실행하고 있습니다. CPU를 사용하면 몇 분 걸릴 수 있습니다."
+  "Running the local model. This can take a few minutes on a CPU.": "로컬 모델을 실행하고 있습니다. CPU를 사용하면 몇 분 걸릴 수 있습니다.",
+  "In ImportExportTools NG, right-click a folder and choose Export Folder.": "ImportExportTools NG에서 폴더를 마우스 오른쪽 버튼으로 클릭하고 ‘폴더 내보내기’를 선택하세요.",
+  "Choose the exported MBOX file.": "내보낸 MBOX 파일을 선택하세요.",
+  "In Mail, choose Mailbox → Export Mailbox.": "Mail에서 ‘메일상자 → 메일상자 내보내기’를 선택하세요.",
+  "Open the exported package and choose the file named {{file}}.": "내보낸 패키지를 열고 이름이 {{file}}인 파일을 선택하세요.",
+  "Export Gmail from Google Takeout and extract the download.": "Google 테이크아웃에서 Gmail을 내보내고 다운로드한 파일의 압축을 푸세요.",
+  "Save a message as EML in Outlook or export mail with the Proton Mail Export Tool.": "Outlook에서 메시지를 EML로 저장하거나 Proton Mail Export Tool로 메일을 내보내세요.",
+  "Choose an EML file from your export.": "내보낸 파일 중 EML 파일을 선택하세요.",
+  "MBOX keeps read status, stars, and Gmail labels when available.": "MBOX는 내보낸 파일에 포함된 읽음 상태, 별표 및 Gmail 라벨을 유지합니다.",
+  "Drop a mail file here": "메일 파일을 여기에 끌어다 놓으세요"
 }

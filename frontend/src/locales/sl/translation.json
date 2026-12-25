@@ -1807,5 +1807,14 @@
   "Download redacted report": "Prenesi poročilo brez občutljivih podatkov",
   "Running health checks…": "Poteka preverjanje stanja…",
   "Stop": "Ustavi",
-  "Running the local model. This can take a few minutes on a CPU.": "Lokalni model deluje. Na procesorju lahko to traja nekaj minut."
+  "Running the local model. This can take a few minutes on a CPU.": "Lokalni model deluje. Na procesorju lahko to traja nekaj minut.",
+  "In ImportExportTools NG, right-click a folder and choose Export Folder.": "V ImportExportTools NG z desno tipko kliknite mapo in izberite »Izvozi mapo«.",
+  "Choose the exported MBOX file.": "Izberite izvoženo datoteko MBOX.",
+  "In Mail, choose Mailbox → Export Mailbox.": "V aplikaciji Mail izberite »Nabiralnik → Izvozi nabiralnik«.",
+  "Open the exported package and choose the file named {{file}}.": "Odprite izvoženi paket in izberite datoteko z imenom {{file}}.",
+  "Export Gmail from Google Takeout and extract the download.": "Izvozite pošto iz Gmaila z orodjem Google Takeout in razširite preneseni arhiv.",
+  "Save a message as EML in Outlook or export mail with the Proton Mail Export Tool.": "V Outlooku shranite sporočilo v obliki EML ali izvozite pošto z orodjem Proton Mail Export Tool.",
+  "Choose an EML file from your export.": "Iz izvožene pošte izberite datoteko EML.",
+  "MBOX keeps read status, stars, and Gmail labels when available.": "MBOX ohrani stanje prebranosti, zvezdice in oznake Gmaila, če so na voljo.",
+  "Drop a mail file here": "Spustite datoteko s pošto sem"
 }

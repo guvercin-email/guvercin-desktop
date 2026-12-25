@@ -1807,5 +1807,14 @@
   "Download redacted report": "සංවේදී දත්ත ඉවත් කළ වාර්තාව බාගන්න",
   "Running health checks…": "පද්ධති තත්ත්වය පරීක්ෂා කරමින්…",
   "Stop": "නවත්වන්න",
-  "Running the local model. This can take a few minutes on a CPU.": "ස්ථානීය ආකෘතිය ක්‍රියාත්මක වේ. CPU භාවිතයෙන් මෙයට මිනිත්තු කිහිපයක් ගත විය හැක."
+  "Running the local model. This can take a few minutes on a CPU.": "ස්ථානීය ආකෘතිය ක්‍රියාත්මක වේ. CPU භාවිතයෙන් මෙයට මිනිත්තු කිහිපයක් ගත විය හැක.",
+  "In ImportExportTools NG, right-click a folder and choose Export Folder.": "ImportExportTools NG හි ෆෝල්ඩරයක් දකුණු-ක්ලික් කර “ෆෝල්ඩරය නිර්යාත කරන්න” තෝරන්න.",
+  "Choose the exported MBOX file.": "නිර්යාත කළ MBOX ගොනුව තෝරන්න.",
+  "In Mail, choose Mailbox → Export Mailbox.": "Mail යෙදුමේ “තැපැල් පෙට්ටිය → තැපැල් පෙට්ටිය නිර්යාත කරන්න” තෝරන්න.",
+  "Open the exported package and choose the file named {{file}}.": "නිර්යාත කළ පැකේජය විවෘත කර {{file}} නම් ගොනුව තෝරන්න.",
+  "Export Gmail from Google Takeout and extract the download.": "Google Takeout වෙතින් Gmail නිර්යාත කර බාගත කළ ගොනුව විසුරුවන්න.",
+  "Save a message as EML in Outlook or export mail with the Proton Mail Export Tool.": "Outlook හි පණිවිඩයක් EML ලෙස සුරකින්න හෝ Proton Mail Export Tool මඟින් තැපැල් නිර්යාත කරන්න.",
+  "Choose an EML file from your export.": "නිර්යාත කළ තැපෑලෙන් EML ගොනුවක් තෝරන්න.",
+  "MBOX keeps read status, stars, and Gmail labels when available.": "කියවීම් තත්ත්වය, තරු සලකුණු සහ Gmail ලේබල තිබේ නම් MBOX ඒවා රඳවා ගනී.",
+  "Drop a mail file here": "තැපැල් ගොනුවක් මෙතැනට ඇද දමන්න"
 }
