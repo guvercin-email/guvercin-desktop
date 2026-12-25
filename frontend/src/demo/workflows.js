@@ -1,6 +1,7 @@
 import { effectiveStatus, daysWaiting } from '../utils/waitingApi.js'
 import { BACKUP_INTERVALS, BACKUP_PASSPHRASE_MAX_BYTES, clampBackupRetention } from '../utils/backupApi.js'
-import { WAITING_SEEDS } from './data.js'
+import { normalizeComposeRecipients } from '../utils/compose.js'
+import { previewSnippet, WAITING_SEEDS } from './data.js'
 import { store, newId } from './store.js'
 
 const DAY = 86_400_000
@@ -210,6 +211,20 @@ function registerReminders(add, { json, naiveMs, calendarInstances }) {
   })
 }
 
+function archiveMetadata(headers) {
+  const labels = (headers.get('x-gmail-labels') || '').split(',').map((label) => label.trim()).filter(Boolean)
+  const gmailFlags = new Set(labels.map((label) => label.toLowerCase()))
+  const reservedLabels = /^(?:unread|opened|starred|inbox|sent|sent mail|trash|spam|drafts?|all mail|important|muted|snoozed|chats?)$/i
+  const mozilla = headers.get('x-mozilla-status') || ''
+  const flags = /^[\da-f]{4}$/i.test(mozilla) ? Number.parseInt(mozilla, 16) : null
+  return {
+    seen: flags !== null ? Boolean(flags & 1) : !gmailFlags.has('unread')
+      && (gmailFlags.has('opened') || (headers.get('status') ?? 'R').includes('R')),
+    flagged: flags !== null ? Boolean(flags & 4) : gmailFlags.has('starred') || (headers.get('x-status') || '').includes('F'),
+    labels: [...new Set(labels.filter((label) => !reservedLabels.test(label)))],
+  }
+}
+
 function registerMailImport(add, { json }) {
   for (const format of ['mbox', 'eml']) {
     add('POST', `/api/offline/:id/import/${format}`, async (_method, [id], _body, url, request) => {
@@ -271,11 +286,12 @@ function registerMailImport(add, { json }) {
         const preview = {
           id: uid, uid_validity: null, message_id: messageId, subject, date, name, address,
           in_reply_to: headers.get('in-reply-to') || '', references: headers.get('references') || '',
-          recipient_to: headers.get('to') || '', seen: true, flagged: false, labels: [],
+          recipient_to: headers.get('to') || '', preview_snippet: previewSnippet(plainBody),
+          ...archiveMetadata(headers),
           content_type: headers.get('content-type') || 'text/plain', size: record.length,
         }
         const content = {
-          id: uid, uid_validity: null, subject, date, from_name: name, from_address: address,
+          id: uid, uid_validity: null, subject, date, from_name: name, from_address: address, cc: headers.get('cc') || '',
           plain_body: plainBody, html_body: '', attachments: [],
         }
         store.mails.push({ mailbox, preview, content })
@@ -285,6 +301,47 @@ function registerMailImport(add, { json }) {
       return json(summary)
     })
   }
+}
+
+function registerContactTimeline(add, { json, notFound, naiveMs }) {
+  add('GET', '/api/contacts/:id/timeline', (_method, [id], _body, { searchParams }) => {
+    if (id !== String(store.accountId)) return notFound('Account not found')
+    const email = searchParams.get('email')?.trim() || ''
+    const requestedLimit = Number(searchParams.get('limit') ?? 20)
+    if (email.length > 254 || !/^[^\s\p{Cc}@<>(),;]+@[^\s\p{Cc}@<>(),;]+$/u.test(email)) {
+      return json({ message: 'A single email address is required.' }, 400)
+    }
+    if (!Number.isSafeInteger(requestedLimit) || requestedLimit < 0) {
+      return json({ message: 'Invalid timeline limit.' }, 400)
+    }
+    const limit = Math.max(1, Math.min(100, requestedLimit))
+    const normalizedEmail = email.toLowerCase()
+    const matchesEmail = (address) => address.trim().toLowerCase() === normalizedEmail
+
+    const mails = store.mails.filter(({ mailbox, preview, content }) => {
+      const role = Object.hasOwn(store.roles, mailbox) ? store.roles[mailbox] : mailbox
+      if (['trash', 'spam', 'junk', 'drafts'].includes(role.toLowerCase())) return false
+      return [preview.address, preview.recipient_to, content.cc].some((header) =>
+        normalizeComposeRecipients(header).some(matchesEmail))
+    }).sort(newestFirst).slice(0, limit).map(({ mailbox, preview, content }) => ({
+      uid: preview.id, mailbox, subject: preview.subject, date: preview.date,
+      preview_snippet: preview.preview_snippet || null, seen: preview.seen,
+      has_attachments: Boolean(content.attachments.length),
+    }))
+
+    const hidden = new Set(store.calendars.filter(({ isVisible }) => isVisible === false).map(({ calendarId }) => calendarId))
+    const events = store.events.filter(({ card }) => {
+      if (card.status === 'cancelled' || hidden.has(card.calendarId)) return false
+      return (card.attendees || []).some(({ email }) => email && matchesEmail(email))
+        || (card.description || '').split(/[^\p{L}\p{N}!#$%&'*+\-/=?^_\x60{|}~.@]+/u)
+          .some((word) => matchesEmail(word.replace(/\.+$/, '')))
+    }).sort((a, b) => naiveMs(b.card.start) - naiveMs(a.card.start) || b.id - a.id)
+      .slice(0, limit).map(({ id, card }) => ({
+        id, title: card.title, start: card.start, end: card.end, calendar_id: card.calendarId ?? null,
+      }))
+
+    return json({ email, mails, events, mail_count: mails.length, event_count: events.length })
+  })
 }
 
 function registerMailViews(add, { json, notFound, findMail }) {
@@ -503,6 +560,7 @@ export function registerWorkflowRoutes(add, helpers) {
   registerReminders(add, helpers)
   registerMailViews(add, helpers)
   registerMailImport(add, helpers)
+  registerContactTimeline(add, helpers)
   registerBackup(add, helpers)
   registerBackupSchedule(add, helpers)
   add('GET', '/api/security/diagnostics', () => helpers.json({

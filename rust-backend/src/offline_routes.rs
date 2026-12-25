@@ -3649,39 +3649,31 @@ pub(crate) async fn run_mail_workers(state: Arc<MailAppState>) {
             !worker.is_finished()
         });
         for id in active {
-            workers
-                .entry(id)
-                .or_insert_with(|| tasks.spawn(run_account_worker(state.clone(), id)));
+            workers.entry(id).or_insert_with(|| {
+                tasks.spawn(run_account_worker(
+                    state.clone(),
+                    id,
+                    std::time::Duration::from_secs(10),
+                ))
+            });
         }
     }
 }
 
-async fn run_account_worker(state: Arc<MailAppState>, account_id: i64) {
-    use std::{
-        collections::{HashMap, HashSet},
-        time::Duration,
-    };
-    let mut watchers = tokio::task::JoinSet::new();
-    let mut active_watches = HashSet::new();
+async fn run_account_worker(state: Arc<MailAppState>, account_id: i64, tick: std::time::Duration) {
+    use std::{collections::HashMap, time::Duration};
     let mut folders = Vec::new();
     let mut poll_cursor = 0;
-    let mut watch_cursor = 0;
-    let mut watch_attempts = HashMap::new();
     let mut cycle = 0u32;
     let mut last_refresh = HashMap::new();
     let mut last_cache_sync: Option<std::time::Instant> = None;
     // Push for INBOX. Dropping the handle, including when this worker is
     // aborted for a deleted account, cancels the IDLE connection.
     let mut inbox_idle: Option<imap_idle::IdleHandle> = None;
-    let mut timer = tokio::time::interval(Duration::from_secs(10));
+    let mut timer = tokio::time::interval(tick);
     timer.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     loop {
         timer.tick().await;
-        while let Some(finished) = watchers.try_join_next() {
-            if let Ok(mailbox) = finished {
-                active_watches.remove(&mailbox);
-            }
-        }
         let sync_minutes = state._db.mail_sync_minutes();
         if sync_minutes == 0 {
             if let Some(idle) = &inbox_idle {
@@ -3713,15 +3705,9 @@ async fn run_account_worker(state: Arc<MailAppState>, account_id: i64) {
         }
         if sync_minutes == 0 {
             last_cache_sync = None;
-        }
-        if sync_minutes == 0 && !folders.is_empty() {
-            watchers.abort_all();
-            active_watches.clear();
-            watch_attempts.clear();
             last_refresh.clear();
             folders.clear();
             poll_cursor = 0;
-            watch_cursor = 0;
         }
         let discover = sync_minutes > 0 && cycle.is_multiple_of(12);
         cycle = if sync_minutes == 0 {
@@ -3729,7 +3715,19 @@ async fn run_account_worker(state: Arc<MailAppState>, account_id: i64) {
         } else {
             cycle.wrapping_add(1)
         };
-        if (due.1 || discover || !folders.is_empty())
+        let interval = Duration::from_secs(u64::from(sync_minutes) * 60);
+        let next_poll =
+            |folders: &[String], cursor: usize, last: &HashMap<_, std::time::Instant>| {
+                (0..folders.len())
+                    .map(|offset| (cursor + offset) % folders.len())
+                    .find(|&index| {
+                        last.get(&folders[index])
+                            .is_none_or(|attempt| attempt.elapsed() >= interval)
+                    })
+            };
+        let mut poll = next_poll(&folders, poll_cursor, &last_refresh);
+        let cache_due = last_cache_sync.is_none_or(|last| last.elapsed() >= interval);
+        if (due.1 || discover || poll.is_some() || cache_due && !folders.is_empty())
             && ensure_imap_connected(&state._db, &state.imap, account_id)
                 .await
                 .is_ok()
@@ -3769,51 +3767,16 @@ async fn run_account_worker(state: Arc<MailAppState>, account_id: i64) {
                     next.sort_by_key(|mailbox| (mailbox != "INBOX", mailbox.clone()));
                     next.dedup();
                     if !next.is_empty() && folders != next {
-                        watchers.abort_all();
-                        while watchers.join_next().await.is_some() {}
-                        active_watches.clear();
                         folders = next;
                         poll_cursor = 0;
-                        watch_cursor = 0;
-                        watch_attempts.clear();
+                        last_refresh.retain(|mailbox, _| folders.contains(mailbox));
+                        poll = next_poll(&folders, poll_cursor, &last_refresh);
                     }
                 }
             }
-            // INBOX has its own IDLE supervisor; the other folders rotate
-            // through the remaining slots. The command session is separate.
-            const IDLE_SLOTS: usize = 8;
-            let has_inbox = folders.first().is_some_and(|mailbox| mailbox == "INBOX");
-            let other_folders = &folders[usize::from(has_inbox)..];
-            let rotate = folders.len() > IDLE_SLOTS;
-            let active_count = watchers.len();
-            let mut start_watch = |mailbox: &String| {
-                if !active_watches.contains(mailbox)
-                    && watch_attempts
-                        .get(mailbox)
-                        .is_none_or(|attempt: &std::time::Instant| {
-                            attempt.elapsed() >= Duration::from_secs(120)
-                        })
-                {
-                    active_watches.insert(mailbox.clone());
-                    watch_attempts.insert(mailbox.clone(), std::time::Instant::now());
-                    let (state, mailbox) = (state.clone(), mailbox.clone());
-                    let rotate_mailbox = rotate && mailbox != "INBOX";
-                    watchers.spawn(async move {
-                        watch_mailbox(&state, account_id, &mailbox, rotate_mailbox).await;
-                        mailbox
-                    });
-                    true
-                } else {
-                    false
-                }
-            };
-            let mut free_slots = IDLE_SLOTS.saturating_sub(active_count);
-            if !has_inbox {
-                if let Some(idle) = &inbox_idle {
-                    idle.cancel();
-                }
-            }
-            if has_inbox {
+            // Keep one push connection for INBOX. Poll the rest on the
+            // authenticated command connection, switching selection with SELECT.
+            if folders.first().is_some_and(|mailbox| mailbox == "INBOX") {
                 if inbox_idle
                     .as_ref()
                     .is_none_or(imap_idle::IdleHandle::is_finished)
@@ -3825,43 +3788,28 @@ async fn run_account_worker(state: Arc<MailAppState>, account_id: i64) {
                         imap_idle::global_registry(),
                     ));
                 }
-                free_slots = free_slots.saturating_sub(1);
-            }
-            for _ in 0..other_folders.len() {
-                if free_slots == 0 {
-                    break;
-                }
-                let mailbox = &other_folders[watch_cursor % other_folders.len()];
-                watch_cursor = watch_cursor.wrapping_add(1);
-                if start_watch(mailbox) {
-                    free_slots -= 1;
-                }
+            } else if let Some(idle) = &inbox_idle {
+                idle.cancel();
             }
             // Poll even when a provider disables IDLE or limits connections.
-            if !folders.is_empty() {
-                let interval = Duration::from_secs(u64::from(sync_minutes) * 60);
-                let mailbox = &folders[poll_cursor % folders.len()];
-                poll_cursor = poll_cursor.wrapping_add(1);
-                if last_refresh
-                    .get(mailbox)
-                    .is_none_or(|last: &std::time::Instant| last.elapsed() >= interval)
+            if let Some(index) = poll {
+                let mailbox = &folders[index];
+                poll_cursor = index + 1;
+                // Other folders now receive remote flag changes through polls.
+                if let Err(error) =
+                    refresh_mailbox(&state, account_id, mailbox, 250, mailbox != "INBOX").await
                 {
-                    if let Err(error) =
-                        refresh_mailbox(&state, account_id, mailbox, 250, false).await
-                    {
-                        tracing::debug!(account_id, %mailbox, %error, "Background mailbox poll failed");
-                    }
-                    last_refresh.insert(mailbox.clone(), std::time::Instant::now());
+                    tracing::debug!(account_id, %mailbox, %error, "Background mailbox poll failed");
                 }
-                if last_cache_sync.is_none_or(|last| last.elapsed() >= interval) {
-                    if let Err(error) =
-                        sync_cached_mailboxes(&state._db, &state.imap, account_id).await
-                    {
-                        tracing::debug!(account_id, %error, "Background offline cache sync failed");
-                    }
-                    set_transfer_receiving(&state._db, account_id, None).await;
-                    last_cache_sync = Some(std::time::Instant::now());
+                last_refresh.insert(mailbox.clone(), std::time::Instant::now());
+            }
+            if cache_due && !folders.is_empty() {
+                if let Err(error) = sync_cached_mailboxes(&state._db, &state.imap, account_id).await
+                {
+                    tracing::debug!(account_id, %error, "Background offline cache sync failed");
                 }
+                set_transfer_receiving(&state._db, account_id, None).await;
+                last_cache_sync = Some(std::time::Instant::now());
             }
         }
     }
@@ -3958,77 +3906,6 @@ impl imap_idle::IdleBackend for InboxIdleBackend {
                 .map(|_| ())
                 .map_err(|error| error.to_string())
         })
-    }
-}
-
-struct FolderWatchConnection {
-    imap: Arc<ImapState>,
-    account_id: i64,
-}
-
-impl Drop for FolderWatchConnection {
-    fn drop(&mut self) {
-        // Aborting the async watcher does not stop its blocking socket read.
-        imap_session::interrupt(&self.imap, self.account_id);
-    }
-}
-
-async fn watch_mailbox(state: &Arc<MailAppState>, account_id: i64, mailbox: &str, rotate: bool) {
-    // IDLE owns the socket while waiting. Keep it off the command connection.
-    let watcher = FolderWatchConnection {
-        imap: Arc::new(ImapState::new()),
-        account_id,
-    };
-    if ensure_imap_connected(&state._db, &watcher.imap, account_id)
-        .await
-        .is_err()
-    {
-        return;
-    }
-    let started = std::time::Instant::now();
-    let mut known_mailbox = None;
-    while !rotate || started.elapsed() < std::time::Duration::from_secs(90) {
-        let result = tokio::task::spawn_blocking({
-            let watcher = watcher.imap.clone();
-            let mailbox = mailbox.to_owned();
-            move || {
-                let outcome = imap_session::idle_wait(
-                    &watcher,
-                    account_id,
-                    &mailbox,
-                    std::time::Duration::from_secs(45),
-                    &mut known_mailbox,
-                );
-                (outcome, known_mailbox)
-            }
-        })
-        .await;
-        let Ok((outcome, exists)) = result else {
-            break;
-        };
-        known_mailbox = exists;
-        match outcome {
-            Ok(imap_session::IdleWait::TimedOut) => (),
-            Ok(imap_session::IdleWait::Changed) => {
-                let lock = state.account_sync_lock(account_id).await;
-                let _guard = lock.lock().await;
-                if state._db.mail_sync_minutes() == 0 {
-                    break;
-                }
-                if ensure_imap_connected(&state._db, &state.imap, account_id)
-                    .await
-                    .is_err()
-                    || refresh_mailbox(state, account_id, mailbox, 250, true)
-                        .await
-                        .is_err()
-                {
-                    break;
-                }
-                // Yield when a server immediately delivers repeated unsolicited responses.
-                tokio::time::sleep(std::time::Duration::from_secs(1)).await;
-            }
-            _ => break,
-        }
     }
 }
 
@@ -6521,42 +6398,115 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn dropping_folder_watcher_shuts_down_its_socket() {
+    async fn background_folder_polls_share_one_login_alongside_inbox_idle() {
+        use std::{collections::HashSet, time::Duration};
         use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 
-        let socket = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let port = socket.local_addr().unwrap().port();
-        let fixture = tokio::spawn(async move {
-            let (session, _) = socket.accept().await.unwrap();
-            let (reader, mut writer) = session.into_split();
-            let mut lines = BufReader::new(reader).lines();
-            writer.write_all(b"* OK test server\r\n").await.unwrap();
-            let login = lines.next_line().await.unwrap().unwrap();
-            let tag = login.split_whitespace().next().unwrap();
-            writer
-                .write_all(format!("{tag} OK logged in\r\n").as_bytes())
-                .await
-                .unwrap();
-            assert!(lines.next_line().await.unwrap().is_none());
-        });
-        let watcher = FolderWatchConnection {
-            imap: Arc::new(ImapState::new()),
-            account_id: 17,
-        };
-        let imap = watcher.imap.clone();
-        tokio::task::spawn_blocking(move || {
-            imap_session::connect_and_login(&imap, 17, "test", "test", "127.0.0.1", port, "NONE")
-                .unwrap();
-        })
+        let directory = tempfile::tempdir().unwrap();
+        tokio::fs::write(
+            directory.path().join("security_settings.json"),
+            r#"{"data_encrypted":false}"#,
+        )
         .await
         .unwrap();
-        let session_in_use = watcher.imap.clone();
-        drop(watcher);
-        tokio::time::timeout(std::time::Duration::from_secs(2), fixture)
-            .await
-            .unwrap()
-            .unwrap();
-        assert!(imap_session::has_session(&session_in_use, 17));
+        let database = Arc::new(
+            AppState::initialize(Some(directory.path().to_path_buf()))
+                .await
+                .unwrap(),
+        );
+        let socket = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = socket.local_addr().unwrap().port();
+        sqlx::query(
+            "INSERT INTO accounts (account_id, email_address, imap_host, imap_port, auth_token, ssl_mode)
+             VALUES (17, 'sender@example.test', '127.0.0.1', ?, 'test-secret', 'NONE')",
+        )
+        .bind(port)
+        .execute(&database.require_general_pool().await.unwrap())
+        .await
+        .unwrap();
+        let state = Arc::new(MailAppState {
+            _db: database,
+            imap: Arc::new(ImapState::new()),
+            sync_locks: Default::default(),
+        });
+        let (events, mut transcript) = tokio::sync::mpsc::unbounded_channel();
+        let fixture = tokio::spawn(async move {
+            let mut sessions = tokio::task::JoinSet::new();
+            for connection in 0.. {
+                let (session, _) = socket.accept().await.unwrap();
+                let events = events.clone();
+                sessions.spawn(async move {
+                    let (reader, mut writer) = session.into_split();
+                    let mut lines = BufReader::new(reader).lines();
+                    writer.write_all(b"* OK test server\r\n").await.unwrap();
+                    while let Ok(Some(line)) = lines.next_line().await {
+                        let (tag, command) = line.split_once(' ').unwrap();
+                        events.send((connection, command.to_owned())).unwrap();
+                        let untagged = match command.split_whitespace().next().unwrap() {
+                            "LOGIN" | "NOOP" => String::new(),
+                            "LIST" => (0..11)
+                                .map(|folder| {
+                                    let mailbox = if folder == 0 {
+                                        "INBOX".to_owned()
+                                    } else {
+                                        format!("Folder{folder:02}")
+                                    };
+                                    format!("* LIST () \"/\" \"{mailbox}\"\r\n")
+                                })
+                                .collect(),
+                            "SELECT" | "EXAMINE" => {
+                                "* 0 EXISTS\r\n* OK [UIDVALIDITY 7] valid\r\n".into()
+                            }
+                            "CAPABILITY" => "* CAPABILITY IMAP4rev1 IDLE\r\n".into(),
+                            "IDLE" => {
+                                writer.write_all(b"+ idling\r\n").await.unwrap();
+                                if !matches!(lines.next_line().await, Ok(Some(line)) if line == "DONE") {
+                                    break;
+                                }
+                                String::new()
+                            }
+                            command => panic!("unexpected command {command}"),
+                        };
+                        writer
+                            .write_all(format!("{untagged}{tag} OK fixture\r\n").as_bytes())
+                            .await
+                            .unwrap();
+                    }
+                });
+            }
+        });
+        let worker = tokio::spawn(run_account_worker(state, 17, Duration::from_millis(20)));
+        let result = tokio::time::timeout(Duration::from_secs(5), async {
+            let mut selected = HashSet::new();
+            let mut logins = [0, 0];
+            let mut listings = 0;
+            let mut idling = false;
+            while selected.len() < 11 || listings < 2 || !idling {
+                let (connection, command) = transcript.recv().await.unwrap();
+                assert!(connection < 2, "unexpected folder connection: {command}");
+                if command.starts_with("LOGIN ") {
+                    logins[connection] += 1;
+                } else if command.starts_with("LIST ") {
+                    assert_eq!(connection, 0);
+                    listings += 1;
+                } else if let Some(folder) = command.strip_prefix("SELECT ") {
+                    assert_eq!(connection, 0);
+                    selected.insert(folder.trim_matches('"').to_owned());
+                } else if let Some(folder) = command.strip_prefix("EXAMINE ") {
+                    assert_eq!(connection, 1);
+                    assert_eq!(folder.trim_matches('"'), "INBOX");
+                } else if command == "IDLE" {
+                    assert_eq!(connection, 1);
+                    idling = true;
+                }
+            }
+            assert_eq!(logins, [1, 1]);
+        })
+        .await;
+        worker.abort();
+        let _ = worker.await;
+        fixture.abort();
+        result.unwrap();
     }
 
     #[tokio::test]

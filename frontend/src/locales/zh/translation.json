@@ -1807,5 +1807,14 @@
   "Download redacted report": "下载脱敏报告",
   "Running health checks…": "正在运行健康检查…",
   "Stop": "停止",
-  "Running the local model. This can take a few minutes on a CPU.": "正在运行本地模型。使用 CPU 可能需要几分钟。"
+  "Running the local model. This can take a few minutes on a CPU.": "正在运行本地模型。使用 CPU 可能需要几分钟。",
+  "In ImportExportTools NG, right-click a folder and choose Export Folder.": "在 ImportExportTools NG 中右键点击文件夹，选择“导出文件夹”。",
+  "Choose the exported MBOX file.": "选择已导出的 MBOX 文件。",
+  "In Mail, choose Mailbox → Export Mailbox.": "在“邮件”中，选择“邮箱 → 导出邮箱”。",
+  "Open the exported package and choose the file named {{file}}.": "打开导出的包，选择名为 {{file}} 的文件。",
+  "Export Gmail from Google Takeout and extract the download.": "通过 Google Takeout 导出 Gmail 邮件，然后解压下载的文件。",
+  "Save a message as EML in Outlook or export mail with the Proton Mail Export Tool.": "在 Outlook 中将邮件另存为 EML 文件，或使用 Proton Mail Export Tool 导出邮件。",
+  "Choose an EML file from your export.": "从导出的邮件中选择一个 EML 文件。",
+  "MBOX keeps read status, stars, and Gmail labels when available.": "MBOX 会保留导出文件中已有的已读状态、星标和 Gmail 标签。",
+  "Drop a mail file here": "将邮件文件拖放到此处"
 }

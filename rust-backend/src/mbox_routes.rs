@@ -21,7 +21,7 @@ use crate::{
     error::AppError,
     mail_models::mailbox_identity,
     mail_routes::MailAppState,
-    mbox::{write_mbox, MboxFormat, MboxReader},
+    mbox::{message_metadata, write_mbox, MboxFormat, MboxMetadata, MboxReader},
     offline_routes::VISIBLE_CACHED_MAIL,
 };
 
@@ -39,6 +39,8 @@ pub struct MessagePreview {
     from: String,
     date: String,
     size: usize,
+    #[serde(flatten)]
+    metadata: MboxMetadata,
 }
 
 #[derive(Debug, Serialize)]
@@ -150,6 +152,7 @@ fn preview_archive(archive: &[u8]) -> Result<ImportPreview, AppError> {
                 from: value("From"),
                 date: value("Date"),
                 size: message.len(),
+                metadata: message_metadata(&headers),
             });
         }
     }
@@ -194,7 +197,9 @@ async fn import_mbox(
     Path(_account_id): Path<i64>,
     body: Bytes,
 ) -> Result<Json<ImportPreview>, AppError> {
-    Ok(Json(preview_archive(&body)?))
+    tokio::task::spawn_blocking(move || preview_archive(&body).map(Json))
+        .await
+        .map_err(|error| AppError::db(sqlx::Error::Io(io::Error::other(error)), "MBOX preview"))?
 }
 
 pub(crate) fn routes() -> Router<Arc<MailAppState>> {
@@ -340,12 +345,21 @@ mod tests {
     #[test]
     fn previews_an_archive_without_storing_it() {
         let archive = b"From a@example.com Thu Jan  1 00:00:00 1970\n\
-            Subject: =?UTF-8?B?xLBuZGlyaW0=?=\nFrom: a@example.com\n\none\n\n\
+            Subject: =?UTF-8?B?xLBuZGlyaW0=?=\nFrom: a@example.com\n\
+            X-Gmail-Labels: Inbox,Unread,Starred,Travel\n\none\n\n\
             From b@example.com Thu Jan  1 00:00:00 1970\nSubject: Two\n\ntwo\n";
         let preview = preview_archive(archive).unwrap();
         assert_eq!(preview.count, 2);
         assert_eq!(preview.messages[0].subject, "\u{130}ndirim");
         assert_eq!(preview.messages[0].from, "a@example.com");
+        assert_eq!(
+            preview.messages[0].metadata,
+            MboxMetadata {
+                seen: false,
+                flagged: true,
+                labels: vec!["Travel".into()]
+            }
+        );
         assert_eq!(preview.messages[1].subject, "Two");
     }
 

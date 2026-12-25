@@ -1807,5 +1807,14 @@
   "Download redacted report": "Jelentés letöltése érzékeny adatok nélkül",
   "Running health checks…": "Állapotellenőrzések futnak…",
   "Stop": "Leállítás",
-  "Running the local model. This can take a few minutes on a CPU.": "A helyi modell fut. Processzoron ez néhány percig tarthat."
+  "Running the local model. This can take a few minutes on a CPU.": "A helyi modell fut. Processzoron ez néhány percig tarthat.",
+  "In ImportExportTools NG, right-click a folder and choose Export Folder.": "Az ImportExportTools NG-ben kattintson a jobb gombbal egy mappára, és válassza a „Mappa exportálása” lehetőséget.",
+  "Choose the exported MBOX file.": "Válassza ki az exportált MBOX-fájlt.",
+  "In Mail, choose Mailbox → Export Mailbox.": "A Mailben válassza a „Postafiók → Postafiók exportálása” menüpontot.",
+  "Open the exported package and choose the file named {{file}}.": "Nyissa meg az exportált csomagot, és válassza ki a(z) {{file}} nevű fájlt.",
+  "Export Gmail from Google Takeout and extract the download.": "Exportálja a Gmail leveleit a Google Takeouttal, majd bontsa ki a letöltött archívumot.",
+  "Save a message as EML in Outlook or export mail with the Proton Mail Export Tool.": "Mentsen egy üzenetet EML formátumban az Outlookban, vagy exportálja a leveleket a Proton Mail Export Tool segítségével.",
+  "Choose an EML file from your export.": "Válasszon ki egy EML-fájlt az exportált levelek közül.",
+  "MBOX keeps read status, stars, and Gmail labels when available.": "Az MBOX megőrzi az olvasottsági állapotot, a csillagokat és a Gmail-címkéket, ha rendelkezésre állnak.",
+  "Drop a mail file here": "Húzzon ide egy e-mail-fájlt"
 }

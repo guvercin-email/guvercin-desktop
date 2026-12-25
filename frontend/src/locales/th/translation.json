@@ -1807,5 +1807,14 @@
   "Download redacted report": "ดาวน์โหลดรายงานที่ตัดข้อมูลละเอียดอ่อนออกแล้ว",
   "Running health checks…": "กำลังตรวจสอบสถานะระบบ…",
   "Stop": "หยุด",
-  "Running the local model. This can take a few minutes on a CPU.": "โมเดลในเครื่องกำลังทำงาน เมื่อใช้ CPU อาจใช้เวลาสองสามนาที"
+  "Running the local model. This can take a few minutes on a CPU.": "โมเดลในเครื่องกำลังทำงาน เมื่อใช้ CPU อาจใช้เวลาสองสามนาที",
+  "In ImportExportTools NG, right-click a folder and choose Export Folder.": "ใน ImportExportTools NG ให้คลิกขวาที่โฟลเดอร์แล้วเลือก “ส่งออกโฟลเดอร์”",
+  "Choose the exported MBOX file.": "เลือกไฟล์ MBOX ที่ส่งออก",
+  "In Mail, choose Mailbox → Export Mailbox.": "ใน Mail ให้เลือก “กล่องเมล → ส่งออกกล่องเมล”",
+  "Open the exported package and choose the file named {{file}}.": "เปิดแพ็กเกจที่ส่งออกแล้วเลือกไฟล์ชื่อ {{file}}",
+  "Export Gmail from Google Takeout and extract the download.": "ส่งออก Gmail ผ่าน Google Takeout แล้วแตกไฟล์ที่ดาวน์โหลดมา",
+  "Save a message as EML in Outlook or export mail with the Proton Mail Export Tool.": "บันทึกข้อความเป็น EML ใน Outlook หรือส่งออกเมลด้วย Proton Mail Export Tool",
+  "Choose an EML file from your export.": "เลือกไฟล์ EML จากเมลที่ส่งออก",
+  "MBOX keeps read status, stars, and Gmail labels when available.": "MBOX จะเก็บสถานะการอ่าน ดาว และป้ายกำกับ Gmail ที่มีอยู่",
+  "Drop a mail file here": "วางไฟล์เมลที่นี่"
 }

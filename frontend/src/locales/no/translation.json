@@ -1807,5 +1807,14 @@
   "Download redacted report": "Last ned rapport uten sensitive opplysninger",
   "Running health checks…": "Kjører tilstandskontroller…",
   "Stop": "Stopp",
-  "Running the local model. This can take a few minutes on a CPU.": "Den lokale modellen kjører. På en CPU kan dette ta noen minutter."
+  "Running the local model. This can take a few minutes on a CPU.": "Den lokale modellen kjører. På en CPU kan dette ta noen minutter.",
+  "In ImportExportTools NG, right-click a folder and choose Export Folder.": "Høyreklikk på en mappe i ImportExportTools NG og velg «Eksporter mappe».",
+  "Choose the exported MBOX file.": "Velg den eksporterte MBOX-filen.",
+  "In Mail, choose Mailbox → Export Mailbox.": "Velg «Postkasse → Eksporter postkasse» i Mail.",
+  "Open the exported package and choose the file named {{file}}.": "Åpne den eksporterte pakken og velg filen som heter {{file}}.",
+  "Export Gmail from Google Takeout and extract the download.": "Eksporter Gmail via Google Takeout og pakk ut det nedlastede arkivet.",
+  "Save a message as EML in Outlook or export mail with the Proton Mail Export Tool.": "Lagre en melding som EML i Outlook, eller eksporter e-post med Proton Mail Export Tool.",
+  "Choose an EML file from your export.": "Velg en EML-fil fra eksporten.",
+  "MBOX keeps read status, stars, and Gmail labels when available.": "MBOX beholder lesestatus, stjerner og Gmail-etiketter når de er tilgjengelige.",
+  "Drop a mail file here": "Slipp en e-postfil her"
 }

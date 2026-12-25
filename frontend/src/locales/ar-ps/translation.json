@@ -1807,5 +1807,14 @@
   "Download redacted report": "تنزيل التقرير المنقّح",
   "Running health checks…": "جارٍ إجراء فحوص السلامة…",
   "Stop": "إيقاف",
-  "Running the local model. This can take a few minutes on a CPU.": "النموذج المحلي قيد التشغيل. قد يستغرق ذلك بضع دقائق عند استخدام المعالج."
+  "Running the local model. This can take a few minutes on a CPU.": "النموذج المحلي قيد التشغيل. قد يستغرق ذلك بضع دقائق عند استخدام المعالج.",
+  "In ImportExportTools NG, right-click a folder and choose Export Folder.": "في ImportExportTools NG، انقر بزر الفأرة الأيمن على مجلد واختر «تصدير المجلد».",
+  "Choose the exported MBOX file.": "اختر ملف MBOX المُصدَّر.",
+  "In Mail, choose Mailbox → Export Mailbox.": "في تطبيق البريد، اختر «صندوق البريد ← تصدير صندوق البريد».",
+  "Open the exported package and choose the file named {{file}}.": "افتح الحزمة المُصدَّرة واختر الملف المسمّى {{file}}.",
+  "Export Gmail from Google Takeout and extract the download.": "صدّر بريد Gmail عبر Google Takeout وفك ضغط الملف الذي نزّلته.",
+  "Save a message as EML in Outlook or export mail with the Proton Mail Export Tool.": "احفظ رسالة بصيغة EML في Outlook أو صدّر البريد باستخدام أداة Proton Mail Export Tool.",
+  "Choose an EML file from your export.": "اختر ملف EML من الملفات المُصدَّرة.",
+  "MBOX keeps read status, stars, and Gmail labels when available.": "يحتفظ MBOX بحالة القراءة والنجوم وتصنيفات Gmail عند توفرها.",
+  "Drop a mail file here": "أفلت ملف بريد هنا"
 }

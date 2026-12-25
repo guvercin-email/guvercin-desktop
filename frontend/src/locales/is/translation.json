@@ -1807,5 +1807,14 @@
   "Download redacted report": "Sækja skýrslu án viðkvæmra upplýsinga",
   "Running health checks…": "Athuga ástand kerfisins…",
   "Stop": "Stöðva",
-  "Running the local model. This can take a few minutes on a CPU.": "Staðbundna líkanið er í gangi. Þetta getur tekið nokkrar mínútur á örgjörva."
+  "Running the local model. This can take a few minutes on a CPU.": "Staðbundna líkanið er í gangi. Þetta getur tekið nokkrar mínútur á örgjörva.",
+  "In ImportExportTools NG, right-click a folder and choose Export Folder.": "Hægrismelltu á möppu í ImportExportTools NG og veldu „Flytja út möppu“.",
+  "Choose the exported MBOX file.": "Veldu útfluttu MBOX-skrána.",
+  "In Mail, choose Mailbox → Export Mailbox.": "Veldu „Pósthólf → Flytja út pósthólf“ í Mail.",
+  "Open the exported package and choose the file named {{file}}.": "Opnaðu útflutta pakkann og veldu skrána sem heitir {{file}}.",
+  "Export Gmail from Google Takeout and extract the download.": "Flyttu Gmail-póstinn út með Google Takeout og afþjappaðu skránni sem þú sóttir.",
+  "Save a message as EML in Outlook or export mail with the Proton Mail Export Tool.": "Vistaðu skilaboð sem EML í Outlook eða flyttu póst út með Proton Mail Export Tool.",
+  "Choose an EML file from your export.": "Veldu EML-skrá úr útflutta póstinum.",
+  "MBOX keeps read status, stars, and Gmail labels when available.": "MBOX varðveitir lestrarstöðu, stjörnur og Gmail-merki þegar þau eru til staðar.",
+  "Drop a mail file here": "Slepptu tölvupóstskrá hér"
 }

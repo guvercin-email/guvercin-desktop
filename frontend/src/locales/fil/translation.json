@@ -1807,5 +1807,14 @@
   "Download redacted report": "I-download ang ulat na walang sensitibong detalye",
   "Running health checks…": "Sinusuri ang kalagayan ng system…",
   "Stop": "Ihinto",
-  "Running the local model. This can take a few minutes on a CPU.": "Tumatakbo ang lokal na modelo. Maaaring abutin ito ng ilang minuto sa CPU."
+  "Running the local model. This can take a few minutes on a CPU.": "Tumatakbo ang lokal na modelo. Maaaring abutin ito ng ilang minuto sa CPU.",
+  "In ImportExportTools NG, right-click a folder and choose Export Folder.": "Sa ImportExportTools NG, i-right-click ang isang folder at piliin ang “I-export ang folder.”",
+  "Choose the exported MBOX file.": "Piliin ang na-export na MBOX file.",
+  "In Mail, choose Mailbox → Export Mailbox.": "Sa Mail, piliin ang “Mailbox → I-export ang mailbox.”",
+  "Open the exported package and choose the file named {{file}}.": "Buksan ang na-export na package at piliin ang file na pinangalanang {{file}}.",
+  "Export Gmail from Google Takeout and extract the download.": "I-export ang Gmail gamit ang Google Takeout at i-extract ang na-download na archive.",
+  "Save a message as EML in Outlook or export mail with the Proton Mail Export Tool.": "Mag-save ng mensahe bilang EML sa Outlook o mag-export ng mail gamit ang Proton Mail Export Tool.",
+  "Choose an EML file from your export.": "Pumili ng EML file mula sa na-export na mail.",
+  "MBOX keeps read status, stars, and Gmail labels when available.": "Pinapanatili ng MBOX ang katayuan ng pagbasa, mga bituin at mga label ng Gmail kapag available ang mga ito.",
+  "Drop a mail file here": "Mag-drop ng mail file dito"
 }

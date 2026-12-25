@@ -16,7 +16,10 @@
 //! requested window, and returned as individual [`EventInstance`]s.
 
 use crate::offline_search_helpers::fold_for_search;
-use std::{collections::HashSet, sync::Arc};
+use std::{
+    collections::{HashMap, HashSet},
+    sync::{Arc, LazyLock, Mutex},
+};
 
 use axum::{
     body::Bytes,
@@ -25,7 +28,10 @@ use axum::{
     response::{IntoResponse, Response},
     Json,
 };
-use chrono::{DateTime, Datelike, Duration, Months, NaiveDate, NaiveDateTime, Utc};
+use chrono::{
+    DateTime, Datelike, Duration, FixedOffset, Local, Months, NaiveDate, NaiveDateTime, Offset,
+    TimeZone, Utc,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sqlx::{Row, SqliteConnection, SqlitePool};
@@ -40,7 +46,10 @@ pub mod reminders;
 /// Calendar routes owned by this module. Merge into the `Arc<AppState>` router
 /// with `.merge(calendar_routes::router())`.
 pub(crate) fn router() -> axum::Router<Arc<AppState>> {
-    reminders::routes()
+    reminders::routes().route(
+        "/api/calendar/{account_id}/free-slots",
+        axum::routing::get(free_slots),
+    )
 }
 
 // ─────────────────────────── Data model ───────────────────────────
@@ -241,6 +250,352 @@ pub struct CalendarSummary {
 // ─────────────────────────── Time helpers ───────────────────────────
 
 const DAY_MS: i64 = 86_400_000;
+const MINUTE_MS: i64 = 60_000;
+
+#[derive(Clone)]
+enum CalendarZone {
+    Local,
+    Fixed(FixedOffset),
+    Named(Arc<ZoneTransitions>),
+}
+
+impl CalendarZone {
+    fn named(name: &str) -> Option<Self> {
+        if matches!(name, "UTC" | "Etc/UTC" | "GMT" | "Etc/GMT") {
+            return Some(Self::Fixed(FixedOffset::east_opt(0)?));
+        }
+        if !valid_zone_id(name)
+            || name
+                .split('/')
+                .any(|part| part.is_empty() || matches!(part, "." | ".."))
+        {
+            return None;
+        }
+        type ZoneCache = HashMap<String, Option<Arc<ZoneTransitions>>>;
+        static ZONES: LazyLock<Mutex<ZoneCache>> = LazyLock::new(Mutex::default);
+        let mut zones = ZONES.lock().ok()?;
+        if let Some(zone) = zones.get(name) {
+            return zone.clone().map(Self::Named);
+        }
+        if zones.len() >= 64 {
+            zones.clear();
+        }
+        let zone = ZoneTransitions::load(name).map(Arc::new);
+        zones.insert(name.to_owned(), zone.clone());
+        zone.map(Self::Named)
+    }
+
+    fn offset_at(&self, instant: i64) -> Option<FixedOffset> {
+        match self {
+            Self::Local => {
+                let utc = DateTime::from_timestamp_millis(instant)?;
+                Some(Local.offset_from_utc_datetime(&utc.naive_utc()).fix())
+            }
+            Self::Fixed(offset) => Some(*offset),
+            Self::Named(zone) => FixedOffset::east_opt(zone.offset_at(instant.div_euclid(1000))?),
+        }
+    }
+
+    fn timestamp(&self, wall: i64, allow_gap: bool) -> Option<i64> {
+        let offset_ms = |offset: FixedOffset| i64::from(offset.local_minus_utc()) * 1000;
+        let instant = match self {
+            Self::Local => Local
+                .from_local_datetime(&dt_from_ms(wall))
+                .earliest()
+                .map(|dt| dt.timestamp_millis()),
+            Self::Fixed(offset) => Some(wall - offset_ms(*offset)),
+            Self::Named(zone) => zone
+                .offsets
+                .iter()
+                .filter_map(|&offset| {
+                    let instant = wall - i64::from(offset) * 1000;
+                    (zone.offset_at(instant.div_euclid(1000))? == offset).then_some(instant)
+                })
+                .min(),
+        };
+        // Explicit DATE-TIME values in a spring gap use the pre-transition
+        // offset. Generated recurrence starts and slot starts skip gaps.
+        instant.or_else(|| {
+            allow_gap.then_some(())?;
+            Some(wall - offset_ms(self.offset_at(wall - 2 * DAY_MS)?))
+        })
+    }
+
+    fn at(&self, instant: i64) -> Option<DateTime<FixedOffset>> {
+        Some(DateTime::from_timestamp_millis(instant)?.with_timezone(&self.offset_at(instant)?))
+    }
+}
+
+/// Read the installed IANA zoneinfo table when a TZID differs from the
+/// machine's local zone. TZif stores UTC transition instants and their offsets.
+struct ZoneTransitions {
+    offsets: Vec<i32>,
+    transitions: Vec<(i64, usize)>,
+    future: Option<PosixZone>,
+}
+
+impl ZoneTransitions {
+    fn load(name: &str) -> Option<Self> {
+        use std::io::Read;
+
+        let file = ["/usr/share/zoneinfo", "/usr/share/lib/zoneinfo"]
+            .iter()
+            .find_map(|root| std::fs::File::open(std::path::Path::new(root).join(name)).ok())?;
+        if !file.metadata().ok()?.is_file() {
+            return None;
+        }
+        let mut bytes = Vec::new();
+        file.take(1024 * 1024).read_to_end(&mut bytes).ok()?;
+        Self::parse(&bytes)
+    }
+
+    fn parse(bytes: &[u8]) -> Option<Self> {
+        let header = |bytes: &[u8]| {
+            let counts = [28, 32, 36, 40, 20, 24]
+                .map(|i| u32::from_be_bytes(bytes[i..i + 4].try_into().unwrap()) as usize);
+            counts
+                .iter()
+                .all(|&count| count <= bytes.len())
+                .then_some(counts)
+        };
+        let length = |[leap, transitions, offsets, chars, utc, std]: [usize; 6], width| {
+            44 + transitions * (width + 1) + offsets * 6 + chars + leap * (width + 4) + utc + std
+        };
+        if bytes.len() < 44 || !bytes.starts_with(b"TZif") {
+            return None;
+        }
+        let (table, width) = if matches!(bytes[4], b'2' | b'3' | b'4') {
+            (bytes.get(length(header(bytes)?, 4)..)?, 8)
+        } else {
+            (bytes, 4)
+        };
+        if table.len() < 44 || !table.starts_with(b"TZif") {
+            return None;
+        }
+        let counts = header(table)?;
+        let [_, transition_count, offset_count, ..] = counts;
+        let data_end = length(counts, width);
+        if data_end > table.len() || offset_count == 0 || offset_count > 256 {
+            return None;
+        }
+        let indexes_start = 44 + transition_count * width;
+        let offsets_start = indexes_start + transition_count;
+        let mut offsets = table[offsets_start..offsets_start + 6 * offset_count]
+            .chunks_exact(6)
+            .map(|entry| i32::from_be_bytes(entry[..4].try_into().unwrap()))
+            .collect::<Vec<_>>();
+        let mut transitions = Vec::with_capacity(transition_count);
+        for (instant, &index) in table[44..indexes_start]
+            .chunks_exact(width)
+            .zip(&table[indexes_start..offsets_start])
+        {
+            let index = usize::from(index);
+            let instant = if width == 8 {
+                i64::from_be_bytes(instant.try_into().unwrap())
+            } else {
+                i64::from(i32::from_be_bytes(instant.try_into().unwrap()))
+            };
+            if index >= offset_count || transitions.last().is_some_and(|&(last, _)| last >= instant)
+            {
+                return None;
+            }
+            transitions.push((instant, index));
+        }
+        let future = std::str::from_utf8(&table[data_end..])
+            .ok()
+            .and_then(|tail| PosixZone::parse(tail.trim()));
+        if let Some(rule) = &future {
+            offsets.push(rule.standard);
+            if let Some((daylight, _, _)) = rule.daylight {
+                offsets.push(daylight);
+            }
+        }
+        Some(Self {
+            offsets,
+            transitions,
+            future,
+        })
+    }
+
+    fn offset_at(&self, instant: i64) -> Option<i32> {
+        let index = self
+            .transitions
+            .partition_point(|&(start, _)| start <= instant);
+        if index == self.transitions.len() {
+            if let Some(rule) = &self.future {
+                return rule.offset_at(instant);
+            }
+        }
+        Some(
+            self.offsets[self
+                .transitions
+                .get(index.wrapping_sub(1))
+                .map_or(0, |&(_, entry)| entry)],
+        )
+    }
+}
+
+// TZif v2+ appends a POSIX rule for dates beyond its explicit transition table.
+struct PosixZone {
+    standard: i32,
+    daylight: Option<(i32, PosixTransition, PosixTransition)>,
+}
+
+#[derive(Clone, Copy)]
+struct PosixTransition {
+    day: PosixDay,
+    seconds: i32,
+}
+
+#[derive(Clone, Copy)]
+enum PosixDay {
+    MonthWeekday(u32, u32, u32),
+    Julian(u32),
+    Ordinal(u32),
+}
+
+impl PosixZone {
+    fn parse(value: &str) -> Option<Self> {
+        fn after_name(value: &str) -> Option<&str> {
+            if let Some(value) = value.strip_prefix('<') {
+                return value.split_once('>').map(|(_, rest)| rest);
+            }
+            let end = value.bytes().take_while(u8::is_ascii_alphabetic).count();
+            (end >= 3).then_some(&value[end..])
+        }
+        fn offset(value: &str) -> Option<(i32, &str)> {
+            let end = value
+                .bytes()
+                .take_while(|b| b.is_ascii_digit() || matches!(b, b'+' | b'-' | b':'))
+                .count();
+            Some((-posix_seconds(&value[..end])?, &value[end..]))
+        }
+        let (standard, rest) = offset(after_name(value)?)?;
+        let daylight = if rest.is_empty() {
+            None
+        } else {
+            let (value, transitions) = after_name(rest)?.split_once(',')?;
+            let daylight = if value.is_empty() {
+                standard + 3600
+            } else {
+                -posix_seconds(value)?
+            };
+            let (start, end) = transitions.split_once(',')?;
+            Some((
+                daylight,
+                PosixTransition::parse(start)?,
+                PosixTransition::parse(end)?,
+            ))
+        };
+        FixedOffset::east_opt(standard)?;
+        if let Some((offset, _, _)) = daylight {
+            FixedOffset::east_opt(offset)?;
+        }
+        Some(Self { standard, daylight })
+    }
+
+    fn offset_at(&self, instant: i64) -> Option<i32> {
+        let Some((daylight, start, end)) = self.daylight else {
+            return Some(self.standard);
+        };
+        let year = DateTime::from_timestamp(instant + i64::from(self.standard), 0)?.year();
+        let start = start.instant(year, self.standard)?;
+        let end = end.instant(year, daylight)?;
+        let during_daylight = if start < end {
+            (start..end).contains(&instant)
+        } else {
+            instant >= start || instant < end
+        };
+        Some(if during_daylight {
+            daylight
+        } else {
+            self.standard
+        })
+    }
+}
+
+fn posix_seconds(value: &str) -> Option<i32> {
+    let mut parts = value.trim_start_matches(['-', '+']).split(':');
+    let hours = parts.next()?.parse::<i32>().ok()?;
+    let minutes = parts.next().unwrap_or("0").parse::<i32>().ok()?;
+    let seconds = parts.next().unwrap_or("0").parse::<i32>().ok()?;
+    if !(0..=167).contains(&hours)
+        || !(0..60).contains(&minutes)
+        || !(0..60).contains(&seconds)
+        || parts.next().is_some()
+    {
+        return None;
+    }
+    let seconds = hours * 3600 + minutes * 60 + seconds;
+    Some(if value.starts_with('-') {
+        -seconds
+    } else {
+        seconds
+    })
+}
+
+impl PosixTransition {
+    fn parse(value: &str) -> Option<Self> {
+        let (day, seconds) = value.split_once('/').unwrap_or((value, "2"));
+        let day = if let Some(day) = day.strip_prefix('M') {
+            let (month, rest) = day.split_once('.')?;
+            let (week, weekday) = rest.split_once('.')?;
+            let (month, week, weekday) = (
+                month.parse().ok()?,
+                week.parse().ok()?,
+                weekday.parse().ok()?,
+            );
+            if !(1..=12).contains(&month) || !(1..=5).contains(&week) || weekday > 6 {
+                return None;
+            }
+            PosixDay::MonthWeekday(month, week, weekday)
+        } else if let Some(day) = day.strip_prefix('J') {
+            let day = day.parse().ok()?;
+            if !(1..=365).contains(&day) {
+                return None;
+            }
+            PosixDay::Julian(day)
+        } else {
+            let day = day.parse().ok()?;
+            if day > 365 {
+                return None;
+            }
+            PosixDay::Ordinal(day)
+        };
+        Some(Self {
+            day,
+            seconds: posix_seconds(seconds)?,
+        })
+    }
+
+    fn instant(self, year: i32, before: i32) -> Option<i64> {
+        let (first, days) = match self.day {
+            PosixDay::MonthWeekday(month, week, weekday) => {
+                let first = NaiveDate::from_ymd_opt(year, month, 1)?;
+                let shift = (weekday + 7 - first.weekday().num_days_from_sunday()) % 7;
+                let days = shift + (week - 1) * 7;
+                (
+                    first,
+                    if NaiveDate::from_ymd_opt(year, month, days + 1).is_some() {
+                        days
+                    } else {
+                        days - 7
+                    },
+                )
+            }
+            PosixDay::Julian(day) => (
+                NaiveDate::from_ymd_opt(year, 1, 1)?,
+                day - 1 + u32::from(day >= 60 && NaiveDate::from_ymd_opt(year, 2, 29).is_some()),
+            ),
+            PosixDay::Ordinal(day) => (NaiveDate::from_ymd_opt(year, 1, 1)?, day),
+        };
+        Some(
+            first.and_hms_opt(0, 0, 0)?.and_utc().timestamp()
+                + i64::from(days) * 86400
+                + i64::from(self.seconds - before),
+        )
+    }
+}
 
 /// Parse an ISO-local date or datetime as naive-UTC epoch millis.
 pub(crate) fn parse_iso_ms(s: &str) -> Option<i64> {
@@ -323,15 +678,33 @@ fn recur_until_ms(card: &EventCard) -> Option<i64> {
     if let Some(raw) = imported_until(&card.recurrence) {
         let (value, _) = parse_ics_datetime(raw, false)?;
         let ms = parse_iso_ms(&value)?;
-        if card.time_zone.is_empty() || card.time_zone == "UTC" || !raw.ends_with('Z') {
+        if !raw.ends_with('Z') || card.all_day {
             return Some(ms);
         }
-        if let Some(offset) = fixed_zone_offset(card, ms) {
-            return Some(ms + i64::from(offset) * 60_000);
+        if let Some(zone) = event_zone(card, &card.time_zone, ms) {
+            if let Some(local) = zone.at(ms) {
+                return Some(local.naive_local().and_utc().timestamp_millis());
+            }
         }
+        // The display zone used for a floating series can differ per caller.
+        return Some(ms + DAY_MS);
     }
     // Inclusive UNTIL date → end of that day.
     parse_iso_ms(u).map(|ms| ms.div_euclid(DAY_MS) * DAY_MS + DAY_MS - 1)
+}
+
+fn event_zone(card: &EventCard, name: &str, at: i64) -> Option<CalendarZone> {
+    if name.is_empty() {
+        return None;
+    }
+    if name == card.time_zone {
+        if let Some(offset) =
+            fixed_zone_offset(card, at).and_then(|offset| FixedOffset::east_opt(offset * 60))
+        {
+            return Some(CalendarZone::Fixed(offset));
+        }
+    }
+    CalendarZone::named(name)
 }
 
 /// Advance a naive datetime by `k` periods of the given recurrence frequency.
@@ -349,6 +722,18 @@ fn advance(base: NaiveDateTime, freq: &str, step: i64, k: i64) -> Option<NaiveDa
 /// Expand a master event into concrete occurrences overlapping the window
 /// `[from, to)` (naive-UTC millis). Non-recurring events yield at most one.
 fn expand_occurrences(card: &EventCard, from: i64, to: i64) -> Vec<(i64, i64)> {
+    let zone = (!card.all_day && card.recurrence.is_active())
+        .then(|| event_zone(card, &card.time_zone, compute_bounds(card).0))
+        .flatten();
+    expand_in_zone(card, from, to, zone.as_ref())
+}
+
+fn expand_in_zone(
+    card: &EventCard,
+    from: i64,
+    to: i64,
+    zone: Option<&CalendarZone>,
+) -> Vec<(i64, i64)> {
     if from >= to {
         return Vec::new();
     }
@@ -369,8 +754,21 @@ fn expand_occurrences(card: &EventCard, from: i64, to: i64) -> Vec<(i64, i64)> {
         return Vec::new();
     }
 
-    let until = recur_until_ms(card).unwrap_or(i64::MAX);
-    let hard_to = to.min(until.saturating_add(duration));
+    let utc_until = imported_until(rec)
+        .filter(|raw| !card.all_day && raw.ends_with('Z'))
+        .and_then(|raw| parse_ics_datetime(raw, false))
+        .and_then(|(value, _)| parse_iso_ms(&value));
+    let until = if let Some(utc) = utc_until.filter(|_| zone.is_some()) {
+        // A fall-back can make a wall time after the projected UNTIL occur
+        // before it in UTC. Keep the coarse limit conservative.
+        utc + DAY_MS
+    } else if let Some(utc) = utc_until.filter(|_| card.time_zone.is_empty()) {
+        // Legacy floating callers compare naive time and have no policy zone.
+        utc
+    } else {
+        recur_until_ms(card).unwrap_or(i64::MAX)
+    };
+    let hard_to = to.min(until.saturating_add(1));
     let base = dt_from_ms(start_ms);
     let step = rec.step();
     let mut out: Vec<(i64, i64)> = Vec::new();
@@ -402,7 +800,13 @@ fn expand_occurrences(card: &EventCard, from: i64, to: i64) -> Vec<(i64, i64)> {
         "yearly" => (month_index(dt_from_ms(earliest)) - month_index(base)) / 12,
         _ => 0,
     };
-    let mut k = (periods / step - 2).max(0);
+    let needs_count_scan =
+        rec.count > 0 && zone.is_some_and(|zone| !matches!(zone, CalendarZone::Fixed(_)));
+    let mut k = if needs_count_scan {
+        0
+    } else {
+        (periods / step - 2).max(0)
+    };
     let mut produced = if weekly_by_days && k > 0 {
         let first_week = weekdays.iter().filter(|&&day| day >= base_offset).count() as i64;
         first_week + (k - 1) * weekdays.len() as i64
@@ -445,6 +849,9 @@ fn expand_occurrences(card: &EventCard, from: i64, to: i64) -> Vec<(i64, i64)> {
     }
 
     let mut iterations = 0;
+    // Counted zoned series must resolve earlier candidates so a DST gap
+    // never consumes COUNT. Allow long histories while bounding the work.
+    let cap = if needs_count_scan { 200_000 } else { cap };
     loop {
         iterations += 1;
         if iterations > cap {
@@ -485,6 +892,14 @@ fn expand_occurrences(card: &EventCard, from: i64, to: i64) -> Vec<(i64, i64)> {
             }
             if cand > until {
                 continue;
+            }
+            if let Some(zone) = zone {
+                let Some(instant) = zone.timestamp(cand, cand == start_ms) else {
+                    continue;
+                };
+                if utc_until.is_some_and(|until| instant > until) {
+                    continue;
+                }
             }
             let occ_start = cand;
             let occ_end = occ_start + duration;
@@ -697,19 +1112,28 @@ fn parse_id_csv(s: &Option<String>) -> Vec<i64> {
         .unwrap_or_default()
 }
 
-pub async fn list_events(
-    State(state): State<Arc<AppState>>,
-    Path(account_id): Path<i64>,
-    Query(q): Query<RangeQuery>,
-) -> Result<Json<Vec<EventInstance>>, AppError> {
-    let pool = db::get_user_db_pool(&state, account_id).await?;
-    ensure_default_calendar(&pool).await?;
+#[derive(sqlx::FromRow)]
+struct OccurrenceOverride {
+    event_id: i64,
+    occurrence_start: i64,
+    start_ms: i64,
+    end_ms: i64,
+    override_json: Option<String>,
+    is_deleted: bool,
+}
 
-    // Default window: a broad ± range so a bare request still returns something.
-    let now = chrono::Utc::now().timestamp_millis();
-    let from = q.from.unwrap_or(now - 365 * DAY_MS);
-    let to = q.to.unwrap_or(now + 365 * DAY_MS);
-    let cal_ids = parse_id_csv(&q.calendars);
+struct CalendarRange {
+    cards: Vec<(i64, EventCard)>,
+    moves: HashMap<i64, Vec<OccurrenceOverride>>,
+}
+
+async fn load_calendar_range(
+    pool: &SqlitePool,
+    from: i64,
+    to: i64,
+    cal_ids: &[i64],
+    visible_only: bool,
+) -> Result<CalendarRange, AppError> {
     let mut sql = format!("SELECT {SELECT_COLS} FROM events WHERE deleted = 0 AND ");
     // Overlap for one-off events, or a live recurrence that could reach the window.
     sql.push_str(
@@ -718,6 +1142,13 @@ pub async fn list_events(
           OR (recurs = 1 AND EXISTS (SELECT 1 FROM calendar_occurrence_moves AS moved
               WHERE moved.event_id = events.event_id AND moved.start_ms < ? AND moved.end_ms > ?)))",
     );
+    if visible_only {
+        sql.push_str(
+            " AND COALESCE((SELECT is_visible FROM calendars WHERE calendar_id = COALESCE(
+                events.calendar_id, (SELECT calendar_id FROM calendars WHERE is_default = 1 LIMIT 1)
+             )), events.calendar_id IS NULL) = 1",
+        );
+    }
     if !cal_ids.is_empty() {
         let placeholders = cal_ids.iter().map(|_| "?").collect::<Vec<_>>().join(",");
         sql.push_str(&format!(" AND calendar_id IN ({placeholders})"));
@@ -728,84 +1159,135 @@ pub async fn list_events(
         .bind(to)
         .bind(from)
         .bind(to)
-        .bind(from)
+        // Older databases may contain a UTC UNTIL projected to a civil date.
+        .bind(from.saturating_sub(DAY_MS))
         .bind(to)
         .bind(from);
-    for id in &cal_ids {
+    for id in cal_ids {
         query = query.bind(id);
     }
 
-    let rows = query.fetch_all(&pool).await?;
-    let needle = fold_for_search(q.search.as_deref().unwrap_or("").trim());
-    let cals = calendar_lookup(&pool).await;
-
-    #[derive(sqlx::FromRow)]
-    struct OccurrenceOverride {
-        event_id: i64,
-        occurrence_start: i64,
-        start_ms: i64,
-        end_ms: i64,
-        override_json: Option<String>,
-        is_deleted: bool,
-    }
+    let mut tx = pool.begin().await?;
+    let rows = query.fetch_all(&mut *tx).await?;
     let moves: Vec<OccurrenceOverride> = sqlx::query_as(
-        "SELECT event_id, occurrence_start, start_ms, end_ms, override_json, is_deleted
-         FROM calendar_occurrence_moves
-         WHERE (start_ms < ? AND end_ms > ?) OR occurrence_start < ?",
+        "SELECT m.event_id, m.occurrence_start, m.start_ms, m.end_ms, m.override_json, m.is_deleted
+         FROM calendar_occurrence_moves m JOIN events e ON e.event_id = m.event_id
+         WHERE e.deleted = 0 AND ((m.start_ms < ? AND m.end_ms > ?)
+           OR (m.occurrence_start < ? AND m.occurrence_start + (e.end_ms - e.start_ms) > ?))",
     )
     .bind(to)
     .bind(from)
     .bind(to)
-    .fetch_all(&pool)
+    .bind(from)
+    .fetch_all(&mut *tx)
     .await?;
-    let mut moves_by_event = std::collections::HashMap::<i64, Vec<OccurrenceOverride>>::new();
+    tx.commit().await?;
+    let mut moves_by_event = HashMap::<i64, Vec<OccurrenceOverride>>::new();
     for entry in moves {
         moves_by_event
             .entry(entry.event_id)
             .or_default()
             .push(entry);
     }
+    Ok(CalendarRange {
+        cards: rows.iter().map(row_to_card).collect(),
+        moves: moves_by_event,
+    })
+}
 
+struct CalendarOccurrence<'a> {
+    original: i64,
+    start: i64,
+    end: i64,
+    moved: bool,
+    override_json: Option<&'a str>,
+}
+
+fn calendar_occurrences<'a>(
+    card: &EventCard,
+    from: i64,
+    to: i64,
+    moves: &'a [OccurrenceOverride],
+    zone: Option<&CalendarZone>,
+) -> Vec<CalendarOccurrence<'a>> {
+    let recurring = card.recurrence.is_active();
+    let expanded = if zone.is_some() {
+        expand_in_zone(card, from, to, zone)
+    } else {
+        expand_occurrences(card, from, to)
+    };
+    let mut result: Vec<_> = expanded
+        .into_iter()
+        .filter(|(start, _)| {
+            !recurring || !moves.iter().any(|entry| entry.occurrence_start == *start)
+        })
+        .map(|(start, end)| CalendarOccurrence {
+            original: start,
+            start,
+            end,
+            moved: false,
+            override_json: None,
+        })
+        .collect();
+    if recurring {
+        result.extend(
+            moves
+                .iter()
+                .filter(|entry| {
+                    let original = entry.occurrence_start;
+                    !entry.is_deleted
+                        && entry.start_ms < to
+                        && entry.end_ms > from
+                        && if zone.is_some() {
+                            expand_in_zone(card, original, original.saturating_add(1), zone)
+                                .iter()
+                                .any(|(start, _)| *start == original)
+                        } else {
+                            occurrence_exists(card, original)
+                        }
+                })
+                .map(|entry| CalendarOccurrence {
+                    original: entry.occurrence_start,
+                    start: entry.start_ms,
+                    end: entry.end_ms,
+                    moved: true,
+                    override_json: entry.override_json.as_deref(),
+                }),
+        );
+    }
+    result
+}
+
+pub async fn list_events(
+    State(state): State<Arc<AppState>>,
+    Path(account_id): Path<i64>,
+    Query(q): Query<RangeQuery>,
+) -> Result<Json<Vec<EventInstance>>, AppError> {
+    let pool = db::get_user_db_pool(&state, account_id).await?;
+    ensure_default_calendar(&pool).await?;
+    // Default window: a broad ± range so a bare request still returns something.
+    let now = Utc::now().timestamp_millis();
+    let from = q.from.unwrap_or(now - 365 * DAY_MS);
+    let to = q.to.unwrap_or(now + 365 * DAY_MS);
+    let range = load_calendar_range(&pool, from, to, &parse_id_csv(&q.calendars), false).await?;
+    let needle = fold_for_search(q.search.as_deref().unwrap_or("").trim());
+    let cals = calendar_lookup(&pool).await;
     let mut out: Vec<EventInstance> = Vec::new();
-    for row in &rows {
-        let (id, card) = row_to_card(row);
+    for (id, card) in range.cards {
         let (name, color) = card
             .calendar_id
             .and_then(|cid| cals.get(&cid).cloned())
             .unwrap_or_else(|| (String::new(), "#246bce".to_string()));
         let is_recurring = card.recurrence.is_active();
-        let moved = moves_by_event
-            .get(&id)
-            .map(Vec::as_slice)
-            .unwrap_or_default();
-        let mut occurrences: Vec<_> = expand_occurrences(&card, from, to)
-            .into_iter()
-            .filter(|(start, _)| {
-                !is_recurring || !moved.iter().any(|entry| entry.occurrence_start == *start)
-            })
-            .map(|(start, end)| (start, start, end, None))
-            .collect();
-        if is_recurring {
-            occurrences.extend(
-                moved
-                    .iter()
-                    .filter(|entry| {
-                        !entry.is_deleted
-                            && entry.start_ms < to
-                            && entry.end_ms > from
-                            && occurrence_exists(&card, entry.occurrence_start)
-                    })
-                    .map(|entry| {
-                        (
-                            entry.occurrence_start,
-                            entry.start_ms,
-                            entry.end_ms,
-                            entry.override_json.as_deref(),
-                        )
-                    }),
-            );
-        }
-        for (original, occ_start, occ_end, override_json) in occurrences {
+        let moved = range.moves.get(&id).map(Vec::as_slice).unwrap_or_default();
+        for occurrence in calendar_occurrences(&card, from, to, moved, None) {
+            let CalendarOccurrence {
+                original,
+                start: occ_start,
+                end: occ_end,
+                override_json,
+                ..
+            } = occurrence;
             let mut inst_card = override_json
                 .and_then(|value| serde_json::from_str::<EventCard>(value).ok())
                 .unwrap_or_else(|| card.clone());
@@ -853,6 +1335,218 @@ pub async fn list_events(
     }
     out.sort_by_key(|e| e.start_ms);
     Ok(Json(out))
+}
+
+#[derive(Deserialize)]
+#[serde(default)]
+struct FreeSlotQuery {
+    days: u32,
+    duration_mins: u32,
+    start_hour: u32,
+    end_hour: u32,
+    time_zone: Option<String>,
+    calendars: Option<String>,
+}
+
+impl Default for FreeSlotQuery {
+    fn default() -> Self {
+        Self {
+            days: 5,
+            duration_mins: 30,
+            start_hour: 9,
+            end_hour: 17,
+            time_zone: None,
+            calendars: None,
+        }
+    }
+}
+
+#[derive(Debug, PartialEq, Eq, Serialize)]
+struct FreeSlot {
+    start: String,
+    end: String,
+}
+
+/// Suggest starts on a 15-minute civil grid within weekday work windows.
+/// Busy intervals and the requested duration are measured in elapsed time.
+fn compute_free_slots(
+    now: i64,
+    query: &FreeSlotQuery,
+    zone: &CalendarZone,
+    mut busy: Vec<(i64, i64)>,
+) -> Vec<FreeSlot> {
+    busy.sort_unstable();
+    let mut merged: Vec<(i64, i64)> = Vec::new();
+    for (start, end) in busy {
+        match merged.last_mut() {
+            Some((_, last_end)) if start <= *last_end => *last_end = (*last_end).max(end),
+            _ => merged.push((start, end)),
+        }
+    }
+    let mut slots = Vec::new();
+    let Some(today) = zone.at(now).map(|local| local.date_naive()) else {
+        return slots;
+    };
+    for offset in 0..query.days {
+        let Some(day) = today.checked_add_days(chrono::Days::new(u64::from(offset))) else {
+            break;
+        };
+        if day.weekday().number_from_monday() > 5 {
+            continue;
+        }
+        let midnight = day
+            .and_time(chrono::NaiveTime::MIN)
+            .and_utc()
+            .timestamp_millis();
+        let end_wall = midnight + i64::from(query.end_hour) * 60 * MINUTE_MS;
+        let Some(end_of_work) = zone.timestamp(end_wall, true) else {
+            continue;
+        };
+        for minute in (query.start_hour * 60..query.end_hour * 60).step_by(15) {
+            let wall = midnight + i64::from(minute) * MINUTE_MS;
+            let Some(start) = zone.timestamp(wall, false) else {
+                continue;
+            };
+            let end = start + i64::from(query.duration_mins) * MINUTE_MS;
+            if start < now || end > end_of_work {
+                continue;
+            }
+            let index = merged.partition_point(|&(_, busy_end)| busy_end <= start);
+            if merged
+                .get(index)
+                .is_some_and(|&(busy_start, _)| busy_start < end)
+            {
+                continue;
+            }
+            if let (Some(start), Some(end)) = (zone.at(start), zone.at(end)) {
+                slots.push(FreeSlot {
+                    start: start.to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
+                    end: end.to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
+                });
+            }
+        }
+    }
+    slots
+}
+
+fn availability_zone(
+    card: &EventCard,
+    name: &str,
+    wall: i64,
+    display: &CalendarZone,
+) -> Option<CalendarZone> {
+    if card.all_day || name.is_empty() {
+        Some(display.clone())
+    } else {
+        event_zone(card, name, wall)
+    }
+}
+
+fn busy_interval(
+    card: &EventCard,
+    occurrence: &CalendarOccurrence<'_>,
+    display: &CalendarZone,
+    identities: &[String],
+) -> Option<(i64, i64)> {
+    let override_card = occurrence
+        .override_json
+        .and_then(|raw| serde_json::from_str::<EventCard>(raw).ok());
+    let effective = override_card.as_ref().unwrap_or(card);
+    if !effective.busy
+        || effective.status.eq_ignore_ascii_case("cancelled")
+        || effective.attendees.iter().any(|attendee| {
+            attendee.status.eq_ignore_ascii_case("declined")
+                && identities
+                    .iter()
+                    .any(|address| address.trim().eq_ignore_ascii_case(attendee.email.trim()))
+        })
+    {
+        return None;
+    }
+    let start_zone = availability_zone(effective, &effective.time_zone, occurrence.start, display)?;
+    let end_zone = if effective.end_time_zone.is_empty() {
+        start_zone.clone()
+    } else {
+        availability_zone(effective, &effective.end_time_zone, occurrence.end, display)?
+    };
+    let start = start_zone.timestamp(occurrence.start, true)?;
+    let project_end = |stored: i64| {
+        let wall = if !effective.all_day
+            && !effective.end_time_zone.is_empty()
+            && effective.end_time_zone != effective.time_zone
+            && (!occurrence.moved || override_card.is_some())
+        {
+            parse_iso_ms(&effective.end).unwrap_or(stored)
+        } else {
+            stored
+        };
+        end_zone.timestamp(wall, true)
+    };
+    let end = if card.recurrence.is_active()
+        && !occurrence.moved
+        && !card.all_day
+        && !card.time_zone.is_empty()
+    {
+        // Preserve the elapsed duration of the master DTEND while keeping
+        // each start in the series' local wall-clock time.
+        let (base_start, base_end) = compute_bounds(card);
+        let base_instant = start_zone.timestamp(base_start, true)?;
+        start + (project_end(base_end)? - base_instant).max(0)
+    } else {
+        project_end(occurrence.end)?
+    };
+    (end > start).then_some((start, end))
+}
+
+async fn free_slots(
+    State(state): State<Arc<AppState>>,
+    Path(account_id): Path<i64>,
+    Query(query): Query<FreeSlotQuery>,
+) -> Result<Json<Vec<FreeSlot>>, AppError> {
+    if !(1..=31).contains(&query.days)
+        || !(1..=24 * 60).contains(&query.duration_mins)
+        || query.start_hour >= query.end_hour
+        || query.end_hour > 24
+    {
+        return Err(AppError::BadRequest(
+            "Invalid free-slot search range or duration.".into(),
+        ));
+    }
+    let display = match query.time_zone.as_deref() {
+        Some(name) => CalendarZone::named(name)
+            .ok_or_else(|| AppError::BadRequest("Unknown calendar time zone.".into()))?,
+        None => CalendarZone::Local,
+    };
+    let pool = db::get_existing_user_db_pool(&state, account_id).await?;
+    let general = state.require_general_pool().await?;
+    let address: Option<String> =
+        sqlx::query_scalar("SELECT email_address FROM accounts WHERE account_id = ?")
+            .bind(account_id)
+            .fetch_one(&general)
+            .await?;
+    let mut identities: Vec<String> = sqlx::query_scalar("SELECT address FROM identities")
+        .fetch_all(&pool)
+        .await?;
+    identities.extend(address);
+    identities.retain(|address| !address.trim().is_empty());
+
+    let now = Utc::now().timestamp_millis();
+    // The cache indexes wall times. Allow both display and event offsets,
+    // including events whose wall date differs from their display date.
+    let from = now - 2 * DAY_MS;
+    let to = now + (i64::from(query.days) + 2) * DAY_MS;
+    let range = load_calendar_range(&pool, from, to, &parse_id_csv(&query.calendars), true).await?;
+    let mut busy = Vec::new();
+    for (id, card) in range.cards {
+        let moves = range.moves.get(&id).map_or(&[][..], Vec::as_slice);
+        let zone = (!card.all_day)
+            .then(|| availability_zone(&card, &card.time_zone, compute_bounds(&card).0, &display))
+            .flatten();
+        for occurrence in calendar_occurrences(&card, from, to, moves, zone.as_ref()) {
+            busy.extend(busy_interval(&card, &occurrence, &display, &identities));
+        }
+    }
+    Ok(Json(compute_free_slots(now, &query, &display, busy)))
 }
 
 pub async fn get_event(
@@ -3129,6 +3823,228 @@ mod tests {
         .await
         .unwrap();
         Arc::new(AppState::initialize(Some(dir.to_owned())).await.unwrap())
+    }
+
+    #[tokio::test]
+    async fn free_slot_route_uses_visible_cached_calendars_and_occurrence_overrides() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = import_test_state(dir.path()).await;
+        let general = state.require_general_pool().await.unwrap();
+        sqlx::query("INSERT INTO accounts (account_id, email_address) VALUES (1, 'me@example.test'), (2, 'other@example.test')")
+            .execute(&general).await.unwrap();
+        let pool = db::get_existing_user_db_pool(&state, 1).await.unwrap();
+        let visible = ensure_default_calendar(&pool).await.unwrap();
+        let hidden: i64 = sqlx::query_scalar(
+            "INSERT INTO calendars (name, is_visible) VALUES ('Hidden', 0) RETURNING calendar_id",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        let today = Utc::now().date_naive();
+        let monday =
+            today + chrono::Days::new(u64::from(7 - today.weekday().num_days_from_monday()));
+        let date = |day| (monday + chrono::Days::new(day)).to_string();
+        let timed = |day, start, end| {
+            let date = date(day);
+            let mut card = ev(&format!("{date}T{start}"), &format!("{date}T{end}"), false);
+            card.calendar_id = Some(visible);
+            card.title = "Private event".into();
+            card
+        };
+        let mut recurring = timed(0, "09:00", "10:00");
+        recurring.recurrence.freq = "daily".into();
+        recurring.recurrence.count = 3;
+        let id = upsert_event(&pool, None, &recurring).await.unwrap();
+        sqlx::query("INSERT INTO calendar_occurrence_moves (event_id, occurrence_start, start_ms, end_ms, is_deleted) VALUES (?, ?, ?, ?, 0), (?, ?, 0, 0, 1)")
+            .bind(id)
+            .bind(parse_iso_ms(&format!("{}T09:00", date(0))).unwrap())
+            .bind(parse_iso_ms(&format!("{}T10:00", date(0))).unwrap())
+            .bind(parse_iso_ms(&format!("{}T11:00", date(0))).unwrap())
+            .bind(id)
+            .bind(parse_iso_ms(&format!("{}T09:00", date(1))).unwrap())
+            .execute(&pool).await.unwrap();
+        let mut all_day = ev(&date(2), &date(2), true);
+        all_day.calendar_id = Some(visible);
+        upsert_event(&pool, None, &all_day).await.unwrap();
+        let mut hidden_event = timed(0, "09:00", "12:00");
+        hidden_event.calendar_id = Some(hidden);
+        upsert_event(&pool, None, &hidden_event).await.unwrap();
+        let mut transparent = timed(1, "09:00", "12:00");
+        transparent.busy = false;
+        upsert_event(&pool, None, &transparent).await.unwrap();
+        let mut declined = timed(1, "09:00", "12:00");
+        declined.attendees.push(Attendee {
+            email: "ME@example.test".into(),
+            status: "declined".into(),
+            ..Default::default()
+        });
+        upsert_event(&pool, None, &declined).await.unwrap();
+        let mut cancelled = timed(1, "09:00", "12:00");
+        cancelled.status = "cancelled".into();
+        upsert_event(&pool, None, &cancelled).await.unwrap();
+        let other = db::get_existing_user_db_pool(&state, 2).await.unwrap();
+        let other_calendar = ensure_default_calendar(&other).await.unwrap();
+        let mut other_event = timed(1, "09:00", "12:00");
+        other_event.calendar_id = Some(other_calendar);
+        upsert_event(&other, None, &other_event).await.unwrap();
+
+        let app = router().with_state(state);
+        let response = app.clone().oneshot(
+            Request::get("/api/calendar/1/free-slots?days=14&duration_mins=60&start_hour=9&end_hour=12&time_zone=UTC")
+                .body(Body::empty()).unwrap(),
+        ).await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let raw = body::to_bytes(response.into_body(), 65536).await.unwrap();
+        let slots: Vec<serde_json::Value> = serde_json::from_slice(&raw).unwrap();
+        let on = |day| {
+            slots
+                .iter()
+                .filter(|slot| slot["start"].as_str().unwrap().starts_with(&date(day)))
+                .cloned()
+                .collect::<Vec<_>>()
+        };
+        let slot = |day, start, end| {
+            json!({
+                "start": format!("{}T{start}:00Z", date(day)),
+                "end": format!("{}T{end}:00Z", date(day)),
+            })
+        };
+        assert_eq!(
+            on(0),
+            [slot(0, "09:00", "10:00"), slot(0, "11:00", "12:00")]
+        );
+        assert_eq!(on(1).len(), 9);
+        assert!(on(2).is_empty());
+        assert!(on(5).is_empty());
+        let invalid = app
+            .oneshot(
+                Request::get("/api/calendar/1/free-slots?start_hour=17&end_hour=9")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(invalid.status(), StatusCode::BAD_REQUEST);
+    }
+
+    #[test]
+    fn slots_merge_busy_intervals_and_skip_past_starts() {
+        let ms = |date| parse_iso_ms(date).unwrap();
+        let zone = CalendarZone::named("UTC").unwrap();
+        let query = FreeSlotQuery {
+            days: 3,
+            end_hour: 12,
+            duration_mins: 60,
+            ..Default::default()
+        };
+        let slots = compute_free_slots(
+            ms("2026-03-06T09:10"),
+            &query,
+            &zone,
+            vec![
+                (ms("2026-03-06T10:30"), ms("2026-03-06T11:45")),
+                (ms("2026-03-06T10:15"), ms("2026-03-06T10:45")),
+            ],
+        );
+        assert_eq!(
+            slots,
+            [FreeSlot {
+                start: "2026-03-06T09:15:00Z".into(),
+                end: "2026-03-06T10:15:00Z".into(),
+            }]
+        );
+    }
+
+    #[test]
+    fn zoned_recurrence_keeps_wall_time_across_spring_and_fall_transitions() {
+        // The same rule is used by the system New York TZif footer. Inject it
+        // here so these assertions also run on hosts without zoneinfo files.
+        let zone = CalendarZone::Named(Arc::new(ZoneTransitions {
+            offsets: vec![-5 * 3600, -4 * 3600],
+            transitions: vec![],
+            future: PosixZone::parse("EST5EDT,M3.2.0,M11.1.0"),
+        }));
+        let ms = |date| parse_iso_ms(date).unwrap();
+        for (first, second, first_utc, second_utc) in [
+            (
+                "2026-03-01",
+                "2026-03-08",
+                "2026-03-01T14:00",
+                "2026-03-08T13:00",
+            ),
+            (
+                "2026-10-25",
+                "2026-11-01",
+                "2026-10-25T13:00",
+                "2026-11-01T14:00",
+            ),
+        ] {
+            let mut card = ev(&format!("{first}T09:00"), &format!("{first}T10:00"), false);
+            card.recurrence.freq = "weekly".into();
+            card.recurrence.count = 2;
+            let starts: Vec<_> = expand_in_zone(&card, ms(first), ms(second) + DAY_MS, Some(&zone))
+                .into_iter()
+                .map(|(wall, _)| (iso_datetime(wall), zone.timestamp(wall, false).unwrap()))
+                .collect();
+            assert_eq!(
+                starts,
+                [
+                    (format!("{first}T09:00"), ms(first_utc)),
+                    (format!("{second}T09:00"), ms(second_utc))
+                ]
+            );
+        }
+
+        let mut gap = ev("2026-02-22T02:30", "2026-02-22T03:30", false);
+        gap.recurrence.freq = "weekly".into();
+        gap.recurrence.count = 4;
+        let starts: Vec<_> = expand_in_zone(&gap, ms("2026-03-08"), ms("2026-04-01"), Some(&zone))
+            .into_iter()
+            .map(|(start, _)| iso_datetime(start))
+            .collect();
+        assert_eq!(starts, ["2026-03-15T02:30", "2026-03-22T02:30"]);
+        assert_eq!(
+            zone.timestamp(ms("2026-03-08T02:30"), true),
+            Some(ms("2026-03-08T07:30"))
+        );
+        assert_eq!(
+            zone.timestamp(ms("2026-11-01T01:30"), false),
+            Some(ms("2026-11-01T05:30"))
+        );
+
+        let mut until = ev("2026-03-01T09:00", "2026-03-01T10:00", false);
+        let from = ms("2026-03-08");
+        for (value, count) in [("20260308T125959Z", 0), ("20260308T130000Z", 1)] {
+            until.recurrence = parse_rrule(&format!("FREQ=WEEKLY;UNTIL={value}"));
+            assert_eq!(
+                expand_in_zone(&until, from, from + DAY_MS, Some(&zone)).len(),
+                count
+            );
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn imported_iana_recurrence_uses_its_zone_for_utc_until_and_busy_intervals() {
+        let source = concat!(
+            "BEGIN:VEVENT\nDTSTART;TZID=America/New_York:20260301T090000\n",
+            "DTEND;TZID=America/New_York:20260301T100000\n",
+            "RRULE:FREQ=WEEKLY;UNTIL=20260308T130000Z\nEND:VEVENT\n",
+        );
+        let card = parse_ics(source).remove(0);
+        let from = parse_iso_ms("2026-03-01").unwrap();
+        let to = parse_iso_ms("2026-03-15").unwrap();
+        let occurrences = calendar_occurrences(&card, from, to, &[], None);
+        let utc = CalendarZone::named("UTC").unwrap();
+        let starts: Vec<_> = occurrences
+            .iter()
+            .map(|occurrence| {
+                let (start, end) = busy_interval(&card, occurrence, &utc, &[]).unwrap();
+                assert_eq!(end - start, 60 * MINUTE_MS);
+                iso_datetime(start)
+            })
+            .collect();
+        assert_eq!(starts, ["2026-03-01T14:00", "2026-03-08T13:00"]);
     }
 
     #[tokio::test]

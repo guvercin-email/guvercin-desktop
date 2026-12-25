@@ -13,6 +13,7 @@ import { STARRED_MAILBOX, previewSnippet } from './data.js'
 import { registerSecurityRoutes } from './security.js'
 import { registerWorkflowRoutes } from './workflows.js'
 import { registerSubscriptionRoutes } from './subscriptions.js'
+import { naiveMsLocal } from '../utils/calendarApi.js'
 
 const LATENCY_MS = 90
 
@@ -874,6 +875,60 @@ route('GET', P('/api/calendar/:id/events'), (_m, _p, _b, url) => {
   const lo = from === null ? now - 31 * DAY_MS : Number(from)
   const hi = to === null ? now + 31 * DAY_MS : Number(to)
   return json(rows.flatMap((event) => calendarInstances(event, lo, hi)))
+})
+
+route('GET', P('/api/calendar/:id/free-slots'), (_m, [id], _body, { searchParams }) => {
+  if (id !== String(store.accountId)) return notFound('Account not found')
+  const days = Number(searchParams.get('days') ?? 3)
+  const duration = Number(searchParams.get('duration_mins') ?? 30)
+  const startHour = Number(searchParams.get('start_hour') ?? 9)
+  const endHour = Number(searchParams.get('end_hour') ?? 17)
+  if (![days, duration, startHour, endHour].every(Number.isInteger)
+    || days < 1 || days > 31 || duration < 1 || duration > 1440 || startHour < 0 || endHour > 24 || endHour <= startHour) {
+    return json({ message: 'Invalid free-slot search parameters.' }, 400)
+  }
+
+  const today = new Date()
+  today.setHours(0, 0, 0, 0)
+  const dayCount = Math.min(days, 3)
+  const weekdays = []
+  for (const day = new Date(today); weekdays.length < dayCount;) {
+    day.setDate(day.getDate() + 1)
+    if (day.getDay() !== 0 && day.getDay() !== 6) weekdays.push(naiveMsLocal(day))
+  }
+
+  const selected = new Set((searchParams.get('calendars') || '').split(',').map(Number).filter(Boolean))
+  const visible = new Set(store.calendars
+    .filter(({ calendarId, isVisible }) => isVisible !== false && (!selected.size || selected.has(calendarId)))
+    .map(({ calendarId }) => calendarId))
+  const busy = store.events.filter(({ card }) => visible.has(card.calendarId))
+    .flatMap((event) => calendarInstances(event, weekdays[0], weekdays.at(-1) + DAY_MS))
+    .filter(({ card }) => card.busy !== false && card.status !== 'cancelled')
+  const minute = 60_000
+  const step = 15 * minute
+  const slotLength = duration * minute
+  const startOffset = startHour * 60 * minute
+  const endOffset = endHour * 60 * minute
+  const midpoint = startOffset + (endOffset - startOffset) / 2
+  const format = (ms) => {
+    const wall = new Date(ms)
+    return new Date(wall.getUTCFullYear(), wall.getUTCMonth(), wall.getUTCDate(),
+      wall.getUTCHours(), wall.getUTCMinutes()).toISOString()
+  }
+  const slots = []
+  for (const day of weekdays) {
+    let nextStart = day + startOffset
+    for (const preferredStart of [day + startOffset, day + midpoint]) {
+      for (let start = Math.max(nextStart, preferredStart); start + slotLength <= day + endOffset; start += step) {
+        const end = start + slotLength
+        if (busy.some((event) => event.startMs < end && event.endMs > start)) continue
+        slots.push({ start: format(start), end: format(end) })
+        nextStart = day + Math.ceil((end - day) / step) * step
+        break
+      }
+    }
+  }
+  return json(slots)
 })
 
 route('GET', P('/api/calendar/:id/events/:eventId'), (_m, params) => {

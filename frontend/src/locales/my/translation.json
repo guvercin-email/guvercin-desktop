@@ -1807,5 +1807,14 @@
   "Download redacted report": "အထိခိုက်မခံသော အချက်အလက်များ ဖယ်ထားသည့် အစီရင်ခံစာကို ဒေါင်းလုဒ်လုပ်ရန်",
   "Running health checks…": "စနစ်အခြေအနေကို စစ်ဆေးနေသည်…",
   "Stop": "ရပ်ရန်",
-  "Running the local model. This can take a few minutes on a CPU.": "စက်တွင်းမော်ဒယ် အလုပ်လုပ်နေသည်။ CPU သုံးလျှင် မိနစ်အနည်းငယ် ကြာနိုင်သည်။"
+  "Running the local model. This can take a few minutes on a CPU.": "စက်တွင်းမော်ဒယ် အလုပ်လုပ်နေသည်။ CPU သုံးလျှင် မိနစ်အနည်းငယ် ကြာနိုင်သည်။",
+  "In ImportExportTools NG, right-click a folder and choose Export Folder.": "ImportExportTools NG တွင် ဖိုင်တွဲတစ်ခုကို ညာကလစ်နှိပ်ပြီး “ဖိုင်တွဲ ထုတ်ယူရန်” ကို ရွေးပါ။",
+  "Choose the exported MBOX file.": "ထုတ်ယူထားသော MBOX ဖိုင်ကို ရွေးပါ။",
+  "In Mail, choose Mailbox → Export Mailbox.": "Mail တွင် “စာတိုက်ပုံး → စာတိုက်ပုံး ထုတ်ယူရန်” ကို ရွေးပါ။",
+  "Open the exported package and choose the file named {{file}}.": "ထုတ်ယူထားသော ဖိုင်အစုကို ဖွင့်ပြီး {{file}} အမည်ရှိ ဖိုင်ကို ရွေးပါ။",
+  "Export Gmail from Google Takeout and extract the download.": "Gmail စာများကို Google Takeout မှ ထုတ်ယူပြီး ဒေါင်းလုဒ်လုပ်ထားသော ဖိုင်ကို ဖြည်ပါ။",
+  "Save a message as EML in Outlook or export mail with the Proton Mail Export Tool.": "Outlook တွင် စာတစ်စောင်ကို EML အဖြစ် သိမ်းပါ သို့မဟုတ် Proton Mail Export Tool ဖြင့် စာများကို ထုတ်ယူပါ။",
+  "Choose an EML file from your export.": "ထုတ်ယူထားသော စာများထဲမှ EML ဖိုင်တစ်ခုကို ရွေးပါ။",
+  "MBOX keeps read status, stars, and Gmail labels when available.": "ရရှိနိုင်ပါက MBOX သည် ဖတ်ပြီးခြင်း အခြေအနေ၊ ကြယ်ပွင့်များနှင့် Gmail အညွှန်းများကို ထိန်းသိမ်းပေးသည်။",
+  "Drop a mail file here": "မေးလ်ဖိုင်တစ်ခုကို ဤနေရာတွင် ချပါ"
 }

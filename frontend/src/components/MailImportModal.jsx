@@ -39,6 +39,24 @@ export function FilePicker({ label, file, onChange, accept, disabled }) {
 
 const MAX_ARCHIVE_BYTES = 50 * 1024 * 1024
 const SLOT = '\u0000'
+const MAIL_SOURCES = [
+  { name: 'Thunderbird', steps: [
+    'In ImportExportTools NG, right-click a folder and choose Export Folder.',
+    'Choose the exported MBOX file.',
+  ] },
+  { name: 'Apple Mail', steps: [
+    'In Mail, choose Mailbox → Export Mailbox.',
+    'Open the exported package and choose the file named {{file}}.',
+  ] },
+  { name: 'Gmail Takeout', steps: [
+    'Export Gmail from Google Takeout and extract the download.',
+    'Choose the exported MBOX file.',
+  ] },
+  { name: 'Outlook / Proton EML', steps: [
+    'Save a message as EML in Outlook or export mail with the Proton Mail Export Tool.',
+    'Choose an EML file from your export.',
+  ] },
+]
 
 // Puts `node` where the {{slot}} placeholder sits in a translated sentence,
 // so markup such as <bdi> or <code> survives translation.
@@ -64,7 +82,10 @@ function ImportDialog({ accountId, mailboxes, onClose }) {
   const id = useId()
   const dialogRef = useRef(null)
   const requestRef = useRef(null)
+  const dragDepth = useRef(0)
+  const [source, setSource] = useState(MAIL_SOURCES[0])
   const [file, setFile] = useState(null)
+  const [dragging, setDragging] = useState(false)
   const [mailbox, setMailbox] = useState('Imported')
   const [work, setWork] = useState(null)
   const [archives, setArchives] = useState(null)
@@ -126,6 +147,26 @@ function ImportDialog({ accountId, mailboxes, onClose }) {
     }
   }
 
+  function selectFile(selectedFile) {
+    if (requestRef.current) return
+    setFile(selectedFile)
+    setResult(null)
+    setError('')
+  }
+
+  function dropFile(event) {
+    event.preventDefault()
+    dragDepth.current = 0
+    setDragging(false)
+    if (requestRef.current) return
+    const files = event.dataTransfer.files
+    if (files.length === 1) selectFile(files[0])
+    else if (files.length > 1) {
+      selectFile(null)
+      setError(t('Choose an MBOX archive or an EML message.'))
+    }
+  }
+
   function submit(event) {
     event.preventDefault()
     if (file) void run('import')
@@ -142,24 +183,48 @@ function ImportDialog({ accountId, mailboxes, onClose }) {
         close()
       }}
     >
-      <h2 id={`${id}-title`}>{t('Import mail')}</h2>
-      <p id={`${id}-description`}>{t('Import into this account’s local mail cache. Each file can be up to 50 MiB.')}</p>
-      <details>
-        <summary>{t('Export from Thunderbird or Apple Mail')}</summary>
-        <ul>
-          <li>{t('Thunderbird — In ImportExportTools NG, right-click a folder and choose Export Folder to save an MBOX. For an EML, select a message and choose File → Save As → File.')}</li>
-          <li>{withSlot(
-            t('Apple Mail — Select a mailbox and choose Mailbox → Export Mailbox. In Finder, open the exported package and select the file named {{file}} inside it.', { file: SLOT }),
-            <code>mbox</code>,
-          )}</li>
-        </ul>
-      </details>
+      <header>
+        <h2 id={`${id}-title`}>{t('Import mail')}</h2>
+        <p id={`${id}-description`}>{t('Import into this account’s local mail cache. Each file can be up to 50 MiB.')}</p>
+      </header>
+      <fieldset className="mail-import-modal__sources" disabled={busy}>
+        <legend>{t('Source')}</legend>
+        <div className="mail-import-modal__source-options">
+          {MAIL_SOURCES.map((client) => (
+            <button key={client.name} type="button" aria-pressed={source === client}
+              aria-controls={`${id}-instructions`} onClick={() => setSource(client)}>
+              {client.name}
+            </button>
+          ))}
+        </div>
+        <ol id={`${id}-instructions`} aria-label={source.name}>
+          {source.steps.map((step) => (
+            <li key={step}>{withSlot(t(step, { file: SLOT }), <code>mbox</code>)}</li>
+          ))}
+        </ol>
+        <p className="mail-import-modal__badge">{t('MBOX keeps read status, stars, and Gmail labels when available.')}</p>
+      </fieldset>
       <form onSubmit={submit}>
-        <FilePicker label={t('Mail file (.mbox or .eml)')} file={file} disabled={busy} onChange={(selectedFile) => {
-          setFile(selectedFile)
-          setResult(null)
-          setError('')
-        }} />
+        <div className="mail-import-modal__dropzone" data-dragging={dragging && !busy}
+          onDragEnter={(event) => {
+            if (!event.dataTransfer.types.includes('Files')) return
+            event.preventDefault()
+            dragDepth.current += 1
+            if (!requestRef.current) setDragging(true)
+          }}
+          onDragOver={(event) => {
+            if (!event.dataTransfer.types.includes('Files')) return
+            event.preventDefault()
+            event.dataTransfer.dropEffect = requestRef.current ? 'none' : 'copy'
+          }}
+          onDragLeave={() => {
+            dragDepth.current = Math.max(0, dragDepth.current - 1)
+            if (dragDepth.current === 0) setDragging(false)
+          }}
+          onDrop={dropFile}>
+          <p>{t('Drop a mail file here')}</p>
+          <FilePicker label={t('Mail file (.mbox or .eml)')} file={file} disabled={busy} onChange={selectFile} />
+        </div>
         <label htmlFor={`${id}-folder`}>{t('Target folder')}</label>
         <input
           id={`${id}-folder`}
@@ -178,11 +243,10 @@ function ImportDialog({ accountId, mailboxes, onClose }) {
           {[...new Set(['Imported', ...mailboxes])].map(name => <option key={name} value={name} />)}
         </datalist>
 
-        <section aria-label={t('Detect Thunderbird / Apple Mail')}>
+        <section className="mail-import-modal__archives" aria-label={t('Detect Thunderbird / Apple Mail')}>
           <button type="button" disabled={busy} onClick={() => run('detect')}>
             {t('Detect Thunderbird / Apple Mail')}
           </button>
-          {archives?.length === 0 && <p role="status">{t('No local Thunderbird or Apple Mail archives found.')}</p>}
           {archives?.length > 0 && (
             <ul>
               {archives.map(archive => {
@@ -204,9 +268,9 @@ function ImportDialog({ accountId, mailboxes, onClose }) {
           )}
         </section>
 
-        <div role="status" aria-atomic="true">
-          {work === 'detect' && <p>{t('Searching for local mail archives…')}</p>}
-          {work === 'import' && <p>{t('Importing mail…')}</p>}
+        <div className="mail-import-modal__status" role="status" aria-atomic="true">
+          {busy && <p id={`${id}-progress`}>{t(work === 'detect' ? 'Searching for local mail archives…' : 'Importing mail…')}</p>}
+          {archives?.length === 0 && !busy && !result && !error && <p>{t('No local Thunderbird or Apple Mail archives found.')}</p>}
           {result && (
             <p>{withSlot(t('Folder {{folder}}: {{imported}} imported, {{duplicates}} duplicates skipped, {{failed}} failed.', {
               folder: SLOT,
@@ -216,6 +280,7 @@ function ImportDialog({ accountId, mailboxes, onClose }) {
             }), <bdi>{result.mailbox}</bdi>)}</p>
           )}
         </div>
+        {busy && <progress aria-labelledby={`${id}-progress`} />}
         {error && <p className="mail-import-modal__error" role="alert">{error}</p>}
         {Array.isArray(result?.errors) && result.errors.length > 0 && (
           <details>

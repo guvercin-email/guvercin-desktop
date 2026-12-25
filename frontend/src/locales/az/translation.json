@@ -1807,5 +1807,14 @@
   "Download redacted report": "Məxfi məlumatları çıxarılmış hesabatı endir",
   "Running health checks…": "Sistem yoxlamaları aparılır…",
   "Stop": "Dayandır",
-  "Running the local model. This can take a few minutes on a CPU.": "Yerli model işləyir. Prosessordan istifadə edildikdə bu, bir neçə dəqiqə çəkə bilər."
+  "Running the local model. This can take a few minutes on a CPU.": "Yerli model işləyir. Prosessordan istifadə edildikdə bu, bir neçə dəqiqə çəkə bilər.",
+  "In ImportExportTools NG, right-click a folder and choose Export Folder.": "ImportExportTools NG-də qovluğa sağ klikləyin və «Qovluğu ixrac et» seçin.",
+  "Choose the exported MBOX file.": "İxrac edilmiş MBOX faylını seçin.",
+  "In Mail, choose Mailbox → Export Mailbox.": "Mail tətbiqində «Poçt qutusu → Poçt qutusunu ixrac et» seçin.",
+  "Open the exported package and choose the file named {{file}}.": "İxrac edilmiş paketi açın və {{file}} adlı faylı seçin.",
+  "Export Gmail from Google Takeout and extract the download.": "Gmail poçtunu Google Takeout vasitəsilə ixrac edin və endirilmiş arxivi açın.",
+  "Save a message as EML in Outlook or export mail with the Proton Mail Export Tool.": "Outlook-da məktubu EML formatında saxlayın və ya Proton Mail Export Tool ilə poçtu ixrac edin.",
+  "Choose an EML file from your export.": "İxrac etdiyiniz fayllardan bir EML faylı seçin.",
+  "MBOX keeps read status, stars, and Gmail labels when available.": "MBOX oxunma vəziyyətini, ulduzları və Gmail etiketlərini mövcud olduqda saxlayır.",
+  "Drop a mail file here": "Poçt faylını bura buraxın"
 }

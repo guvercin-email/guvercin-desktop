@@ -2,6 +2,7 @@ import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useTranslation } from 'react-i18next'
 import { PgpMessageBanner } from '../../components/PgpKeyManager.jsx'
+import TrackerShieldBadge from '../../components/TrackerShieldBadge.jsx'
 import {
     allowRemoteAssets, copyTextToClipboard, getLinkClickBehavior, installIframeLinkInterceptor,
     isAllowedAttachmentImagePath, openExternalUrl, sanitizeMailHtml, stripTrackingParams,
@@ -15,14 +16,70 @@ import { resizeIframeToContent } from './dashboardShared.jsx'
 
 export { PgpMessageBanner }
 
-function prepareMail(html, options) {
-    // A document without a browsing context keeps the original HTML inert.
-    // Stage image URLs out of band before handing the markup to the sanitizer.
+function parseInertMail(html) {
     const doc = document.implementation.createHTMLDocument('')
     doc.open()
     doc.write(html || '')
     doc.close()
+    return doc
+}
 
+function imageCandidateUrls(element) {
+    const candidates = [element.getAttribute('src')?.trim()]
+    const srcset = element.getAttribute('srcset') || ''
+    // A candidate URL can contain commas. Separators after the URL delimit
+    // candidates only outside descriptor parentheses.
+    let cursor = 0
+    while (cursor < srcset.length) {
+        while (/[\t\n\f\r ,]/.test(srcset[cursor] ?? '')) cursor += 1
+        if (cursor === srcset.length) break
+        const start = cursor
+        while (cursor < srcset.length && !/[\t\n\f\r ]/.test(srcset[cursor])) cursor += 1
+        const url = srcset.slice(start, cursor)
+        candidates.push(url.replace(/,+$/, ''))
+        if (url.endsWith(',')) continue
+        let depth = 0
+        while (cursor < srcset.length) {
+            const char = srcset[cursor++]
+            if (char === ',' && depth === 0) break
+            if (char === '(') depth += 1
+            if (char === ')') depth = Math.max(0, depth - 1)
+        }
+    }
+    return candidates
+}
+
+function blockedDomainsFor(html) {
+    const doc = parseInertMail(html)
+    const candidates = new Map()
+    for (const element of doc.querySelectorAll('img, input[type="image" i], picture > source')) {
+        for (const value of imageCandidateUrls(element)) {
+            if (!value || !/^(?:https?:)?\/\//i.test(value)) continue
+            try {
+                const url = new URL(value.startsWith('//') ? `https:${value}` : value)
+                candidates.set(url.href, url.hostname.replace(/\.$/, ''))
+            } catch { /* Ignore malformed image sources. */ }
+        }
+    }
+
+    // The classifier withholds a blocked target wherever it appears. Give
+    // each candidate a single-source image in this inert document so even an
+    // unused srcset fallback gets an individual verdict from the same rules.
+    const probes = new Map()
+    for (const [url, hostname] of candidates) {
+        const probe = doc.createElement('img')
+        probe.setAttribute('src', url)
+        doc.body.append(probe)
+        probes.set(probe, hostname)
+    }
+    const { images } = blockMailTrackers(doc)
+    for (const { element } of images) probes.delete(element)
+    return [...new Set(probes.values())].sort()
+}
+
+function prepareMail(html, options) {
+    // Stage image URLs in an inert document before handing the markup to the sanitizer.
+    const doc = parseInertMail(html)
     const { blockedTrackerCount, images } = blockMailTrackers(doc)
     doc.querySelectorAll(
         'iframe, frame, frameset, object, embed, applet, link, svg, math, audio, video, source, base, meta[http-equiv]',
@@ -211,26 +268,29 @@ export function ReadingHtmlMail({
             </svg>
         </button>
     )
+    const shieldHost = toggleHost?.hasAttribute('data-reader-tools') ? toggleHost : null
+    const showShield = mail.blockedTrackerCount > 0
+    const showLoadImages = mail.remoteImages === 'prompt' && mail.hasRemoteImages && loadedImages !== mail
+    const shield = showShield && (
+        <TrackerShieldBadge count={mail.blockedTrackerCount} getDomains={() => blockedDomainsFor(html)} buttonHost={shieldHost} />
+    )
 
     return (
         <div className="db-mail-body-html">
             {!suppressPgpBanner && (
                 <PgpMessageBanner accountId={accountId} htmlBody={html} />
             )}
-            {dark && (toggleHost ? createPortal(schemeToggle, toggleHost) : schemeToggle)}
-            {mail.blockedTrackerCount > 0 && (
-                <div role="status">
-                    {t('Blocked {{count}} trackers', {
-                        count: mail.blockedTrackerCount,
-                        defaultValue_one: 'Blocked {{count}} tracker',
-                        defaultValue_other: 'Blocked {{count}} trackers',
-                    })}
+            {dark && toggleHost && createPortal(schemeToggle, toggleHost)}
+            {((dark && !toggleHost) || showLoadImages || showShield) && (
+                <div className="db-mail-body-html__controls">
+                    {dark && !toggleHost && schemeToggle}
+                    {shield}
+                    {showLoadImages && (
+                        <button type="button" className="db-mail-action-btn" onClick={loadRemoteImages}>
+                            {t('Load images')}
+                        </button>
+                    )}
                 </div>
-            )}
-            {mail.remoteImages === 'prompt' && mail.hasRemoteImages && loadedImages !== mail && (
-                <button type="button" className="db-mail-action-btn" onClick={loadRemoteImages}>
-                    {t('Load images')}
-                </button>
             )}
             <iframe
                 ref={iframeRef}

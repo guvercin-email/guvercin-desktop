@@ -1807,5 +1807,14 @@
   "Download redacted report": "Atsisiųsti ataskaitą be konfidencialių duomenų",
   "Running health checks…": "Atliekamos būklės patikros…",
   "Stop": "Stabdyti",
-  "Running the local model. This can take a few minutes on a CPU.": "Vietinis modelis veikia. Naudojant procesorių, tai gali trukti kelias minutes."
+  "Running the local model. This can take a few minutes on a CPU.": "Vietinis modelis veikia. Naudojant procesorių, tai gali trukti kelias minutes.",
+  "In ImportExportTools NG, right-click a folder and choose Export Folder.": "Programoje „ImportExportTools NG“ dešiniuoju pelės mygtuku spustelėkite aplanką ir pasirinkite „Eksportuoti aplanką“.",
+  "Choose the exported MBOX file.": "Pasirinkite eksportuotą MBOX failą.",
+  "In Mail, choose Mailbox → Export Mailbox.": "Programoje „Mail“ pasirinkite „Pašto dėžutė → Eksportuoti pašto dėžutę“.",
+  "Open the exported package and choose the file named {{file}}.": "Atidarykite eksportuotą paketą ir pasirinkite failą pavadinimu {{file}}.",
+  "Export Gmail from Google Takeout and extract the download.": "Eksportuokite „Gmail“ laiškus naudodami „Google Takeout“ ir išskleiskite atsisiųstą archyvą.",
+  "Save a message as EML in Outlook or export mail with the Proton Mail Export Tool.": "Išsaugokite laišką EML formatu programoje „Outlook“ arba eksportuokite laiškus naudodami „Proton Mail Export Tool“.",
+  "Choose an EML file from your export.": "Pasirinkite EML failą iš eksportuotų laiškų.",
+  "MBOX keeps read status, stars, and Gmail labels when available.": "MBOX išlaiko perskaitymo būseną, žvaigždutes ir „Gmail“ etiketes, jei jos pateiktos.",
+  "Drop a mail file here": "Nuvilkite pašto failą čia"
 }

@@ -3102,6 +3102,7 @@ body.resizing * {
 }
 
 .db-reader-header__meta {
+  container: reader-meta / inline-size;
   display: flex;
   align-items: center;
   gap: 12px;
@@ -3180,6 +3181,12 @@ body.resizing * {
 .db-reader-details {
   margin-top: 6px;
   overflow-wrap: anywhere;
+}
+
+.db-reader-toggle-slot {
+  display: flex;
+  align-items: center;
+  gap: 4px;
 }
 
 .db-reader-toggle-slot:empty {
@@ -3462,6 +3469,17 @@ body.resizing * {
 .db-mail-body-html {
   display: block;
   flex-shrink: 0;
+}
+
+.db-mail-body-html__controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+
+.db-mail-body-html__controls:has(> :not([hidden])) {
+  margin-block-end: 4px;
 }
 
 .db-mail-body-html iframe {

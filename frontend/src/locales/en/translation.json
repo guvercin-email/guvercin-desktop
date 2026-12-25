@@ -1807,5 +1807,14 @@
   "Download redacted report": "Download redacted report",
   "Running health checks…": "Running health checks…",
   "Stop": "Stop",
-  "Running the local model. This can take a few minutes on a CPU.": "Running the local model. This can take a few minutes on a CPU."
+  "Running the local model. This can take a few minutes on a CPU.": "Running the local model. This can take a few minutes on a CPU.",
+  "In ImportExportTools NG, right-click a folder and choose Export Folder.": "In ImportExportTools NG, right-click a folder and choose Export Folder.",
+  "Choose the exported MBOX file.": "Choose the exported MBOX file.",
+  "In Mail, choose Mailbox → Export Mailbox.": "In Mail, choose Mailbox → Export Mailbox.",
+  "Open the exported package and choose the file named {{file}}.": "Open the exported package and choose the file named {{file}}.",
+  "Export Gmail from Google Takeout and extract the download.": "Export Gmail from Google Takeout and extract the download.",
+  "Save a message as EML in Outlook or export mail with the Proton Mail Export Tool.": "Save a message as EML in Outlook or export mail with the Proton Mail Export Tool.",
+  "Choose an EML file from your export.": "Choose an EML file from your export.",
+  "MBOX keeps read status, stars, and Gmail labels when available.": "MBOX keeps read status, stars, and Gmail labels when available.",
+  "Drop a mail file here": "Drop a mail file here"
 }

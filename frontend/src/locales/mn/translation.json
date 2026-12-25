@@ -1807,5 +1807,14 @@
   "Download redacted report": "Эмзэг мэдээллийг хассан тайланг татах",
   "Running health checks…": "Системийн төлөвийг шалгаж байна…",
   "Stop": "Зогсоох",
-  "Running the local model. This can take a few minutes on a CPU.": "Дотоод загвар ажиллаж байна. CPU ашиглавал хэдэн минут шаардагдаж магадгүй."
+  "Running the local model. This can take a few minutes on a CPU.": "Дотоод загвар ажиллаж байна. CPU ашиглавал хэдэн минут шаардагдаж магадгүй.",
+  "In ImportExportTools NG, right-click a folder and choose Export Folder.": "ImportExportTools NG-д хавтас дээр хулганы баруун товчийг дарж, «Хавтас экспортлох»-ыг сонгоно уу.",
+  "Choose the exported MBOX file.": "Экспортолсон MBOX файлыг сонгоно уу.",
+  "In Mail, choose Mailbox → Export Mailbox.": "Mail-д «Шуудангийн хайрцаг → Шуудангийн хайрцаг экспортлох»-ыг сонгоно уу.",
+  "Open the exported package and choose the file named {{file}}.": "Экспортолсон багцыг нээгээд {{file}} нэртэй файлыг сонгоно уу.",
+  "Export Gmail from Google Takeout and extract the download.": "Google Takeout ашиглан Gmail захидлаа экспортолж, татсан архивыг задлаарай.",
+  "Save a message as EML in Outlook or export mail with the Proton Mail Export Tool.": "Outlook-д захидлыг EML хэлбэрээр хадгалах эсвэл Proton Mail Export Tool ашиглан захидлаа экспортлоорой.",
+  "Choose an EML file from your export.": "Экспортолсон захидлаас EML файл сонгоно уу.",
+  "MBOX keeps read status, stars, and Gmail labels when available.": "MBOX нь боломжтой үед уншсан төлөв, одон тэмдэг болон Gmail шошгыг хадгална.",
+  "Drop a mail file here": "Шуудангийн файлыг энд чирж тавина уу"
 }

@@ -1,10 +1,9 @@
 .mail-import-modal {
-  inline-size: min(35rem, calc(100vw - 2rem));
-  max-block-size: calc(100vh - 3rem);
+  inline-size: min(39rem, calc(100vw - 2rem));
+  max-block-size: calc(100dvh - 2rem);
   box-sizing: border-box;
   margin: auto;
-  padding-block: 20px;
-  padding-inline: 22px;
+  padding: clamp(16px, 4vw, 24px);
   overflow: auto;
   border: 1px solid var(--c-border-2);
   border-radius: var(--radius-xl, 12px);
@@ -12,7 +11,7 @@
   color: var(--c-text-1);
   box-shadow: var(--shadow-3);
   font-family: var(--font-sans);
-  font-size: 13.5px;
+  font-size: 13px;
   line-height: 1.5;
   text-align: start;
   overflow-wrap: anywhere;
@@ -22,266 +21,127 @@
   background: var(--overlay-1);
 }
 
-.mail-import-modal__header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding-block-end: 12px;
-  margin-block-end: 12px;
-  border-block-end: 1px solid var(--c-border-1);
-}
-
 .mail-import-modal h2 {
-  margin-block: 0 12px;
-  padding-block-end: 12px;
-  border-block-end: 1px solid var(--c-border-1);
+  margin: 0;
   font-family: var(--font-display, var(--font-sans));
-  font-size: 17px;
+  font-size: 22px;
   font-weight: 600;
-  letter-spacing: -0.015em;
+  letter-spacing: -0.02em;
   line-height: 1.3;
-  color: var(--c-text-1);
-}
-
-.mail-import-modal__header h2 {
-  margin-block: 0;
-  padding-block-end: 0;
-  border-block-end: 0;
-}
-
-.mail-import-modal__close {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  inline-size: 28px;
-  block-size: 28px;
-  min-height: 28px;
-  padding: 0;
-  border: 1px solid transparent;
-  border-radius: var(--radius-sm, 6px);
-  background: transparent;
-  color: var(--c-text-2);
-  cursor: pointer;
-}
-
-.mail-import-modal__close:hover:not(:disabled) {
-  background: var(--overlay-hover-1);
-  color: var(--c-text-1);
 }
 
 .mail-import-modal p {
-  margin-block: 0 12px;
-  font-size: 13px;
+  margin: 0;
   color: var(--c-text-2);
 }
 
-.mail-import-modal details {
-  margin-block: 0 14px;
-  padding-block: 10px;
-  padding-inline: 12px;
-  border: 1px solid var(--c-border-1);
-  border-radius: var(--radius-md, 8px);
-  background: var(--c-surface-2);
+.mail-import-modal header p {
+  margin-block-start: 4px;
 }
 
-.mail-import-modal summary {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  cursor: pointer;
-  font-size: 12.5px;
+.mail-import-modal__sources {
+  min-inline-size: 0;
+  margin: 18px 0 0;
+  padding: 6px 0 0;
+  border: 0;
+}
+
+.mail-import-modal__sources legend,
+.mail-import-modal label {
+  padding: 0;
   font-weight: 600;
   color: var(--c-text-1);
-  list-style: none;
 }
 
-.mail-import-modal summary::-webkit-details-marker {
-  display: none;
-}
-
-/* A thin chevron in place of the UA's solid disclosure triangle. */
-.mail-import-modal summary::before {
-  content: '';
-  flex: 0 0 6px;
-  block-size: 6px;
-  border: solid currentColor;
-  border-width: 0 1.5px 1.5px 0;
-  transform: rotate(-45deg);
-  transition: transform 120ms ease;
-}
-
-[dir='rtl'] .mail-import-modal summary::before {
-  transform: rotate(135deg);
-}
-
-.mail-import-modal details[open] > summary::before {
-  transform: translateY(-2px) rotate(45deg);
-}
-
-.mail-import-modal summary:hover {
-  color: var(--c-accent-text);
-}
-
-.mail-import-modal ul {
-  margin-block: 8px 0;
-  padding-inline-start: 18px;
+.mail-import-modal__source-options {
   display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 6px;
-  font-size: 12.5px;
+}
+
+@media (max-width: 540px) {
+  .mail-import-modal__source-options {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.mail-import-modal__source-options > button {
+  padding: 8px;
+  text-align: center;
+}
+
+.mail-import-modal__source-options > button[aria-pressed='true'] {
+  border-color: var(--c-accent-2);
+  background: var(--c-accent-2-soft);
+  color: var(--c-accent-text);
+  font-weight: 600;
+}
+
+.mail-import-modal__sources ol {
+  display: grid;
+  gap: 4px;
+  margin: 10px 0;
+  padding-block: 10px;
+  padding-inline: 2rem 12px;
+  border-radius: var(--radius-md, 8px);
+  background: var(--c-surface-2);
   color: var(--c-text-2);
+}
+
+.mail-import-modal__sources li::marker {
+  font-weight: 600;
+  color: var(--c-text-1);
 }
 
 .mail-import-modal code {
-  font-family: var(--font-mono);
-  font-size: 11.5px;
-  padding-block: 1px;
-  padding-inline: 5px;
-  border-radius: var(--radius-xs, 4px);
+  padding-inline: 4px;
   border: 1px solid var(--c-border-1);
+  border-radius: var(--radius-xs, 4px);
   background: var(--c-surface-1);
   color: var(--c-text-1);
+  font-family: var(--font-mono);
+  font-size: 0.92em;
+}
+
+.mail-import-modal .mail-import-modal__badge {
+  display: inline-block;
+  padding: 4px 9px;
+  border-radius: var(--radius-md, 8px);
+  background: var(--c-success-bg);
+  color: var(--c-success-text);
+  font-size: 12px;
 }
 
 .mail-import-modal form {
   display: grid;
-  gap: 10px;
-  margin-block-start: 12px;
+  gap: 8px;
+  margin-block-start: 16px;
 }
 
-.mail-import-modal label {
-  font-size: 12.5px;
-  font-weight: 600;
-  color: var(--c-text-2);
-  margin-block-start: 2px;
-}
-
-.mail-import-modal input,
+.mail-import-modal input:not([type='file']),
 .mail-import-modal button {
   min-inline-size: 0;
-  min-height: var(--ctrl-h-md, 32px);
-  padding-block: 0;
+  min-block-size: var(--ctrl-h-md, 32px);
   padding-inline: 12px;
   border: 1px solid var(--c-border-2);
   border-radius: var(--radius-md, 8px);
   background: var(--c-surface-2);
   color: var(--c-text-1);
-  font-family: inherit;
-  font-size: 13px;
+  font: inherit;
   line-height: 1.35;
-  transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease, box-shadow 120ms ease;
 }
 
 .mail-import-modal input:not([type='file']) {
-  min-height: var(--ctrl-h-lg, 36px);
+  min-block-size: var(--ctrl-h-lg, 36px);
 }
 
-.mail-import-modal input:not([type='file']):focus {
-  border-color: var(--c-focus-ring);
-  box-shadow: var(--focus-ring-input);
-  outline: none;
-}
-
-.mail-import-modal input::placeholder {
-  color: var(--c-text-3);
-}
-
-/* Dropzone / file-picker styling compatible with native <input type="file"> and custom pickers */
-.mail-import-modal input[type='file'],
-.mail-import-modal__dropzone {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding-block: 10px;
-  padding-inline: 12px;
-  border: 1px dashed var(--c-border-strong);
-  border-radius: var(--radius-lg, 10px);
-  background: var(--c-surface-2);
-  color: var(--c-text-2);
-  font-size: 12.5px;
+.mail-import-modal button {
   cursor: pointer;
 }
 
-.mail-import-modal input[type='file']:hover:not(:disabled),
-.mail-import-modal__dropzone:hover {
-  border-color: var(--c-accent-2);
-  background: var(--overlay-hover-0);
-}
-
-.mail-import-modal input[type='file']::file-selector-button {
-  min-height: var(--ctrl-h-sm, 28px);
-  padding-block: 0;
-  padding-inline: 10px;
-  margin-inline-end: 10px;
-  border: 1px solid var(--c-border-2);
-  border-radius: var(--radius-sm, 6px);
-  background: var(--c-surface-1);
-  color: var(--c-text-1);
-  font-family: inherit;
-  font-size: 12px;
-  font-weight: 500;
-  cursor: pointer;
-  transition: background-color 120ms ease, border-color 120ms ease;
-}
-
-.mail-import-modal input[type='file']::file-selector-button:hover {
+.mail-import-modal button:hover:not(:disabled):not([aria-disabled='true']):not([aria-pressed='true']) {
   background: var(--overlay-hover-1);
   border-color: var(--c-border-strong);
-}
-
-.mail-import-modal section {
-  display: grid;
-  gap: 10px;
-  margin-block-start: 4px;
-  padding-block-start: 12px;
-  border-block-start: 1px solid var(--c-border-1);
-}
-
-.mail-import-modal section > button {
-  justify-self: start;
-}
-
-.mail-import-modal section ul {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: grid;
-  gap: 8px;
-}
-
-.mail-import-modal section li {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 8px 12px;
-  padding-block: 10px;
-  padding-inline: 12px;
-  border: 1px solid var(--c-border-1);
-  border-radius: var(--radius-md, 8px);
-  background: var(--c-surface-2);
-  color: var(--c-text-1);
-  font-size: 12.5px;
-}
-
-.mail-import-modal section li > span {
-  font-size: 12px;
-  color: var(--c-text-3);
-}
-
-.mail-import-modal [role='status']:empty {
-  display: none;
-}
-
-.mail-import-modal [role='status'] p {
-  margin: 0;
-  padding-block: 8px;
-  padding-inline: 12px;
-  border: 1px solid var(--c-border-1);
-  border-radius: var(--radius-md, 8px);
-  background: var(--c-surface-2);
-  color: var(--c-text-1);
-  font-size: 12.5px;
 }
 
 .mail-import-modal :focus-visible {
@@ -289,25 +149,81 @@
   outline-offset: 2px;
 }
 
-.mail-import-modal input:not([type='file']):focus-visible {
-  outline: none;
-  border-color: var(--c-focus-ring);
-  box-shadow: var(--focus-ring-input);
+.mail-import-modal__dropzone {
+  display: grid;
+  gap: 4px;
+  padding: 12px;
+  border: 1px dashed var(--c-border-strong);
+  border-radius: var(--radius-lg, 10px);
+  background: var(--c-surface-2);
 }
 
-.mail-import-modal button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
+.mail-import-modal__dropzone[data-dragging='true'] {
+  border-color: var(--c-accent-2);
+  background: var(--c-accent-2-soft);
+}
+
+.mail-import-modal__archives {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+  margin-block-start: 4px;
+}
+
+.mail-import-modal ul {
+  display: grid;
   gap: 6px;
-  font-size: 12.5px;
-  font-weight: 500;
+  margin: 8px 0 0;
+  padding-inline-start: 18px;
+}
+
+.mail-import-modal__archives ul {
+  justify-self: stretch;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.mail-import-modal__archives li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  padding: 8px 12px;
+  border: 1px solid var(--c-border-1);
+  border-radius: var(--radius-md, 8px);
+  background: var(--c-surface-2);
+}
+
+.mail-import-modal details {
+  padding: 8px 12px;
+  border: 1px solid var(--c-border-1);
+  border-radius: var(--radius-md, 8px);
+  background: var(--c-surface-2);
+}
+
+.mail-import-modal summary {
+  font-weight: 600;
   cursor: pointer;
 }
 
-.mail-import-modal button:hover:not(:disabled):not([aria-disabled='true']) {
-  background: var(--overlay-hover-1);
-  border-color: var(--c-border-strong);
+.mail-import-modal__status:empty {
+  position: absolute;
+}
+
+.mail-import-modal__status p {
+  padding: 8px 12px;
+  border: 1px solid var(--c-border-1);
+  border-radius: var(--radius-md, 8px);
+  color: var(--c-text-1);
+  background: var(--c-surface-2);
+}
+
+.mail-import-modal progress {
+  inline-size: 100%;
+  block-size: 6px;
+  accent-color: var(--c-accent-2);
 }
 
 .mail-import-modal__actions {
@@ -316,7 +232,7 @@
   flex-wrap: wrap;
   gap: 8px;
   margin-block-start: 6px;
-  padding-block-start: 14px;
+  padding-block-start: 12px;
   border-block-start: 1px solid var(--c-border-1);
 }
 
@@ -327,7 +243,7 @@
   font-weight: 600;
 }
 
-.mail-import-modal button[type='submit']:hover:not(:disabled):not([aria-disabled='true']) {
+.mail-import-modal button[type='submit']:hover:not(:disabled) {
   border-color: var(--c-primary-hover);
   background: var(--c-primary-hover);
 }
@@ -341,14 +257,11 @@
   cursor: not-allowed;
 }
 
-.mail-import-modal__error {
-  margin: 0;
-  padding-block: 8px;
-  padding-inline: 12px;
+.mail-import-modal .mail-import-modal__error {
+  padding: 8px 12px;
   border: 1px solid var(--c-danger);
   border-radius: var(--radius-md, 8px);
   background: var(--c-danger-bg);
   color: var(--c-danger-text);
-  font-size: 12.5px;
   font-weight: 600;
 }

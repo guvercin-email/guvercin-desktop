@@ -1807,5 +1807,14 @@
   "Download redacted report": "ანგარიშის ჩამოტვირთვა სენსიტიური მონაცემების გარეშე",
   "Running health checks…": "სისტემის მდგომარეობა მოწმდება…",
   "Stop": "შეჩერება",
-  "Running the local model. This can take a few minutes on a CPU.": "ლოკალური მოდელი მუშაობს. პროცესორზე ამას შეიძლება რამდენიმე წუთი დასჭირდეს."
+  "Running the local model. This can take a few minutes on a CPU.": "ლოკალური მოდელი მუშაობს. პროცესორზე ამას შეიძლება რამდენიმე წუთი დასჭირდეს.",
+  "In ImportExportTools NG, right-click a folder and choose Export Folder.": "ImportExportTools NG-ში საქაღალდეს მარჯვენა ღილაკით დააწკაპუნეთ და აირჩიეთ „საქაღალდის ექსპორტი“.",
+  "Choose the exported MBOX file.": "აირჩიეთ ექსპორტირებული MBOX ფაილი.",
+  "In Mail, choose Mailbox → Export Mailbox.": "Mail-ში აირჩიეთ „საფოსტო ყუთი → საფოსტო ყუთის ექსპორტი“.",
+  "Open the exported package and choose the file named {{file}}.": "გახსენით ექსპორტირებული პაკეტი და აირჩიეთ ფაილი სახელად {{file}}.",
+  "Export Gmail from Google Takeout and extract the download.": "Google Takeout-ით გაიტანეთ Gmail-ის წერილები და გაშალეთ ჩამოტვირთული არქივი.",
+  "Save a message as EML in Outlook or export mail with the Proton Mail Export Tool.": "შეინახეთ წერილი Outlook-ში EML ფორმატით ან გაიტანეთ ფოსტა Proton Mail Export Tool-ით.",
+  "Choose an EML file from your export.": "ექსპორტირებული ფაილებიდან აირჩიეთ EML ფაილი.",
+  "MBOX keeps read status, stars, and Gmail labels when available.": "MBOX ინარჩუნებს წაკითხვის სტატუსს, ვარსკვლავებსა და Gmail-ის იარლიყებს, თუ ისინი ხელმისაწვდომია.",
+  "Drop a mail file here": "ჩააგდეთ ფოსტის ფაილი აქ"
 }

@@ -1807,5 +1807,14 @@
   "Download redacted report": "Baixa l’informe sense dades sensibles",
   "Running health checks…": "S’estan executant les comprovacions d’estat…",
   "Stop": "Atura",
-  "Running the local model. This can take a few minutes on a CPU.": "S’està executant el model local. En una CPU, això pot trigar uns minuts."
+  "Running the local model. This can take a few minutes on a CPU.": "S’està executant el model local. En una CPU, això pot trigar uns minuts.",
+  "In ImportExportTools NG, right-click a folder and choose Export Folder.": "A ImportExportTools NG, feu clic amb el botó dret en una carpeta i trieu «Exporta la carpeta».",
+  "Choose the exported MBOX file.": "Trieu el fitxer MBOX exportat.",
+  "In Mail, choose Mailbox → Export Mailbox.": "Al Mail, trieu «Bústia → Exporta la bústia».",
+  "Open the exported package and choose the file named {{file}}.": "Obriu el paquet exportat i trieu el fitxer anomenat {{file}}.",
+  "Export Gmail from Google Takeout and extract the download.": "Exporteu el correu de Gmail amb Google Takeout i descomprimiu el fitxer baixat.",
+  "Save a message as EML in Outlook or export mail with the Proton Mail Export Tool.": "Deseu un missatge com a EML a l’Outlook o exporteu el correu amb l’eina Proton Mail Export Tool.",
+  "Choose an EML file from your export.": "Trieu un fitxer EML del correu exportat.",
+  "MBOX keeps read status, stars, and Gmail labels when available.": "L’MBOX conserva l’estat de lectura, les estrelles i les etiquetes de Gmail quan estan disponibles.",
+  "Drop a mail file here": "Deixeu anar un fitxer de correu aquí"
 }

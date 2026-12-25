@@ -1807,5 +1807,14 @@
   "Download redacted report": "Скачать отчёт без конфиденциальных данных",
   "Running health checks…": "Выполняются проверки состояния…",
   "Stop": "Остановить",
-  "Running the local model. This can take a few minutes on a CPU.": "Локальная модель работает. На центральном процессоре это может занять несколько минут."
+  "Running the local model. This can take a few minutes on a CPU.": "Локальная модель работает. На центральном процессоре это может занять несколько минут.",
+  "In ImportExportTools NG, right-click a folder and choose Export Folder.": "В ImportExportTools NG щёлкните папку правой кнопкой мыши и выберите «Экспортировать папку».",
+  "Choose the exported MBOX file.": "Выберите экспортированный файл MBOX.",
+  "In Mail, choose Mailbox → Export Mailbox.": "В приложении «Почта» выберите «Ящик → Экспортировать ящик».",
+  "Open the exported package and choose the file named {{file}}.": "Откройте экспортированный пакет и выберите файл с именем {{file}}.",
+  "Export Gmail from Google Takeout and extract the download.": "Экспортируйте письма Gmail через Google Архиватор и распакуйте скачанный архив.",
+  "Save a message as EML in Outlook or export mail with the Proton Mail Export Tool.": "Сохраните письмо в Outlook в формате EML или экспортируйте почту с помощью Proton Mail Export Tool.",
+  "Choose an EML file from your export.": "Выберите файл EML из экспортированной почты.",
+  "MBOX keeps read status, stars, and Gmail labels when available.": "MBOX сохраняет статус прочтения, звёздочки и ярлыки Gmail, если они есть в файле.",
+  "Drop a mail file here": "Перетащите сюда файл с почтой"
 }

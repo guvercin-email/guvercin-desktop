@@ -2,7 +2,7 @@ import { loadGoogleSyncAccess } from './accountProvider.js'
 import { useNestedFocusTrap } from '../pages/settings/settingsShared.jsx'
 import { useToasts } from '../utils/useToasts.js'
 import { confirmDialog } from '../utils/dialog.js'
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import CalendarSharing from './CalendarSharing.jsx'
 import { requestNewCompose } from '../utils/mailtoInbox.js'
@@ -18,6 +18,7 @@ import {
   importIcs, naiveMsLocal, normalizeEvent, parseIsoLocal, updateCalendar, updateEvent,
 } from '../utils/calendarApi.js'
 import { instantForWallTime, projectCalendarInstance, supportedTimeZone, timeZoneObservances, wallTimeAt } from '../utils/calendarTimeZone.js'
+import { formatNaturalDatePreview, parseNaturalDate, toIsoLocal } from '../utils/naturalDateParser.js'
 import './CalendarSection.css'
 
 const LOCAL_ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
@@ -102,6 +103,8 @@ export default function CalendarSection({ accountId, toolbarStyle = 'icon_text_s
   const { toasts, pushToast, dismissToast } = useToasts(3200)
   const [creatingCal, setCreatingCal] = useState(false)
   const [renamingCal, setRenamingCal] = useState(null)
+  const [quick, setQuick] = useState({ text: '', parsed: null })
+  const quickPreviewId = useId()
   // Calendar sync backend: '', 'google', 'caldav' or 'local' (single-choice).
   const [backend, setBackend] = useState('')
   const [googleGmail, setGoogleGmail] = useState(false) // account is a Google account
@@ -137,6 +140,7 @@ export default function CalendarSection({ accountId, toolbarStyle = 'icon_text_s
     setCalendarToShare(null)
     setCreatingCal(false)
     setRenamingCal(null)
+    setQuick({ text: '', parsed: null })
     setCloudOpen(false)
     setCaldavOpen(false)
   }, [accountId])
@@ -382,6 +386,32 @@ export default function CalendarSection({ accountId, toolbarStyle = 'icon_text_s
     setSelected(inst)
     setDraft(null)
   }, [])
+
+  // ── Quick add: "Meeting with Maya Fri 14:00 1h" / "Maya ile toplantı Cum 14:00 1 sa".
+  // The result opens in the normal editor, so the user confirms the resolved
+  // date, time and calendar before anything is saved or synced.
+  const updateQuick = useCallback((text) => {
+    setQuick({ text, parsed: text.trim() ? parseNaturalDate(text, { now: new Date(), locale, weekStart }) : null })
+  }, [locale, weekStart])
+
+  const submitQuickAdd = useCallback(() => {
+    const text = quick.text.trim()
+    if (!text) return
+    const parsed = parseNaturalDate(text, { now: new Date(), locale, weekStart })
+    setQuick({ text: '', parsed: null })
+    if (!parsed.startDate) {
+      startCreate({ title: text })
+      return
+    }
+    setCursor(startOfDay(parsed.startDate))
+    startCreate({
+      title: parsed.title,
+      allDay: !parsed.hasTime,
+      start: toIsoLocal(parsed.startDate, parsed.hasTime),
+      end: toIsoLocal(parsed.endDate, parsed.hasTime),
+      timeZone: parsed.hasTime ? LOCAL_ZONE : '',
+    })
+  }, [quick.text, locale, weekStart, startCreate])
 
   // Other workspaces (Contacts, Mail, Todo) can ask us to open a pre-filled new
   // event via crossLinks.requestNewEvent.
@@ -758,6 +788,8 @@ export default function CalendarSection({ accountId, toolbarStyle = 'icon_text_s
     )
   }
 
+  const quickPreview = quick.parsed?.startDate ? formatNaturalDatePreview(quick.parsed, locale) : ''
+
   const VIEW_TABS = [
     { key: 'month', label: t('Month') },
     { key: 'week', label: t('Week') },
@@ -773,6 +805,25 @@ export default function CalendarSection({ accountId, toolbarStyle = 'icon_text_s
       <div className={`db-submenu db-submenu--${tb} cal-toolbar-bar`}>
         <ul>
           <li><button className="db-submenu-main-btn cal-toolbar-primary" aria-label={t('New event')} onClick={() => startCreate()}>{btn(icon('plus'), t('New event'))}</button></li>
+          <li className="cal-quickadd">
+            <input className="cal-quickadd-input" aria-label={`${t('New event')}: ${t('Add a title')}`} placeholder={t('Add a title')}
+              aria-describedby={quickPreview ? quickPreviewId : undefined}
+              value={quick.text} enterKeyHint="go"
+              onChange={(event) => updateQuick(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter' && !event.nativeEvent.isComposing && event.keyCode !== 229) {
+                  event.preventDefault()
+                  if (!event.repeat) submitQuickAdd()
+                } else if (event.key === 'Escape' && quick.text) {
+                  event.preventDefault()
+                  event.stopPropagation()
+                  updateQuick('')
+                }
+              }} />
+            <span id={quickPreviewId} className={`cal-quickadd-preview${quickPreview ? ' is-visible' : ''}`} role="status" aria-live="polite">
+              {quickPreview}
+            </span>
+          </li>
           <li className="cal-toolbar-sep" aria-hidden="true" />
           <li><button className="db-submenu-main-btn" aria-label={t('New calendar')} onClick={() => setCreatingCal(true)}>{btn(icon('label'), t('New calendar'))}</button></li>
           <li className="cal-toolbar-sep" aria-hidden="true" />

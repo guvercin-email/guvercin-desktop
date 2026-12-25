@@ -1807,5 +1807,14 @@
   "Download redacted report": "بارگیری گزارش بدون اطلاعات حساس",
   "Running health checks…": "در حال بررسی سلامت…",
   "Stop": "توقف",
-  "Running the local model. This can take a few minutes on a CPU.": "مدل محلی در حال اجراست. این کار روی پردازنده ممکن است چند دقیقه طول بکشد."
+  "Running the local model. This can take a few minutes on a CPU.": "مدل محلی در حال اجراست. این کار روی پردازنده ممکن است چند دقیقه طول بکشد.",
+  "In ImportExportTools NG, right-click a folder and choose Export Folder.": "در ImportExportTools NG روی یک پوشه راست‌کلیک کنید و «برون‌بری پوشه» را انتخاب کنید.",
+  "Choose the exported MBOX file.": "پروندهٔ MBOX برون‌بری‌شده را انتخاب کنید.",
+  "In Mail, choose Mailbox → Export Mailbox.": "در Mail، «صندوق نامه ← برون‌بری صندوق نامه» را انتخاب کنید.",
+  "Open the exported package and choose the file named {{file}}.": "بستهٔ برون‌بری‌شده را باز کنید و پرونده‌ای به نام {{file}} را انتخاب کنید.",
+  "Export Gmail from Google Takeout and extract the download.": "نامه‌های Gmail را با Google Takeout برون‌بری کنید و بایگانی دریافت‌شده را از حالت فشرده خارج کنید.",
+  "Save a message as EML in Outlook or export mail with the Proton Mail Export Tool.": "در Outlook پیامی را با قالب EML ذخیره کنید یا نامه‌ها را با Proton Mail Export Tool برون‌بری کنید.",
+  "Choose an EML file from your export.": "یک پروندهٔ EML از نامه‌های برون‌بری‌شده انتخاب کنید.",
+  "MBOX keeps read status, stars, and Gmail labels when available.": "MBOX وضعیت خواندن، ستاره‌ها و برچسب‌های Gmail را در صورت وجود حفظ می‌کند.",
+  "Drop a mail file here": "یک پروندهٔ نامه را اینجا رها کنید"
 }

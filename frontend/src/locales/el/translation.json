@@ -1807,5 +1807,14 @@
   "Download redacted report": "Λήψη αναφοράς χωρίς ευαίσθητα δεδομένα",
   "Running health checks…": "Εκτελούνται έλεγχοι κατάστασης…",
   "Stop": "Διακοπή",
-  "Running the local model. This can take a few minutes on a CPU.": "Το τοπικό μοντέλο εκτελείται. Σε CPU μπορεί να χρειαστούν λίγα λεπτά."
+  "Running the local model. This can take a few minutes on a CPU.": "Το τοπικό μοντέλο εκτελείται. Σε CPU μπορεί να χρειαστούν λίγα λεπτά.",
+  "In ImportExportTools NG, right-click a folder and choose Export Folder.": "Στο ImportExportTools NG, κάντε δεξί κλικ σε έναν φάκελο και επιλέξτε «Εξαγωγή φακέλου».",
+  "Choose the exported MBOX file.": "Επιλέξτε το αρχείο MBOX που εξαγάγατε.",
+  "In Mail, choose Mailbox → Export Mailbox.": "Στο Mail, επιλέξτε «Θυρίδα → Εξαγωγή θυρίδας».",
+  "Open the exported package and choose the file named {{file}}.": "Ανοίξτε το πακέτο που εξαγάγατε και επιλέξτε το αρχείο με όνομα {{file}}.",
+  "Export Gmail from Google Takeout and extract the download.": "Εξαγάγετε την αλληλογραφία του Gmail μέσω του Google Takeout και αποσυμπιέστε το αρχείο λήψης.",
+  "Save a message as EML in Outlook or export mail with the Proton Mail Export Tool.": "Αποθηκεύστε ένα μήνυμα ως EML στο Outlook ή εξαγάγετε την αλληλογραφία με το Proton Mail Export Tool.",
+  "Choose an EML file from your export.": "Επιλέξτε ένα αρχείο EML από την εξαγωγή σας.",
+  "MBOX keeps read status, stars, and Gmail labels when available.": "Το MBOX διατηρεί την κατάσταση ανάγνωσης, τα αστέρια και τις ετικέτες Gmail, όταν είναι διαθέσιμα.",
+  "Drop a mail file here": "Αποθέστε εδώ ένα αρχείο αλληλογραφίας"
 }

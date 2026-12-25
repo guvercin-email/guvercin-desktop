@@ -1,5 +1,5 @@
 import { confirmDialog, promptDialog } from '../utils/dialog.js'
-import { lazy, Suspense, useCallback, useEffectEvent, useEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffectEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import ComposeIcon from './ComposeIcon.jsx'
 import { OfficeAttachmentContents } from './OfficeAttachmentPreview.jsx'
@@ -7,7 +7,9 @@ import { canPreviewOffice } from '../utils/officePreview.js'
 import { buildComposePreviewDocument, escapeHtml, htmlToPlainText, seedHtmlFromPlainText } from '../utils/composeHtml.js'
 import { composeRecipientsToString, ensureHtmlDraftSeed, hasOpenRecipientToken, sendLaterPresets, shouldCommitRecipientDraft, splitRecipientList } from '../utils/compose.js'
 import { fetchContacts, displayNameOf } from '../utils/contactsApi.js'
+import { apiFetch } from '../utils/api.js'
 import { buildNewMailFields, getComposeSettings } from '../utils/composeSettings.js'
+import { formatFreeSlots } from '../utils/freeSlotsFormat.js'
 import { expandSnippetVariables, listIdentities, listSnippets } from '../utils/identitiesApi.js'
 import {
     checkEmptySubject,
@@ -35,6 +37,7 @@ const ComposeEditor = lazy(() => import('./ComposeEditor.jsx'))
 const ComposeSourceEditor = lazy(() => import('./ComposeSourceEditor.jsx'))
 
 const PREVIEW_IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/avif'])
+const RICH_HISTORY_GROUP_MS = 500
 
 function expandSnippet(snippet, variables) {
     const html = expandSnippetVariables(snippet.html, variables, { html: true }).trim()
@@ -621,7 +624,13 @@ export default function ComposeView({ draft, onDraftChange, onSend, onDiscard, a
     const fileInputRef = useRef(null)
     const inlineImageInputRef = useRef(null)
     const monacoRef = useRef(null)
+    const editorWrapRef = useRef(null)
+    const lastRichEdit = useRef(-Infinity)
+    const slotsRequestRef = useRef(null)
+    const [slotsStatus, setSlotsStatus] = useState('')
     const [showForwardAdvanced, setShowForwardAdvanced] = useState(false)
+
+    useLayoutEffect(() => () => slotsRequestRef.current?.abort(), [accountId, draft?.syncId, draft?.draftId, sending])
 
     const patchDraft = useCallback((patch) => {
         if (!onDraftChange) return
@@ -785,6 +794,7 @@ export default function ComposeView({ draft, onDraftChange, onSend, onDiscard, a
     }, [draft?.htmlBody, draft?.plainBody])
 
     const handleRichChange = useCallback((html, normalizeHtml) => {
+        lastRichEdit.current = performance.now()
         const previousHtml = activeIdentity?.signature?.htmlBody
         if (previousHtml && !html.endsWith(previousHtml)) {
             const signatureHtml = normalizeHtml(previousHtml)
@@ -798,6 +808,73 @@ export default function ComposeView({ draft, onDraftChange, onSend, onDiscard, a
         // Rich edits promote the draft to HTML so formatting survives sending.
         patchDraft({ htmlBody: html, format: 'html', htmlMode: 'rich' })
     }, [activeIdentity, patchDraft])
+
+    const insertFreeSlots = async (event) => {
+        if (!accountId || sending || slotsRequestRef.current) return
+        const button = event.currentTarget
+        // React can reuse a composer when switching between two unsaved tabs.
+        const activeTab = () => button.closest('.mail-tab-content')
+            && button.ownerDocument.querySelector('.mail-tab-item.active')
+        const draftTab = activeTab()
+        const request = new AbortController()
+        const sameDraft = () => !request.signal.aborted && button.isConnected && activeTab() === draftTab
+        slotsRequestRef.current = request
+        setSlotsStatus('Loading…')
+
+        try {
+            const response = await apiFetch(`/api/calendar/${encodeURIComponent(accountId)}/free-slots?days=5&duration_mins=30`, {
+                cache: 'no-store',
+                signal: AbortSignal.any([request.signal, AbortSignal.timeout(10_000)]),
+            })
+            if (!response.ok) throw new Error('Calendar availability request failed')
+            const result = await response.json()
+            if (!sameDraft()) return
+            const text = formatFreeSlots(Array.isArray(result) ? result : result?.slots, i18n.language)
+            if (!text) {
+                setSlotsStatus('No results found.')
+                return
+            }
+
+            const wrap = editorWrapRef.current
+            const rich = wrap?.querySelector('.ProseMirror')
+            const source = monacoRef.current
+            if (rich) {
+                // Use the editor's paste transaction and undo history with in-memory text.
+                // Leave a history boundary after recent typing, so undo removes just the slots.
+                while (performance.now() - lastRichEdit.current <= RICH_HISTORY_GROUP_MS) {
+                    const elapsed = performance.now() - lastRichEdit.current
+                    await new Promise((resolve) => setTimeout(resolve, RICH_HISTORY_GROUP_MS - elapsed + 1))
+                    if (!sameDraft() || !rich.isConnected) return
+                }
+                const clipboardData = new DataTransfer()
+                clipboardData.setData('text/plain', rich.textContent ? `\n${text}\n` : text)
+                const paste = new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true })
+                if (rich.dispatchEvent(paste)) throw new Error('Compose editor could not insert availability')
+                rich.focus()
+            } else if (source?.getDomNode() && wrap?.contains(source.getDomNode())) {
+                source.pushUndoStop()
+                source.executeEdits('free-slots', [{ range: source.getSelection(), text: seedHtmlFromPlainText(text) }])
+                source.pushUndoStop()
+                source.focus()
+            } else if (wrap?.querySelector('.cv-preview-frame')) {
+                patchDraft((current) => {
+                    const html = current.htmlBody || seedHtmlFromPlainText(current.plainBody)
+                    return { ...current, htmlBody: seedHtmlFromPlainText(text) + html }
+                })
+            } else {
+                setSlotsStatus('Unavailable')
+                return
+            }
+            setSlotsStatus('Free slots inserted')
+        } catch {
+            if (sameDraft()) {
+                setSlotsStatus(navigator.onLine === false ? 'Offline' : 'Could not load events.')
+            }
+        } finally {
+            slotsRequestRef.current = null
+            setSlotsStatus((status) => status === 'Loading…' ? '' : status)
+        }
+    }
 
     const handleBodyViewChange = useCallback((nextView) => {
         setSourceRequested(nextView === 'html')
@@ -1156,7 +1233,7 @@ export default function ComposeView({ draft, onDraftChange, onSend, onDiscard, a
                 )}
             </div>
 
-            <div className="cv-editor-wrap">
+            <div className="cv-editor-wrap" ref={editorWrapRef}>
                 {bodyView === 'rich' ? (
                     <Suspense fallback={<div className="cv-editor-loading" role="status" aria-label={t('Loading...')} />}>
                         <ComposeEditor
@@ -1216,6 +1293,17 @@ export default function ComposeView({ draft, onDraftChange, onSend, onDiscard, a
                     <ComposeIcon name="attachment" />
                     {t('Add attachment')}
                 </button>
+                {accountId && (
+                    <button
+                        type="button"
+                        className="cv-toolbar-btn cv-free-slots"
+                        aria-disabled={sending || slotsStatus === 'Loading…'}
+                        onClick={insertFreeSlots}
+                    >
+                        <img src="/img/icons/calendar.svg" className="svg-icon-inline" alt="" />
+                        {t('Insert free slots')}
+                    </button>
+                )}
                 {bodyView === 'html' && isSourceView && (
                     <button
                         type="button"
@@ -1325,6 +1413,7 @@ export default function ComposeView({ draft, onDraftChange, onSend, onDiscard, a
                         />
                     )}
                 </div>
+                <span className="cv-free-slots-status" role="status">{slotsStatus && t(slotsStatus)}</span>
             </div>
         </div>
     )

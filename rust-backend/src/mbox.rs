@@ -2,7 +2,11 @@
 
 use std::io::{self, BufRead, Write};
 
+use mailparse::{MailHeader, MailHeaderMap};
+
 const FROM_PREFIX: &[u8] = b"From ";
+const ENVELOPE_LIMIT: usize = 1024;
+pub(crate) const MAX_MBOX_MESSAGE_BYTES: usize = 64 * 1024 * 1024;
 // Raw messages do not carry the delivery envelope. Use a stable placeholder.
 const ENVELOPE: &[u8] = b"From MAILER-DAEMON@localhost Thu Jan  1 00:00:00 1970\n";
 
@@ -61,6 +65,7 @@ where
 pub struct MboxReader<R> {
     reader: R,
     format: MboxFormat,
+    message_limit: usize,
     started: bool,
     finished: bool,
 }
@@ -70,83 +75,175 @@ impl<R: BufRead> MboxReader<R> {
         Self {
             reader,
             format,
+            message_limit: MAX_MBOX_MESSAGE_BYTES,
             started: false,
             finished: false,
         }
     }
 
     fn read_message(&mut self) -> io::Result<Option<Vec<u8>>> {
-        let mut line = Vec::new();
+        let mut message = Vec::new();
         if !self.started {
-            if self.reader.read_until(b'\n', &mut line)? == 0 {
+            let (present, truncated) = self.read_line(&mut message, ENVELOPE_LIMIT)?;
+            if !present {
                 return Ok(None);
             }
-            if !line.starts_with(FROM_PREFIX) {
+            if truncated || !message.starts_with(FROM_PREFIX) {
                 return Err(io::Error::new(
                     io::ErrorKind::InvalidData,
                     "missing MBOX envelope",
                 ));
             }
             self.started = true;
+            message.clear();
         }
 
-        let mut message = Vec::new();
         let mut trailing_blank = 0;
+        let mut previous_blank = false;
         let mut in_headers = true;
+        let mut oversized = false;
         loop {
-            line.clear();
-            if self.reader.read_until(b'\n', &mut line)? == 0 {
+            let line_start = message.len();
+            // Leave room to recognize the next envelope even at the record limit.
+            let limit = self.message_limit.saturating_sub(line_start) + ENVELOPE_LIMIT;
+            let (present, truncated) =
+                self.read_line(&mut message, if oversized { ENVELOPE_LIMIT } else { limit })?;
+            if !present {
                 self.finished = true;
                 break;
             }
-            if line.starts_with(FROM_PREFIX)
-                && (in_headers || trailing_blank > 0 || looks_like_envelope(&line))
+            let line = &message[line_start..];
+            if !truncated
+                && line.starts_with(FROM_PREFIX)
+                && (looks_like_envelope(line)
+                    || ((in_headers || previous_blank)
+                        && line[FROM_PREFIX.len()..]
+                            .split(|b| b.is_ascii_whitespace())
+                            .filter(|word| !word.is_empty())
+                            .count()
+                            == 1))
             {
+                message.truncate(line_start);
                 break;
             }
 
-            trailing_blank = match line.as_slice() {
+            let blank_len = match line {
                 b"\n" | b"\r\n" => line.len(),
                 _ => 0,
             };
-            in_headers &= trailing_blank == 0;
-            let content = line
+            // The first blank line is the header/body delimiter, even for an
+            // empty body. Only a subsequent blank can be archive framing.
+            trailing_blank = if in_headers { 0 } else { blank_len };
+            previous_blank = blank_len > 0;
+            in_headers &= blank_len == 0;
+            if line
                 .strip_prefix(b">")
-                .filter(|rest| self.format.quotes(rest))
-                .unwrap_or(&line);
-            message.extend_from_slice(content);
+                .is_some_and(|rest| self.format.quotes(rest))
+            {
+                message.copy_within(line_start + 1.., line_start);
+                message.pop();
+            }
+            if oversized {
+                message.clear();
+            } else if truncated || message.len() - trailing_blank > self.message_limit {
+                oversized = true;
+                message = Vec::new();
+            }
+        }
+        if oversized {
+            return Err(io::Error::new(
+                io::ErrorKind::FileTooLarge,
+                "MBOX message exceeds the size limit",
+            ));
         }
         message.truncate(message.len() - trailing_blank);
         Ok(Some(message))
     }
+
+    /// Append at most `limit` bytes while consuming the entire physical line.
+    fn read_line(&mut self, output: &mut Vec<u8>, mut limit: usize) -> io::Result<(bool, bool)> {
+        let mut present = false;
+        let mut truncated = false;
+        loop {
+            let chunk = match self.reader.fill_buf() {
+                Err(err) if err.kind() == io::ErrorKind::Interrupted => continue,
+                result => result?,
+            };
+            if chunk.is_empty() {
+                return Ok((present, truncated));
+            }
+            let newline = chunk.iter().position(|&byte| byte == b'\n');
+            let consumed = newline.map_or(chunk.len(), |index| index + 1);
+            let saved = consumed.min(limit);
+            let needed = output.len() + saved;
+            if needed > output.capacity() {
+                let capacity = (output.capacity() * 2)
+                    .min(output.len() + limit)
+                    .max(needed);
+                output.reserve_exact(capacity - output.len());
+            }
+            output.extend_from_slice(&chunk[..saved]);
+            limit -= saved;
+            present = true;
+            truncated |= saved < consumed;
+            self.reader.consume(consumed);
+            if newline.is_some() {
+                return Ok((present, truncated));
+            }
+        }
+    }
 }
 
 /// Whether a `From ` line reads as a delivery envelope (`From sender date`),
-/// which always carries a clock time and a four-digit year. RFC 4155 puts an
-/// empty line before every envelope, and the reader trusts that first; this
-/// check only rescues archives whose writer left the empty line out. Without
-/// it, any body line that starts with "From " in an archive that does not
-/// quote such lines would cut a message in two.
+/// which carries a clock time and a four-digit year.
 fn looks_like_envelope(line: &[u8]) -> bool {
     let Ok(line) = std::str::from_utf8(line) else {
         return false;
     };
-    let mut time = false;
-    let mut year = false;
-    // Skip "From" and the sender.
-    for word in line.split_ascii_whitespace().skip(2) {
-        let bytes = word.as_bytes();
-        time |= matches!(bytes.len(), 5 | 8)
-            && bytes.iter().enumerate().all(|(index, byte)| {
-                if index % 3 == 2 {
-                    *byte == b':'
-                } else {
-                    byte.is_ascii_digit()
-                }
-            });
-        year |= bytes.len() == 4 && bytes.iter().all(u8::is_ascii_digit);
+    let mut fields = line.split_ascii_whitespace().skip(2);
+    if !matches!(
+        fields.next(),
+        Some("Mon" | "Tue" | "Wed" | "Thu" | "Fri" | "Sat" | "Sun")
+    ) || !matches!(
+        fields.next(),
+        Some(
+            "Jan"
+                | "Feb"
+                | "Mar"
+                | "Apr"
+                | "May"
+                | "Jun"
+                | "Jul"
+                | "Aug"
+                | "Sep"
+                | "Oct"
+                | "Nov"
+                | "Dec"
+        )
+    ) || !fields
+        .next()
+        .and_then(|field| field.parse::<u8>().ok())
+        .is_some_and(|day| (1..=31).contains(&day))
+    {
+        return false;
     }
-    time && year
+    let Some(time) = fields.next() else {
+        return false;
+    };
+    let bytes = time.as_bytes();
+    let has_time = matches!(bytes.len(), 5 | 8)
+        && bytes.iter().enumerate().all(|(index, byte)| {
+            if index % 3 == 2 {
+                *byte == b':'
+            } else {
+                byte.is_ascii_digit()
+            }
+        });
+    has_time
+        && fields.any(|word| {
+            let bytes = word.as_bytes();
+            bytes.len() == 4 && bytes.iter().all(u8::is_ascii_digit)
+        })
 }
 
 impl<R: BufRead> Iterator for MboxReader<R> {
@@ -157,10 +254,112 @@ impl<R: BufRead> Iterator for MboxReader<R> {
             return None;
         }
         let message = self.read_message();
-        if !matches!(message, Ok(Some(_))) {
+        if match &message {
+            Ok(message) => message.is_none(),
+            Err(err) => err.kind() != io::ErrorKind::FileTooLarge,
+        } {
             self.finished = true;
         }
         message.transpose()
+    }
+}
+
+#[derive(Debug, PartialEq, serde::Serialize)]
+pub(crate) struct MboxMetadata {
+    pub seen: bool,
+    pub flagged: bool,
+    pub labels: Vec<String>,
+}
+
+fn gmail_labels(mut raw: &[u8]) -> impl Iterator<Item = &[u8]> {
+    std::iter::from_fn(move || {
+        if raw.is_empty() {
+            return None;
+        }
+        let mut rest = raw;
+        while let Some((first, tail)) = rest.split_first() {
+            if *first == b',' {
+                let label = &raw[..raw.len() - rest.len()];
+                raw = tail;
+                return Some(label);
+            }
+            // RFC 2047 Q encoding also allows some literal commas.
+            if let Some(word) = rest.strip_prefix(b"=?") {
+                let mut fields = word.splitn(3, |&byte| byte == b'?');
+                if let (Some(_), Some(b"Q" | b"q" | b"B" | b"b"), Some(value)) =
+                    (fields.next(), fields.next(), fields.next())
+                {
+                    if let Some(end) = value.windows(2).position(|pair| pair == b"?=") {
+                        rest = &value[end + 2..];
+                        continue;
+                    }
+                }
+            }
+            rest = tail;
+        }
+        Some(std::mem::take(&mut raw))
+    })
+}
+
+pub(crate) fn message_metadata(headers: &[MailHeader<'_>]) -> MboxMetadata {
+    let mozilla = headers
+        .get_first_value("X-Mozilla-Status")
+        .and_then(|value| {
+            let hex = value.trim();
+            (hex.len() == 4 && hex.bytes().all(|byte| byte.is_ascii_hexdigit()))
+                .then(|| u16::from_str_radix(hex, 16).ok())
+                .flatten()
+        });
+    let mut gmail_seen = None;
+    let mut gmail_starred = false;
+    let mut labels = Vec::<String>::new();
+    for header in headers.get_all_headers("X-Gmail-Labels") {
+        // Split the raw field before RFC 2047 decoding. An encoded comma
+        // belongs to its label, while raw commas delimit labels.
+        for part in gmail_labels(header.get_value_raw()) {
+            let field = [b"X: ".as_slice(), part.trim_ascii()].concat();
+            let Ok((header, _)) = mailparse::parse_header(&field) else {
+                continue;
+            };
+            let value = header.get_value();
+            let label = value.trim();
+            match label.to_lowercase().as_str() {
+                "unread" | "okunmadı" => gmail_seen = Some(false),
+                "opened" | "okundu" => {
+                    gmail_seen.get_or_insert(true);
+                }
+                "starred" | "yıldızlı" => gmail_starred = true,
+                "" | "inbox" | "sent" | "sent mail" | "trash" | "spam" | "draft" | "drafts"
+                | "all mail" | "important" | "muted" | "snoozed" | "chat" | "chats"
+                | "gelen kutusu" | "gönderilmiş" | "gönderilenler" | "çöp kutusu" | "taslaklar"
+                | "tüm postalar" | "önemli" => {}
+                _ if !labels.iter().any(|value| value.eq_ignore_ascii_case(label)) => {
+                    labels.push(label.to_owned());
+                }
+                _ => {}
+            }
+        }
+    }
+    MboxMetadata {
+        seen: mozilla
+            .map(|flags| flags & 0x0001 != 0)
+            .or(gmail_seen)
+            .or_else(|| {
+                headers
+                    .get_first_value("Status")
+                    .map(|value| value.contains('R'))
+            })
+            .unwrap_or(true),
+        flagged: mozilla.map_or_else(
+            || {
+                gmail_starred
+                    || headers
+                        .get_first_value("X-Status")
+                        .is_some_and(|value| value.contains('F'))
+            },
+            |flags| flags & 0x0004 != 0,
+        ),
+        labels,
     }
 }
 
@@ -299,6 +498,7 @@ mod tests {
             &b"From here on, nothing moves.\n"[..],
             b"From 9 to 5 we work in 2024.\n",
             b"From me at 10:30.\n",
+            b"From me at 10:30 in 2024\n",
             b"From \xff\xfe 10:30:00 2024\n",
         ] {
             assert!(
@@ -330,5 +530,57 @@ mod tests {
             io::ErrorKind::InvalidData
         );
         assert!(reader.next().is_none());
+    }
+
+    #[test]
+    fn skips_oversized_lines_and_resumes_at_the_next_envelope() {
+        let mut archive = ENVELOPE.to_vec();
+        archive.extend(b"Subject: Large\r\n\r\n");
+        archive.extend(std::iter::repeat_n(b'x', 4096));
+        archive.extend(b"\r\n\r\nFrom 9 to 5 is prose.\r\n");
+        archive.extend(ENVELOPE);
+        archive.extend(b"Subject: Next\r\n\r\n>>>From original\r\n");
+        let mut reader = MboxReader::new(
+            BufReader::with_capacity(3, archive.as_slice()),
+            MboxFormat::MboxRd,
+        );
+        reader.message_limit = 64;
+        assert_eq!(
+            reader.next().unwrap().unwrap_err().kind(),
+            io::ErrorKind::FileTooLarge
+        );
+        assert_eq!(
+            reader.next().unwrap().unwrap(),
+            b"Subject: Next\r\n\r\n>>From original\r\n"
+        );
+        assert!(reader.next().is_none());
+    }
+
+    #[test]
+    fn mail_flags_and_labels_respect_source_metadata_and_encoded_commas() {
+        let headers = |raw| mailparse::parse_headers(raw).unwrap().0;
+        let metadata = message_metadata(&headers(b"Status: O\r\nX-Status: AF\r\n\r\n"));
+        assert!(!metadata.seen);
+        assert!(metadata.flagged);
+        let metadata = message_metadata(&headers(
+            b"Status: RO\r\nX-Status: F\r\nX-Mozilla-Status: 0000\r\n\r\n",
+        ));
+        assert!(!metadata.seen);
+        assert!(!metadata.flagged);
+        let metadata = message_metadata(&headers(
+            concat!(
+                "X-Mozilla-Status: garbage\r\n",
+                "X-Gmail-Labels: Inbox,Sent, Trash,Unread,Starred,\r\n",
+                "\t=?UTF-8?Q?Work,_Caf=C3=A9?=,Project/Sub,Category Personal\r\n",
+                "X-Gmail-Labels: project/sub,Okunmadı,Gelen Kutusu,Çöp Kutusu\r\n\r\n",
+            )
+            .as_bytes(),
+        ));
+        assert!(!metadata.seen);
+        assert!(metadata.flagged);
+        assert_eq!(
+            metadata.labels,
+            ["Work, Café", "Project/Sub", "Category Personal"]
+        );
     }
 }

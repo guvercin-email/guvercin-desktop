@@ -1807,5 +1807,14 @@
   "Download redacted report": "Tải báo cáo đã loại bỏ dữ liệu nhạy cảm",
   "Running health checks…": "Đang kiểm tra tình trạng hệ thống…",
   "Stop": "Dừng",
-  "Running the local model. This can take a few minutes on a CPU.": "Mô hình cục bộ đang chạy. Khi dùng CPU, quá trình này có thể mất vài phút."
+  "Running the local model. This can take a few minutes on a CPU.": "Mô hình cục bộ đang chạy. Khi dùng CPU, quá trình này có thể mất vài phút.",
+  "In ImportExportTools NG, right-click a folder and choose Export Folder.": "Trong ImportExportTools NG, nhấp chuột phải vào thư mục và chọn “Xuất thư mục”.",
+  "Choose the exported MBOX file.": "Chọn tệp MBOX đã xuất.",
+  "In Mail, choose Mailbox → Export Mailbox.": "Trong Mail, chọn “Hộp thư → Xuất hộp thư”.",
+  "Open the exported package and choose the file named {{file}}.": "Mở gói đã xuất và chọn tệp có tên {{file}}.",
+  "Export Gmail from Google Takeout and extract the download.": "Xuất thư Gmail bằng Google Takeout rồi giải nén tệp đã tải xuống.",
+  "Save a message as EML in Outlook or export mail with the Proton Mail Export Tool.": "Lưu thư dưới dạng EML trong Outlook hoặc xuất thư bằng Proton Mail Export Tool.",
+  "Choose an EML file from your export.": "Chọn một tệp EML từ thư đã xuất.",
+  "MBOX keeps read status, stars, and Gmail labels when available.": "MBOX giữ nguyên trạng thái đã đọc, dấu sao và nhãn Gmail nếu có.",
+  "Drop a mail file here": "Thả tệp thư vào đây"
 }
