@@ -19,6 +19,8 @@ import { DavAccountModal, SyncChoiceModal, syncLabel } from './SyncSetup.jsx'
 import { useAvatar } from '../utils/avatar.js'
 import EmptyState from './common/EmptyState.jsx'
 import { notify } from '../utils/notify.js'
+import { apiFetch } from '../utils/api.js'
+import { parseIsoLocal } from '../utils/calendarApi.js'
 import './ContactsSection.css'
 
 const EMAIL_LABELS = ['work', 'home', 'other']
@@ -83,6 +85,181 @@ export function invalidContactEmailIndexes(card) {
     if (value && !isPlausibleContactEmail(value)) out.push(idx)
   })
   return out
+}
+
+// ── Person timeline: recent mail and meetings with a contact ──
+// Served from the account's local SQLite cache by
+// GET /api/contacts/:account/timeline?email=…, so opening it never touches the
+// network. Builds without that route (older backends, the browser demo) answer
+// 400/404/405/501; the card then stays hidden for the session.
+const TIMELINE_LIMIT = 20
+const TIMELINE_ROWS = 5
+const timelineUnsupported = new Set()
+
+async function fetchContactTimeline(accountId, email, signal) {
+  const query = new URLSearchParams({ email, limit: String(TIMELINE_LIMIT) })
+  const res = await apiFetch(`/api/contacts/${encodeURIComponent(accountId)}/timeline?${query}`, { signal })
+  if ([404, 405, 501].includes(res.status)) {
+    timelineUnsupported.add(String(accountId))
+    return { status: 'unsupported' }
+  }
+  if (res.status === 400) return { status: 'unsupported' }
+  if (!res.ok) throw new Error(`Request failed (${res.status})`)
+  return { status: 'ready', ...normalizeTimeline(await res.json()) }
+}
+
+function normalizeTimeline(data) {
+  const text = (value) => (typeof value === 'string' ? value.trim() : value == null ? '' : String(value))
+  const mails = (Array.isArray(data?.mails) ? data.mails : []).map((mail, index) => ({
+    key: `${text(mail?.mailbox)}:${text(mail?.uid) || index}`,
+    subject: text(mail?.subject),
+    date: text(mail?.date),
+    snippet: text(mail?.preview_snippet ?? mail?.snippet),
+    seen: mail?.seen !== false,
+    hasAttachments: Boolean(mail?.has_attachments ?? mail?.hasAttachments),
+  }))
+  const today = new Date()
+  today.setHours(0, 0, 0, 0)
+  const events = (Array.isArray(data?.events) ? data.events : []).map((event, index) => {
+    const start = text(event?.start)
+    return {
+      key: `${text(event?.id) || index}:${start}`,
+      title: text(event?.title),
+      start,
+      startDate: parseIsoLocal(start),
+      hasTime: /T\d{2}:\d{2}/.test(start),
+    }
+  })
+  // Upcoming meetings first (soonest first), then past ones (latest first).
+  const upcoming = events.filter((e) => e.startDate && e.startDate >= today).sort((a, b) => a.startDate - b.startDate)
+  const past = events.filter((e) => !e.startDate || e.startDate < today).sort((a, b) => (b.startDate || 0) - (a.startDate || 0))
+  return {
+    mails,
+    events: [...upcoming, ...past],
+    mailCount: Number.isFinite(Number(data?.mail_count)) ? Number(data.mail_count) : mails.length,
+    eventCount: Number.isFinite(Number(data?.event_count)) ? Number(data.event_count) : events.length,
+  }
+}
+
+// Mail: today's messages show their time, older ones their date. Meetings
+// show date and time (or the date alone when all-day).
+function formatTimelineDate(date, locale, { kind = 'mail', withTime = true } = {}) {
+  if (!date || Number.isNaN(date.getTime())) return ''
+  const now = new Date()
+  const sameDay = date.toDateString() === now.toDateString()
+  try {
+    if (kind === 'mail' && sameDay) return date.toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' })
+    if (kind === 'mail') withTime = false
+    return date.toLocaleDateString(locale, {
+      day: 'numeric', month: 'short',
+      ...(date.getFullYear() !== now.getFullYear() ? { year: 'numeric' } : {}),
+      ...(withTime ? { hour: '2-digit', minute: '2-digit' } : {}),
+    })
+  } catch {
+    return date.toISOString().slice(0, 10)
+  }
+}
+
+function TimelineGlyph({ name }) {
+  return (
+    <svg className="cs-tl-glyph" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor"
+      strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
+      {name === 'mail' && <><rect x="2.5" y="3.5" width="11" height="9" rx="1.5" /><path d="m3 4.5 5 4 5-4" /></>}
+      {name === 'event' && <><rect x="2.5" y="3.5" width="11" height="10" rx="1.5" /><path d="M2.5 6.5h11M5.5 2v3M10.5 2v3" /></>}
+      {name === 'clip' && <path d="m10.5 5-4.2 4.2a1.2 1.2 0 0 0 1.7 1.7l4.4-4.4a2.4 2.4 0 0 0-3.4-3.4L4.6 7.5a3.6 3.6 0 0 0 5.1 5.1L13 9.3" />}
+    </svg>
+  )
+}
+
+// Keyed by account + address by the caller, so a new contact starts fresh.
+function ContactTimeline({ accountId, email, t, locale }) {
+  const unsupported = timelineUnsupported.has(String(accountId))
+  const [state, setState] = useState(() => ({ status: unsupported ? 'unsupported' : 'loading' }))
+  const headingId = useId()
+
+  useEffect(() => {
+    if (!accountId || !email || timelineUnsupported.has(String(accountId))) return undefined
+    const controller = new AbortController()
+    fetchContactTimeline(accountId, email, controller.signal)
+      .then((result) => { if (!controller.signal.aborted) setState(result) })
+      .catch((error) => {
+        if (controller.signal.aborted || error?.name === 'AbortError') return
+        setState({ status: 'error' })
+      })
+    return () => controller.abort()
+  }, [accountId, email])
+
+  if (!email || state.status === 'unsupported') return null
+
+  const busy = state.status === 'loading'
+  return (
+    <section className="cs-timeline" aria-labelledby={headingId} aria-busy={busy}>
+      <h3 id={headingId} className="cs-visually-hidden">{`${t('Mails')} · ${t('Agenda')}`}</h3>
+      {busy && (
+        <div className="cs-tl-skeleton" aria-label={t('Loading…')} role="status">
+          {[0, 1, 2].map((row) => <span key={row} className="cs-tl-skeleton-row" />)}
+        </div>
+      )}
+      {state.status === 'error' && <p className="cs-tl-empty" role="status">{t('Could not load messages.')}</p>}
+      {state.status === 'ready' && (
+        <>
+          <div className="cs-tl-group">
+            <div className="cs-tl-head">
+              <TimelineGlyph name="mail" />
+              <span>{t('Mails')}</span>
+              {state.mailCount > 0 && <span className="cs-tl-count">{state.mailCount}</span>}
+            </div>
+            {state.mails.length === 0 ? (
+              <p className="cs-tl-empty">{t('No messages')}</p>
+            ) : (
+              <ul className="cs-tl-list">
+                {state.mails.slice(0, TIMELINE_ROWS).map((mail) => {
+                  const date = mail.date ? new Date(mail.date) : null
+                  return (
+                    <li key={mail.key} className={`cs-tl-row${mail.seen ? '' : ' is-unread'}`}>
+                      <span className="cs-tl-dot" aria-hidden="true" />
+                      <span className="cs-tl-main">
+                        <span className="cs-tl-title">
+                          {!mail.seen && <span className="cs-visually-hidden">{t('Unread')}: </span>}
+                          {mail.subject || t('(No Subject)')}
+                        </span>
+                        {mail.snippet && <span className="cs-tl-snippet">{mail.snippet}</span>}
+                      </span>
+                      {mail.hasAttachments && (
+                        <span className="cs-tl-clip" role="img" aria-label={t('Has attachments')} title={t('Has attachments')}><TimelineGlyph name="clip" /></span>
+                      )}
+                      <span className="cs-tl-date">{formatTimelineDate(date, locale) || mail.date}</span>
+                    </li>
+                  )
+                })}
+              </ul>
+            )}
+          </div>
+          <div className="cs-tl-group">
+            <div className="cs-tl-head">
+              <TimelineGlyph name="event" />
+              <span>{t('Agenda')}</span>
+              {state.eventCount > 0 && <span className="cs-tl-count">{state.eventCount}</span>}
+            </div>
+            {state.events.length === 0 ? (
+              <p className="cs-tl-empty">{t('No events in this period.')}</p>
+            ) : (
+              <ul className="cs-tl-list">
+                {state.events.slice(0, TIMELINE_ROWS).map((event) => (
+                  <li key={event.key} className="cs-tl-row cs-tl-row--event">
+                    <span className="cs-tl-main">
+                      <span className="cs-tl-title">{event.title || t('Untitled event')}</span>
+                    </span>
+                    <span className="cs-tl-date">{formatTimelineDate(event.startDate, locale, { kind: 'event', withTime: event.hasTime }) || event.start}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        </>
+      )}
+    </section>
+  )
 }
 
 function readStorage(key) {
@@ -743,7 +920,7 @@ export default function ContactsSection({ accountId, toolbarStyle = 'icon_text_s
           )}
           {mode === 'view' && selected && (
             <ContactView
-              rec={selected} t={t} onCopy={copyContactValue}
+              rec={selected} t={t} onCopy={copyContactValue} accountId={accountId} locale={i18n.language || 'en'}
               onEdit={startEdit} onDelete={() => handleDelete(selected)}
               onEmail={() => emailContact(selected)} onExport={() => handleExportOne(selected)}
               onToggleFavorite={() => handleToggleFavorite(selected)}
@@ -918,8 +1095,9 @@ function Field({ label, children }) {
   )
 }
 
-function ContactView({ rec, t, onEdit, onDelete, onEmail, onExport, onToggleFavorite, onNewEvent, onNewTask, onOpenList, onCopy }) {
+function ContactView({ rec, t, accountId, locale, onEdit, onDelete, onEmail, onExport, onToggleFavorite, onNewEvent, onNewTask, onOpenList, onCopy }) {
   const card = rec.card
+  const timelineEmail = (primaryEmailOf(card) || '').trim()
   const org = card.organization || {}
   const person = card.personal || {}
   const subtitle = [org.jobTitle, org.company].filter(Boolean).join(' · ')
@@ -1044,6 +1222,11 @@ function ContactView({ rec, t, onEdit, onDelete, onEmail, onExport, onToggleFavo
           </div>
         )}
       </div>
+
+      {timelineEmail && (
+        <ContactTimeline key={`${accountId}:${timelineEmail.toLowerCase()}`} accountId={accountId}
+          email={timelineEmail} t={t} locale={locale} />
+      )}
     </div>
   )
 }

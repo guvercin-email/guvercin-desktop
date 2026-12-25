@@ -2,7 +2,7 @@ import { loadGoogleSyncAccess } from './accountProvider.js'
 import { useNestedFocusTrap } from '../pages/settings/settingsShared.jsx'
 import { useToasts } from '../utils/useToasts.js'
 import { confirmDialog } from '../utils/dialog.js'
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { isRtlLanguage } from '../i18n.js'
 import { formatIsoLocalDate, formatIsoLocalDateTime, parseIsoLocal } from '../utils/calendarApi.js'
@@ -17,6 +17,7 @@ import {
   reorderTask, setTasksBackend, updateTask, updateTaskList,
 } from '../utils/todoApi.js'
 import { googleReconnect } from '../utils/calendarApi.js'
+import { formatNaturalDatePreview, parseNaturalDate, toIsoLocal } from '../utils/naturalDateParser.js'
 import { DavAccountModal, SyncChoiceModal, syncLabel } from './SyncSetup.jsx'
 import EmptyState from './common/EmptyState.jsx'
 import './TodoSection.css'
@@ -71,6 +72,18 @@ const GLYPHS = {
   plus: <path d="M8 3.5v9M3.5 8h9" />,
   up: <path d="M8 12.5v-9M4.5 7 8 3.5 11.5 7" />,
   down: <path d="M8 3.5v9M4.5 9 8 12.5 11.5 9" />,
+  mail: (
+    <>
+      <rect x="2.5" y="3.5" width="11" height="9" rx="1.5" />
+      <path d="m3 4.5 5 4 5-4" />
+    </>
+  ),
+  repeat: (
+    <>
+      <path d="M3 7.5V7a2.5 2.5 0 0 1 2.5-2.5h7m0 0-2-2m2 2-2 2" />
+      <path d="M13 8.5V9a2.5 2.5 0 0 1-2.5 2.5h-7m0 0 2 2m-2-2 2-2" />
+    </>
+  ),
 }
 
 function Glyph({ name, size = 16, filled = false, className = '' }) {
@@ -134,6 +147,43 @@ const TASK_SORTERS = {
   created: (a, b) => (Date.parse(b.createdAt) || 0) - (Date.parse(a.createdAt) || 0) || b.id - a.id,
 }
 
+// Focus tabs over the open tasks: everything, due today (or overdue), or due later.
+const FOCUS_FILTERS = ['all', 'today', 'upcoming']
+function matchesFocus(task, focus) {
+  if (focus === 'all') return true
+  if (task.card.completed) return false
+  const bucket = bucketOf(task)
+  return focus === 'today' ? bucket === 'overdue' || bucket === 'today' : bucket === 'upcoming'
+}
+
+// The Mail → Task link travels as optional `source_*` fields, on the card or
+// on the row, in either spelling.
+function taskField(rec, ...keys) {
+  for (const key of keys) {
+    const value = rec?.card?.[key] ?? rec?.[key]
+    if (value != null && String(value).trim()) return String(value).trim()
+  }
+  return ''
+}
+function taskSourceOf(rec) {
+  const subject = taskField(rec, 'source_subject', 'sourceSubject')
+  const uid = taskField(rec, 'source_uid', 'sourceUid')
+  if (!subject && !uid) return null
+  return { subject, uid, from: taskField(rec, 'source_from', 'sourceFrom') }
+}
+// `recurrence` is 'daily' | 'weekly' | 'monthly' | 'yearly', an RRULE, or an
+// event-style `{ freq }` object.
+function taskRecurrenceOf(rec) {
+  const value = rec?.card?.recurrence ?? rec?.recurrence
+  if (!value) return ''
+  const text = typeof value === 'string' ? value : String(value.freq || '')
+  const freq = (text.match(/FREQ=([a-z]+)/i)?.[1] || text).trim().toLowerCase()
+  return freq && freq !== 'none' ? freq : ''
+}
+function recurrenceLabel(freq, t) {
+  return { daily: t('Daily'), weekly: t('Weekly'), monthly: t('Monthly'), yearly: t('Yearly') }[freq] || t('Repeat')
+}
+
 function readStorage(key) {
   try { return globalThis.localStorage?.getItem(key) ?? null } catch { return null }
 }
@@ -159,6 +209,11 @@ export default function TodoSection({ accountId, toolbarStyle = 'icon_text_small
   const [draftId, setDraftId] = useState(null)
   const [saving, setSaving] = useState(false)
   const [showCompleted, setShowCompleted] = useState(false)
+  const [focus, setFocus] = useState('all')
+  const [quick, setQuick] = useState({ text: '', parsed: null })
+  const [quickSaving, setQuickSaving] = useState(false)
+  const quickBusyRef = useRef(false)
+  const quickPreviewId = useId()
   const [creatingList, setCreatingList] = useState(false)
   const [renamingId, setRenamingId] = useState(null)
   // Tasks sync backend: '', 'google', 'caldav' (VTODO) or 'local' (single-choice).
@@ -191,6 +246,8 @@ export default function TodoSection({ accountId, toolbarStyle = 'icon_text_small
     setTasks([])
     setCounts({ total: 0, today: 0, starred: 0 })
     setView({ kind: 'all', listId: null })
+    setFocus('all')
+    setQuick({ text: '', parsed: null })
     setDraft(null)
     setDraftId(null)
     setCreatingList(false)
@@ -405,12 +462,16 @@ export default function TodoSection({ accountId, toolbarStyle = 'icon_text_small
 
   const activeListId = view.kind === 'list' ? view.listId : defaultListId
 
-  // Apply the smart-view filter on top of the fetched rows.
+  // Apply the smart-view filter, then the focus tab, on top of the fetched rows.
+  // The Today view is already focused, so it ignores the tabs.
+  const showFocusTabs = view.kind !== 'today'
+  const activeFocus = showFocusTabs ? focus : 'all'
   const filtered = useMemo(() => {
-    if (view.kind === 'today') return tasks.filter((x) => !x.card.completed && ['overdue', 'today'].includes(bucketOf(x)))
-    if (view.kind === 'important') return tasks.filter((x) => x.card.starred)
-    return tasks
-  }, [tasks, view])
+    let rows = tasks
+    if (view.kind === 'today') rows = rows.filter((x) => !x.card.completed && ['overdue', 'today'].includes(bucketOf(x)))
+    else if (view.kind === 'important') rows = rows.filter((x) => x.card.starred)
+    return activeFocus === 'all' ? rows : rows.filter((x) => matchesFocus(x, activeFocus))
+  }, [tasks, view, activeFocus])
 
   const [sortOrder, setSortOrder] = useState(() => {
     const saved = readStorage('task_order')
@@ -455,10 +516,48 @@ export default function TodoSection({ accountId, toolbarStyle = 'icon_text_small
   const openNew = useCallback(() => {
     const card = emptyTask()
     card.listId = activeListId
-    if (view.kind === 'today') card.due = formatIsoLocalDate(new Date())
+    if (view.kind === 'today' || activeFocus === 'today') card.due = formatIsoLocalDate(new Date())
     if (view.kind === 'important') card.starred = true
     setDraft(card); setDraftId(null)
-  }, [activeListId, view])
+  }, [activeListId, view, activeFocus])
+
+  // ── Quick add: "Send report Fri 14:00" / "Raporu gönder yarın 09:30" ──
+  const updateQuick = useCallback((text) => {
+    setQuick({ text, parsed: text.trim() ? parseNaturalDate(text, { now: new Date(), locale }) : null })
+  }, [locale])
+
+  const submitQuickAdd = useCallback(async () => {
+    const text = quick.text.trim()
+    if (!text || quickBusyRef.current) return
+    const parsed = parseNaturalDate(text, { now: new Date(), locale })
+    const title = parsed.startDate ? parsed.title : text
+    if (!title) { pushToast(t('Give the task a title.'), 'error'); return }
+    const card = emptyTask()
+    card.title = title
+    card.listId = activeListId
+    if (view.kind === 'important') card.starred = true
+    if (parsed.startDate) {
+      card.due = toIsoLocal(parsed.startDate, parsed.hasTime)
+      card.hasDueTime = parsed.hasTime
+    } else if (view.kind === 'today' || activeFocus === 'today') {
+      card.due = formatIsoLocalDate(new Date())
+    }
+    quickBusyRef.current = true
+    setQuickSaving(true)
+    try {
+      await createTask(accountId, card)
+      if (accountIdRef.current !== accountId) return
+      setQuick({ text: '', parsed: null })
+      pushToast(t('Task added'))
+      await refreshAll()
+      syncSoon()
+    } catch (e) {
+      pushToast(e.message || t('Save failed'), 'error')
+    } finally {
+      quickBusyRef.current = false
+      setQuickSaving(false)
+    }
+  }, [quick.text, locale, activeListId, view, activeFocus, accountId, refreshAll, syncSoon, pushToast, t])
 
   // Other workspaces (Contacts, Mail, Calendar) can ask us to open a pre-filled
   // new task via crossLinks.requestNewTask.
@@ -614,6 +713,9 @@ export default function TodoSection({ accountId, toolbarStyle = 'icon_text_small
     )
   }
 
+  const focusLabel = { all: t('All'), today: t('Today'), upcoming: t('Upcoming') }
+  const quickPreview = quick.parsed?.startDate ? formatNaturalDatePreview(quick.parsed, locale) : ''
+
   const headerTitle = view.kind === 'all' ? t('All tasks')
     : view.kind === 'today' ? t('Today')
       : view.kind === 'important' ? t('Important')
@@ -684,6 +786,16 @@ export default function TodoSection({ accountId, toolbarStyle = 'icon_text_small
         <section className="td-main">
           <div className="td-main-head">
             <h2 className="td-main-title"><span className="td-main-title-text">{headerTitle}</span>{loading && <span className="td-loading">•••</span>}</h2>
+            {showFocusTabs && (
+              <div className="td-focus-tabs" role="group" aria-label={t('Filter')}>
+                {FOCUS_FILTERS.map((key) => (
+                  <button key={key} type="button" className={`td-focus-tab${activeFocus === key ? ' active' : ''}`}
+                    aria-pressed={activeFocus === key} onClick={() => setFocus(key)}>
+                    {focusLabel[key]}
+                  </button>
+                ))}
+              </div>
+            )}
             {search && (
               <button type="button" className="td-btn td-btn--icon" aria-label={t('Clear search')} title={t('Clear search')}
                 onClick={() => setSearchState({ query: searchQuery, cleared: true })}><Glyph name="close" size={14} /></button>
@@ -702,8 +814,33 @@ export default function TodoSection({ accountId, toolbarStyle = 'icon_text_small
           </div>
 
           <div className="td-scroll">
+            <div className="td-quickadd">
+              <button type="button" className="td-quickadd-btn" aria-label={t('Add')} title={t('Add')}
+                disabled={!quick.text.trim() || quickSaving} onClick={() => void submitQuickAdd()}>
+                <Glyph name="plus" size={16} />
+              </button>
+              <input className="td-quickadd-input" aria-label={t('New task')} placeholder={t('Task title')}
+                aria-describedby={quickPreview ? quickPreviewId : undefined}
+                value={quick.text} enterKeyHint="done"
+                onChange={(event) => updateQuick(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter' && !event.nativeEvent.isComposing && event.keyCode !== 229) {
+                    event.preventDefault()
+                    if (!event.repeat) void submitQuickAdd()
+                  } else if (event.key === 'Escape' && quick.text) {
+                    event.preventDefault()
+                    event.stopPropagation()
+                    updateQuick('')
+                  }
+                }} />
+              <span id={quickPreviewId} className={`td-quickadd-preview${quickPreview ? ' is-visible' : ''}`}
+                role="status" aria-live="polite">
+                {quickPreview && <><Glyph name="today" size={12} /><span>{quickPreview}</span></>}
+              </span>
+            </div>
+
             {!loading && active.length === 0 && completed.length === 0 && (
-              <EmptyState icon={<Glyph name="checkCircle" size={28} />} title={search || view.kind === 'today' || view.kind === 'important'
+              <EmptyState icon={<Glyph name="checkCircle" size={28} />} title={search || view.kind === 'today' || view.kind === 'important' || activeFocus !== 'all'
                 ? t('No matching tasks.')
                 : t('Nothing here yet. Use “New task” to add one.')} />
             )}
@@ -842,6 +979,8 @@ function TaskRow({ rec, locale, t, showList, lists, onToggle, onStar, onOpen, dr
   const subDone = subtasks.filter((subtask) => subtask.done).length
   const subTotal = subtasks.length
   const due = dueLabel(rec, locale, t)
+  const source = taskSourceOf(rec)
+  const repeat = taskRecurrenceOf(rec)
 
   return (
     <div className={`td-task ${card.completed ? 'done' : ''}`} {...dragProps}>
@@ -857,6 +996,12 @@ function TaskRow({ rec, locale, t, showList, lists, onToggle, onStar, onOpen, dr
         <span className="td-task-title">{card.title || t('(untitled task)')}</span>
         <span className="td-task-meta">
           {due && <span className={`td-due ${overdue ? 'overdue' : ''}`}>{overdue ? `${t('Overdue')} · ${due}` : due}</span>}
+          {repeat && <span className="td-chip td-chip--repeat"><Glyph name="repeat" size={12} />{recurrenceLabel(repeat, t)}</span>}
+          {source && (
+            <span className="td-chip td-chip--mail" title={source.from ? `${source.subject} — ${source.from}` : source.subject || undefined}>
+              <Glyph name="mail" size={12} /><span className="td-chip-text">{source.subject || t('Email')}</span>
+            </span>
+          )}
           {subTotal > 0 && <span className="td-sub"><Glyph name="subtasks" size={12} />{subDone}/{subTotal}</span>}
           {showList && list && <span className="td-task-list"><span className="td-task-list-dot" style={{ background: list.color }} />{list.name}</span>}
           {card.notes && <span className="td-note-ic" title={t('Has notes')}><Glyph name="note" size={12} /></span>}
@@ -918,6 +1063,8 @@ function TaskEditor({ t, draft, setDraft, saving, isNew, lists, onCancel, onSave
   }
 
   const addSub = () => { const v = newSub.trim(); if (!v) return; set({ subtasks: [...draft.subtasks, { title: v, done: false }] }); setNewSub('') }
+  const source = taskSourceOf({ card: draft })
+  const repeat = taskRecurrenceOf({ card: draft })
 
   return (
     <div className="td-modal-overlay" onClick={() => { if (!saving) onCancel() }}>
@@ -932,6 +1079,18 @@ function TaskEditor({ t, draft, setDraft, saving, isNew, lists, onCancel, onSave
 
         <div className="td-editor-body">
           <input className="td-input td-title-input" aria-label={t('Task title')} placeholder={t('Task title')} value={draft.title} data-dialog-autofocus onChange={(e) => set({ title: e.target.value })} />
+
+          {(source || repeat) && (
+            <div className="td-editor-links">
+              {source && (
+                <span className="td-chip td-chip--mail">
+                  <Glyph name="mail" size={12} />
+                  <span className="td-chip-text">{t('Source:')} {source.subject || t('Email')}{source.from ? ` — ${source.from}` : ''}</span>
+                </span>
+              )}
+              {repeat && <span className="td-chip td-chip--repeat"><Glyph name="repeat" size={12} />{recurrenceLabel(repeat, t)}</span>}
+            </div>
+          )}
 
           <button
             type="button"
