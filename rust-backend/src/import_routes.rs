@@ -2,20 +2,24 @@ use std::{
     collections::BTreeMap,
     ffi::{OsStr, OsString},
     fs::File,
-    io::{self, Read},
+    io::{self, BufRead, BufReader, Read, Seek},
     path::{Component, Path as FilePath, PathBuf},
     sync::Arc,
 };
 
 use axum::{
-    body::Bytes,
+    body::{Body, Bytes},
     extract::{DefaultBodyLimit, Path, Query, State},
+    http::StatusCode,
+    response::{IntoResponse, Response},
     routing::{get, post},
     Json, Router,
 };
+use futures_util::{stream, Stream, StreamExt};
 use mailparse::MailHeaderMap;
 use serde::{Deserialize, Serialize};
 use sqlx::SqlitePool;
+use tokio::io::AsyncWriteExt;
 
 use crate::{
     db,
@@ -23,10 +27,11 @@ use crate::{
     imap_session,
     mail_models::mailbox_identity,
     mail_routes::MailAppState,
-    mbox::{MboxFormat, MboxReader},
+    mbox::{message_metadata, MboxFormat, MboxReader},
 };
 
 const MAX_IMPORT_BYTES: usize = 50 * 1024 * 1024;
+const MAX_MBOX_UPLOAD_BYTES: u64 = 10 * 1024 * 1024 * 1024;
 const MAX_REPORTED_ERRORS: usize = 25;
 
 #[derive(Deserialize)]
@@ -84,7 +89,8 @@ fn read_headers(raw: &[u8]) -> Result<Vec<mailparse::MailHeader<'_>>, &'static s
 async fn import_records(
     pool: &SqlitePool,
     mailbox: &str,
-    records: impl Iterator<Item = io::Result<Bytes>>,
+    records: impl Stream<Item = io::Result<Bytes>>,
+    is_mbox: bool,
 ) -> Result<ImportSummary, AppError> {
     let mut summary = ImportSummary {
         mailbox: mailbox.to_owned(),
@@ -108,18 +114,19 @@ async fn import_records(
     .execute(&mut *tx)
     .await?;
 
-    for (index, record) in records.enumerate() {
+    let records = records.enumerate();
+    futures_util::pin_mut!(records);
+    while let Some((index, record)) = records.next().await {
         let raw = match record {
             Ok(raw) => raw,
             Err(err) => {
-                summary.fail(
-                    index + 1,
-                    if err.kind() == io::ErrorKind::UnexpectedEof {
-                        "Invalid Apple Mail message."
-                    } else {
-                        "Missing MBOX envelope."
-                    },
-                );
+                let message = match (is_mbox, err.kind()) {
+                    (true, io::ErrorKind::FileTooLarge) => "MBOX message exceeds 64 MiB.",
+                    (true, io::ErrorKind::InvalidData) => "Missing MBOX envelope.",
+                    (false, io::ErrorKind::UnexpectedEof) => "Invalid Apple Mail message.",
+                    _ => return Err(AppError::db(sqlx::Error::Io(err), "mail import")),
+                };
+                summary.fail(index + 1, message);
                 continue;
             }
         };
@@ -161,19 +168,29 @@ async fn import_records(
             .ok()
             .and_then(|seconds| seconds.checked_mul(1000))
             .unwrap_or_default();
+        let (seen, flagged, labels) = if is_mbox {
+            let metadata = message_metadata(&headers);
+            (
+                metadata.seen,
+                metadata.flagged,
+                serde_json::to_string(&metadata.labels).expect("string labels serialize"),
+            )
+        } else {
+            (true, false, "[]".into())
+        };
 
         // Reserve a local UID namespace and use the cache table's monotonic
         // sequence so deleting imported mail never makes its UID reusable.
         sqlx::query(
             "INSERT INTO local_mail_cache (
                 uid, folder, message_id, in_reply_to, references_value,
-                sender_name, sender_address, recipient_to, subject, seen,
+                sender_name, sender_address, recipient_to, subject, seen, flagged, labels_json,
                 date_value, date_ms, size_bytes, content_type,
                 cc_value, bcc_value, plain_body, html_body, raw_rfc822
             ) VALUES (
                 'local-import-' || (COALESCE(
                     (SELECT seq FROM sqlite_sequence WHERE name = 'local_mail_cache'), 0
-                ) + 1), ?, NULLIF(?, ''), ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?
+                ) + 1), ?, NULLIF(?, ''), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
             )",
         )
         .bind(mailbox)
@@ -184,6 +201,9 @@ async fn import_records(
         .bind(content.from_address)
         .bind(value("To"))
         .bind(content.subject)
+        .bind(seen)
+        .bind(flagged)
+        .bind(labels)
         .bind(content.date)
         .bind(date_ms)
         .bind(raw.len() as i64)
@@ -205,19 +225,23 @@ async fn import_records(
 }
 
 enum ImportSource {
-    Mbox(Bytes),
+    Mbox(File),
     Messages(Vec<io::Result<Bytes>>),
 }
 
-fn upload(body: Bytes, is_mbox: bool) -> Result<ImportSource, AppError> {
-    if body.is_empty() {
-        return Err(AppError::BadRequest("The mail file is empty.".into()));
-    }
-    Ok(if is_mbox {
-        ImportSource::Mbox(body)
-    } else {
-        ImportSource::Messages(vec![Ok(body)])
-    })
+fn mbox_records(reader: impl BufRead + Send + 'static) -> impl Stream<Item = io::Result<Bytes>> {
+    stream::unfold(
+        Some(MboxReader::new(reader, MboxFormat::MboxRd)),
+        |reader| async {
+            let mut reader = reader?;
+            match tokio::task::spawn_blocking(move || (reader.next(), reader)).await {
+                Ok((record, reader)) => {
+                    record.map(|record| (record.map(Bytes::from), Some(reader)))
+                }
+                Err(error) => Some((Err(io::Error::other(error)), None)),
+            }
+        },
+    )
 }
 
 async fn import(
@@ -236,13 +260,12 @@ async fn import(
     }
     let mailbox = mailbox_identity(mailbox);
     let summary = match source {
-        ImportSource::Mbox(body) => {
-            let records = MboxReader::new(body.as_ref(), MboxFormat::MboxRd)
-                .map(|record| record.map(Bytes::from));
-            import_records(&pool, mailbox, records).await?
+        ImportSource::Mbox(file) => {
+            let records = mbox_records(BufReader::with_capacity(256 * 1024, file));
+            import_records(&pool, mailbox, records, true).await?
         }
         ImportSource::Messages(records) => {
-            import_records(&pool, mailbox, records.into_iter()).await?
+            import_records(&pool, mailbox, stream::iter(records), false).await?
         }
     };
     Ok(Json(summary))
@@ -252,11 +275,43 @@ async fn import_mbox(
     State(state): State<Arc<MailAppState>>,
     Path(account_id): Path<i64>,
     Query(query): Query<ImportQuery>,
-    body: Bytes,
-) -> Result<Json<ImportSummary>, AppError> {
-    let source = upload(body, true)?;
+    body: Body,
+) -> Result<Response, AppError> {
     let pool = db::get_existing_user_db_pool(&state._db, account_id).await?;
-    import(pool, query, source).await
+    let staging_error = |err| AppError::db(sqlx::Error::Io(err), "MBOX import tempfile");
+    let file = tokio::task::spawn_blocking(tempfile::tempfile)
+        .await
+        .map_err(io::Error::other)
+        .map_err(staging_error)?
+        .map_err(staging_error)?;
+    let mut file = tokio::fs::File::from_std(file);
+    let mut upload = body.into_data_stream();
+    let mut length = 0_u64;
+    while let Some(chunk) = upload.next().await {
+        let chunk =
+            chunk.map_err(|_| AppError::BadRequest("Could not read MBOX upload.".into()))?;
+        length = length.saturating_add(chunk.len() as u64);
+        if length > MAX_MBOX_UPLOAD_BYTES {
+            return Ok((
+                StatusCode::PAYLOAD_TOO_LARGE,
+                "The MBOX archive exceeds 10 GiB.",
+            )
+                .into_response());
+        }
+        file.write_all(&chunk).await.map_err(staging_error)?;
+    }
+    if length == 0 {
+        return Err(AppError::BadRequest("The mail file is empty.".into()));
+    }
+    file.flush().await.map_err(staging_error)?;
+    tokio::io::AsyncSeekExt::rewind(&mut file)
+        .await
+        .map_err(staging_error)?;
+    Ok(
+        import(pool, query, ImportSource::Mbox(file.into_std().await))
+            .await?
+            .into_response(),
+    )
 }
 
 async fn import_eml(
@@ -265,9 +320,11 @@ async fn import_eml(
     Query(query): Query<ImportQuery>,
     body: Bytes,
 ) -> Result<Json<ImportSummary>, AppError> {
-    let source = upload(body, false)?;
+    if body.is_empty() {
+        return Err(AppError::BadRequest("The mail file is empty.".into()));
+    }
     let pool = db::get_existing_user_db_pool(&state._db, account_id).await?;
-    import(pool, query, source).await
+    import(pool, query, ImportSource::Messages(vec![Ok(body)])).await
 }
 
 const MAX_SCAN_DEPTH: usize = 24;
@@ -727,7 +784,7 @@ fn read_local_source(home: &FilePath, path: &FilePath) -> io::Result<ImportSourc
             normal_components(relative) && relative.components().count() <= MAX_SCAN_DEPTH
         })
         .ok_or_else(denied_path)?;
-    let (_parents, file) = open_profile_path(home, path)?;
+    let (_parents, mut file) = open_profile_path(home, path)?;
     let metadata = file.metadata()?;
     let mut bytes_left = MAX_IMPORT_BYTES;
 
@@ -763,15 +820,25 @@ fn read_local_source(home: &FilePath, path: &FilePath) -> io::Result<ImportSourc
             return Ok(ImportSource::Messages(records));
         }
     } else if metadata.is_file() && metadata.len() > 0 {
-        let format = archive_format(client, relative).ok_or_else(denied_path)?;
-        let bytes = read_mail(file, &mut bytes_left)?;
-        return match format {
-            Format::Mbox if bytes.starts_with(b"From ") => Ok(ImportSource::Mbox(bytes)),
-            Format::Eml if extension_is(relative, "emlx") => {
-                Ok(ImportSource::Messages(vec![emlx_record(bytes)]))
+        return match archive_format(client, relative).ok_or_else(denied_path)? {
+            Format::Mbox => {
+                let mut prefix = [0; 5];
+                file.read_exact(&mut prefix)?;
+                if &prefix != b"From " {
+                    return Err(denied_path());
+                }
+                file.rewind()?;
+                Ok(ImportSource::Mbox(file))
             }
-            Format::Eml => Ok(ImportSource::Messages(vec![Ok(bytes)])),
-            Format::Mbox => Err(denied_path()),
+            Format::Eml => {
+                let bytes = read_mail(file, &mut bytes_left)?;
+                let record = if extension_is(relative, "emlx") {
+                    emlx_record(bytes)
+                } else {
+                    Ok(bytes)
+                };
+                Ok(ImportSource::Messages(vec![record]))
+            }
         };
     }
     Err(denied_path())
@@ -831,9 +898,9 @@ async fn import_local_path(
 
 pub(crate) fn routes() -> Router<Arc<MailAppState>> {
     Router::new()
-        .route("/api/offline/{account_id}/import/mbox", post(import_mbox))
         .route("/api/offline/{account_id}/import/eml", post(import_eml))
         .layer(DefaultBodyLimit::max(MAX_IMPORT_BYTES))
+        .route("/api/offline/{account_id}/import/mbox", post(import_mbox))
         .route("/api/offline/{account_id}/import/detect", get(detect))
         .route(
             "/api/offline/{account_id}/import/local-path",
@@ -923,6 +990,41 @@ mod tests {
         std::fs::remove_dir_all(home).unwrap();
     }
 
+    #[tokio::test]
+    async fn local_mbox_opens_archives_larger_than_the_eml_limit_and_reads_one_record() {
+        let home = fixture_home();
+        let tb = home.join(".thunderbird/example.default/Mail/Local Folders");
+        std::fs::create_dir_all(&tb).unwrap();
+        let archive = tb.join("Archive");
+        let mut file = File::create(&archive).unwrap();
+        let first = b"Subject: First\nStatus: O\nX-Status: F\n\nbody\n";
+        crate::mbox::write_mbox(
+            &mut file,
+            [first.as_slice(), b"Subject: Second\n\n"],
+            MboxFormat::MboxRd,
+        )
+        .unwrap();
+        file.set_len(MAX_IMPORT_BYTES as u64 + 1).unwrap();
+        drop(file);
+
+        let ImportSource::Mbox(file) = read_local_source(&home, &archive).unwrap() else {
+            panic!("expected an open MBOX file");
+        };
+        let records = mbox_records(BufReader::with_capacity(7, file));
+        let pool = pool().await;
+        let summary = import_records(&pool, "Archive", records.take(1), true)
+            .await
+            .unwrap();
+        assert_eq!(summary.imported, 1);
+        let row: (bool, bool, Vec<u8>) =
+            sqlx::query_as("SELECT seen, flagged, raw_rfc822 FROM local_mail_cache")
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(row, (false, true, first.to_vec()));
+        std::fs::remove_dir_all(home).unwrap();
+    }
+
     #[cfg(unix)]
     #[test]
     fn discovery_and_import_reject_symlinked_files_profiles_and_traversal() {
@@ -963,7 +1065,9 @@ mod tests {
             Subject: Two\n\nsecond";
         let records = MboxReader::new(raw.as_slice(), MboxFormat::MboxRd)
             .map(|record| record.map(Bytes::from));
-        let summary = import_records(&pool, "Imported", records).await.unwrap();
+        let summary = import_records(&pool, "Imported", stream::iter(records), true)
+            .await
+            .unwrap();
         assert_eq!((summary.imported, summary.failed), (2, 0));
         let rows: Vec<(String, String, Vec<u8>, Option<i64>)> = sqlx::query_as(
             "SELECT uid, plain_body, raw_rfc822, uid_validity FROM local_mail_cache ORDER BY id",
@@ -993,7 +1097,9 @@ mod tests {
         .execute(&pool)
         .await
         .unwrap();
-        import_records(&pool, "INBOX", records()).await.unwrap();
+        import_records(&pool, "INBOX", stream::iter(records()), false)
+            .await
+            .unwrap();
         let uid = || {
             sqlx::query_scalar::<_, String>(
                 "SELECT uid FROM local_mail_cache WHERE message_id = '<same@example.test>'",
@@ -1005,7 +1111,9 @@ mod tests {
             .execute(&pool)
             .await
             .unwrap();
-        import_records(&pool, "INBOX", records()).await.unwrap();
+        import_records(&pool, "INBOX", stream::iter(records()), false)
+            .await
+            .unwrap();
         let second = uid().fetch_one(&pool).await.unwrap();
         assert_eq!(first, "local-import-3");
         assert_eq!(second, "local-import-4");
@@ -1019,9 +1127,13 @@ mod tests {
             .await
             .unwrap();
         let messages = || [Ok(Bytes::from_static(EML)), Ok(Bytes::from_static(EML))].into_iter();
-        let inbox = import_records(&pool, "INBOX", messages()).await.unwrap();
+        let inbox = import_records(&pool, "INBOX", stream::iter(messages()), false)
+            .await
+            .unwrap();
         assert_eq!((inbox.imported, inbox.skipped_duplicates), (0, 2));
-        let other = import_records(&pool, "Archive", messages()).await.unwrap();
+        let other = import_records(&pool, "Archive", stream::iter(messages()), false)
+            .await
+            .unwrap();
         assert_eq!((other.imported, other.skipped_duplicates), (1, 1));
     }
 
@@ -1031,14 +1143,22 @@ mod tests {
         sqlx::query("CREATE TRIGGER reject_import BEFORE INSERT ON local_mail_cache BEGIN SELECT RAISE(ABORT, 'fixture rejection'); END")
             .execute(&pool).await.unwrap();
         let records = || std::iter::once(Ok(Bytes::from_static(EML)));
-        assert!(import_records(&pool, "Imported", records()).await.is_err());
+        assert!(
+            import_records(&pool, "Imported", stream::iter(records()), false)
+                .await
+                .is_err()
+        );
         sqlx::query("DROP TRIGGER reject_import")
             .execute(&pool)
             .await
             .unwrap();
-        let summary = import_records(&pool, "Imported", records()).await.unwrap();
+        let summary = import_records(&pool, "Imported", stream::iter(records()), false)
+            .await
+            .unwrap();
         assert_eq!((summary.imported, summary.skipped_duplicates), (1, 0));
-        let retry = import_records(&pool, "Imported", records()).await.unwrap();
+        let retry = import_records(&pool, "Imported", stream::iter(records()), false)
+            .await
+            .unwrap();
         assert_eq!((retry.imported, retry.skipped_duplicates), (0, 1));
     }
 
@@ -1049,7 +1169,9 @@ mod tests {
             From c\nSubject: After\n\nlast";
         let records = MboxReader::new(raw.as_slice(), MboxFormat::MboxRd)
             .map(|record| record.map(Bytes::from));
-        let summary = import_records(&pool, "Imported", records).await.unwrap();
+        let summary = import_records(&pool, "Imported", stream::iter(records), true)
+            .await
+            .unwrap();
         assert_eq!((summary.imported, summary.failed), (2, 1));
         assert_eq!(summary.errors[0].record, 2);
         let subjects: Vec<String> =
@@ -1137,7 +1259,10 @@ mod tests {
             .oneshot(
                 Request::post("/api/offline/1/import/mbox?mailbox=Archive")
                     .header(header::AUTHORIZATION, format!("Bearer {token}"))
-                    .body(Body::from("From a\nSubject: Archive\n\nbody"))
+                    .body(Body::from_stream(stream::iter([
+                        Ok::<_, io::Error>(Bytes::from_static(b"Fr")),
+                        Ok(Bytes::from_static(b"om a\nSubject: Archive\nX-Gmail-Labels: Inbox,Unread,Starred,Work\n\nbody")),
+                    ])))
                     .unwrap(),
             )
             .await
@@ -1148,6 +1273,13 @@ mod tests {
             serde_json::from_slice::<Value>(&bytes).unwrap(),
             json!({"imported": 1, "skipped_duplicates": 0, "failed": 0, "mailbox": "Archive", "errors": []})
         );
+        let metadata: (bool, bool, String) = sqlx::query_as(
+            "SELECT seen, flagged, labels_json FROM local_mail_cache WHERE folder = 'Archive'",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(metadata, (false, true, "[\"Work\"]".into()));
         pool.close().await;
         general.close().await;
         drop(db);
