@@ -13,10 +13,10 @@ use axum::{
     extract::{Path, Query, State},
     Json,
 };
-use chrono::{NaiveDate, NaiveDateTime};
-use serde::{Deserialize, Serialize};
+use chrono::{Days, Local, Months, NaiveDate, NaiveDateTime};
+use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{json, Value};
-use sqlx::{Row, SqlitePool};
+use sqlx::{Executor, QueryBuilder, Row, Sqlite, SqliteConnection, SqlitePool};
 
 use crate::{db, db::AppState, error::AppError};
 
@@ -100,11 +100,82 @@ impl TaskCard {
 pub struct TaskRecord {
     pub id: i64,
     pub position: i64,
-    pub card: TaskCard,
+    pub card: TaskView,
     #[serde(rename = "createdAt")]
     pub created_at: Option<String>,
     #[serde(rename = "updatedAt")]
     pub updated_at: Option<String>,
+    #[serde(skip)]
+    recurrence_advanced: bool,
+}
+
+#[derive(Serialize)]
+pub struct TaskView {
+    #[serde(flatten)]
+    task: TaskCard,
+    #[serde(flatten)]
+    details: TaskDetails,
+}
+
+#[derive(Clone, Default, Serialize)]
+struct TaskDetails {
+    source_mailbox: Option<String>,
+    source_uid: Option<String>,
+    source_subject: Option<String>,
+    source_from: Option<String>,
+    recurrence: Option<String>,
+}
+
+// Older clients omit these fields when editing a task. An explicit null
+// clears the corresponding value.
+#[derive(Deserialize)]
+pub struct TaskWrite {
+    #[serde(flatten)]
+    task: TaskCard,
+    #[serde(default, deserialize_with = "optional_change")]
+    source_mailbox: Option<Option<String>>,
+    #[serde(default, deserialize_with = "optional_change")]
+    source_uid: Option<Option<String>>,
+    #[serde(default, deserialize_with = "optional_change")]
+    source_subject: Option<Option<String>>,
+    #[serde(default, deserialize_with = "optional_change")]
+    source_from: Option<Option<String>>,
+    #[serde(default, deserialize_with = "optional_change")]
+    recurrence: Option<Option<String>>,
+}
+
+fn optional_change<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<Option<String>>, D::Error> {
+    Option::deserialize(deserializer).map(Some)
+}
+
+impl TaskWrite {
+    fn into_parts(self, previous: TaskDetails) -> Result<(TaskCard, TaskDetails), AppError> {
+        let recurrence = self.recurrence.unwrap_or(previous.recurrence);
+        if let Some(rule) = recurrence.as_deref() {
+            if !matches!(rule, "daily" | "weekly" | "monthly") {
+                return Err(AppError::BadRequest(
+                    "Recurrence must be daily, weekly, monthly, or null".into(),
+                ));
+            }
+            if !self.task.due.trim().is_empty() && self.task.due_ms().is_none() {
+                return Err(AppError::BadRequest(
+                    "Invalid due date for recurring task".into(),
+                ));
+            }
+        }
+        Ok((
+            self.task,
+            TaskDetails {
+                source_mailbox: self.source_mailbox.unwrap_or(previous.source_mailbox),
+                source_uid: self.source_uid.unwrap_or(previous.source_uid),
+                source_subject: self.source_subject.unwrap_or(previous.source_subject),
+                source_from: self.source_from.unwrap_or(previous.source_from),
+                recurrence,
+            },
+        ))
+    }
 }
 
 #[derive(Serialize)]
@@ -140,7 +211,56 @@ fn parse_iso_ms(s: &str) -> Option<i64> {
 // ─────────────────────────── DB helpers ───────────────────────────
 
 const SELECT_COLS: &str =
-    "task_id, list_id, uid, title, notes, due_ms, has_due_time, priority, completed, starred, position, task_json, created_at, updated_at";
+    "task_id, list_id, uid, title, notes, due_ms, has_due_time, priority, completed, starred,
+     position, task_json, created_at, updated_at, source_mailbox, source_uid, source_subject,
+     source_from, recurrence, recurrence_advanced";
+
+const TASK_COLUMNS: [(&str, &str); 6] = [
+    ("source_mailbox", "TEXT"),
+    ("source_uid", "TEXT"),
+    ("source_subject", "TEXT"),
+    ("source_from", "TEXT"),
+    ("recurrence", "TEXT"),
+    ("recurrence_advanced", "INTEGER NOT NULL DEFAULT 0"),
+];
+
+async fn task_columns<'e>(
+    executor: impl Executor<'e, Database = Sqlite>,
+) -> Result<Vec<String>, sqlx::Error> {
+    sqlx::query_scalar("SELECT name FROM pragma_table_info('tasks')")
+        .fetch_all(executor)
+        .await
+}
+
+async fn ensure_task_columns(pool: &SqlitePool) -> Result<(), AppError> {
+    let columns = task_columns(pool).await?;
+    if TASK_COLUMNS
+        .iter()
+        .all(|(name, _)| columns.iter().any(|col| col == name))
+    {
+        return Ok(());
+    }
+
+    // Recheck under the write lock so simultaneous first requests can migrate
+    // the same database safely. Commit columns and index together.
+    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
+    let columns = task_columns(&mut *tx).await?;
+    for (name, kind) in TASK_COLUMNS {
+        if !columns.iter().any(|column| column == name) {
+            sqlx::query(&format!("ALTER TABLE tasks ADD COLUMN {name} {kind}"))
+                .execute(&mut *tx)
+                .await?;
+        }
+    }
+    sqlx::query(
+        "CREATE INDEX IF NOT EXISTS idx_tasks_source_uid
+         ON tasks (source_uid, source_mailbox) WHERE deleted = 0",
+    )
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(())
+}
 
 fn row_to_record(row: &sqlx::sqlite::SqliteRow) -> TaskRecord {
     let id: i64 = row.try_get("task_id").unwrap_or_default();
@@ -164,9 +284,19 @@ fn row_to_record(row: &sqlx::sqlite::SqliteRow) -> TaskRecord {
     TaskRecord {
         id,
         position: row.try_get("position").unwrap_or_default(),
-        card,
+        card: TaskView {
+            task: card,
+            details: TaskDetails {
+                source_mailbox: row.try_get("source_mailbox").ok().flatten(),
+                source_uid: row.try_get("source_uid").ok().flatten(),
+                source_subject: row.try_get("source_subject").ok().flatten(),
+                source_from: row.try_get("source_from").ok().flatten(),
+                recurrence: row.try_get("recurrence").ok().flatten(),
+            },
+        },
         created_at: row.try_get("created_at").ok().flatten(),
         updated_at: row.try_get("updated_at").ok().flatten(),
+        recurrence_advanced: row.try_get("recurrence_advanced").unwrap_or(false),
     }
 }
 
@@ -200,7 +330,11 @@ async fn resolve_list_id(pool: &SqlitePool, requested: Option<i64>) -> Result<i6
     ensure_default_list(pool).await
 }
 
-async fn upsert_task(pool: &SqlitePool, id: Option<i64>, card: &TaskCard) -> Result<i64, AppError> {
+async fn upsert_task<'e>(
+    executor: impl Executor<'e, Database = Sqlite>,
+    id: Option<i64>,
+    card: &TaskCard,
+) -> Result<i64, AppError> {
     let task_json = serde_json::to_string(card).unwrap_or_else(|_| "{}".to_string());
     let due_ms = card.due_ms();
     let has_time = card.has_time() as i64;
@@ -234,7 +368,7 @@ async fn upsert_task(pool: &SqlitePool, id: Option<i64>, card: &TaskCard) -> Res
         .bind(card.completed as i64)
         .bind(now_ms)
         .bind(id)
-        .execute(pool)
+        .execute(executor)
         .await?;
         Ok(id)
     } else {
@@ -259,20 +393,106 @@ async fn upsert_task(pool: &SqlitePool, id: Option<i64>, card: &TaskCard) -> Res
         .bind(if card.completed { Some(chrono::Utc::now().to_rfc3339()) } else { None })
         .bind(&task_json)
         .bind(now_ms)
-        .execute(pool)
+        .execute(executor)
         .await?;
         Ok(res.last_insert_rowid())
     }
 }
 
-async fn fetch_record(pool: &SqlitePool, id: i64) -> Result<Option<TaskRecord>, AppError> {
+async fn fetch_record<'e>(
+    executor: impl Executor<'e, Database = Sqlite>,
+    id: i64,
+) -> Result<Option<TaskRecord>, AppError> {
     let row = sqlx::query(&format!(
         "SELECT {SELECT_COLS} FROM tasks WHERE task_id = ? AND deleted = 0"
     ))
     .bind(id)
-    .fetch_optional(pool)
+    .fetch_optional(executor)
     .await?;
     Ok(row.map(|r| row_to_record(&r)))
+}
+
+async fn write_task_details(
+    conn: &mut SqliteConnection,
+    id: i64,
+    details: &TaskDetails,
+) -> Result<(), AppError> {
+    sqlx::query(
+        "UPDATE tasks SET source_mailbox = ?, source_uid = ?, source_subject = ?,
+                          source_from = ?, recurrence = ? WHERE task_id = ?",
+    )
+    .bind(&details.source_mailbox)
+    .bind(&details.source_uid)
+    .bind(&details.source_subject)
+    .bind(&details.source_from)
+    .bind(&details.recurrence)
+    .bind(id)
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
+fn next_task_due(due: &str, recurrence: &str, today: NaiveDate) -> Option<String> {
+    let due = due.trim();
+    let (date, time) = due.split_once('T').unwrap_or((due, ""));
+    let date = if due.is_empty() {
+        today
+    } else {
+        NaiveDate::parse_from_str(date, "%Y-%m-%d").ok()?
+    };
+    let next = match recurrence {
+        "daily" => date.checked_add_days(Days::new(1)),
+        "weekly" => date.checked_add_days(Days::new(7)),
+        // Advance one calendar month, using the last day when the target
+        // month is shorter. Each occurrence becomes the next anchor.
+        "monthly" => date.checked_add_months(Months::new(1)),
+        _ => None,
+    }?;
+    Some(if time.is_empty() {
+        next.to_string()
+    } else {
+        format!("{next}T{time}")
+    })
+}
+
+fn reset_subtasks(subtasks: &mut [Subtask]) {
+    for subtask in subtasks {
+        subtask.done = false;
+        subtask.google_id = None;
+        reset_subtasks(&mut subtask.children);
+    }
+}
+
+async fn advance_recurrence(
+    conn: &mut SqliteConnection,
+    existing: &TaskRecord,
+    card: &TaskCard,
+    details: &TaskDetails,
+) -> Result<(), AppError> {
+    if existing.card.task.completed || existing.recurrence_advanced || !card.completed {
+        return Ok(());
+    }
+    let Some(due) = details
+        .recurrence
+        .as_deref()
+        .and_then(|rule| next_task_due(&card.due, rule, Local::now().date_naive()))
+    else {
+        return Ok(());
+    };
+
+    let mut next = card.clone();
+    next.uid = new_uid();
+    next.due = due;
+    next.has_due_time = next.has_time();
+    next.completed = false;
+    reset_subtasks(&mut next.subtasks);
+    let id = upsert_task(&mut *conn, None, &next).await?;
+    write_task_details(&mut *conn, id, details).await?;
+    sqlx::query("UPDATE tasks SET recurrence_advanced = 1 WHERE task_id = ?")
+        .bind(existing.id)
+        .execute(conn)
+        .await?;
+    Ok(())
 }
 
 /// Insert or overwrite a task from an authoritative remote (Google) copy — clean
@@ -285,6 +505,16 @@ pub async fn sync_write_task(
     etag: Option<&str>,
     remote_ms: i64,
 ) -> Result<i64, AppError> {
+    if let Some(id) = id.filter(|_| card.completed) {
+        ensure_task_columns(pool).await?;
+        let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
+        if let Some(existing) = fetch_record(&mut *tx, id).await? {
+            advance_recurrence(&mut tx, &existing, card, &existing.card.details).await?;
+        }
+        write_remote_task(&mut tx, Some(id), card, remote_id, etag, remote_ms).await?;
+        tx.commit().await?;
+        return Ok(id);
+    }
     let mut conn = pool.acquire().await?;
     write_remote_task(&mut conn, id, card, remote_id, etag, remote_ms).await
 }
@@ -296,6 +526,9 @@ pub(crate) async fn receive_dav_task(
     remote_id: &str,
     etag: &str,
 ) -> Result<bool, AppError> {
+    if card.completed {
+        ensure_task_columns(pool).await?;
+    }
     let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
     let clean: bool = sqlx::query_scalar(
         "SELECT EXISTS(SELECT 1 FROM tasks WHERE task_id = ? AND dirty = 0 AND deleted = 0)",
@@ -305,6 +538,11 @@ pub(crate) async fn receive_dav_task(
     .await?;
     if !clean {
         return Ok(false);
+    }
+    if card.completed {
+        if let Some(existing) = fetch_record(&mut *tx, id).await? {
+            advance_recurrence(&mut tx, &existing, card, &existing.card.details).await?;
+        }
     }
     write_remote_task(&mut tx, Some(id), card, remote_id, Some(etag), 0).await?;
     tx.commit().await?;
@@ -482,6 +720,8 @@ pub struct ListQuery {
     pub starred: Option<bool>,
     #[serde(default)]
     pub search: Option<String>,
+    pub source_uid: Option<String>,
+    pub source_mailbox: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -535,29 +775,32 @@ pub async fn list_tasks(
     Query(q): Query<ListQuery>,
 ) -> Result<Json<Vec<TaskRecord>>, AppError> {
     let pool = db::get_user_db_pool(&state, account_id).await?;
+    ensure_task_columns(&pool).await?;
     ensure_default_list(&pool).await?;
 
-    let mut sql = format!("SELECT {SELECT_COLS} FROM tasks");
-    let mut clauses: Vec<String> = vec!["deleted = 0".to_string()];
+    let mut sql =
+        QueryBuilder::<Sqlite>::new(format!("SELECT {SELECT_COLS} FROM tasks WHERE deleted = 0"));
     if let Some(list_id) = q.list {
-        clauses.push(format!("list_id = {list_id}"));
+        sql.push(" AND list_id = ").push_bind(list_id);
     }
     if let Some(done) = q.completed {
-        clauses.push(format!("completed = {}", if done { 1 } else { 0 }));
+        sql.push(" AND completed = ").push_bind(done);
     }
     if q.starred.unwrap_or(false) {
-        clauses.push("starred = 1".to_string());
+        sql.push(" AND starred = 1");
     }
-    if !clauses.is_empty() {
-        sql.push_str(" WHERE ");
-        sql.push_str(&clauses.join(" AND "));
+    if let Some(uid) = q.source_uid {
+        sql.push(" AND source_uid = ").push_bind(uid);
+    }
+    if let Some(mailbox) = q.source_mailbox {
+        sql.push(" AND source_mailbox = ").push_bind(mailbox);
     }
     // Incomplete first; dated before undated; earliest due first; higher priority first.
-    sql.push_str(
+    sql.push(
         " ORDER BY completed ASC, (due_ms IS NULL) ASC, due_ms ASC, priority DESC, position ASC, LOWER(COALESCE(title,'')) ASC",
     );
 
-    let mut rows = sqlx::query(&sql).fetch_all(&pool).await?;
+    let mut rows = sql.build().fetch_all(&pool).await?;
     // Matched here because SQLite folds only ASCII case.
     let needle = fold_for_search(q.search.as_deref().unwrap_or("").trim());
     if !needle.is_empty() {
@@ -578,6 +821,7 @@ pub async fn get_task(
     Path((account_id, task_id)): Path<(i64, i64)>,
 ) -> Result<Json<TaskRecord>, AppError> {
     let pool = db::get_user_db_pool(&state, account_id).await?;
+    ensure_task_columns(&pool).await?;
     let rec = fetch_record(&pool, task_id)
         .await?
         .ok_or_else(|| AppError::BadRequest("Task not found".into()))?;
@@ -587,41 +831,53 @@ pub async fn get_task(
 pub async fn create_task(
     State(state): State<Arc<AppState>>,
     Path(account_id): Path<i64>,
-    Json(mut card): Json<TaskCard>,
+    Json(body): Json<TaskWrite>,
 ) -> Result<Json<TaskRecord>, AppError> {
+    let (mut card, details) = body.into_parts(TaskDetails::default())?;
     let pool = db::get_user_db_pool(&state, account_id).await?;
+    ensure_task_columns(&pool).await?;
     if card.uid.trim().is_empty() {
         card.uid = new_uid();
     }
     card.list_id = Some(resolve_list_id(&pool, card.list_id).await?);
-    let id = upsert_task(&pool, None, &card).await?;
-    let rec = fetch_record(&pool, id)
+    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
+    let id = upsert_task(&mut *tx, None, &card).await?;
+    write_task_details(&mut tx, id, &details).await?;
+    let rec = fetch_record(&mut *tx, id)
         .await?
         .ok_or_else(|| AppError::BadRequest("Failed to load created task".into()))?;
+    tx.commit().await?;
     Ok(Json(rec))
 }
 
 pub async fn update_task(
     State(state): State<Arc<AppState>>,
     Path((account_id, task_id)): Path<(i64, i64)>,
-    Json(mut card): Json<TaskCard>,
+    Json(body): Json<TaskWrite>,
 ) -> Result<Json<TaskRecord>, AppError> {
     let pool = db::get_user_db_pool(&state, account_id).await?;
-    let existing = fetch_record(&pool, task_id)
+    ensure_task_columns(&pool).await?;
+    let list_id = resolve_list_id(&pool, body.task.list_id).await?;
+    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
+    let existing = fetch_record(&mut *tx, task_id)
         .await?
         .ok_or_else(|| AppError::BadRequest("Task not found".into()))?;
+    let (mut card, details) = body.into_parts(existing.card.details.clone())?;
     if card.uid.trim().is_empty() {
-        card.uid = if existing.card.uid.trim().is_empty() {
+        card.uid = if existing.card.task.uid.trim().is_empty() {
             new_uid()
         } else {
-            existing.card.uid.clone()
+            existing.card.task.uid.clone()
         };
     }
-    card.list_id = Some(resolve_list_id(&pool, card.list_id).await?);
-    upsert_task(&pool, Some(task_id), &card).await?;
-    let rec = fetch_record(&pool, task_id)
+    card.list_id = Some(list_id);
+    upsert_task(&mut *tx, Some(task_id), &card).await?;
+    write_task_details(&mut tx, task_id, &details).await?;
+    advance_recurrence(&mut tx, &existing, &card, &details).await?;
+    let rec = fetch_record(&mut *tx, task_id)
         .await?
         .ok_or_else(|| AppError::BadRequest("Failed to load updated task".into()))?;
+    tx.commit().await?;
     Ok(Json(rec))
 }
 
@@ -848,6 +1104,211 @@ mod tests {
     use super::*;
 
     #[tokio::test]
+    async fn mail_links_survive_legacy_edits_and_filter_by_exact_message() {
+        let directory = tempfile::tempdir().unwrap();
+        std::fs::write(
+            directory.path().join("security_settings.json"),
+            r#"{"data_encrypted":false}"#,
+        )
+        .unwrap();
+        let state = Arc::new(
+            AppState::initialize(Some(directory.path().to_owned()))
+                .await
+                .unwrap(),
+        );
+        let pool = db::get_user_db_pool(&state, 1).await.unwrap();
+        let list_id = ensure_default_list(&pool).await.unwrap();
+        let legacy_id = upsert_task(
+            &pool,
+            None,
+            &TaskCard {
+                list_id: Some(list_id),
+                title: "Legacy task".into(),
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+        sqlx::query("ALTER TABLE tasks ADD COLUMN source_subject TEXT")
+            .execute(&pool)
+            .await
+            .unwrap();
+        sqlx::query("UPDATE tasks SET source_subject = 'Legacy subject' WHERE task_id = ?")
+            .bind(legacy_id)
+            .execute(&pool)
+            .await
+            .unwrap();
+        let migrations =
+            futures_util::future::join_all((0..4).map(|_| ensure_task_columns(&pool))).await;
+        for migration in migrations {
+            migration.unwrap();
+        }
+        let legacy = fetch_record(&pool, legacy_id).await.unwrap().unwrap();
+        assert_eq!(legacy.card.task.title, "Legacy task");
+        assert_eq!(
+            legacy.card.details.source_subject.as_deref(),
+            Some("Legacy subject")
+        );
+        assert!(legacy.card.details.source_uid.is_none());
+
+        let create = |mailbox| {
+            create_task(
+                State(state.clone()),
+                Path(1),
+                Json(
+                    serde_json::from_value(json!({
+                        "title": "Review", "source_mailbox": mailbox, "source_uid": "42",
+                        "source_subject": "Proposal", "source_from": "ann@example.test",
+                        "recurrence": "weekly"
+                    }))
+                    .unwrap(),
+                ),
+            )
+        };
+        let Json(inbox) = create("INBOX").await.unwrap();
+        let Json(sent) = create("Sent").await.unwrap();
+        let card = serde_json::to_value(&inbox.card).unwrap();
+        assert_eq!(card["source_mailbox"], "INBOX");
+        assert_eq!(card["source_uid"], "42");
+        assert_eq!(card["source_subject"], "Proposal");
+        assert_eq!(card["source_from"], "ann@example.test");
+        assert_eq!(card["recurrence"], "weekly");
+        let list = |uid: &str, mailbox: Option<&str>| {
+            list_tasks(
+                State(state.clone()),
+                Path(1),
+                Query(
+                    serde_json::from_value(json!({
+                        "source_uid": uid, "source_mailbox": mailbox
+                    }))
+                    .unwrap(),
+                ),
+            )
+        };
+        assert_eq!(list("42", None).await.unwrap().0.len(), 2);
+        assert_eq!(list("42", Some("Sent")).await.unwrap().0[0].id, sent.id);
+        assert!(list("42' OR 1=1 --", None).await.unwrap().0.is_empty());
+
+        let update = |body: Value| {
+            update_task(
+                State(state.clone()),
+                Path((1, inbox.id)),
+                Json(serde_json::from_value(body).unwrap()),
+            )
+        };
+        let Json(edited) = update(json!({"title": "Revised"})).await.unwrap();
+        assert_eq!(edited.card.task.title, "Revised");
+        assert_eq!(edited.card.details.source_uid.as_deref(), Some("42"));
+        assert_eq!(edited.card.details.recurrence.as_deref(), Some("weekly"));
+        let invalid = update(json!({"title": "Revised", "recurrence": "hourly"})).await;
+        assert!(matches!(invalid, Err(AppError::BadRequest(_))));
+        let Json(detached) = update(json!({
+            "title": "Revised", "source_uid": null, "source_mailbox": null,
+            "source_from": null, "source_subject": null, "recurrence": null
+        }))
+        .await
+        .unwrap();
+        assert!(detached.card.details.recurrence.is_none());
+        assert!(list("42", Some("INBOX")).await.unwrap().0.is_empty());
+        let deleted = delete_task(State(state.clone()), Path((1, sent.id)))
+            .await
+            .unwrap();
+        assert_eq!(deleted.0["status"], "success");
+        assert!(list("42", None).await.unwrap().0.is_empty());
+    }
+
+    #[test]
+    fn recurring_due_dates_preserve_wall_time_and_clamp_short_months() {
+        let today = NaiveDate::from_ymd_opt(2026, 12, 31).unwrap();
+        for (due, rule, next) in [
+            ("", "daily", "2027-01-01"),
+            ("2028-02-28", "daily", "2028-02-29"),
+            ("2026-12-31", "weekly", "2027-01-07"),
+            ("2026-01-31T08:15", "monthly", "2026-02-28T08:15"),
+            ("2028-01-31T08:15:30", "monthly", "2028-02-29T08:15:30"),
+        ] {
+            assert_eq!(next_task_due(due, rule, today).as_deref(), Some(next));
+        }
+    }
+
+    #[tokio::test]
+    async fn recurring_completion_spawns_once_and_preserves_local_mail_links() {
+        let directory = tempfile::tempdir().unwrap();
+        std::fs::write(
+            directory.path().join("security_settings.json"),
+            r#"{"data_encrypted":false}"#,
+        )
+        .unwrap();
+        let state = Arc::new(
+            AppState::initialize(Some(directory.path().to_owned()))
+                .await
+                .unwrap(),
+        );
+        let pool = db::get_user_db_pool(&state, 1).await.unwrap();
+        let new_card = json!({
+            "title": "Review", "due": "2026-01-31T08:15", "hasDueTime": true,
+            "source_mailbox": "INBOX", "source_uid": "42", "recurrence": "monthly",
+            "subtasks": [{"title": "Parent", "done": true, "googleId": "remote-parent",
+                          "children": [{"title": "Child", "done": true}]}]
+        });
+        let Json(first) = create_task(
+            State(state.clone()),
+            Path(1),
+            Json(serde_json::from_value(new_card.clone()).unwrap()),
+        )
+        .await
+        .unwrap();
+        let update = |completed| {
+            let mut body = new_card.clone();
+            body.as_object_mut().unwrap().remove("recurrence");
+            body["completed"] = json!(completed);
+            update_task(
+                State(state.clone()),
+                Path((1, first.id)),
+                Json(serde_json::from_value(body).unwrap()),
+            )
+        };
+        let (one, two) = tokio::join!(update(true), update(true));
+        assert!(one.unwrap().0.card.task.completed);
+        assert!(two.unwrap().0.card.task.completed);
+        assert!(!update(false).await.unwrap().0.card.task.completed);
+        assert!(update(true).await.unwrap().0.card.task.completed);
+
+        let open_ids = || async {
+            sqlx::query_scalar::<_, i64>("SELECT task_id FROM tasks WHERE completed = 0")
+                .fetch_all(&pool)
+                .await
+                .unwrap()
+        };
+        let ids = open_ids().await;
+        assert_eq!(ids.len(), 1);
+        let next = fetch_record(&pool, ids[0]).await.unwrap().unwrap();
+        assert_ne!(next.card.task.uid, first.card.task.uid);
+        assert_eq!(next.card.task.due, "2026-02-28T08:15");
+        assert!(next.card.task.has_due_time);
+        assert_eq!(next.card.task.list_id, first.card.task.list_id);
+        assert_eq!(next.card.details.source_uid.as_deref(), Some("42"));
+        assert_eq!(next.card.details.recurrence.as_deref(), Some("monthly"));
+        let subtask = &next.card.task.subtasks[0];
+        assert!(!subtask.done && subtask.google_id.is_none() && !subtask.children[0].done);
+
+        let mut remote = next.card.task;
+        remote.completed = true;
+        for version in [1, 2] {
+            sync_write_task(&pool, Some(next.id), &remote, "remote", None, version)
+                .await
+                .unwrap();
+        }
+        let ids = open_ids().await;
+        assert_eq!(ids.len(), 1);
+        let successor = fetch_record(&pool, ids[0]).await.unwrap().unwrap();
+        assert_eq!(successor.card.task.due, "2026-03-28T08:15");
+        assert_eq!(successor.card.details.source_uid.as_deref(), Some("42"));
+        let synced = fetch_record(&pool, next.id).await.unwrap().unwrap();
+        assert_eq!(synced.card.details.source_uid.as_deref(), Some("42"));
+    }
+
+    #[tokio::test]
     async fn task_search_folds_turkish_case() {
         let directory =
             std::env::temp_dir().join(format!("guvercin-tasks-{}", rand::random::<u64>()));
@@ -873,6 +1334,8 @@ mod tests {
                 completed: None,
                 starred: None,
                 search: Some(search.into()),
+                source_uid: None,
+                source_mailbox: None,
             };
             let Json(found) = list_tasks(State(state.clone()), Path(1), Query(query))
                 .await
@@ -1171,8 +1634,8 @@ mod tests {
         .await
         .unwrap();
         let record = row_to_record(&row);
-        assert_eq!(record.card.title, "İş");
-        assert_eq!(record.card.notes, "Not");
-        assert!(record.card.completed && record.card.starred);
+        assert_eq!(record.card.task.title, "İş");
+        assert_eq!(record.card.task.notes, "Not");
+        assert!(record.card.task.completed && record.card.task.starred);
     }
 }

@@ -291,6 +291,10 @@ fn api_router(db_state: Arc<AppState>, mail_state: Arc<MailAppState>, token: Arc
             get(contacts_routes::suggest_contacts),
         )
         .route(
+            "/api/contacts/{account_id}/timeline",
+            get(contacts_routes::get_contact_timeline),
+        )
+        .route(
             "/api/contacts/{account_id}/lists",
             get(contacts_routes::get_lists).post(contacts_routes::create_list),
         )

@@ -19,11 +19,19 @@ use axum::{
     response::{IntoResponse, Response},
     Json,
 };
+use futures_util::TryStreamExt;
+use mailparse::MailAddr;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sqlx::{Row, SqliteConnection, SqlitePool};
 
-use crate::{db, db::AppState, error::AppError, offline_search_helpers::fold_for_search};
+use crate::{
+    calendar_routes::EventCard,
+    db::{self, AppState},
+    error::AppError,
+    offline_routes::{decode_header_value, row_preview_snippets, VISIBLE_CACHED_MAIL},
+    offline_search_helpers::fold_for_search,
+};
 
 // ─────────────────────────── Data model ───────────────────────────
 
@@ -553,6 +561,230 @@ pub struct ListQuery {
     pub limit: Option<usize>,
     #[serde(default)]
     pub offset: Option<usize>,
+}
+
+#[derive(Deserialize)]
+pub struct TimelineQuery {
+    email: String,
+    limit: Option<usize>,
+}
+
+#[derive(Serialize)]
+pub struct ContactTimeline {
+    email: String,
+    mails: Vec<TimelineMail>,
+    events: Vec<TimelineEvent>,
+    mail_count: usize,
+    event_count: usize,
+}
+
+#[derive(Serialize)]
+struct TimelineMail {
+    uid: String,
+    mailbox: String,
+    subject: String,
+    date: String,
+    preview_snippet: Option<String>,
+    seen: bool,
+    has_attachments: bool,
+}
+
+#[derive(Serialize)]
+struct TimelineEvent {
+    id: i64,
+    title: String,
+    start: String,
+    end: String,
+    calendar_id: Option<i64>,
+}
+
+pub async fn get_contact_timeline(
+    State(state): State<Arc<AppState>>,
+    Path(account_id): Path<i64>,
+    Query(query): Query<TimelineQuery>,
+) -> Result<Json<ContactTimeline>, AppError> {
+    let email = query.email.trim();
+    if email.len() > 254
+        || email.chars().any(char::is_control)
+        || mailparse::addrparse(email)
+            .ok()
+            .and_then(mailparse::MailAddrList::extract_single_info)
+            .is_none_or(|address| address.addr != email)
+    {
+        return Err(AppError::BadRequest(
+            "A single email address is required".into(),
+        ));
+    }
+
+    let pool = db::get_existing_user_db_pool(&state, account_id).await?;
+    let limit = query.limit.unwrap_or(20).clamp(1, 100);
+    let mails = timeline_mail(&pool, email, limit).await?;
+    let events = timeline_events(&pool, email, limit).await?;
+    Ok(Json(ContactTimeline {
+        email: email.to_owned(),
+        mail_count: mails.len(),
+        event_count: events.len(),
+        mails,
+        events,
+    }))
+}
+
+fn header_contains_address(header: &str, email: &str) -> bool {
+    mailparse::addrparse(header).is_ok_and(|addresses| {
+        addresses.iter().any(|address| match address {
+            MailAddr::Single(single) => single.addr.eq_ignore_ascii_case(email),
+            MailAddr::Group(group) => group
+                .addrs
+                .iter()
+                .any(|single| single.addr.eq_ignore_ascii_case(email)),
+        })
+    })
+}
+
+fn timeline_excluded_mailbox(mailbox: &str, role: Option<&str>) -> bool {
+    if let Some(role) = role {
+        return matches!(role, "trash" | "spam" | "junk" | "drafts");
+    }
+    let leaf = mailbox.rsplit(['/', '.']).next().unwrap_or_default();
+    matches!(
+        fold_for_search(leaf.trim()).as_str(),
+        "trash"
+            | "bin"
+            | "deleted items"
+            | "deleted messages"
+            | "çöp kutusu"
+            | "spam"
+            | "junk"
+            | "junk email"
+            | "junk e-mail"
+            | "istenmeyen e-posta"
+            | "drafts"
+            | "taslaklar"
+    )
+}
+
+async fn timeline_mail(
+    pool: &SqlitePool,
+    email: &str,
+    limit: usize,
+) -> Result<Vec<TimelineMail>, AppError> {
+    let mailboxes = db::cached_mailbox_entries(&mut *pool.acquire().await?).await?;
+    let sql = format!(
+        "SELECT id AS row_id, uid, folder, sender_address, recipient_to, cc_value,
+                COALESCE(subject, '') AS subject, COALESCE(date_value, '') AS date,
+                preview_snippet, COALESCE(seen, 0) AS seen, content_type
+         FROM local_mail_cache WHERE {VISIBLE_CACHED_MAIL}
+            AND (instr(lower(sender_address), lower(?1)) > 0
+              OR instr(lower(recipient_to), lower(?1)) > 0
+              OR instr(lower(cc_value), lower(?1)) > 0)
+         ORDER BY date_ms DESC, id DESC"
+    );
+    let mut matches = Vec::with_capacity(limit);
+    {
+        let mut rows = sqlx::query(&sql).bind(email).fetch(pool);
+        while let Some(row) = rows.try_next().await? {
+            let mailbox: &str = row.try_get("folder")?;
+            let role = mailboxes
+                .iter()
+                .find(|entry| entry.name == mailbox)
+                .and_then(|entry| entry.role.as_deref());
+            if timeline_excluded_mailbox(mailbox, role) {
+                continue;
+            }
+            let mut is_participant = false;
+            for column in ["sender_address", "recipient_to", "cc_value"] {
+                let header: Option<&str> = row.try_get(column)?;
+                if header.is_some_and(|header| header_contains_address(header, email)) {
+                    is_participant = true;
+                    break;
+                }
+            }
+            if is_participant {
+                matches.push(row);
+                if matches.len() == limit {
+                    break;
+                }
+            }
+        }
+    }
+
+    let snippets = row_preview_snippets(pool, &matches).await;
+    matches
+        .iter()
+        .zip(snippets)
+        .map(|(row, preview_snippet)| {
+            let content_type: Option<&str> = row.try_get("content_type")?;
+            let media_type = content_type
+                .unwrap_or_default()
+                .split(';')
+                .next()
+                .unwrap_or_default()
+                .trim()
+                .to_ascii_lowercase();
+            Ok(TimelineMail {
+                uid: row.try_get("uid")?,
+                mailbox: row.try_get("folder")?,
+                subject: decode_header_value(row.try_get("subject")?),
+                date: row.try_get("date")?,
+                preview_snippet,
+                seen: row.try_get("seen")?,
+                has_attachments: matches!(
+                    media_type.as_str(),
+                    "multipart/mixed" | "multipart/related" | "multipart/report"
+                ),
+            })
+        })
+        .collect()
+}
+
+fn description_contains_address(description: &str, email: &str) -> bool {
+    description
+        .split(|ch: char| !(ch.is_alphanumeric() || "!#$%&'*+-/=?^_`{|}~.@".contains(ch)))
+        .any(|word| word.trim_end_matches('.').eq_ignore_ascii_case(email))
+}
+
+async fn timeline_events(
+    pool: &SqlitePool,
+    email: &str,
+    limit: usize,
+) -> Result<Vec<TimelineEvent>, AppError> {
+    let mut rows = sqlx::query(
+        "SELECT e.event_id, e.calendar_id, e.title, e.event_json
+         FROM events AS e LEFT JOIN calendars AS c USING (calendar_id)
+         WHERE e.deleted = 0 AND COALESCE(c.is_visible, 1) = 1
+           AND instr(lower(e.event_json), lower(?)) > 0
+         ORDER BY e.start_ms DESC, e.event_id DESC",
+    )
+    .bind(email)
+    .fetch(pool);
+    let mut events = Vec::with_capacity(limit);
+    while let Some(row) = rows.try_next().await? {
+        let raw: &str = row.try_get("event_json")?;
+        let Ok(card) = serde_json::from_str::<EventCard>(raw) else {
+            continue;
+        };
+        if card.status == "cancelled"
+            || !(card
+                .attendees
+                .iter()
+                .any(|attendee| attendee.email.trim().eq_ignore_ascii_case(email))
+                || description_contains_address(&card.description, email))
+        {
+            continue;
+        }
+        let title: Option<String> = row.try_get("title")?;
+        events.push(TimelineEvent {
+            id: row.try_get("event_id")?,
+            title: title.unwrap_or(card.title),
+            start: card.start,
+            end: card.end,
+            calendar_id: row.try_get("calendar_id")?,
+        });
+        if events.len() == limit {
+            break;
+        }
+    }
+    Ok(events)
 }
 
 pub async fn list_contacts(
@@ -1932,6 +2164,143 @@ fn parse_data_url(photo: &str) -> Option<(String, String)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn timeline_requires_authentication_and_returns_only_matching_local_rows() {
+        use axum::{body::Body, http::Request};
+        use tower::ServiceExt;
+
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(
+            dir.path().join("security_settings.json"),
+            r#"{"data_encrypted":false}"#,
+        )
+        .unwrap();
+        let state = Arc::new(
+            AppState::initialize(Some(dir.path().to_owned()))
+                .await
+                .unwrap(),
+        );
+        let general = state.require_general_pool().await.unwrap();
+        sqlx::query("INSERT INTO accounts (account_id) VALUES (1), (2)")
+            .execute(&general)
+            .await
+            .unwrap();
+        let pool = db::get_user_db_pool(&state, 1).await.unwrap();
+        let other = db::get_user_db_pool(&state, 2).await.unwrap();
+        sqlx::query(
+            "INSERT INTO local_mail_cache
+                (uid, folder, sender_address, recipient_to, bcc_value, subject, date_value,
+                 date_ms, preview_snippet, seen, content_type)
+             VALUES
+                ('7', 'INBOX', 'ANN_1@example.test', NULL, NULL, 'Earlier', 'older date',
+                 1000, NULL, 0, 'text/plain'),
+                ('7', 'Sent', 'me@example.test', '\"Ann, A\" <ann_1@example.test>, bob@example.test',
+                 NULL, 'Follow-up', 'newer date', 2000, 'See you there', 1, 'multipart/mixed; boundary=test'),
+                ('8', 'INBOX', 'joann_1@example.test', 'ann_1@example.test.evil', NULL, 'Similar',
+                 '', 3000, NULL, 0, NULL),
+                ('9', 'INBOX', 'bob@example.test', NULL, 'ann_1@example.test', 'Bcc',
+                 '', 4000, NULL, 0, NULL),
+                ('10', 'Drafts', NULL, 'ann_1@example.test', NULL, 'Draft',
+                 '', 5000, NULL, 0, NULL)",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO local_mail_cache (uid, folder, sender_address, subject)
+             VALUES ('7', 'Sent', 'ann_1@example.test', 'Other account')",
+        )
+        .execute(&other)
+        .await
+        .unwrap();
+        sqlx::query("INSERT INTO calendars (calendar_id, name) VALUES (2, 'Work')")
+            .execute(&pool)
+            .await
+            .unwrap();
+        for (id, attendees, description, deleted) in [
+            (1, json!([{"email": "ANN_1@example.test"}]), "", false),
+            (2, json!([]), "Write to ann_1@example.test.", false),
+            (3, json!([]), "Try ann_1@example.test.evil", false),
+            (4, json!([{"email": "ann_1@example.test"}]), "", true),
+        ] {
+            sqlx::query(
+                "INSERT INTO events (event_id, calendar_id, title, start_ms, event_json, deleted)
+                 VALUES (?, 2, 'Meeting', ?, ?, ?)",
+            )
+            .bind(id)
+            .bind(id * 1000)
+            .bind(
+                json!({"attendees": attendees, "description": description,
+                       "start": "2026-12-26", "end": "2026-12-27"})
+                .to_string(),
+            )
+            .bind(deleted)
+            .execute(&pool)
+            .await
+            .unwrap();
+        }
+
+        let mail = Arc::new(crate::mail_routes::MailAppState {
+            _db: state.clone(),
+            imap: Arc::new(crate::imap_session::ImapState::new()),
+            sync_locks: Default::default(),
+        });
+        let app = crate::api_router(state.clone(), mail, "test-token".into());
+        let request = |uri: &str, authorized| {
+            let mut req = Request::builder().uri(uri);
+            if authorized {
+                req = req.header("Authorization", "Bearer test-token");
+            }
+            app.clone().oneshot(req.body(Body::empty()).unwrap())
+        };
+        let timeline = "/api/contacts/1/timeline?email=ann_1%40example.test";
+        assert_eq!(
+            request(timeline, false).await.unwrap().status(),
+            StatusCode::UNAUTHORIZED
+        );
+        let response = request(timeline, true).await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        let body = axum::body::to_bytes(response.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        let timeline_json: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(timeline_json["email"], "ann_1@example.test");
+        assert_eq!(timeline_json["mail_count"], 2);
+        assert_eq!(timeline_json["event_count"], 2);
+        assert_eq!(
+            timeline_json["mails"][0],
+            json!({
+                "uid": "7", "mailbox": "Sent", "subject": "Follow-up", "date": "newer date",
+                "preview_snippet": "See you there", "seen": true, "has_attachments": true
+            })
+        );
+        assert_eq!(timeline_json["mails"][1]["mailbox"], "INBOX");
+        assert_eq!(
+            timeline_json["events"][0],
+            json!({
+                "id": 2, "calendar_id": 2, "title": "Meeting", "start": "2026-12-26", "end": "2026-12-27"
+            })
+        );
+        assert_eq!(timeline_json["events"][1]["id"], 1);
+        let response = request(&format!("{timeline}&limit=1"), true).await.unwrap();
+        let body = axum::body::to_bytes(response.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        let limited: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(limited["mails"].as_array().unwrap().len(), 1);
+        assert_eq!(limited["events"].as_array().unwrap().len(), 1);
+        for uri in [
+            "/api/contacts/999/timeline?email=ann_1%40example.test",
+            "/api/contacts/1/timeline?email=%27%20OR%201%3D1%20--",
+        ] {
+            assert_eq!(
+                request(uri, true).await.unwrap().status(),
+                StatusCode::BAD_REQUEST
+            );
+        }
+        assert!(!state.databases_dir.join("999.db").exists());
+    }
 
     #[tokio::test]
     async fn vcard_round_trip_preserves_favorite_photo_and_im_without_duplicates() {
