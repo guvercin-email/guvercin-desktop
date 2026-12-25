@@ -336,7 +336,7 @@ test('Contacts timeline shows calm empty states', async ({ page }) => {
 
 test('Contacts hides the timeline when the backend has no timeline route', async ({ page }) => {
   await openInbox(page)
-  // The demo has no timeline route and answers 404.
+  await serveTimeline(page, { status: 'error', message: 'not found' }, { status: 404, delayMs: 0 })
   await openPriya(page)
   await expect(page.locator('.cs-view-body')).toContainText('priya.raman@northwind.io')
   await expect(page.locator('.cs-timeline')).toHaveCount(0)
