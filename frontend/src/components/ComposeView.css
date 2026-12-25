@@ -694,6 +694,21 @@
     background: var(--c-surface-1);
 }
 
+.cv-free-slots[aria-disabled='true'] {
+    opacity: 0.65;
+    cursor: default;
+}
+
+.cv-free-slots-status {
+    flex-basis: 100%;
+    font-size: 12px;
+    color: var(--c-text-2);
+}
+
+.cv-free-slots-status:empty {
+    position: absolute;
+}
+
 .cv-send-btn {
     height: 34px;
     padding: 0 20px;

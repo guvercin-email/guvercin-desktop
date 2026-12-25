@@ -147,7 +147,7 @@ export default function ReaderHeader({
                             </button>
                         )}
                         {actions}
-                        {toggleSlotRef && <span className="db-reader-toggle-slot" ref={toggleSlotRef} />}
+                        {toggleSlotRef && <div className="db-reader-toggle-slot" data-reader-tools="" ref={toggleSlotRef} />}
                         <ActionMenu groups={menuGroups} label={t('More actions')} buttonClassName="db-mail-action-btn" />
                     </div>
                 </div>
