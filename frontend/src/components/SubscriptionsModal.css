@@ -276,11 +276,13 @@
     background: transparent;
 }
 
+/* Seven red links down the list read as alarm, not choice: the destructive
+   action stays neutral until it is pointed at. */
 .subs-modal__btn--quiet-danger {
-    color: var(--c-danger-text);
+    color: var(--c-text-2);
 }
 
-.subs-modal__btn--quiet-danger:hover:not(:disabled) {
+.subs-modal__btn--quiet-danger:is(:hover, :focus-visible):not(:disabled) {
     background: var(--c-danger-bg);
     color: var(--c-danger-text);
 }

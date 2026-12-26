@@ -216,9 +216,10 @@ body.resizing * {
   }
 }
 
-@media (max-width: 1000px) {
+@media (max-width: 1100px) {
   /* The browser demo's badge would push Notifications and the account menu
-     past the window edge beside the message actions; the download link stays. */
+     past the window edge beside the message actions (at 1024px in Turkish the
+     longer download label already did); the download link stays. */
   .db-navbar--with-tools .demo-badge__pill {
     display: none;
   }
@@ -2417,9 +2418,12 @@ body.resizing * {
   --db-row-avatar: 32px;
 }
 
+/* Gold mixed into the dark surface turns olive; lifting the neutral surface
+   and keeping only a trace of gold reads as warm and selected without mud.
+   The gold border still names the row. */
 [data-theme='dark'] .db-mail-list {
   --db-row-hover-bg: color-mix(in srgb, var(--c-surface-2), var(--c-text-1) 6%);
-  --db-row-selected-bg: color-mix(in srgb, var(--c-surface-2), var(--c-primary) 14%);
+  --db-row-selected-bg: color-mix(in srgb, var(--c-surface-3), var(--c-primary) 9%);
 }
 
 .db-mail-list[data-density="compact"] {
@@ -5494,7 +5498,8 @@ summary.db-attachments__link:focus-visible {
 }
 
 .db-unified-date {
-  min-width: 96px;
+  /* Wide enough for "Dec 25, 11:59 PM" in bold, so the account pills line up. */
+  min-width: 112px;
   text-align: end;
   font-size: 12px;
   font-variant-numeric: tabular-nums;
@@ -5591,4 +5596,16 @@ summary.db-attachments__link:focus-visible {
 
 .dashboard-page .demo-badge__text {
   opacity: 0.8;
+}
+
+/* The five inbox pills overflowed the default list width by a few pixels, so
+   "Receipts" dropped alone onto a second line. Slightly tighter pills keep the
+   row whole in English and Turkish; narrower lists still wrap. */
+.dashboard-page .smart-tabs {
+  gap: 2px;
+  padding-inline: 10px;
+}
+
+.dashboard-page .smart-tabs button {
+  padding-inline: 7px;
 }

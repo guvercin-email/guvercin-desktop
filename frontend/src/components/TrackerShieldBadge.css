@@ -40,7 +40,9 @@
     display: none;
 }
 
-@container reader-meta (max-width: 520px) {
+/* The full label takes ~200px; below ~600px of header it squeezed the sender
+   name to a few letters (1024px windows, longer languages). */
+@container reader-meta (max-width: 600px) {
     .tracker-shield__label {
         display: none;
     }

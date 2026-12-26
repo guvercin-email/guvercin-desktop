@@ -124,6 +124,12 @@
   box-shadow: 0 0 0 3px var(--c-primary-soft);
 }
 
+/* The frame above is the ring; the dashboard's generic outline would stack a
+   second gold slab around it. */
+.sp-search-wrap .sp-search-input:focus-visible {
+  outline: none;
+}
+
 .sp-search-clear {
   position: absolute;
   inset-inline-end: 8px;

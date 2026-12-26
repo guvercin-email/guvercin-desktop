@@ -48,10 +48,15 @@
 }
 
 .sync-doctor__count {
+    color: var(--c-text-2);
+    font-size: 13px;
     font-variant-numeric: tabular-nums;
 }
 
 .sync-doctor__badge {
+    box-sizing: border-box;
+    min-inline-size: 5.5em;
+    text-align: center;
     padding: 2px 9px;
     border-radius: 999px;
     font-size: 0.8rem;
@@ -75,13 +80,20 @@
     color: var(--c-danger-text);
 }
 
-.sync-doctor__secondary.sp-save-btn {
+/* Diagnostics is a maintenance tool, not a primary flow: "Check now" stays
+   framed and neutral like the report buttons, so Settings keeps its gold for
+   the actions that save or start something. */
+.sync-doctor .sp-save-btn {
+    min-height: 32px;
+    padding: 0 14px;
     border: 1px solid var(--c-border-2);
     background: var(--c-surface-2);
     color: var(--c-text-1);
+    font-size: 13px;
 }
 
-.sync-doctor__secondary.sp-save-btn:not(:disabled):hover {
+.sync-doctor .sp-save-btn:not(:disabled):hover {
+    border-color: var(--c-border-strong);
     background: var(--overlay-hover-1);
 }
 
