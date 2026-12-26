@@ -55,6 +55,7 @@ use crate::{
         parse_send_attachments, parse_send_format, parse_subject_prefix, prepare_forward_from_raw,
         sanitize_filename_component,
     },
+    offline_submissions,
     smtp_send::{
         build_rfc822_draft, OutgoingAttachment, OutgoingAttachmentDisposition, OutgoingMailFormat,
         OutgoingMessage,
@@ -1891,7 +1892,17 @@ async fn queue_bulk_forward(
         }
     }
 
+    let submission_id = offline_submissions::submission_id(&payload);
+    if submission_id.is_some() {
+        offline_submissions::ensure_table(pool).await?;
+    }
     let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
+    if let Some(id) = submission_id.as_deref() {
+        if let Some(queued_id) = offline_submissions::claim(&mut tx, id).await? {
+            tx.rollback().await?;
+            return Ok(queued_response(queued_id));
+        }
+    }
     let content = payload.to_string();
     let mut queued_id = 0;
     for target in &targets {
@@ -1907,14 +1918,11 @@ async fn queue_bulk_forward(
         .await?;
         queued_id = row.last_insert_rowid();
     }
+    if let Some(id) = submission_id.as_deref() {
+        offline_submissions::record(&mut tx, id, queued_id, None).await?;
+    }
     tx.commit().await?;
-    Ok(OfflineActionResponse {
-        status: "queued",
-        queued_id,
-        draft_id: None,
-        draft_mailbox: None,
-        draft_uid_validity: None,
-    })
+    Ok(queued_response(queued_id))
 }
 
 fn format_scheduled_queue_time(date: DateTime<Utc>) -> Result<String, AppError> {
@@ -2154,7 +2162,19 @@ pub async fn post_offline_action(
         }));
     }
 
+    // A retry of a submission the server already queued (the first response
+    // was lost) must not send the message twice.
+    let submission_id = offline_submissions::submission_id(&payload_value);
+    if submission_id.is_some() {
+        offline_submissions::ensure_table(&pool).await?;
+    }
     let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
+    if let Some(id) = submission_id.as_deref() {
+        if let Some(queued_id) = offline_submissions::claim(&mut tx, id).await? {
+            tx.rollback().await?;
+            return Ok(Json(queued_response(queued_id)));
+        }
+    }
 
     let outbox_id = if payload.action_type == "send" {
         let format_value = payload
@@ -2299,6 +2319,9 @@ pub async fn post_offline_action(
             .execute(&mut *tx)
             .await?;
     }
+    if let Some(id) = submission_id.as_deref() {
+        offline_submissions::record(&mut tx, id, res.last_insert_rowid(), outbox_id).await?;
+    }
 
     let cached_target = sqlx::query_scalar::<_, bool>(
         "SELECT EXISTS(SELECT 1 FROM local_mail_cache WHERE uid = ? AND folder = ? AND uid_validity = ?)",
@@ -2320,13 +2343,17 @@ pub async fn post_offline_action(
     }
     tx.commit().await?;
 
-    Ok(Json(OfflineActionResponse {
+    Ok(Json(queued_response(res.last_insert_rowid())))
+}
+
+fn queued_response(queued_id: i64) -> OfflineActionResponse {
+    OfflineActionResponse {
         status: "queued",
-        queued_id: res.last_insert_rowid(),
+        queued_id,
         draft_id: None,
         draft_mailbox: None,
         draft_uid_validity: None,
-    }))
+    }
 }
 
 pub async fn sync_now(
@@ -2467,6 +2494,7 @@ async fn process_queue_once(
     let pool = db::get_user_db_pool(&state._db, account_id).await?;
     recover_interrupted_queue(&pool).await?;
     discard_superseded_mail_actions(&pool).await?;
+    offline_submissions::prune_expired(&pool).await?;
     let rows = sqlx::query(&format!(
         r#"
         SELECT id, action_type, target_uid, target_folder, payload_json, attempt_count, uid_validity
@@ -6742,6 +6770,149 @@ mod tests {
             .fetch_all(pool)
             .await
             .unwrap()
+    }
+
+    async fn queue_send(
+        state: &Arc<MailAppState>,
+        account_id: i64,
+        submission_id: &str,
+        subject: &str,
+    ) -> OfflineActionResponse {
+        let request = serde_json::from_value(json!({
+            "action_type": "send",
+            "payload": {
+                "to": ["recipient@example.test"],
+                "subject": subject,
+                "body_text": "Message",
+                "submission_id": submission_id,
+            },
+        }))
+        .unwrap();
+        post_offline_action(State(state.clone()), Path(account_id), Json(request))
+            .await
+            .unwrap()
+            .0
+    }
+
+    async fn send_counts(pool: &SqlitePool) -> (i64, i64) {
+        sqlx::query_as(
+            "SELECT (SELECT COUNT(*) FROM offline_sync_queue WHERE action_type = 'send'),
+                    (SELECT COUNT(*) FROM outbox_mails)",
+        )
+        .fetch_one(pool)
+        .await
+        .unwrap()
+    }
+
+    #[tokio::test]
+    async fn queue_send_twice_with_same_submission_id_creates_one_queue_row_and_one_outbox_row() {
+        let fixture = send_fixture(31).await;
+        fixture.smtp.abort();
+        let first = queue_send(&fixture.state, 31, "4b1d-retry", "Hello").await;
+        let retry = queue_send(&fixture.state, 31, "4b1d-retry", "Hello").await;
+
+        assert_eq!(first.status, "queued");
+        assert_eq!(retry.status, "queued");
+        assert_eq!(retry.queued_id, first.queued_id);
+        assert_eq!(send_counts(&fixture.pool).await, (1, 1));
+        let linked: (i64, i64) = sqlx::query_as(
+            "SELECT s.queue_id, s.outbox_id FROM offline_submissions AS s
+             JOIN outbox_mails AS o ON o.id = s.outbox_id AND o.queue_id = s.queue_id
+             WHERE s.submission_id = '4b1d-retry'",
+        )
+        .fetch_one(&fixture.pool)
+        .await
+        .unwrap();
+        assert_eq!(linked.0, first.queued_id);
+    }
+
+    #[tokio::test]
+    async fn bulk_reply_children_are_deduplicated_per_index() {
+        let fixture = send_fixture(32).await;
+        fixture.smtp.abort();
+        let mut first = Vec::new();
+        for index in 0..3 {
+            let id = format!("bulk-1:{index}");
+            first.push(
+                queue_send(&fixture.state, 32, &id, &format!("Re: {index}"))
+                    .await
+                    .queued_id,
+            );
+        }
+        // A retry of the whole batch after an ambiguous failure.
+        for (index, queued_id) in first.iter().enumerate() {
+            let id = format!("bulk-1:{index}");
+            let retry = queue_send(&fixture.state, 32, &id, &format!("Re: {index}")).await;
+            assert_eq!(retry.queued_id, *queued_id);
+        }
+
+        assert_eq!(
+            first.iter().collect::<std::collections::HashSet<_>>().len(),
+            3
+        );
+        assert_eq!(send_counts(&fixture.pool).await, (3, 3));
+    }
+
+    #[tokio::test]
+    async fn different_submission_ids_create_two_sends() {
+        let fixture = send_fixture(33).await;
+        fixture.smtp.abort();
+        let first = queue_send(&fixture.state, 33, "compose-a", "Same text").await;
+        let second = queue_send(&fixture.state, 33, "compose-b", "Same text").await;
+
+        assert_ne!(first.queued_id, second.queued_id);
+        assert_eq!(send_counts(&fixture.pool).await, (2, 2));
+    }
+
+    #[tokio::test]
+    async fn a_cancelled_submission_can_be_sent_again() {
+        let fixture = send_fixture(34).await;
+        fixture.smtp.abort();
+        let first = queue_send(&fixture.state, 34, "compose-c", "Later").await;
+        sqlx::query("DELETE FROM outbox_mails; DELETE FROM offline_sync_queue")
+            .execute(&fixture.pool)
+            .await
+            .unwrap();
+        let again = queue_send(&fixture.state, 34, "compose-c", "Later").await;
+
+        assert_ne!(again.queued_id, 0);
+        assert_ne!(again.queued_id, first.queued_id);
+        assert_eq!(send_counts(&fixture.pool).await, (1, 1));
+    }
+
+    #[tokio::test]
+    async fn bulk_forward_with_same_submission_id_queues_once() {
+        let fixture = send_fixture(35).await;
+        fixture.smtp.abort();
+        let forward = || {
+            serde_json::from_value(json!({
+                "action_type": "forward_many",
+                "payload": {
+                    "to": ["recipient@example.test"],
+                    "submission_id": "fwd-1",
+                    "targets": [
+                        { "uid": "1", "mailbox": "INBOX", "uid_validity": 7 },
+                        { "uid": "2", "mailbox": "INBOX", "uid_validity": 7 },
+                    ],
+                },
+            }))
+            .unwrap()
+        };
+        let first = post_offline_action(State(fixture.state.clone()), Path(35), Json(forward()))
+            .await
+            .unwrap();
+        let retry = post_offline_action(State(fixture.state.clone()), Path(35), Json(forward()))
+            .await
+            .unwrap();
+
+        assert_eq!(retry.queued_id, first.queued_id);
+        let forwards: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM offline_sync_queue WHERE action_type = 'forward'",
+        )
+        .fetch_one(&fixture.pool)
+        .await
+        .unwrap();
+        assert_eq!(forwards, 2);
     }
 
     #[tokio::test]

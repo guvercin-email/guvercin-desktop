@@ -14,6 +14,7 @@ import { MAIL_LIST_ESTIMATED_ROW_HEIGHT, computeMailListWindow, nextMailRowHeigh
 import { applyDraftMessageContext, createComposeWindowLabel, getComposeTitle, listenForComposeWindowAck, isComposeDraftDirty, isComposeDraftModified, normalizeComposeDraft, parseComposeBody, parseComposeRecipients, recallDraftMessageContext } from '../../utils/compose.js'
 import { clearComposeRecovery, loadComposeRecovery, saveComposeRecovery } from '../../utils/composeRecovery.js'
 import { formatAttachmentSize } from '../../utils/composeAttachments.js'
+import { withComposeSubmissionId } from '../../utils/composeSend.js'
 import { invoke } from '@tauri-apps/api/core'
 import { requestNewCompose, subscribeMailto } from '../../utils/mailtoInbox.js'
 import { autoCcRecipients, buildNewMailFields, buildReplyPlainBody, getComposeSettings } from '../../utils/composeSettings.js'
@@ -66,6 +67,10 @@ import { PgpMessageBanner, ReadingHtmlMail } from './ReadingHtmlMail.jsx'
 import { MailToolsSidebarItems, OutboxSidebarItem } from './MailSidebarTools.jsx'
 import { Icon } from './MailToolbar.jsx'
 import ReaderHeader, { ReaderNotices } from './ReaderHeader.jsx'
+
+// Shortcuts that act once per key press. Holding the key down sends repeated
+// keydown events, which must not archive, delete or send again.
+const NON_REPEATING_SHORTCUTS = new Set(['delete', 'move_to_trash', 'archive', 'mark_spam', 'compose_send'])
 
 // A label nobody has coloured still gets a quiet colour of its own, picked from
 // its name so it stays the same everywhere it shows up.
@@ -1127,7 +1132,10 @@ export function MailSection({
         await openMail(mail)
     }, [hydrateComposeDraftFromSavedMail, loadMailContentForDraft, mailboxRoles, openInlineCompose, openMail, selectedFolder, t])
 
-    const enqueueDelayedSend = useCallback(({ draft, target, onAfterClose, onUndoRestore, onCommitted }) => {
+    const enqueueDelayedSend = useCallback(({ draft: composedDraft, target, onAfterClose, onUndoRestore, onCommitted }) => {
+        // The id stays on the draft, so a draft restored after a failed or
+        // undone send retries under the same id instead of sending twice.
+        const draft = withComposeSubmissionId(composedDraft)
         let payload
         try {
             payload = parseComposeBody(draft, accountEmail)
@@ -1236,20 +1244,8 @@ export function MailSection({
         const prompt = composeExitPrompt
         setComposeActionBusy(true)
         try {
-            if (action === 'send') {
-                const queued = enqueueDelayedSend({
-                    draft: prompt.draft,
-                    target: prompt.target,
-                    onAfterClose: () => {
-                        void continueComposeExitIntent(prompt)
-                    },
-                })
-                if (queued) {
-                    closeComposeExitPrompt()
-                }
-                return
-            }
-
+            // The exit dialog has no Send: leaving a message is never one
+            // Enter away from sending it.
             if (action === 'discard') {
                 closeComposeTarget(prompt.target)
                 void clearComposeRecovery({ accountId, slot: prompt.target?.type === 'inline' ? 'inline' : 'tab' })
@@ -1271,7 +1267,7 @@ export function MailSection({
         } finally {
             setComposeActionBusy(false)
         }
-    }, [accountId, closeComposeExitPrompt, closeComposeTarget, composeExitPrompt, continueComposeExitIntent, enqueueDelayedSend, saveComposeDraft, t])
+    }, [accountId, closeComposeExitPrompt, closeComposeTarget, composeExitPrompt, continueComposeExitIntent, saveComposeDraft, t])
 
     const attemptOpenMail = useCallback(async (mail, threadId = null) => {
         if (!mail) return
@@ -3074,30 +3070,42 @@ export function MailSection({
         void attemptOpenMail(neighbour, thread?.id ?? null)
     }
 
-    const handleDeleteAction = async () => {
+    // Removing the open message advances to its neighbour, so a fast second
+    // click or key press would remove that neighbour too. While a removal that
+    // advances is in flight, and for a short moment after the advance, further
+    // single-message removals are ignored. Bulk removals do not advance.
+    const advancingRemovalRef = useRef(false)
+    const removeActionMails = async (remove) => {
         if (!hasAnyActionMail) return
+        if (actionableMails.length === 1 && advancingRemovalRef.current) return
         const gap = cursorGapForRemoval(actionableMailIds)
         const neighbour = actionableMails.length === 1 ? neighbourAfterRemoving(actionableMails[0], gap) : null
-        const removed = await deleteMailsOptimistic(actionableMailIds, bulkVisibilityGuard)
-        closeActionMenus()
-        resetBulkSelection()
-        if (removed > 0) {
-            cursorGapRef.current = gap
-            openNeighbour(neighbour)
+        if (neighbour) advancingRemovalRef.current = true
+        let removed = 0
+        try {
+            removed = await remove()
+            closeActionMenus()
+            resetBulkSelection()
+            if (removed > 0) {
+                cursorGapRef.current = gap
+                openNeighbour(neighbour)
+            }
+        } finally {
+            if (neighbour) {
+                const release = () => { advancingRemovalRef.current = false }
+                if (removed > 0) window.setTimeout(release, 400)
+                else release()
+            }
         }
     }
 
+    const handleDeleteAction = () => removeActionMails(
+        () => deleteMailsOptimistic(actionableMailIds, bulkVisibilityGuard),
+    )
+
     const handleMoveAction = async (destination) => {
-        if (!hasAnyActionMail || !destination) return
-        const gap = cursorGapForRemoval(actionableMailIds)
-        const neighbour = actionableMails.length === 1 ? neighbourAfterRemoving(actionableMails[0], gap) : null
-        const removed = await moveMailsOptimistic(actionableMailIds, destination, bulkVisibilityGuard)
-        closeActionMenus()
-        resetBulkSelection()
-        if (removed > 0) {
-            cursorGapRef.current = gap
-            openNeighbour(neighbour)
-        }
+        if (!destination) return
+        await removeActionMails(() => moveMailsOptimistic(actionableMailIds, destination, bulkVisibilityGuard))
     }
 
     const handleArchiveAction = async () => {
@@ -3979,6 +3987,8 @@ export function MailSection({
             const run = actionId ? shortcutActionsRef.current[actionId] : null
             if (!run) return
             event.preventDefault()
+            // Holding E or # must move one message, not empty the folder.
+            if (event.repeat && NON_REPEATING_SHORTCUTS.has(actionId)) return
             run()
         }
         window.addEventListener('keydown', onKeyDown)

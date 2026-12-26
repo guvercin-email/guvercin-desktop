@@ -273,6 +273,10 @@ export function normalizeComposeDraft(draft = {}) {
     composeSurface: draft?.composeSurface === 'window' || draft?.composeSurface === 'tab' ? draft.composeSurface : 'inline',
     pendingSendNoticeId: Number.isFinite(draft?.pendingSendNoticeId) ? Number(draft.pendingSendNoticeId) : null,
     restorableSource: draft?.restorableSource || null,
+    // Idempotency key of this compose session's send; a retry reuses it.
+    ...(typeof draft?.submissionId === 'string' && draft.submissionId.trim()
+      ? { submissionId: draft.submissionId.trim() }
+      : {}),
     ...(draft?.autoIdentity && { autoIdentity: draft.autoIdentity }),
     forwardTargets,
     forwardOptions,

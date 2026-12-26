@@ -41,6 +41,7 @@ mod offline_rules;
 mod offline_search_helpers;
 mod offline_send;
 mod offline_send_helpers;
+mod offline_submissions;
 mod pgp;
 mod pgp_routes;
 mod routes;

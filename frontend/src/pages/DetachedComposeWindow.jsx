@@ -16,7 +16,7 @@ import {
     closeLinkedDraftEditors,
     rememberDraftMessageContext,
 } from '../utils/compose.js'
-import { bulkSendConfirmMessage, queueComposeSend } from '../utils/composeSend.js'
+import { bulkSendConfirmMessage, newComposeSubmissionId, queueComposeSend } from '../utils/composeSend.js'
 import { clearComposeRecovery, loadComposeRecovery, saveComposeRecovery } from '../utils/composeRecovery.js'
 import { ComposeExitDialog } from './dashboard/MailDialogs.jsx'
 import { getComposeSettings } from '../utils/composeSettings.js'
@@ -76,6 +76,9 @@ export default function DetachedComposeWindow({ initialLabel = '' } = {}) {
     const sendTimeoutRef = useRef(null)
     const closeTimeoutRef = useRef(null)
     const sendInFlightRef = useRef(false)
+    // This window is one compose session: every send attempt, including a
+    // retry after a failure, carries the same id.
+    const submissionIdRef = useRef('')
     const hasRecoveryRef = useRef(false)
 
     const allowCloseRef = useRef(false)
@@ -357,9 +360,12 @@ export default function DetachedComposeWindow({ initialLabel = '' } = {}) {
         sendTimeoutRef.current = null
         setPendingSend(null)
         setSending(true)
+        if (!submissionIdRef.current) {
+            submissionIdRef.current = `${composed?.submissionId || ''}`.trim() || newComposeSubmissionId()
+        }
         try {
             const ok = await queueComposeSend({
-                draft: composed,
+                draft: { ...composed, submissionId: submissionIdRef.current },
                 accountEmail,
                 queueAction: (actionType, targetUid, payload, targetFolder, uidValidity) => (
                     queueOfflineAction(actionType, payload, targetUid, targetFolder, uidValidity)

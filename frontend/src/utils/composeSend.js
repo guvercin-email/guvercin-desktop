@@ -39,6 +39,26 @@ function buildReplyHeaders({ messageId, references }) {
 
 const CONFIRM_PREVIEW_LIMIT = 8
 
+// One id per compose session. The backend queues a given id once, so a
+// retry after an ambiguous failure (the server committed, the response was
+// lost) cannot send the message twice.
+export function newComposeSubmissionId() {
+  const cryptoApi = globalThis.crypto
+  if (typeof cryptoApi?.randomUUID === 'function') return cryptoApi.randomUUID()
+  const bytes = new Uint8Array(16)
+  cryptoApi.getRandomValues(bytes)
+  bytes[6] = (bytes[6] & 0x0f) | 0x40
+  bytes[8] = (bytes[8] & 0x3f) | 0x80
+  const hex = Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('')
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`
+}
+
+// Returns the draft with a submission id, keeping one it already has.
+export function withComposeSubmissionId(draft) {
+  const existing = typeof draft?.submissionId === 'string' ? draft.submissionId.trim() : ''
+  return existing ? draft : { ...draft, submissionId: newComposeSubmissionId() }
+}
+
 // Text of the "send N separate messages?" confirmation shown before bulk
 // replies and multi-message forwards, with a short preview of the targets.
 // Returns '' when there is nothing to confirm.
@@ -67,7 +87,8 @@ export async function queueComposeSend({
   queueAction,
   confirm,
 }) {
-  const normalized = normalizeComposeDraft(draft)
+  const normalized = normalizeComposeDraft(withComposeSubmissionId(draft))
+  const { submissionId } = normalized
 
   const forwardCount = Array.isArray(normalized.forwardTargets) ? normalized.forwardTargets.length : 0
   const bulkReplyCount = Array.isArray(normalized.bulkReplyTargets) ? normalized.bulkReplyTargets.length : 0
@@ -81,7 +102,7 @@ export async function queueComposeSend({
     const options = normalized.bulkReplyOptions || { mode: 'reply', includeQuote: true }
     const basePayload = parseComposeBody(normalized, accountEmail)
 
-    for (const target of normalized.bulkReplyTargets) {
+    for (const [index, target] of normalized.bulkReplyTargets.entries()) {
       const replyTo = `${target.address || ''}`.trim()
       if (!replyTo) continue
 
@@ -116,6 +137,7 @@ export async function queueComposeSend({
 
       payload.headers = headers
       payload.post_send = { mark_answered: { uid: target.uid, mailbox: target.mailbox } }
+      payload.submission_id = `${submissionId}:${index}`
 
       await queueAction('send', null, payload, null, target.uidValidity ?? 0)
     }
@@ -147,6 +169,7 @@ export async function queueComposeSend({
       body_text: recipientsPayload.body_text,
       body_html: recipientsPayload.body_html,
       attachments: recipientsPayload.attachments,
+      submission_id: submissionId,
     }
 
     if (forwardCount > 1) {
@@ -179,6 +202,7 @@ export async function queueComposeSend({
     payload.post_send = { mark_answered: { uid: normalized.replyContext.uid, mailbox: normalized.replyContext.mailbox } }
   }
 
+  payload.submission_id = submissionId
   await queueAction('send', null, payload, null, normalized.replyContext?.uidValidity)
   return true
 }
