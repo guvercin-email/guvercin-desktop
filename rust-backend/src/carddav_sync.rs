@@ -365,7 +365,14 @@ async fn collect_full_snapshot(
     let mut cards = Vec::new();
     for SnapshotEntry { href, etag, data } in snapshot_entries(body, collection)? {
         let (etag, vcf) = if let Some(data) = data {
-            (etag, data)
+            if etag.is_none() {
+                match dav::get_versioned_resource(http, cfg, &href).await {
+                    Some((etag, vcf)) => (Some(etag), vcf),
+                    None => (None, data),
+                }
+            } else {
+                (etag, data)
+            }
         } else {
             let resource = dav::dav_request(
                 http,
@@ -827,6 +834,7 @@ mod tests {
         log: Vec<String>,
         put_conflict: Option<&'static str>,
         omit_put_etag: Option<&'static str>,
+        omit_report_etag: Option<&'static str>,
     }
 
     type Shared = Arc<Mutex<Server>>;
@@ -883,9 +891,14 @@ mod tests {
             ("REPORT", p) if p == BOOK => {
                 let mut out = String::from(r#"<d:multistatus xmlns:d="DAV:" xmlns:card="urn:ietf:params:xml:ns:carddav">"#);
                 for (name, (vcf, etag)) in &srv.cards {
+                    let validator = if srv.omit_report_etag == Some(name) {
+                        String::new()
+                    } else {
+                        format!("<d:getetag>{etag}</d:getetag>")
+                    };
                     out.push_str(&format!(
                         r#"<d:response><d:href>{BOOK}{name}</d:href><d:propstat><d:prop>
-                           <d:getetag>{etag}</d:getetag>
+                           {validator}
                            <card:address-data>{}</card:address-data></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>"#,
                         vcf.replace('&', "&amp;").replace('<', "&lt;")
                     ));
@@ -1013,10 +1026,15 @@ mod tests {
                     "remote.vcf".into(),
                     (vcard("remote", "Pulled contact"), "\"v1\"".into()),
                 ),
+                (
+                    "recovered.vcf".into(),
+                    (vcard("recovered", "Remote original"), "\"base\"".into()),
+                ),
             ]
             .into(),
             put_conflict: Some("conflict.vcf"),
             omit_put_etag: Some("new.vcf"),
+            omit_report_etag: Some("recovered.vcf"),
             ..Server::default()
         }));
         let base = spawn(srv.clone()).await;
@@ -1045,6 +1063,16 @@ mod tests {
         )
         .await;
         insert_local(&pool, "new", "New local contact", None, None, true, false).await;
+        insert_local(
+            &pool,
+            "recovered",
+            "Recovered edit",
+            Some(&format!("{book}recovered.vcf")),
+            Some("\"base\""),
+            true,
+            false,
+        )
+        .await;
         let cfg = DavConfig {
             kind: DavKind::CardDav,
             url: base,
@@ -1056,7 +1084,7 @@ mod tests {
             .unwrap();
         assert_eq!(stats["conflicts"], json!([conflicting, missing]));
         assert_eq!(stats["pulled"], 1);
-        assert_eq!(stats["pushed"], 1);
+        assert_eq!(stats["pushed"], 2);
 
         let pending: Vec<(String, i64)> = sqlx::query_as(
             "SELECT display_name, deleted FROM contacts WHERE dirty = 1 ORDER BY uid",
@@ -1076,6 +1104,10 @@ mod tests {
         let srv = srv.lock().unwrap();
         assert_eq!(new_etag, srv.cards["new.vcf"].1);
         assert!(srv.log.contains(&"GET /books/default/new.vcf".to_owned()));
+        assert!(srv
+            .log
+            .contains(&"GET /books/default/recovered.vcf".to_owned()));
+        assert!(srv.cards["recovered.vcf"].0.contains("FN:Recovered edit"));
         assert!(!srv.log.iter().any(|entry| entry.starts_with("DELETE")));
     }
 

@@ -257,6 +257,7 @@ pub(crate) struct CalendarResource {
 pub(crate) struct CalendarReport {
     pub items: Vec<CalendarResource>,
     pub complete: bool,
+    pub missing_etags: Vec<Url>,
 }
 
 /// Check the XML envelope and property statuses before relying on a REPORT.
@@ -368,11 +369,15 @@ impl<'a> ReportElement<'a> {
     }
 
     pub(crate) fn successful_status(&self) -> bool {
+        self.status_code() == Some(StatusCode::OK)
+    }
+
+    fn status_code(&self) -> Option<StatusCode> {
         self.leaf("status").and_then(|status| {
             let mut parts = status.split_whitespace();
             parts.next()?.strip_prefix("HTTP/")?;
             StatusCode::from_bytes(parts.next()?.as_bytes()).ok()
-        }) == Some(StatusCode::OK)
+        })
     }
 }
 
@@ -416,7 +421,10 @@ pub(crate) fn calendar_member(collection: &Url, href: &Url) -> bool {
             .is_some_and(|(parent, name)| parent == directory && !name.is_empty())
 }
 
-fn calendar_resource(response: &ReportElement<'_>, collection: &Url) -> Option<CalendarResource> {
+fn calendar_resource<'a>(
+    response: &'a ReportElement<'_>,
+    collection: &Url,
+) -> Option<(Url, Option<&'a str>, &'a str)> {
     if !response.text.trim().is_empty()
         || response.children.iter().any(|child| child.name == "error")
         || (response.children.iter().any(|child| child.name == "status")
@@ -437,9 +445,10 @@ fn calendar_resource(response: &ReportElement<'_>, collection: &Url) -> Option<C
     {
         let properties = stat.child("prop")?;
         if !stat.successful_status() {
-            if properties.contains("getetag")
-                || properties.contains("calendar-data")
+            if properties.contains("calendar-data")
                 || stat.contains("error")
+                || (properties.contains("getetag")
+                    && stat.status_code() != Some(StatusCode::NOT_FOUND))
             {
                 return None;
             }
@@ -456,11 +465,7 @@ fn calendar_resource(response: &ReportElement<'_>, collection: &Url) -> Option<C
             }
         }
     }
-    Some(CalendarResource {
-        href: href.to_string(),
-        etag: etag?.to_owned(),
-        ics: ics?.to_owned(),
-    })
+    Some((href, etag, ics?))
 }
 
 pub(crate) fn calendar_report(
@@ -479,12 +484,24 @@ pub(crate) fn calendar_report(
     }
     let root = multistatus(&response.body).ok_or_else(invalid)?;
     let mut items = Vec::new();
+    let mut missing_etags = Vec::new();
     let mut hrefs = std::collections::HashSet::new();
     let mut complete = !root.contains("number-of-matches-within-limits");
     for child in root.children {
         match child.name {
             "response" => match calendar_resource(&child, collection) {
-                Some(item) if hrefs.insert(item.href.clone()) => items.push(item),
+                Some((href, etag, ics)) if hrefs.insert(href.clone()) => {
+                    if let Some(etag) = etag {
+                        items.push(CalendarResource {
+                            href: href.to_string(),
+                            etag: etag.to_owned(),
+                            ics: ics.to_owned(),
+                        });
+                    } else {
+                        complete = false;
+                        missing_etags.push(href);
+                    }
+                }
                 _ => complete = false,
             },
             "responsedescription" => (),
@@ -493,7 +510,11 @@ pub(crate) fn calendar_report(
     }
     // An empty listing alone is insufficient evidence to remove existing rows.
     complete &= !items.is_empty();
-    Ok(CalendarReport { items, complete })
+    Ok(CalendarReport {
+        items,
+        complete,
+        missing_etags,
+    })
 }
 
 fn xml_attributes(mut attrs: &str) -> Option<Vec<(&str, String)>> {
@@ -965,6 +986,28 @@ pub async fn discover(
 
 // ─────────────────────────── resource writes ───────────────────────────
 
+/// Read the representation and its strong validator from the same resource.
+pub(crate) async fn get_versioned_resource(
+    http: &reqwest::Client,
+    cfg: &DavConfig,
+    href: &Url,
+) -> Option<(String, String)> {
+    let response = dav_request(
+        http,
+        cfg,
+        Method::GET,
+        href.as_str(),
+        None,
+        None,
+        &[("Cache-Control", "no-cache")],
+        None,
+    )
+    .await
+    .ok()?;
+    let etag = response.etag.filter(|tag| is_strong_etag(tag))?;
+    (response.status == StatusCode::OK && &response.url == href).then_some((etag, response.body))
+}
+
 /// PUT a resource (iCalendar or vCard) to `href`. `if_match` uses conditional
 /// update semantics; `None` creates with `If-None-Match: *`. Returns the new ETag
 /// when it can be tied to the submitted representation.
@@ -1003,24 +1046,10 @@ pub(crate) async fn put_resource(
         }
         // Some servers omit validators on PUT. Only adopt a version from GET
         // when the representation is ours. Another client may have written since PUT.
-        let readback = dav_request(
-            http,
-            cfg,
-            Method::GET,
-            resp.url.as_str(),
-            None,
-            None,
-            &[("Cache-Control", "no-cache")],
-            None,
-        )
-        .await;
-        return Ok(readback
-            .ok()
-            .filter(|item| {
-                item.status == StatusCode::OK && item.url == resp.url && item.body == payload
-            })
-            .and_then(|item| item.etag)
-            .filter(|tag| is_strong_etag(tag)));
+        return Ok(get_versioned_resource(http, cfg, &resp.url)
+            .await
+            .filter(|(_, body)| body == payload)
+            .map(|(etag, _)| etag));
     }
     if is_conflict_status(resp.status) {
         return Err(DavWriteError::Conflict(cfg.kind));
