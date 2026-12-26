@@ -381,7 +381,9 @@ impl ZoneTransitions {
         let indexes_start = 44 + transition_count * width;
         let offsets_start = indexes_start + transition_count;
         let mut offsets = table[offsets_start..offsets_start + 6 * offset_count]
-            .chunks_exact(6)
+            .as_chunks::<6>()
+            .0
+            .iter()
             .map(|entry| i32::from_be_bytes(entry[..4].try_into().unwrap()))
             .collect::<Vec<_>>();
         let mut transitions = Vec::with_capacity(transition_count);

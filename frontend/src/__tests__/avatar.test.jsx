@@ -22,7 +22,7 @@ test('avatars share the fetch, release URLs on unmount, and create a fresh URL f
     expect(fetch).toHaveBeenCalledTimes(1)
     await render(<><AvatarProbe key="first" email={email} /></>)
     expect(fetch.mock.calls[0][1].signal.aborted).toBe(false)
-    await act(async () => response.resolve(new Response(new Blob(['image']))))
+    await act(async () => response.resolve(new Response('image', { headers: { 'content-type': 'image/png' } })))
     expect(document.querySelector('img').src).toBe('blob:one')
     expect(createObjectURL).toHaveBeenCalledTimes(1)
     await render(<div />)

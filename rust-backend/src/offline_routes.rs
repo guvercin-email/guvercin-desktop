@@ -6460,7 +6460,7 @@ mod tests {
         let (events, mut transcript) = tokio::sync::mpsc::unbounded_channel();
         let fixture = tokio::spawn(async move {
             let mut sessions = tokio::task::JoinSet::new();
-            for connection in 0.. {
+            for connection in 0usize..=usize::MAX {
                 let (session, _) = socket.accept().await.unwrap();
                 let events = events.clone();
                 sessions.spawn(async move {
