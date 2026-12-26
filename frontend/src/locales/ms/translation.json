@@ -1816,5 +1816,11 @@
   "Save a message as EML in Outlook or export mail with the Proton Mail Export Tool.": "Simpan mesej sebagai EML dalam Outlook atau eksport mel dengan Proton Mail Export Tool.",
   "Choose an EML file from your export.": "Pilih fail EML daripada mel yang dieksport.",
   "MBOX keeps read status, stars, and Gmail labels when available.": "MBOX mengekalkan status bacaan, tanda bintang dan label Gmail jika tersedia.",
-  "Drop a mail file here": "Lepaskan fail mel di sini"
+  "Drop a mail file here": "Lepaskan fail mel di sini",
+  "Blocked {{count}} trackers": "Penjejak disekat: {{count}}",
+  "Insert free slots": "Sisipkan masa lapang",
+  "Free slots inserted": "Masa lapang telah disisipkan",
+  "Title": "Tajuk",
+  "Add attendee": "Tambah peserta",
+  "Blocked {{count}} trackers_one": "Penjejak disekat: {{count}}"
 }

@@ -1816,5 +1816,11 @@
   "Save a message as EML in Outlook or export mail with the Proton Mail Export Tool.": "Mentsen egy üzenetet EML formátumban az Outlookban, vagy exportálja a leveleket a Proton Mail Export Tool segítségével.",
   "Choose an EML file from your export.": "Válasszon ki egy EML-fájlt az exportált levelek közül.",
   "MBOX keeps read status, stars, and Gmail labels when available.": "Az MBOX megőrzi az olvasottsági állapotot, a csillagokat és a Gmail-címkéket, ha rendelkezésre állnak.",
-  "Drop a mail file here": "Húzzon ide egy e-mail-fájlt"
+  "Drop a mail file here": "Húzzon ide egy e-mail-fájlt",
+  "Blocked {{count}} trackers": "Letiltott követők: {{count}}",
+  "Insert free slots": "Szabad időpontok beszúrása",
+  "Free slots inserted": "Szabad időpontok beszúrva",
+  "Title": "Cím",
+  "Add attendee": "Résztvevő hozzáadása",
+  "Blocked {{count}} trackers_one": "Letiltott követők: {{count}}"
 }

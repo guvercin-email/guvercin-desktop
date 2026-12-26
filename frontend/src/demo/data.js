@@ -892,6 +892,8 @@ export const TASK_LISTS = [
   { name: 'Personal', color: '#10b981', isDefault: false },
 ]
 
+const roadmapMail = MAILS.find(({ preview }) => preview.subject === 'Re: Q3 roadmap — final review before Friday')
+
 export const TASKS = [
   task({
     listId: 2,
@@ -901,6 +903,10 @@ export const TASKS = [
     hasDueTime: true,
     priority: 'high',
     starred: true,
+    source_subject: roadmapMail.preview.subject,
+    source_uid: roadmapMail.preview.id,
+    source_mailbox: roadmapMail.mailbox,
+    source_from: `${roadmapMail.preview.name} <${roadmapMail.preview.address}>`,
     subtasks: [
       { title: 'Update headcount numbers', done: true },
       { title: 'Cut appendix', done: false },
@@ -925,6 +931,7 @@ export const TASKS = [
   task({ listId: 3, title: 'Sort holiday photos', completed: true }),
   task({ listId: 1, title: 'Cancel the unused storage plan', priority: 'low' }),
   task({ listId: 1, title: 'Back up laptop before the refresh', due: dayOn(9), priority: 'medium' }),
+  task({ listId: 3, title: 'Water the balcony plants', due: dayOn(1), recurrence: { freq: 'weekly', interval: 1 } }),
   task({ listId: 1, title: 'Read The Weekly Kernel #212' }),
 ]
 

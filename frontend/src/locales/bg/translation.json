@@ -1816,5 +1816,11 @@
   "Save a message as EML in Outlook or export mail with the Proton Mail Export Tool.": "Запазете съобщение като EML в Outlook или експортирайте пощата с Proton Mail Export Tool.",
   "Choose an EML file from your export.": "Изберете EML файл от експортираните файлове.",
   "MBOX keeps read status, stars, and Gmail labels when available.": "MBOX запазва състоянието на прочитане, звездите и етикетите на Gmail, когато са налични.",
-  "Drop a mail file here": "Пуснете файл с поща тук"
+  "Drop a mail file here": "Пуснете файл с поща тук",
+  "Blocked {{count}} trackers": "Блокирани тракери: {{count}}",
+  "Insert free slots": "Вмъкване на свободни часове",
+  "Free slots inserted": "Свободните часове са вмъкнати",
+  "Title": "Заглавие",
+  "Add attendee": "Добавяне на участник",
+  "Blocked {{count}} trackers_one": "Блокирани тракери: {{count}}"
 }

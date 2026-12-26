@@ -808,7 +808,7 @@ export default function CalendarSection({ accountId, toolbarStyle = 'icon_text_s
           <li className="cal-quickadd">
             <input className="cal-quickadd-input" aria-label={`${t('New event')}: ${t('Add a title')}`} placeholder={t('Add a title')}
               aria-describedby={quickPreview ? quickPreviewId : undefined}
-              value={quick.text} enterKeyHint="go"
+              value={quick.text} dir="auto" enterKeyHint="go"
               onChange={(event) => updateQuick(event.target.value)}
               onKeyDown={(event) => {
                 if (event.key === 'Enter' && !event.nativeEvent.isComposing && event.keyCode !== 229) {

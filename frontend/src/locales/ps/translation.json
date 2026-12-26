@@ -1816,5 +1816,11 @@
   "Save a message as EML in Outlook or export mail with the Proton Mail Export Tool.": "په Outlook کې یو لیک د EML په توګه خوندي کړئ یا لیکونه د Proton Mail Export Tool په وسیله صادر کړئ.",
   "Choose an EML file from your export.": "له صادر شوو لیکونو څخه یوه EML دوتنه وټاکئ.",
   "MBOX keeps read status, stars, and Gmail labels when available.": "MBOX د لوستلو حالت، ستوري او د Gmail نښانونه ساتي که موجود وي.",
-  "Drop a mail file here": "د برېښنالیک دوتنه دلته راخوشې کړئ"
+  "Drop a mail file here": "د برېښنالیک دوتنه دلته راخوشې کړئ",
+  "Blocked {{count}} trackers": "بند شوي څارونکي: {{count}}",
+  "Insert free slots": "تش وختونه ورزیات کړئ",
+  "Free slots inserted": "تش وختونه ورزیات شول",
+  "Title": "سرلیک",
+  "Add attendee": "ګډونوال ورزیات کړئ",
+  "Blocked {{count}} trackers_one": "بند شوي څارونکي: {{count}}"
 }

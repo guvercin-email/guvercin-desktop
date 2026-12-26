@@ -1816,5 +1816,11 @@
   "Save a message as EML in Outlook or export mail with the Proton Mail Export Tool.": "Outlook-ում պահեք նամակը EML ձևաչափով կամ արտահանեք նամակները Proton Mail Export Tool-ի միջոցով։",
   "Choose an EML file from your export.": "Արտահանված ֆայլերից ընտրեք EML ֆայլ։",
   "MBOX keeps read status, stars, and Gmail labels when available.": "MBOX-ը պահպանում է ընթերցման կարգավիճակը, աստղերն ու Gmail-ի պիտակները, եթե դրանք առկա են։",
-  "Drop a mail file here": "Փոստի ֆայլը գցեք այստեղ"
+  "Drop a mail file here": "Փոստի ֆայլը գցեք այստեղ",
+  "Blocked {{count}} trackers": "Արգելափակված հետևիչներ՝ {{count}}",
+  "Insert free slots": "Տեղադրել ազատ ժամերը",
+  "Free slots inserted": "Ազատ ժամերը տեղադրվել են",
+  "Title": "Վերնագիր",
+  "Add attendee": "Ավելացնել մասնակից",
+  "Blocked {{count}} trackers_one": "Արգելափակված հետևիչներ՝ {{count}}"
 }

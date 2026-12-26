@@ -1816,5 +1816,11 @@
   "Save a message as EML in Outlook or export mail with the Proton Mail Export Tool.": "Uložte zprávu v Outlooku jako EML nebo poštu exportujte pomocí Proton Mail Export Tool.",
   "Choose an EML file from your export.": "Vyberte soubor EML z exportované pošty.",
   "MBOX keeps read status, stars, and Gmail labels when available.": "MBOX zachová stav přečtení, hvězdičky a štítky Gmailu, pokud jsou k dispozici.",
-  "Drop a mail file here": "Přetáhněte sem soubor s poštou"
+  "Drop a mail file here": "Přetáhněte sem soubor s poštou",
+  "Blocked {{count}} trackers": "Zablokované sledovací prvky: {{count}}",
+  "Insert free slots": "Vložit volné termíny",
+  "Free slots inserted": "Volné termíny byly vloženy",
+  "Title": "Název",
+  "Add attendee": "Přidat účastníka",
+  "Blocked {{count}} trackers_one": "Zablokované sledovací prvky: {{count}}"
 }

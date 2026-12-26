@@ -1816,5 +1816,11 @@
   "Save a message as EML in Outlook or export mail with the Proton Mail Export Tool.": "Outlook-д захидлыг EML хэлбэрээр хадгалах эсвэл Proton Mail Export Tool ашиглан захидлаа экспортлоорой.",
   "Choose an EML file from your export.": "Экспортолсон захидлаас EML файл сонгоно уу.",
   "MBOX keeps read status, stars, and Gmail labels when available.": "MBOX нь боломжтой үед уншсан төлөв, одон тэмдэг болон Gmail шошгыг хадгална.",
-  "Drop a mail file here": "Шуудангийн файлыг энд чирж тавина уу"
+  "Drop a mail file here": "Шуудангийн файлыг энд чирж тавина уу",
+  "Blocked {{count}} trackers": "Хориглосон мөрдөгч: {{count}}",
+  "Insert free slots": "Сул цагуудыг оруулах",
+  "Free slots inserted": "Сул цагуудыг орууллаа",
+  "Title": "Гарчиг",
+  "Add attendee": "Оролцогч нэмэх",
+  "Blocked {{count}} trackers_one": "Хориглосон мөрдөгч: {{count}}"
 }

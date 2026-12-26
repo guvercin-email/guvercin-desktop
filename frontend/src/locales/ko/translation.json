@@ -1816,5 +1816,11 @@
   "Save a message as EML in Outlook or export mail with the Proton Mail Export Tool.": "Outlook에서 메시지를 EML로 저장하거나 Proton Mail Export Tool로 메일을 내보내세요.",
   "Choose an EML file from your export.": "내보낸 파일 중 EML 파일을 선택하세요.",
   "MBOX keeps read status, stars, and Gmail labels when available.": "MBOX는 내보낸 파일에 포함된 읽음 상태, 별표 및 Gmail 라벨을 유지합니다.",
-  "Drop a mail file here": "메일 파일을 여기에 끌어다 놓으세요"
+  "Drop a mail file here": "메일 파일을 여기에 끌어다 놓으세요",
+  "Blocked {{count}} trackers": "차단된 추적기: {{count}}개",
+  "Insert free slots": "가능한 시간 삽입",
+  "Free slots inserted": "가능한 시간을 삽입했습니다",
+  "Title": "제목",
+  "Add attendee": "참석자 추가",
+  "Blocked {{count}} trackers_one": "차단된 추적기: {{count}}개"
 }

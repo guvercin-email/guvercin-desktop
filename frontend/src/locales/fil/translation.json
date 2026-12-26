@@ -1816,5 +1816,11 @@
   "Save a message as EML in Outlook or export mail with the Proton Mail Export Tool.": "Mag-save ng mensahe bilang EML sa Outlook o mag-export ng mail gamit ang Proton Mail Export Tool.",
   "Choose an EML file from your export.": "Pumili ng EML file mula sa na-export na mail.",
   "MBOX keeps read status, stars, and Gmail labels when available.": "Pinapanatili ng MBOX ang katayuan ng pagbasa, mga bituin at mga label ng Gmail kapag available ang mga ito.",
-  "Drop a mail file here": "Mag-drop ng mail file dito"
+  "Drop a mail file here": "Mag-drop ng mail file dito",
+  "Blocked {{count}} trackers": "Mga na-block na tracker: {{count}}",
+  "Insert free slots": "Ipasok ang mga bakanteng oras",
+  "Free slots inserted": "Naipasok ang mga bakanteng oras",
+  "Title": "Pamagat",
+  "Add attendee": "Magdagdag ng kalahok",
+  "Blocked {{count}} trackers_one": "Mga na-block na tracker: {{count}}"
 }

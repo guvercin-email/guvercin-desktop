@@ -1816,5 +1816,11 @@
   "Save a message as EML in Outlook or export mail with the Proton Mail Export Tool.": "შეინახეთ წერილი Outlook-ში EML ფორმატით ან გაიტანეთ ფოსტა Proton Mail Export Tool-ით.",
   "Choose an EML file from your export.": "ექსპორტირებული ფაილებიდან აირჩიეთ EML ფაილი.",
   "MBOX keeps read status, stars, and Gmail labels when available.": "MBOX ინარჩუნებს წაკითხვის სტატუსს, ვარსკვლავებსა და Gmail-ის იარლიყებს, თუ ისინი ხელმისაწვდომია.",
-  "Drop a mail file here": "ჩააგდეთ ფოსტის ფაილი აქ"
+  "Drop a mail file here": "ჩააგდეთ ფოსტის ფაილი აქ",
+  "Blocked {{count}} trackers": "დაბლოკილი ტრეკერები: {{count}}",
+  "Insert free slots": "თავისუფალი დროის მონაკვეთების ჩასმა",
+  "Free slots inserted": "თავისუფალი დროის მონაკვეთები ჩასმულია",
+  "Title": "სათაური",
+  "Add attendee": "მონაწილის დამატება",
+  "Blocked {{count}} trackers_one": "დაბლოკილი ტრეკერები: {{count}}"
 }

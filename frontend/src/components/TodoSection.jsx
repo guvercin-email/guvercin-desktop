@@ -821,7 +821,7 @@ export default function TodoSection({ accountId, toolbarStyle = 'icon_text_small
               </button>
               <input className="td-quickadd-input" aria-label={t('New task')} placeholder={t('Task title')}
                 aria-describedby={quickPreview ? quickPreviewId : undefined}
-                value={quick.text} enterKeyHint="done"
+                value={quick.text} dir="auto" enterKeyHint="done"
                 onChange={(event) => updateQuick(event.target.value)}
                 onKeyDown={(event) => {
                   if (event.key === 'Enter' && !event.nativeEvent.isComposing && event.keyCode !== 229) {
@@ -993,13 +993,13 @@ function TaskRow({ rec, locale, t, showList, lists, onToggle, onStar, onOpen, dr
         ? <span className="td-prio" style={{ background: PRIORITY_COLOR[card.priority] }} title={`${t('Priority')}: ${t(card.priority.charAt(0).toUpperCase() + card.priority.slice(1))}`} />
         : <span className="td-prio td-prio--none" aria-hidden="true" />}
       <button className="td-task-main" onClick={onOpen}>
-        <span className="td-task-title">{card.title || t('(untitled task)')}</span>
+        <span className="td-task-title"><bdi>{card.title || t('(untitled task)')}</bdi></span>
         <span className="td-task-meta">
           {due && <span className={`td-due ${overdue ? 'overdue' : ''}`}>{overdue ? `${t('Overdue')} · ${due}` : due}</span>}
           {repeat && <span className="td-chip td-chip--repeat"><Glyph name="repeat" size={12} />{recurrenceLabel(repeat, t)}</span>}
           {source && (
             <span className="td-chip td-chip--mail" title={source.from ? `${source.subject} — ${source.from}` : source.subject || undefined}>
-              <Glyph name="mail" size={12} /><span className="td-chip-text">{source.subject || t('Email')}</span>
+              <Glyph name="mail" size={12} /><bdi className="td-chip-text">{source.subject || t('Email')}</bdi>
             </span>
           )}
           {subTotal > 0 && <span className="td-sub"><Glyph name="subtasks" size={12} />{subDone}/{subTotal}</span>}

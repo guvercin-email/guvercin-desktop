@@ -1816,5 +1816,11 @@
   "Save a message as EML in Outlook or export mail with the Proton Mail Export Tool.": "Outlook でメッセージを EML として保存するか、Proton Mail Export Tool でメールをエクスポートします。",
   "Choose an EML file from your export.": "エクスポートしたメールから EML ファイルを選択します。",
   "MBOX keeps read status, stars, and Gmail labels when available.": "MBOX では、エクスポートに含まれる既読状態、スター、Gmail のラベルが保持されます。",
-  "Drop a mail file here": "ここにメールファイルをドロップ"
+  "Drop a mail file here": "ここにメールファイルをドロップ",
+  "Blocked {{count}} trackers": "ブロックしたトラッカー：{{count}} 件",
+  "Insert free slots": "空き時間を挿入",
+  "Free slots inserted": "空き時間を挿入しました",
+  "Title": "タイトル",
+  "Add attendee": "参加者を追加",
+  "Blocked {{count}} trackers_one": "ブロックしたトラッカー：{{count}} 件"
 }

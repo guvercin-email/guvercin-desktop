@@ -1816,5 +1816,11 @@
   "Save a message as EML in Outlook or export mail with the Proton Mail Export Tool.": "Ruaj një mesazh si EML në Outlook ose eksporto postën me Proton Mail Export Tool.",
   "Choose an EML file from your export.": "Zgjidh një skedar EML nga posta e eksportuar.",
   "MBOX keeps read status, stars, and Gmail labels when available.": "MBOX ruan gjendjen e leximit, yjet dhe etiketat e Gmail kur janë të disponueshme.",
-  "Drop a mail file here": "Lësho këtu një skedar poste"
+  "Drop a mail file here": "Lësho këtu një skedar poste",
+  "Blocked {{count}} trackers": "Gjurmues të bllokuar: {{count}}",
+  "Insert free slots": "Fut oraret e lira",
+  "Free slots inserted": "Oraret e lira u futën",
+  "Title": "Titulli",
+  "Add attendee": "Shto pjesëmarrës",
+  "Blocked {{count}} trackers_one": "Gjurmues të bllokuar: {{count}}"
 }
