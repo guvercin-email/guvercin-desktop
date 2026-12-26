@@ -34,14 +34,16 @@
     position: absolute;
     top: 0;
     inset-inline: 6px;
+    /* Leave 2px between rows within the virtualizer's fixed slot. */
+    max-block-size: calc(var(--vml-row-height, 64px) - 2px);
     box-sizing: border-box;
     display: grid;
     grid-template-columns: 6px minmax(0, 1fr) auto;
     grid-template-rows: auto auto;
-    gap: 3px 10px;
+    gap: 4px 12px;
     align-items: center;
     align-content: center;
-    padding-inline: 10px 12px;
+    padding-inline: 12px 14px;
     border-radius: var(--radius-md);
     cursor: default;
     user-select: none;
@@ -125,7 +127,7 @@
    three lines. */
 .vml-row.has-snippet {
     grid-template-rows: auto auto auto;
-    row-gap: 2px;
+    row-gap: 3px;
 }
 
 .vml-snippet {
