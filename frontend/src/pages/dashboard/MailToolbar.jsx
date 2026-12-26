@@ -1,5 +1,4 @@
-import React, { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
-import { useTranslation } from 'react-i18next'
+import React, { useEffect, useId, useRef, useState } from 'react'
 
 const ICONS = '/img/icons'
 
@@ -109,74 +108,6 @@ export function ActionMenu({ groups, label, className = '', buttonClassName = ''
                     ))}
                 </div>
             )}
-        </div>
-    )
-}
-
-/**
- * The single mail toolbar: New Mail, the message actions, and everything else
- * behind one overflow menu. `actions` are { key, label, icon, onClick,
- * disabled, title, groupStart, wrapRef, open, popover }. The message actions
- * only show while there is a message to act on. `inNavbar` is the version that
- * shares the navbar's row, where the actions are icons with tooltips.
- */
-export default function MailToolbar({ toolbarStyle, onNewMail, actions, menuGroups, menuRef, inNavbar = false, children = null }) {
-    const { t } = useTranslation()
-    const showIcon = toolbarStyle !== 'text_small'
-    const showLabel = !inNavbar && toolbarStyle !== 'icon_small' && toolbarStyle !== 'icon_large'
-    const hasActions = actions.some((action) => !action.disabled)
-
-    // Acting on a message can leave nothing selected, which removes the button
-    // that was just pressed. Keyboard focus then moves on to New Mail.
-    const newMailRef = useRef(null)
-    const keyboardInActions = useRef(false)
-    useLayoutEffect(() => {
-        if (hasActions || !keyboardInActions.current) return
-        keyboardInActions.current = false
-        newMailRef.current?.focus()
-    }, [hasActions])
-
-    return (
-        <div className={`db-tools-bar${inNavbar ? ' db-tools-bar--navbar' : ''}`}>
-            <div className={`db-submenu db-mail-actionbar db-submenu--${toolbarStyle}`} role="group" aria-label={t('Toolbar')}>
-                <button ref={newMailRef} type="button" className="db-submenu-main-btn db-new-mail-btn" onClick={onNewMail}>
-                    {showIcon && <span className="db-submenu-main-btn__icon"><Icon name="new-mail" /></span>}
-                    <span className="db-submenu-main-btn__text">{t('New Mail')}</span>
-                </button>
-                {hasActions && (
-                    <ul
-                        className="db-mail-actionbar__actions"
-                        onFocus={(event) => { keyboardInActions.current = event.target.matches(':focus-visible') }}
-                        onBlur={() => { keyboardInActions.current = false }}
-                    >
-                        {actions.map((action) => (
-                            <li
-                                key={action.key}
-                                ref={action.wrapRef}
-                                className={`db-submenu-menu-wrap${action.groupStart ? ' db-mail-actionbar__group-start' : ''}`}
-                            >
-                                <button
-                                    type="button"
-                                    className={`db-submenu-main-btn${action.open ? ' submenu-open' : ''}`}
-                                    disabled={action.disabled}
-                                    title={action.title || action.label}
-                                    aria-label={action.label}
-                                    aria-expanded={action.popover === undefined ? undefined : Boolean(action.open)}
-                                    onClick={action.onClick}
-                                >
-                                    {showIcon && <span className="db-submenu-main-btn__icon"><Icon name={action.icon} /></span>}
-                                    {showLabel && <span className="db-submenu-main-btn__text">{action.label}</span>}
-                                </button>
-                                {action.open && action.popover}
-                            </li>
-                        ))}
-                    </ul>
-                )}
-                <div ref={menuRef}>
-                    <ActionMenu groups={menuGroups} label={t('More actions')} buttonClassName="db-submenu-more-btn" align="start" />
-                </div>
-                {children}
-            </div>
         </div>
     )
 }

@@ -10,8 +10,8 @@ const systemBrowsers = [
 const executablePath = process.platform === 'darwin' && !process.env.CI
   ? systemBrowsers.find((path) => existsSync(path))
   : undefined
-const port = 4174
-const baseURL = `http://127.0.0.1:${port}`
+const baseURL = process.env.PLAYWRIGHT_BASE_URL || 'http://127.0.0.1:4174'
+const { hostname, port } = new URL(baseURL)
 
 export default defineConfig({
   testDir: './e2e',
@@ -26,7 +26,7 @@ export default defineConfig({
     launchOptions: { executablePath },
   },
   webServer: {
-    command: `npm run dev:demo -- --host 127.0.0.1 --port ${port} --strictPort`,
+    command: `npm run dev:demo -- --host ${hostname} --port ${port} --strictPort`,
     url: baseURL,
     reuseExistingServer: false,
   },

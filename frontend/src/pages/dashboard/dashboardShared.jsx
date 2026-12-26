@@ -1,5 +1,5 @@
 // Helpers and small components shared by DashboardPage and MailSection.
-import React, { useEffect, useMemo, useRef, useState } from 'react'
+import React, { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { installIframeLinkInterceptor, sanitizeMailHtml } from '../../utils/externalLinks.js'
 import { getMailSanitizeOptions } from '../../utils/mailRenderOptions.js'
@@ -26,6 +26,7 @@ const TOOLBAR_STYLE_OPTIONS = new Set([
 
 export function normalizeToolbarStyle(value) {
     const normalized = (value || '').toString().trim().toLowerCase()
+    if (normalized === 'icon_text') return 'icon_text_small'
     return TOOLBAR_STYLE_OPTIONS.has(normalized) ? normalized : TOOLBAR_STYLE_DEFAULT
 }
 
@@ -119,6 +120,152 @@ export function ResizableHtmlIframe({ html, title, onLinkClick, accountId }) {
     }, [html, onLinkClick, accountId, t])
 
     return <iframe ref={ref} title={title} sandbox="allow-same-origin" />
+}
+
+export function ribbonPopoverPosition(anchor, panel = anchor?.querySelector('.db-submenu-popover')) {
+    if (!anchor || !panel) return undefined
+    const rect = anchor.getBoundingClientRect()
+    const pad = 8
+    const gap = 4
+    const below = window.innerHeight - rect.bottom - gap - pad
+    const above = rect.top - gap - pad
+    const height = panel.scrollHeight + (panel.offsetHeight - panel.clientHeight)
+    const opensUp = below < height && above > below
+    const start = getComputedStyle(anchor).direction === 'rtl' ? rect.right - panel.offsetWidth : rect.left
+
+    return {
+        left: Math.max(pad, Math.min(start, window.innerWidth - panel.offsetWidth - pad)),
+        top: opensUp ? 'auto' : rect.bottom + gap,
+        bottom: opensUp ? window.innerHeight - rect.top + gap : 'auto',
+        maxHeight: Math.max(0, opensUp ? above : below),
+    }
+}
+
+export function SubmenuBar({ items, renderItem }) {
+    const { t } = useTranslation()
+    const [visibleCount, setVisibleCount] = useState(items.length)
+    const [moreOpen, setMoreOpen] = useState(false)
+    const [overflowPosition, setOverflowPosition] = useState()
+    const barRef = useRef(null)
+    const measureRef = useRef(null)
+    const moreMeasureRef = useRef(null)
+    const moreWrapRef = useRef(null)
+    const moreButtonRef = useRef(null)
+    const overflowRef = useRef(null)
+    const overflowId = useId()
+    const hasOverflow = visibleCount < items.length
+    const open = hasOverflow && moreOpen
+
+    useLayoutEffect(() => {
+        const bar = barRef.current
+        const list = measureRef.current
+        const measure = () => {
+            const available = bar.clientWidth
+            if (list.getBoundingClientRect().width <= available) {
+                setVisibleCount(list.children.length)
+                return
+            }
+
+            const gap = parseFloat(getComputedStyle(list).columnGap)
+            let used = moreMeasureRef.current.getBoundingClientRect().width
+            let count = 0
+            for (const item of list.children) {
+                used += item.getBoundingClientRect().width + gap
+                if (used > available) break
+                count += 1
+            }
+            setVisibleCount(count)
+        }
+        const observer = new ResizeObserver(measure)
+        observer.observe(bar)
+        observer.observe(list)
+        observer.observe(moreMeasureRef.current)
+        measure()
+        return () => observer.disconnect()
+    }, [])
+
+    useLayoutEffect(() => {
+        if (!open) return
+        const position = () => setOverflowPosition(ribbonPopoverPosition(moreButtonRef.current, overflowRef.current))
+        const observer = new ResizeObserver(position)
+        observer.observe(barRef.current)
+        position()
+        window.addEventListener('resize', position)
+        window.addEventListener('scroll', position, true)
+        return () => {
+            observer.disconnect()
+            window.removeEventListener('resize', position)
+            window.removeEventListener('scroll', position, true)
+        }
+    }, [open, visibleCount])
+
+    useEffect(() => {
+        if (!open) return
+        const closeOutside = (event) => {
+            if (!moreWrapRef.current?.contains(event.target)) setMoreOpen(false)
+        }
+        const close = () => setMoreOpen(false)
+        document.addEventListener('mousedown', closeOutside)
+        window.addEventListener('blur', close)
+        return () => {
+            document.removeEventListener('mousedown', closeOutside)
+            window.removeEventListener('blur', close)
+        }
+    }, [open])
+    useEffect(() => {
+        if (!hasOverflow) setMoreOpen(false)
+    }, [hasOverflow])
+
+    const closeOverflow = (event) => {
+        setMoreOpen(false)
+        if (event.detail === 0) moreButtonRef.current?.focus()
+    }
+    const handleOverflowKeyDown = (event) => {
+        if (!open) return
+        if (event.key === 'Escape') {
+            event.preventDefault()
+            event.stopPropagation()
+            setMoreOpen(false)
+            moreButtonRef.current?.focus()
+            return
+        }
+        if (!['ArrowDown', 'ArrowUp'].includes(event.key) || event.target.closest('.db-submenu-popover')) return
+        const buttons = Array.from(overflowRef.current.querySelectorAll('li > .db-submenu-main-btn:not(:disabled)'))
+        if (buttons.length === 0) return
+        event.preventDefault()
+        event.stopPropagation()
+        const step = event.key === 'ArrowDown' ? 1 : -1
+        const index = buttons.indexOf(document.activeElement)
+        const next = index < 0 && step < 0 ? buttons.length - 1 : (index + step + buttons.length) % buttons.length
+        buttons[next].focus()
+    }
+    const moreIcon = <img alt="" src="/img/icons/three-point.svg" className="svg-icon-inline" />
+    return (
+        <div className="db-ribbon-actions" role="group" aria-label={t('Toolbar')} ref={barRef}>
+            <div className="db-ribbon-actions__measure" aria-hidden="true" inert>
+                <ul ref={measureRef}>{items.map((item) => renderItem(item, { measuring: true }))}</ul>
+                <span className="db-submenu-more-btn" ref={moreMeasureRef}>{moreIcon}</span>
+            </div>
+            <ul className="db-ribbon-actions__visible">
+                {items.slice(0, visibleCount).map((item) => renderItem(item, {}))}
+            </ul>
+            {hasOverflow && (
+                <div ref={moreWrapRef} onKeyDown={handleOverflowKeyDown}>
+                    <button ref={moreButtonRef} className="db-submenu-more-btn" type="button"
+                        aria-label={t('More actions')} title={t('More actions')}
+                        aria-expanded={open} aria-controls={open ? overflowId : undefined}
+                        onClick={() => setMoreOpen(!open)}>
+                        {moreIcon}
+                    </button>
+                    {open && (
+                        <ul className="db-overflow-menu" id={overflowId} ref={overflowRef} style={overflowPosition}>
+                            {items.slice(visibleCount).map((item) => renderItem(item, { overflow: true, closeOverflow }))}
+                        </ul>
+                    )}
+                </div>
+            )}
+        </div>
+    )
 }
 
 export function LayoutFrame({ region, bar, children }) {

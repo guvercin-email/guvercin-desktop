@@ -25,7 +25,8 @@ test.describe('1000x700', () => {
     const subject = await box(page.locator('.db-mail-content-subject'))
     expect(subject.width).toBeGreaterThanOrEqual(300)
     const body = await box(frame)
-    expect(body.y).toBeLessThanOrEqual(200)
+    const ribbon = await box(page.locator('.db-mail-ribbon'))
+    expect(body.y - ribbon.height).toBeLessThanOrEqual(200)
     expect(body.width).toBeGreaterThanOrEqual(300)
     const firstLine = await box(frame.contentFrame().getByText(/Thanks for turning the deck around/))
     expect(firstLine.y + firstLine.height).toBeLessThan(700)
@@ -57,9 +58,12 @@ test.describe('850x600', () => {
     await expectNoPageScroll(page)
   })
 
-  test('with the message actions in the navbar, the right-hand controls stay on screen', async ({ page }) => {
+  test('the ribbon sits below the navbar and the right-hand controls stay on screen', async ({ page }) => {
     await openInbox(page)
     await openRoadmapMessage(page)
+    const navbar = await box(page.locator('.db-navbar'))
+    const ribbon = await box(page.locator('.db-mail-ribbon'))
+    expect(ribbon.y).toBeGreaterThanOrEqual(navbar.y + navbar.height)
     for (const control of [page.getByRole('button', { name: 'Notifications' }), page.locator('.db-account-btn')]) {
       const { x, width } = await box(control)
       expect(x + width).toBeLessThanOrEqual(850)
@@ -80,7 +84,7 @@ test.describe('1440x900', () => {
     ['a plain message', /Q3 roadmap — final review/],
     ['a message with a notice line', /Your receipt from Studio Quarter/],
   ]) {
-    test(`the body of ${kind} starts within 180px`, async ({ page }) => {
+    test(`the body of ${kind} starts within 180px plus the ribbon height`, async ({ page }) => {
       await page.locator('.db-mail-subject', { hasText: subject }).click()
       await expect(page.locator('.db-mail-content-subject')).toHaveText(subject)
       if (kind.includes('notice')) {
@@ -89,7 +93,8 @@ test.describe('1440x900', () => {
       const header = await box(page.locator('.db-reader-header'))
       expect(header.height).toBeLessThanOrEqual(96)
       const body = await box(page.locator('iframe[title="mail-content"]'))
-      expect(body.y).toBeLessThanOrEqual(180)
+      const ribbon = await box(page.locator('.db-mail-ribbon'))
+      expect(body.y - ribbon.height).toBeLessThanOrEqual(180)
     })
   }
 

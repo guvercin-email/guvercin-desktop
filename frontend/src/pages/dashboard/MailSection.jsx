@@ -4,8 +4,7 @@ import { useTranslation } from 'react-i18next'
 import LocalAiPanel from '../../components/LocalAiPanel.jsx'
 import { useLocalAiPreferences } from '../../utils/localAiApi.js'
 import MailReadingControls, { useMailReadingSettings } from '../../components/MailReadingControls.jsx'
-import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { createPortal } from 'react-dom'
+import React, { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { mailKey, mailQuery, queueMailActions, sameMail } from '../../utils/mailIdentity.js'
 import { MAX_SPAM_EXAMPLES, buildSpamModel, isLikelySpam, spamFeatures } from '../../utils/spamModel.js'
 import { apiFetch } from '../../utils/api'
@@ -39,7 +38,7 @@ import OfficeAttachmentPreview from '../../components/OfficeAttachmentPreview.js
 import CalendarInvitation from '../../components/CalendarInvitation.jsx'
 import Avatar from '../../components/Avatar.jsx'
 import { ComposeEditorProvider } from '../../context/ComposeEditorContext.jsx'
-import { CollapsedTab, buildAdvancedSearchPayload, EMPTY_OBJECT, LABEL_NAMESPACE_ROOTS, LayoutFrame, MAIL_FILTER_OPTIONS, MAIL_IDS_DRAG_MIME, MAIL_SORT_OPTIONS, MailDynamicLayout, MarkOpenThreadMessageRead, ROLE_SIDEBAR_PRIORITY, ResizableHtmlIframe, applyMailboxNamespace, attachmentUrl, createComposeSessionId, downloadMailAttachment, fetchMessageContent, folderDisplayName, folderInfo, getMailCategory, getMailLabels, getMailType, getMailboxNamespacePrefix, getSortDirectionLabel, isCurrentLabelMailbox, isLabelMailbox, isMailboxSectionRoot, isMoveTargetMailbox, isValidImapLabelKeyword, mailHasAttachments, mailboxPathLabel, normalizeMailText, normalizeToolbarStyle, parseDraggedMailIds, requestWindowClose, stripLabelMailboxNamespace, systemHour12Preference, toggleMailLabelState } from './dashboardShared.jsx'
+import { CollapsedTab, buildAdvancedSearchPayload, EMPTY_OBJECT, LABEL_NAMESPACE_ROOTS, LayoutFrame, MAIL_FILTER_OPTIONS, MAIL_IDS_DRAG_MIME, MAIL_SORT_OPTIONS, MailDynamicLayout, MarkOpenThreadMessageRead, ROLE_SIDEBAR_PRIORITY, ResizableHtmlIframe, SubmenuBar, applyMailboxNamespace, attachmentUrl, createComposeSessionId, downloadMailAttachment, fetchMessageContent, folderDisplayName, folderInfo, getMailCategory, getMailLabels, getMailType, getMailboxNamespacePrefix, getSortDirectionLabel, isCurrentLabelMailbox, isLabelMailbox, isMailboxSectionRoot, isMoveTargetMailbox, isValidImapLabelKeyword, mailHasAttachments, mailboxPathLabel, normalizeMailText, normalizeToolbarStyle, parseDraggedMailIds, requestWindowClose, ribbonPopoverPosition, stripLabelMailboxNamespace, systemHour12Preference, toggleMailLabelState } from './dashboardShared.jsx'
 import { buildExportBaseName, buildFallbackEmlContent, buildMailHtmlDocument, buildMailPlainText, buildSimplePdfBytes, buildVisualPdfBytesFromHtml, htmlToPlainText, printMailHtml, saveBlobWithPicker } from '../../utils/mailExport.js'
 import { uiLocale } from '../../utils/uiLocale.js'
 import { mailListEmptyKind } from '../../utils/mailListEmptyState.js'
@@ -65,7 +64,7 @@ import { BlockSenderDialog, ComposeExitDialog, SnoozeDialog } from './MailDialog
 import { ImportedMailPreview } from './ImportedMailPreview.jsx'
 import { PgpMessageBanner, ReadingHtmlMail } from './ReadingHtmlMail.jsx'
 import { MailToolsSidebarItems, OutboxSidebarItem } from './MailSidebarTools.jsx'
-import MailToolbar, { Icon } from './MailToolbar.jsx'
+import { Icon } from './MailToolbar.jsx'
 import ReaderHeader, { ReaderNotices } from './ReaderHeader.jsx'
 
 // A label nobody has coloured still gets a quiet colour of its own, picked from
@@ -146,8 +145,6 @@ export function MailSection({
     appMenuVisible,
     setAppMenuVisible,
     toolbarStyle,
-    toolbarInNavbar = false,
-    toolbarSlot = null,
     shortcutsBlocked,
     markAsReadDelaySeconds,
     refreshRef,
@@ -213,6 +210,12 @@ export function MailSection({
     const [isSelectionMenuOpen, setIsSelectionMenuOpen] = useState(false)
     const [isFilterMenuOpen, setIsFilterMenuOpen] = useState(false)
     const [isSortMenuOpen, setIsSortMenuOpen] = useState(false)
+    const ribbonId = useId()
+    const ribbonRef = useRef(null)
+    const [ribbonSelection, setRibbonSelection] = useState({ tabId: null, section: 'home' })
+    const activeRibbonTab = ribbonSelection.tabId === activeTabId ? ribbonSelection.section : 'home'
+    const [isDownloadAsMenuOpen, setIsDownloadAsMenuOpen] = useState(false)
+    const [downloadAsPopoverStyle, setDownloadAsPopoverStyle] = useState(null)
     const [isMoveMenuOpen, setIsMoveMenuOpen] = useState(false)
     const [isLabelMenuOpen, setIsLabelMenuOpen] = useState(false)
     const [activeFilter, setActiveFilter] = useState('all')
@@ -1728,6 +1731,7 @@ export function MailSection({
     const closeActionMenus = () => {
         setIsMoveMenuOpen(false)
         setIsLabelMenuOpen(false)
+        setIsDownloadAsMenuOpen(false)
         closeMailItemMenu()
     }
 
@@ -1762,8 +1766,8 @@ export function MailSection({
     const sortMenuRef = useRef(null)
     const containerRef = useRef(null)
     const moveMenuRef = useRef(null)
-    const overflowMenuRef = useRef(null)
-    const labelPopoverRef = useRef(null)
+    const labelMenuRef = useRef(null)
+    const downloadAsMenuRef = useRef(null)
     const importFileInputRef = useRef(null)
     const mailItemMenuRef = useRef(null)
     // { kind: 'folder' | 'list', startX, startWidth, direction } while a
@@ -1998,45 +2002,6 @@ export function MailSection({
             console.error('Failed to open imported mail window:', error)
         }
     }, [accountEmail, accountId, canUseRemoteMail, selectedFolder])
-
-    const syncPopoverPosition = useCallback((
-        menuRef,
-        setStyle,
-        estimatedWidth = 220,
-        gapBelow = 6,
-        horizontal = 'default',
-    ) => {
-        const node = menuRef.current
-        if (!node) {
-            setStyle(null)
-            return
-        }
-
-        const rect = node.getBoundingClientRect()
-        const pad = 12
-        let left
-        if (horizontal === 'underAnchor') {
-            const w = estimatedWidth
-            left = rect.left
-            if (left + w > window.innerWidth - pad) {
-                left = rect.right - w
-            }
-            if (left < pad) left = pad
-            if (left + w > window.innerWidth - pad) {
-                left = Math.max(pad, window.innerWidth - w - pad)
-            }
-        } else {
-            left = Math.min(
-                Math.max(pad, rect.left),
-                Math.max(pad, window.innerWidth - estimatedWidth - pad),
-            )
-        }
-
-        setStyle({
-            left: `${left}px`,
-            top: `${rect.bottom + gapBelow}px`,
-        })
-    }, [])
 
     const clampFloatingMenuPosition = useCallback((left, top, estimatedWidth = 220, estimatedHeight = 320) => ({
         left: `${Math.min(
@@ -2328,8 +2293,11 @@ export function MailSection({
             if (moveMenuRef.current && !moveMenuRef.current.contains(e.target)) {
                 setIsMoveMenuOpen(false)
             }
-            if (!overflowMenuRef.current?.contains(e.target) && !labelPopoverRef.current?.contains(e.target)) {
+            if (labelMenuRef.current && !labelMenuRef.current.contains(e.target)) {
                 setIsLabelMenuOpen(false)
+            }
+            if (downloadAsMenuRef.current && !downloadAsMenuRef.current.contains(e.target)) {
+                setIsDownloadAsMenuOpen(false)
             }
             if (mailItemMenuRef.current && !mailItemMenuRef.current.contains(e.target)) {
                 closeMailItemMenu()
@@ -2340,32 +2308,26 @@ export function MailSection({
     }, [closeMailItemMenu])
 
     useEffect(() => {
+        setIsMoveMenuOpen(false)
+        setIsLabelMenuOpen(false)
+        setIsDownloadAsMenuOpen(false)
+    }, [activeTabId])
+
+    useLayoutEffect(() => {
         const sync = () => {
-            if (isMoveMenuOpen) {
-                syncPopoverPosition(moveMenuRef, setMovePopoverStyle, 220)
-            }
-            if (isLabelMenuOpen) {
-                syncPopoverPosition(overflowMenuRef, setLabelPopoverStyle, 260)
-            }
+            if (isMoveMenuOpen) setMovePopoverStyle(ribbonPopoverPosition(moveMenuRef.current))
+            if (isLabelMenuOpen) setLabelPopoverStyle(ribbonPopoverPosition(labelMenuRef.current))
+            if (isDownloadAsMenuOpen) setDownloadAsPopoverStyle(ribbonPopoverPosition(downloadAsMenuRef.current))
         }
-
-        if (!isMoveMenuOpen && !isLabelMenuOpen) {
-            setMovePopoverStyle(null)
-            setLabelPopoverStyle(null)
-            return
-        }
-
-        const frameId = window.requestAnimationFrame(sync)
-
+        if (!isMoveMenuOpen && !isLabelMenuOpen && !isDownloadAsMenuOpen) return
+        sync()
         window.addEventListener('resize', sync)
         window.addEventListener('scroll', sync, true)
-
         return () => {
-            window.cancelAnimationFrame(frameId)
             window.removeEventListener('resize', sync)
             window.removeEventListener('scroll', sync, true)
         }
-    }, [activeTabId, isLabelMenuOpen, isMoveMenuOpen, syncPopoverPosition])
+    }, [isDownloadAsMenuOpen, isLabelMenuOpen, isMoveMenuOpen, layoutRegions.tools])
 
     useEffect(() => {
         const handleKeyDown = (e) => {
@@ -2376,6 +2338,10 @@ export function MailSection({
                 }
                 if (isFilterMenuOpen) {
                     setIsFilterMenuOpen(false)
+                    return
+                }
+                if (isDownloadAsMenuOpen) {
+                    setIsDownloadAsMenuOpen(false)
                     return
                 }
                 if (isLabelMenuOpen) {
@@ -2424,7 +2390,7 @@ export function MailSection({
         }
         window.addEventListener('keydown', handleKeyDown)
         return () => window.removeEventListener('keydown', handleKeyDown)
-    }, [shortcutsBlocked, isMailFullscreen, composeExitPrompt, closeMailItemMenu, overlayPanel, isFilterMenuOpen, isLabelMenuOpen, isMoveMenuOpen, isSelectionMenuOpen, isSortMenuOpen, mailItemMenu, selectMode, selectedMail, setMailContent, setSelectedMail, keyboardRowIndex, keyboardRows, selectedFolder, listMode])
+    }, [shortcutsBlocked, isMailFullscreen, composeExitPrompt, closeMailItemMenu, overlayPanel, isDownloadAsMenuOpen, isFilterMenuOpen, isLabelMenuOpen, isMoveMenuOpen, isSelectionMenuOpen, isSortMenuOpen, mailItemMenu, selectMode, selectedMail, setMailContent, setSelectedMail, keyboardRowIndex, keyboardRows, selectedFolder, listMode])
 
     useEffect(() => {
         if (!mailItemMenu) return
@@ -2536,9 +2502,10 @@ export function MailSection({
         if (!el || typeof ResizeObserver === 'undefined') return
 
         const MIN_CONTENT = 480 // minimum px for mail content to be comfortably visible
+        const sideRibbon = ['left', 'right'].includes(layoutRegions.tools) ? ribbonRef.current : null
 
         const compute = () => {
-            const available = el.offsetWidth
+            const available = el.offsetWidth - (sideRibbon?.offsetWidth ?? 0)
             const listNeeds = Math.max(listWidth, minListWidth)
             const needsForFull = folderWidth + listNeeds + MIN_CONTENT
             const needsForMedium = listNeeds + MIN_CONTENT
@@ -2564,9 +2531,10 @@ export function MailSection({
 
         const ro = new ResizeObserver(compute)
         ro.observe(el)
+        if (sideRibbon) ro.observe(sideRibbon)
         compute()
         return () => ro.disconnect()
-    }, [folderWidth, listWidth, minListWidth])
+    }, [folderWidth, layoutRegions.tools, listWidth, minListWidth])
 
     const toggleMailSelected = (mailId) => {
         setSelectedMailIds((prev) => {
@@ -4062,54 +4030,82 @@ export function MailSection({
         setMailsHidden(!mailsHidden)
     }
 
-    // One set of toolbar actions, aimed at the open tab or the current selection.
     const toolbarInTab = Boolean(activeTabId)
     const toolbarMails = toolbarInTab ? [activeTabMail].filter(Boolean) : actionableMails
-    const toolbarImported = toolbarInTab && Boolean(activeTabMail?.isImported)
-    const toolbarBlocked = toolbarMails.length === 0 || toolbarImported
-    // The Move menu goes away with its button; it must not reopen by itself on
-    // the next selection.
+    const toolbarImported = Boolean(activeTabMail?.isImported)
+    const toolbarBlocked = toolbarMails.length === 0
     useEffect(() => {
-        if (toolbarBlocked) setIsMoveMenuOpen(false)
+        if (!toolbarBlocked) return
+        setIsMoveMenuOpen(false)
+        setIsLabelMenuOpen(false)
     }, [toolbarBlocked])
-    const toolbarTitle = (label) => (toolbarBlocked && !toolbarImported ? selectionRequiredTitle : label)
-    const toolbarAllSeen = toolbarMails.length > 0 && toolbarMails.every((mail) => mail.seen === true)
-    const toolbarReadLabel = t(toolbarInTab ? (toolbarAllSeen ? 'Mark as unread' : 'Mark as read') : readToggleLabel)
-    const toolbarActions = [
+    const toolbarReadLabel = toolbarInTab
+        ? t(activeTabMail?.seen ? 'Mark as unread' : 'Mark as read')
+        : t(readToggleLabel)
+    const guardMailRemoval = (action) => (event) => {
+        // A double-click can land on the next message after the first click advances
+        // the selection. Keyboard activation has a click count of zero.
+        if (event.detail > 1) return
+        const trigger = event.detail === 0 ? event.currentTarget : null
+        void action().then(() => {
+            if (!trigger) return
+            requestAnimationFrame(() => {
+                if (document.activeElement !== document.body || (trigger.isConnected && !trigger.disabled)) return
+                const ribbon = ribbonRef.current
+                const fallback = ribbon?.querySelector('.db-ribbon-actions__visible .db-new-mail-btn')
+                    || ribbon?.querySelector('[role="tab"][aria-selected="true"]')
+                fallback?.focus()
+            })
+        })
+    }
+    const newMailAction = { key: 'new', icon: 'new-mail', label: t('New Mail'), onClick: handleNewMail }
+    const sourceAction = {
+        key: 'source', icon: 'mail', label: t('Source'),
+        disabled: toolbarInTab ? !activeTabMail : !canOpenActionMail,
+        onClick: () => {
+            const mail = toolbarInTab ? activeTabMail : actionableMails[0]
+            const content = toolbarInTab ? activeTabContent : sameMail(selectedMail, mail, selectedFolder) ? mailContent : null
+            openHeadersPanel(mail, content, (toolbarInTab && activeTab?.mailbox) || mail?.mailbox || selectedFolder || 'INBOX')
+        },
+    }
+    const closeTabAction = {
+        key: 'close', icon: 'close', label: t('Close tab'),
+        onClick: (event) => closeTab(event, activeTabId),
+    }
+    const messageActions = [
         {
-            key: 'reply', icon: 'reply', label: t('Reply'), groupStart: true,
-            onClick: () => { void (toolbarInTab ? handleActiveTabReplyAction() : handleReplyAction()) },
+            key: 'reply', icon: 'reply', label: t('Reply'),
+            onClick: () => toolbarInTab ? handleActiveTabReplyAction() : handleReplyAction(),
         },
         {
             key: 'reply_all', icon: 'reply-all', label: t('Reply all'),
-            onClick: () => { void (toolbarInTab ? handleActiveTabReplyAction('reply_all') : handleReplyAction('reply_all')) },
+            onClick: () => toolbarInTab ? handleActiveTabReplyAction('reply_all') : handleReplyAction('reply_all'),
         },
         {
             key: 'forward', icon: 'forward', label: t('Forward'),
-            onClick: () => { void (toolbarInTab ? handleActiveTabForwardAction() : handleForwardAction()) },
+            onClick: () => toolbarInTab ? handleActiveTabForwardAction() : handleForwardAction(),
         },
         {
-            key: 'archive', icon: 'archive', label: t('Archive'), groupStart: true,
-            onClick: (event) => {
-                // Second click of a double-click: the selection has already advanced to the
-                // next message, which the user never saw. Keyboard activation reports 0.
-                if (event?.detail > 1) return
-                void (toolbarInTab ? handleActiveTabArchiveAction() : handleArchiveAction())
-            },
+            key: 'archive', icon: 'archive', label: t('Archive'),
+            onClick: guardMailRemoval(toolbarInTab ? handleActiveTabArchiveAction : handleArchiveAction),
         },
         {
             key: 'delete', icon: 'recycle-bin', label: t('Delete'),
-            onClick: (event) => {
-                if (event?.detail > 1) return // see Archive above
-                void (toolbarInTab ? handleActiveTabDeleteAction() : handleDeleteAction())
-            },
+            onClick: guardMailRemoval(toolbarInTab ? handleActiveTabDeleteAction : handleDeleteAction),
+        },
+        {
+            key: 'trash', icon: 'move-to-folder', label: t('Move to Trash'),
+            onClick: guardMailRemoval(toolbarInTab
+                ? () => handleActiveTabMoveAction(resolveFolderDestination('Trash'))
+                : handleMoveToTrashAction),
         },
         {
             key: 'move', icon: 'folder', label: t('Move'), wrapRef: moveMenuRef, open: isMoveMenuOpen,
             onClick: () => {
-                setIsLabelMenuOpen(false)
-                setIsMoveMenuOpen((open) => !open)
+                closeActionMenus()
+                setIsMoveMenuOpen(!isMoveMenuOpen)
             },
+            close: () => setIsMoveMenuOpen(false),
             popover: (
                 <div className="db-submenu-popover" style={movePopoverStyle || undefined} onWheel={(event) => event.stopPropagation()}>
                     {moveFolderOptions.map((folder) => (
@@ -4128,114 +4124,194 @@ export function MailSection({
                         className="db-submenu-popover__item"
                         onClick={() => { void (toolbarInTab ? handleCreateFolderAndMoveFromTab() : handleCreateFolderAndMove()) }}
                     >
-                        <img alt="" src="/img/icons/plus.svg" className="svg-icon-inline" /> {t('New Folder')}
+                        <Icon name="plus" /> {t('New Folder')}
                     </button>
                 </div>
             ),
         },
         {
-            key: 'read', icon: 'read', label: toolbarReadLabel,
-            onClick: () => { void (toolbarInTab ? handleActiveTabReadToggleAction() : handleReadToggleAction()) },
+            key: 'labels', icon: 'label', label: t('Labels'), wrapRef: labelMenuRef, open: isLabelMenuOpen,
+            onClick: () => {
+                closeActionMenus()
+                setIsLabelMenuOpen(!isLabelMenuOpen)
+            },
+            close: () => setIsLabelMenuOpen(false),
+            popover: isLabelMenuOpen && renderLabelChecklist(
+                toolbarMails,
+                toolbarInTab ? handleActiveTabLabelToggleAction : handleLabelToggleAction,
+                toolbarInTab ? handleActiveTabCreateLabelAction : handleCreateLabelAction,
+                { style: labelPopoverStyle || undefined },
+            ),
         },
-    ].map((action) => ({ ...action, disabled: toolbarBlocked, title: toolbarTitle(action.label) }))
+        {
+            key: 'read', icon: 'read', label: toolbarReadLabel,
+            onClick: () => toolbarInTab ? handleActiveTabReadToggleAction() : handleReadToggleAction(),
+        },
+        !toolbarInTab && { key: 'event', icon: 'calendar', label: t('Add to Calendar'), onClick: handleMailToCalendar },
+        !toolbarInTab && { key: 'task', icon: 'todo', label: t('New task'), onClick: handleMailToTask },
+        !toolbarInTab && { key: 'block', icon: 'close', label: t('Block Sender'), onClick: () => setBlockSenderModal(actionableMails) },
+    ].filter(Boolean).map((action) => ({ ...action, disabled: toolbarBlocked, title: toolbarBlocked ? selectionRequiredTitle : action.label }))
 
-    const openToolbarSource = () => {
-        if (toolbarInTab) {
-            openHeadersPanel(activeTabMail, activeTabContent, activeTab?.mailbox || activeTabMail?.mailbox || selectedFolder || 'INBOX')
-            return
-        }
-        const mail = actionableMails[0]
-        const content = sameMail(selectedMail, mail, selectedFolder) ? mailContent : null
-        openHeadersPanel(mail, content, mail?.mailbox || selectedFolder || 'INBOX')
-    }
-    const toolbarMenuGroups = [
-        [
-            toolbarImported && {
+    let homeActions
+    if (activeComposeTab) {
+        homeActions = [
+            { key: 'send', icon: 'sentbox', label: t('Send'), onClick: handleActiveComposeTabSend },
+            { key: 'discard', icon: 'close', label: t('Discard'), onClick: handleActiveComposeTabDiscard },
+            { key: 'window', icon: 'open-in-new-window', label: t('Open in Window'), onClick: handleActiveComposeTabWindow },
+        ]
+    } else if (toolbarImported) {
+        homeActions = [
+            {
                 key: 'edit', icon: 'new-mail', label: t('Edit'), disabled: !activeTabContent,
-                onSelect: () => openImportedMailInCompose(activeTabContent),
+                onClick: () => openImportedMailInCompose(activeTabContent),
             },
-            !toolbarImported && {
-                key: 'labels', icon: 'label', label: t('Labels'), disabled: toolbarBlocked,
-                onSelect: () => {
-                    setIsMoveMenuOpen(false)
-                    setIsLabelMenuOpen(true)
-                },
-            },
-            !toolbarInTab && {
-                key: 'open-tab', icon: 'open-in-new-tab', label: t('Open in Tab'), disabled: !canOpenActionMail, title: openActionTitle,
-                onSelect: () => { void handleOpenActionMailInTab() },
-            },
-            !toolbarInTab && {
-                key: 'open-window', icon: 'open-in-new-window', label: t('Open in Window'), disabled: !canOpenActionMail, title: openActionTitle,
-                onSelect: () => { void handleOpenActionMailInWindow() },
-            },
-        ],
-        !toolbarInTab && [
-            { key: 'event', icon: 'calendar', label: t('Add to Calendar'), disabled: toolbarBlocked, onSelect: handleMailToCalendar },
-            { key: 'task', icon: 'todo', label: t('New task'), disabled: toolbarBlocked, onSelect: handleMailToTask },
-            { key: 'block', icon: 'close', label: t('Block Sender'), disabled: toolbarBlocked, onSelect: () => setBlockSenderModal(actionableMails) },
-        ],
-        [
-            !toolbarInTab && { key: 'print', icon: 'print', label: t('Print'), disabled: fileActionsDisabled, onSelect: handlePrintMail },
-            ...(toolbarInTab ? [] : [['HTML', handleDownloadHtml], ['EML', handleDownloadEml], ['PDF', handleDownloadPdf]]).map(([format, download]) => ({
-                key: `download-${format}`, icon: 'save', label: `${t('Download as')} ${t(format)}`, disabled: fileActionsDisabled, onSelect: download,
-            })),
-            {
-                key: 'source', icon: 'mail', label: t('Source'),
-                disabled: toolbarInTab ? !activeTabMail : !canOpenActionMail,
-                onSelect: openToolbarSource,
-            },
-            { key: 'import', icon: 'plus', label: t('Import'), disabled: importLoading, onSelect: handleOpenImportPicker },
-        ],
-        !toolbarInTab && [
-            { key: 'view-apps', label: t('App menu'), checked: Boolean(appMenuVisible), onSelect: () => setAppMenuVisible((visible) => !visible) },
-            {
-                key: 'view-folders', label: t('Mailboxes'), checked: !foldersHidden || overlayPanel === 'folders',
-                onSelect: () => (foldersHidden && overlayPanel !== 'folders' ? showMailboxes() : hideMailboxes()),
-            },
-            !isNarrow && { key: 'view-list', label: t('Mail list'), checked: !mailsHidden, onSelect: toggleListPane },
-            { key: 'view-full', label: t('Mails fullscreen'), checked: Boolean(isMailFullscreen), onSelect: toggleMailFullscreen },
-        ],
-        [
-            { key: 'help', icon: 'settings', label: t('Help'), onSelect: () => requestNewCompose({ to: 'support@guvercin.email' }) },
-            { key: 'contact', icon: 'mail', label: t('Contact Us'), onSelect: () => requestNewCompose({ to: 'hello@guvercin.email' }) },
-            { key: 'feedback', icon: 'new-mail', label: t('Feedback'), onSelect: () => requestNewCompose({ to: 'hello@guvercin.email' }) },
-            { key: 'bug', icon: 'notification', label: t('Report Bug'), onSelect: () => requestNewCompose({ to: 'support@guvercin.email' }) },
-        ],
-    ].map((group) => group || [])
+            sourceAction,
+            closeTabAction,
+        ]
+    } else if (linkedComposeTab) {
+        homeActions = [newMailAction, closeTabAction]
+    } else {
+        homeActions = [
+            newMailAction,
+            ...messageActions,
+            ...(!toolbarInTab ? [
+                { key: 'open-tab', icon: 'open-in-new-tab', label: t('Open in Tab'), disabled: !canOpenActionMail, title: openActionTitle, onClick: handleOpenActionMailInTab },
+                { key: 'open-window', icon: 'open-in-new-window', label: t('Open in Window'), disabled: !canOpenActionMail, title: openActionTitle, onClick: handleOpenActionMailInWindow },
+            ] : [sourceAction, closeTabAction]),
+        ]
+    }
 
-    const mailToolbarNode = (
-        <MailToolbar
-            toolbarStyle={safeToolbarStyle}
-            onNewMail={() => { void handleNewMail() }}
-            actions={toolbarActions}
-            menuGroups={toolbarMenuGroups}
-            menuRef={overflowMenuRef}
-            inNavbar={toolbarInNavbar}
-        >
-            {isLabelMenuOpen && (
-                <div ref={labelPopoverRef}>
-                    {renderLabelChecklist(
-                        toolbarMails,
-                        toolbarInTab ? handleActiveTabLabelToggleAction : handleLabelToggleAction,
-                        toolbarInTab ? handleActiveTabCreateLabelAction : handleCreateLabelAction,
-                        { style: labelPopoverStyle || undefined },
-                    )}
+    const fileActions = [
+        { key: 'import', icon: 'plus', label: t('Import'), disabled: importLoading, onClick: handleOpenImportPicker },
+        !toolbarInTab && {
+            key: 'download', icon: 'save', label: t('Download as'), disabled: fileActionsDisabled,
+            wrapRef: downloadAsMenuRef, open: isDownloadAsMenuOpen,
+            onClick: () => setIsDownloadAsMenuOpen(!isDownloadAsMenuOpen),
+            close: () => setIsDownloadAsMenuOpen(false),
+            popover: (
+                <div className="db-submenu-popover" style={downloadAsPopoverStyle || undefined} onWheel={(event) => event.stopPropagation()}>
+                    {[
+                        { key: 'html', icon: 'save', label: t('HTML'), saving: t('Saving HTML...'), download: handleDownloadHtml },
+                        { key: 'eml', icon: 'mail', label: t('EML'), saving: t('Saving EML...'), download: handleDownloadEml },
+                        { key: 'pdf', icon: 'all-mails', label: t('PDF'), saving: t('Saving PDF...'), download: handleDownloadPdf },
+                    ].map(({ key, icon, label, saving, download }) => (
+                        <button key={key} type="button" className="db-submenu-popover__item" disabled={fileActionsDisabled} onClick={download}>
+                            <Icon name={icon} /> {fileActionLoading === key ? saving : label}
+                        </button>
+                    ))}
                 </div>
-            )}
-            <input
-                ref={importFileInputRef}
-                type="file"
-                accept=".eml,.msg"
-                hidden
-                onChange={handleImportFilePicked}
-            />
-        </MailToolbar>
+            ),
+        },
+        !toolbarInTab && { key: 'print', icon: 'print', label: t('Print'), disabled: fileActionsDisabled, onClick: handlePrintMail },
+        (!toolbarInTab || activeTabMail) && sourceAction,
+    ].filter(Boolean)
+    // Only one pane fits in a narrow window: the open message, or the list.
+    const readerHasContent = Boolean(selectedMail || inlineComposeSession || importPreview || linkedComposeTab)
+    const showListPane = isMailFullscreen || (isNarrow ? !readerHasContent : !mailsHidden)
+    const viewActions = [
+        { key: 'view-apps', icon: 'more-choice', label: t('App menu'), checked: Boolean(appMenuVisible), onClick: () => setAppMenuVisible((visible) => !visible) },
+        {
+            key: 'view-folders', icon: 'folder', label: t('Mailboxes'), checked: !foldersHidden || overlayPanel === 'folders',
+            onClick: () => (foldersHidden && overlayPanel !== 'folders' ? showMailboxes() : hideMailboxes()),
+        },
+        {
+            key: 'view-list', icon: 'mail', label: t('Mail list'), checked: showListPane,
+            disabled: isNarrow || isMailFullscreen, onClick: toggleListPane,
+        },
+        { key: 'view-full', icon: 'mails-fullscreen', label: t('Mails fullscreen'), checked: Boolean(isMailFullscreen), onClick: toggleMailFullscreen },
+    ]
+    const helpActions = [
+        { key: 'help', icon: 'settings', label: t('Help'), onClick: () => requestNewCompose({ to: 'support@guvercin.email' }) },
+        { key: 'contact', icon: 'mail', label: t('Contact Us'), onClick: () => requestNewCompose({ to: 'hello@guvercin.email' }) },
+        { key: 'feedback', icon: 'new-mail', label: t('Feedback'), onClick: () => requestNewCompose({ to: 'hello@guvercin.email' }) },
+        { key: 'bug', icon: 'notification', label: t('Report Bug'), onClick: () => requestNewCompose({ to: 'support@guvercin.email' }) },
+    ]
+    const ribbonTabs = [
+        { key: 'home', label: t('Home'), actions: homeActions },
+        { key: 'file', label: t('File'), actions: fileActions },
+        { key: 'view', label: t('View'), actions: viewActions },
+        { key: 'help', label: t('Help'), actions: helpActions },
+    ]
+    const selectRibbonTab = (section) => {
+        closeActionMenus()
+        setRibbonSelection({ tabId: activeTabId, section })
+    }
+    const handleRibbonKeyDown = (event, index) => {
+        const tabs = event.currentTarget.querySelectorAll('[role="tab"]')
+        const rtl = getComputedStyle(event.currentTarget).direction === 'rtl'
+        let next
+        switch (event.key) {
+            case 'Home': next = 0; break
+            case 'End': next = tabs.length - 1; break
+            case 'ArrowLeft': next = index + (rtl ? 1 : -1); break
+            case 'ArrowRight': next = index + (rtl ? -1 : 1); break
+            default: return
+        }
+        event.preventDefault()
+        event.stopPropagation()
+        const target = (next + tabs.length) % tabs.length
+        selectRibbonTab(ribbonTabs[target].key)
+        tabs[target].focus()
+    }
+    const renderRibbonAction = (action, { measuring, overflow, closeOverflow }) => {
+        const isNewMail = action.key === 'new'
+        const showIcon = safeToolbarStyle !== 'text_small'
+        const showText = overflow || isNewMail || !['icon_small', 'icon_large'].includes(safeToolbarStyle)
+        return (
+            <li key={action.key} className="db-submenu-menu-wrap" ref={measuring ? undefined : action.wrapRef}
+                onKeyDown={!measuring && action.open ? (event) => {
+                    if (event.key !== 'Escape') return
+                    event.preventDefault()
+                    event.stopPropagation()
+                    action.close()
+                    event.currentTarget.firstElementChild.focus()
+                } : undefined}>
+                <button
+                    type="button"
+                    className={`db-submenu-main-btn${isNewMail ? ' db-new-mail-btn' : ''}${action.open ? ' submenu-open' : ''}`}
+                    disabled={action.disabled}
+                    title={action.title || action.label}
+                    aria-label={action.label}
+                    aria-pressed={action.checked}
+                    aria-expanded={action.open}
+                    onClick={measuring ? undefined : (event) => {
+                        if (overflow && !action.popover) closeOverflow(event)
+                        void action.onClick(event)
+                    }}
+                >
+                    {showIcon && <span className="db-submenu-main-btn__icon"><Icon name={action.icon} /></span>}
+                    {showText && <span className="db-submenu-main-btn__text">{action.label}</span>}
+                </button>
+                {!measuring && action.open && action.popover}
+            </li>
+        )
+    }
+    const toolsBarNode = (
+        <div className="db-tools-bar db-mail-ribbon" ref={ribbonRef}>
+            <div className="db-main-menu" role="tablist" aria-label={t('Toolbar')} onKeyDown={(event) => {
+                const index = ribbonTabs.findIndex(({ key }) => event.target.id === `${ribbonId}-${key}`)
+                if (index !== -1) handleRibbonKeyDown(event, index)
+            }}>
+                {ribbonTabs.map(({ key, label }) => (
+                    <button key={key} id={`${ribbonId}-${key}`} type="button" role="tab"
+                        aria-selected={activeRibbonTab === key} aria-controls={`${ribbonId}-panel`}
+                        tabIndex={activeRibbonTab === key ? 0 : -1} title={label}
+                        onClick={() => selectRibbonTab(key)}>
+                        {label}
+                    </button>
+                ))}
+            </div>
+            <div className={`db-submenu db-submenu--${safeToolbarStyle}`} id={`${ribbonId}-panel`} role="tabpanel"
+                aria-labelledby={`${ribbonId}-${activeRibbonTab}`}>
+                <SubmenuBar
+                    key={JSON.stringify([activeTabId, activeRibbonTab])}
+                    items={ribbonTabs.find(({ key }) => key === activeRibbonTab).actions}
+                    renderItem={renderRibbonAction}
+                />
+            </div>
+            <input ref={importFileInputRef} type="file" accept=".eml,.msg" hidden onChange={handleImportFilePicked} />
+        </div>
     )
-    // The formatting tools belong to the composer: they dock inside the
-    // compose pane, between the subject and the body, so opening a draft never
-    // shifts the navbar, the mailboxes or the message list.
-    const toolsBarNode = toolbarInNavbar ? null : mailToolbarNode
     const withComposeFormatDock = (composer) => (
         <div className="db-compose-shell">
             {composer}
@@ -4245,9 +4321,6 @@ export function MailSection({
         </div>
     )
 
-    // Only one pane fits in a narrow window: the open message, or the list.
-    const readerHasContent = Boolean(selectedMail || inlineComposeSession || importPreview || linkedComposeTab)
-    const showListPane = isNarrow && !isMailFullscreen ? !readerHasContent : !mailsHidden
 
     const rowAvatarSize = messageListDensity === 'compact' ? 24 : 32
     const renderRowAvatar = (mail, isChecked) => (
@@ -5697,7 +5770,6 @@ export function MailSection({
     return (
         <ComposeEditorProvider>
         <React.Fragment>
-            {toolbarInNavbar && toolbarSlot && createPortal(mailToolbarNode, toolbarSlot)}
             <LayoutFrame region={mainBarRegion} bar={injectedMainBar}>
                 <LayoutFrame region={appsBarRegion} bar={injectedAppsBar}>
                     <MailDynamicLayout

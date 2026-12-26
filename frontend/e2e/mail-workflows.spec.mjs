@@ -168,6 +168,71 @@ test('Dashboard compose recovery omits Bcc and attachment bytes in both surfaces
   }
 })
 
+test('uses the ribbon for an open mail tab, an imported mail tab, and a compose tab', async ({ page }) => {
+  const ribbon = page.locator('.db-mail-ribbon')
+  const action = (name) => ribbon.getByRole('button', { name, exact: true })
+  const tab = (name) => ribbon.getByRole('tab', { name, exact: true })
+
+  await openRoadmapMessage(page)
+  if (!await action('Open in Tab').isVisible()) await action('More actions').click()
+  await action('Open in Tab').click()
+  await expect(page.locator('.mail-tab-content .db-mail-content-subject')).toHaveText(roadmapSubject)
+  for (const name of ['Reply', 'Forward', 'Archive', 'Delete']) await expect(action(name)).toBeEnabled()
+  await tab('File').click()
+  await action('Source').click()
+  await expect(page.getByRole('dialog', { name: 'Raw message source' })).toBeVisible()
+  await page.keyboard.press('Escape')
+  await page.locator('.mail-tab-item.active .mail-tab-close').click()
+
+  const subject = 'Imported ribbon test'
+  await page.evaluate((subject) => {
+    const demoFetch = window.fetch
+    window.fetch = (input, options) => {
+      if (new URL(input).pathname.endsWith('/import-preview') && options?.method === 'POST') {
+        return Promise.resolve(Response.json({
+          mail: { id: -1, subject, mailbox: 'Imported', isImported: true },
+          content: { id: -1, subject, plain_body: 'Imported body.' },
+        }))
+      }
+      return demoFetch(input, options)
+    }
+  }, subject)
+  await tab('File').click()
+  const chooser = page.waitForEvent('filechooser')
+  await action('Import').click()
+  await (await chooser).setFiles({
+    name: 'ribbon.eml', mimeType: 'message/rfc822', buffer: Buffer.from(`Subject: ${subject}\r\n\r\nImported body.\r\n`),
+  })
+  await page.getByRole('button', { name: 'Move to tab', exact: true }).click()
+  await expect(page.locator('.mail-tab-content .db-mail-content-subject')).toHaveText(subject)
+  await expect(action('Source')).toBeEnabled()
+  await expect(action('Close tab')).toBeEnabled()
+  await expect(action('Archive')).toHaveCount(0)
+  await action('Edit').click()
+
+  const compose = page.locator('.compose-view')
+  await expect(compose.getByPlaceholder('Subject', { exact: true })).toHaveValue(subject)
+  await page.getByRole('button', { name: 'Open in new tab', exact: true }).click()
+  await expect(page.locator('.mail-tab-content .db-compose-format-dock')).toBeVisible()
+  for (const name of ['Send', 'Discard', 'Open in Window']) await expect(action(name)).toBeEnabled()
+  await compose.getByPlaceholder('Subject', { exact: true }).fill('Edited import')
+  await action('Discard').click()
+  await expect(page.getByRole('dialog', { name: 'Leave message' })).toBeVisible()
+})
+
+test('exports an open message through the File ribbon', async ({ page }) => {
+  await openRoadmapMessage(page)
+  await page.evaluate(() => { window.showSaveFilePicker = undefined })
+  const ribbon = page.locator('.db-mail-ribbon')
+  await ribbon.getByRole('tab', { name: 'File', exact: true }).click()
+  await ribbon.getByRole('button', { name: 'Download as', exact: true }).click()
+  const pendingDownload = page.waitForEvent('download')
+  await ribbon.getByRole('button', { name: 'EML', exact: true }).click()
+  const download = await pendingDownload
+  expect(download.suggestedFilename()).toMatch(/\.eml$/)
+  expect(await download.failure()).toBeNull()
+})
+
 test('finds PGP, Backup, Ollama, and Diagnostics cards in Settings', async ({ page }) => {
   const settings = await openSettings(page)
   const search = settings.getByRole('textbox', { name: 'Search settings…' })

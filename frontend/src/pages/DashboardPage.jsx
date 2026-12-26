@@ -674,11 +674,6 @@ const DashboardPage = () => {
     const mainBarRegion = layoutRegions.main || 'top'
     const appsBarRegion = layoutRegions.apps || 'left'
     const isMainBarVertical = mainBarRegion === 'left' || mainBarRegion === 'right'
-    // Docked at the top in a small icon style, the mail toolbar shares the
-    // navbar's row. The larger and text-only styles need a row of their own.
-    const mailToolbarInNavbar = mainBarRegion === 'top' && layoutRegions.tools === 'top'
-        && (toolbarStyle === 'icon_text_small' || toolbarStyle === 'icon_small')
-    const [mailToolbarSlot, setMailToolbarSlot] = useState(null)
 
     const handleAccountButtonClick = () => setAccountMenuOpen(!accountMenuOpen)
     const closeAccountMenu = () => setAccountMenuOpen(false)
@@ -2263,7 +2258,7 @@ const DashboardPage = () => {
     const isMailSection = activeSection === 'mail'
 
     const mainBarNode = (
-            <div className={`db-navbar db-navbar--${mainBarRegion}${isMailSection && mailToolbarInNavbar ? ' db-navbar--with-tools' : ''}`}>
+            <div className={`db-navbar db-navbar--${mainBarRegion}`}>
                 <div className="db-navbar-start">
                     <span className="db-logo">
                         {/* Two variants of the same mark; CSS picks one per theme. */}
@@ -2279,8 +2274,6 @@ const DashboardPage = () => {
                             className="db-logo-img db-logo-img--dark"
                         />
                     </span>
-                    {/* MailSection owns the mail toolbar and renders it in here. */}
-                    {isMailSection && mailToolbarInNavbar && <div className="db-navbar-tools" ref={setMailToolbarSlot} />}
                 </div>
                 {!isMailSection ? (
                     // Non-mail workspaces: a live filter over the current page's content.
@@ -2792,8 +2785,6 @@ const DashboardPage = () => {
                                 appMenuVisible={appMenuVisible}
                                 setAppMenuVisible={setAppMenuVisible}
                                 toolbarStyle={toolbarStyle}
-                                toolbarInNavbar={mailToolbarInNavbar}
-                                toolbarSlot={mailToolbarSlot}
                             />
     ) : (
         <LayoutFrame region={mainBarRegion} bar={mainBarNode}>

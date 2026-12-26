@@ -207,6 +207,146 @@ test.describe('List density', () => {
   })
 })
 
+test.describe('Mail ribbon', () => {
+  for (const theme of THEMES) {
+    test(`switches tabs by keyboard and exposes accessible ribbon actions (${theme})`, async ({ page }) => {
+      await useTheme(page, theme)
+      await openRoadmapMessage(page)
+      const ribbon = page.locator('.db-mail-ribbon')
+      const home = ribbon.getByRole('tab', { name: 'Home' })
+      await expect(home).toHaveAttribute('aria-selected', 'true')
+      await expectWcagAA(page, '.db-mail-ribbon')
+
+      await home.press('ArrowRight')
+      const file = ribbon.getByRole('tab', { name: 'File' })
+      await expect(file).toBeFocused()
+      await expect(file).toHaveAttribute('aria-selected', 'true')
+      const download = toolbarButton(page, 'Download as')
+      await download.click()
+      for (const name of ['HTML', 'EML', 'PDF']) {
+        await expect(toolbarButton(page, name)).toBeEnabled()
+      }
+      await expectWcagAA(page, '.db-mail-ribbon')
+      await toolbarButton(page, 'EML').press('Escape')
+      await expect(download).toBeFocused()
+      await expect(download).toHaveAttribute('aria-expanded', 'false')
+
+      await file.press('ArrowRight')
+      const apps = toolbarButton(page, 'App menu')
+      await expect(apps).toHaveAttribute('aria-pressed', 'true')
+      await apps.click()
+      await expect(apps).toHaveAttribute('aria-pressed', 'false')
+      await apps.click()
+      const mailboxes = toolbarButton(page, 'Mailboxes')
+      const mailboxesWereVisible = await mailboxes.getAttribute('aria-pressed')
+      await mailboxes.click()
+      await expect(mailboxes).toHaveAttribute('aria-pressed', mailboxesWereVisible === 'true' ? 'false' : 'true')
+      await mailboxes.click()
+
+      const list = toolbarButton(page, 'Mail list')
+      await list.click()
+      await expect(page.locator('.db-mail-list')).toBeHidden()
+      const fullscreen = toolbarButton(page, 'Mails fullscreen')
+      await fullscreen.click()
+      await expect(fullscreen).toHaveAttribute('aria-pressed', 'true')
+      await expect(page.locator('.db-mail-list')).toBeVisible()
+      await fullscreen.click()
+      await expect(page.locator('.db-mail-list')).toBeHidden()
+      await list.click()
+      await expect(page.locator('.db-mail-list')).toBeVisible()
+      await expectWcagAA(page, '.db-mail-ribbon')
+
+      await ribbon.getByRole('tab', { name: 'Help' }).click()
+      for (const name of ['Help', 'Contact Us', 'Feedback', 'Report Bug']) {
+        await expect(toolbarButton(page, name)).toBeEnabled()
+      }
+      await toolbarButton(page, 'Contact Us').click()
+      await expect(page.locator('.db-compose-format-dock')).toBeVisible()
+      await expect(page.locator('.compose-view')).toContainText('hello@guvercin.email')
+    })
+  }
+
+  test('anchors the toolbar and its popovers in all four tools regions', async ({ page }) => {
+    await openRoadmapMessage(page)
+    for (const region of ['top', 'bottom', 'left', 'right']) {
+      await page.evaluate((side) => {
+        const layout = { top: ['main', 'tabs'], bottom: [], left: ['apps', 'mailboxes', 'maillist'], right: [] }
+        layout[side].push('tools')
+        localStorage.setItem('layout', JSON.stringify(layout))
+        window.dispatchEvent(new Event('guvercin-layout-changed'))
+      }, region)
+      const ribbon = page.locator(`.db-layout-region--${region} > .db-mail-ribbon`)
+      await expect(ribbon).toBeVisible()
+      await expect(page.locator('.db-navbar .db-mail-ribbon')).toHaveCount(0)
+      await expect.poll(async () => (await readerSubject(page).boundingBox())?.width).toBeGreaterThanOrEqual(300)
+      if (region === 'top' || region === 'bottom') {
+        const navbar = await page.locator('.db-navbar').boundingBox()
+        expect((await ribbon.boundingBox()).y).toBeGreaterThanOrEqual(navbar.y + navbar.height)
+      }
+      await ribbon.getByRole('tab', { name: 'File' }).click()
+      const more = toolbarButton(page, 'More actions')
+      if (region === 'left' || region === 'right') {
+        await expect(more).toBeVisible()
+        const clippedTabs = await ribbon.getByRole('tab').evaluateAll((tabs) => tabs.filter((tab) => {
+          const text = document.createRange()
+          text.selectNodeContents(tab)
+          const { paddingLeft, paddingRight } = getComputedStyle(tab)
+          const available = tab.clientWidth - parseFloat(paddingLeft) - parseFloat(paddingRight)
+          return Math.floor(text.getBoundingClientRect().width) > available
+        }).map((tab) => tab.textContent))
+        expect(clippedTabs).toEqual([])
+      }
+      const download = toolbarButton(page, 'Download as')
+      if (!await download.isVisible()) {
+        await more.press('Enter')
+        await more.press('ArrowDown')
+        await expect(download).toBeFocused()
+      }
+      await download.click()
+      const pdf = toolbarButton(page, 'PDF')
+      await expect(pdf).toBeInViewport()
+      await pdf.press('Escape')
+      await expect(download).toBeFocused()
+      if (await more.count() && await more.getAttribute('aria-expanded') === 'true') {
+        await download.press('Escape')
+        await expect(more).toBeFocused()
+      }
+    }
+  })
+
+  test('respects all toolbar icon and label styles', async ({ page }) => {
+    for (const [style, iconWidth, showsText] of [
+      ['icon_text', '16px', true],
+      ['icon_small', '14px', false],
+      ['icon_large', '22px', false],
+      ['text_small', null, true],
+    ]) {
+      await page.evaluate((value) => {
+        localStorage.setItem('toolbar_style', value)
+        window.dispatchEvent(new Event('guvercin-toolbar-style-changed'))
+      }, style)
+      const reply = toolbarButton(page, 'Reply')
+      const icon = reply.locator('.svg-icon-inline')
+      if (iconWidth) await expect(icon).toHaveCSS('width', iconWidth)
+      else await expect(icon).toHaveCount(0)
+      await expect(reply.locator('.db-submenu-main-btn__text')).toHaveCount(showsText ? 1 : 0)
+      await expect(toolbarButton(page, 'New Mail')).toHaveClass(/db-new-mail-btn/)
+    }
+  })
+
+  test('a second trash click leaves the auto-advanced message in the inbox', async ({ page }) => {
+    const subjects = await page.locator('.db-mail-subject').allTextContents()
+    await openRoadmapMessage(page)
+    const next = subjects[subjects.findIndex((subject) => /Q3 roadmap — final review/.test(subject)) + 1].trim()
+    const trash = toolbarButton(page, 'Move to Trash')
+    await trash.click()
+    await expect(readerSubject(page)).toHaveText(next)
+    await trash.dispatchEvent('click', { detail: 2 })
+    await expect(readerSubject(page)).toHaveText(next)
+    await expect(page.locator('.db-mail-subject', { hasText: next })).toBeVisible()
+  })
+})
+
 test.describe('Auto-advance', () => {
   test('archiving the open message opens the next one', async ({ page }) => {
     const subjects = await page.locator('.db-mail-subject').allTextContents()
@@ -281,9 +421,8 @@ test.describe('Dialogs', () => {
     test(`message source opens from the toolbar, passes axe WCAG AA and closes on Escape (${theme})`, async ({ page }) => {
       await useTheme(page, theme)
       await openRoadmapMessage(page)
-      await page.getByRole('group', { name: 'Toolbar' }).getByRole('button', { name: 'More actions' })
-        .filter({ visible: true }).click()
-      await page.getByRole('button', { name: 'Source', exact: true }).filter({ visible: true }).click()
+      await page.getByRole('tab', { name: 'File', exact: true }).click()
+      await toolbarButton(page, 'Source').click()
       const dialog = page.getByRole('dialog', { name: 'Raw message source' })
       await expect(dialog.locator('pre')).toContainText('Subject: Re: Q3 roadmap — final review before Friday')
       await expect(dialog.locator(':focus')).toHaveCount(1)

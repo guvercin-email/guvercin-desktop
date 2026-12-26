@@ -172,12 +172,6 @@ body.resizing * {
   z-index: 6000;
 }
 
-/* Room for New Mail and the message actions is set aside from the start, so
-   the search stays put when a message is selected. */
-.db-navbar--with-tools .db-navbar-start {
-  min-width: 436px;
-}
-
 .db-navbar-start {
   display: flex;
   align-items: center;
@@ -185,70 +179,9 @@ body.resizing * {
   min-width: 0;
 }
 
-.db-navbar-tools {
-  display: flex;
-  min-width: 0;
-}
-
 @media (max-width: 1439px) {
   .db-navbar .demo-badge__text {
     display: none;
-  }
-
-  /* A slightly narrower search still centers once the message actions have
-     their room. */
-  .db-navbar--with-tools {
-    grid-template-columns: minmax(max-content, 1fr) minmax(160px, 400px) minmax(max-content, 1fr);
-  }
-}
-
-@media (max-width: 1279px) {
-  /* No room to center on the window: the search centers in the space between
-     the message actions and the right-hand controls instead. */
-  .db-navbar--with-tools {
-    grid-template-columns: max-content minmax(140px, 1fr) max-content;
-  }
-
-  .db-navbar--with-tools > .db-search {
-    justify-self: center;
-    width: 100%;
-    max-width: 400px;
-  }
-}
-
-@media (max-width: 1100px) {
-  /* The browser demo's badge would push Notifications and the account menu
-     past the window edge beside the message actions (at 1024px in Turkish the
-     longer download label already did); the download link stays. */
-  .db-navbar--with-tools .demo-badge__pill {
-    display: none;
-  }
-}
-
-@media (max-width: 900px) {
-  .db-navbar--with-tools {
-    gap: 10px;
-  }
-
-  .db-navbar--with-tools .db-navbar-start {
-    min-width: 400px;
-    gap: 6px;
-  }
-
-  .db-navbar .db-tools-bar--navbar .db-mail-actionbar__actions .db-submenu-main-btn {
-    width: 28px;
-  }
-
-  .db-tools-bar--navbar .db-mail-actionbar__group-start::before {
-    margin: 0 4px;
-  }
-
-  /* A few languages need more than twice the usual width for "New Mail". */
-  .db-tools-bar--navbar .db-new-mail-btn .db-submenu-main-btn__text {
-    max-width: 96px;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    line-height: 1.4;
   }
 }
 
@@ -822,6 +755,43 @@ body.resizing * {
   opacity: 1;
 }
 
+.db-main-menu {
+  display: flex;
+  align-items: stretch;
+  gap: 4px;
+  padding: 4px 8px 0;
+  background: var(--c-surface-2);
+  border-bottom: 1px solid var(--c-border-1);
+  overflow: hidden;
+}
+
+.db-main-menu [role="tab"] {
+  min-width: 0;
+  padding: 5px 12px;
+  min-height: 32px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: 6px 6px 0 0;
+  background: transparent;
+  color: var(--c-text-1);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  overflow: hidden;
+  cursor: pointer;
+}
+
+.db-main-menu [role="tab"]:hover {
+  background: var(--overlay-hover-1);
+}
+
+.db-main-menu [role="tab"][aria-selected="true"] {
+  background: var(--c-primary-soft);
+  border-bottom-color: var(--c-accent-2);
+}
+
 .db-submenu {
   background: var(--c-surface-2);
   border-bottom: 1px solid var(--db-panel-header-border, var(--c-border-1));
@@ -881,70 +851,37 @@ body.resizing * {
   width: 36px;
 }
 
-.db-overflow-menu {
-  position: absolute;
-  top: 100%;
-  inset-inline-end: 4px;
-  background: var(--c-surface-2);
-  border: 1px solid var(--shell-panel-border, var(--c-border-1));
-  border-radius: 8px;
-  box-shadow: 0 12px 28px var(--shadow-color-4);
-  padding: 6px 0;
-  z-index: 5500;
-  min-width: 200px;
+.db-submenu :is(.db-submenu-main-btn, .db-submenu-popover__item) {
+  color: var(--c-text-1);
 }
 
-.db-submenu li button {
+.db-submenu :where(li) > .db-submenu-main-btn {
   background: none;
   border: none;
   display: flex;
   align-items: center;
   height: 30px;
   padding: 0 14px;
-  text-decoration: none;
-  color: var(--c-text-1);
   font-size: 12px;
   border-radius: 6px;
   cursor: pointer;
   transition: background 0.2s;
 }
 
-.db-overflow-menu-item {
-  width: 100%;
-}
-
-.db-overflow-menu-item li {
-  list-style: none;
-  width: 100%;
-}
-
-.db-overflow-menu-item li button {
-  width: 100%;
-  text-align: start;
-  height: 32px;
-  padding: 0 16px;
-  border-radius: 0;
-  justify-content: flex-start;
-}
-
-.db-overflow-menu-item li button:hover {
+.db-submenu :where(li) > .db-submenu-main-btn:hover {
   background: var(--overlay-hover-1);
 }
 
-.db-submenu li button:hover {
-  background: var(--overlay-hover-1);
-}
-
-.db-submenu li button:disabled {
+.db-submenu :where(li) > .db-submenu-main-btn:disabled {
   opacity: 0.38;
   cursor: not-allowed;
 }
 
-.db-submenu li button:disabled:hover {
+.db-submenu :where(li) > .db-submenu-main-btn:disabled:hover {
   background: transparent;
 }
 
-.db-submenu li button.submenu-open {
+.db-submenu :where(li) > .db-submenu-main-btn.submenu-open {
   background: var(--c-border-1);
 }
 
@@ -1015,108 +952,144 @@ body.resizing * {
   font-size: 10px;
 }
 
-/* The unified mail toolbar */
-.db-submenu.db-mail-actionbar {
-  gap: 4px;
+/* Ribbon actions */
+.db-mail-ribbon {
+  flex: 0 0 auto;
+  min-width: 0;
+}
+
+.db-mail-ribbon .db-submenu {
   padding: 0 8px;
 }
 
-.db-mail-actionbar ul.db-mail-actionbar__actions {
-  flex: 0 1 auto;
+.db-ribbon-actions {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
   min-width: 0;
+}
+
+.db-ribbon-actions__measure {
+  position: absolute;
+  inset-inline-start: 0;
+  width: 0;
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.db-ribbon-actions ul {
   margin: 0;
   padding: 0;
-  gap: 0;
 }
 
-.db-mail-actionbar__actions > li {
-  display: flex;
-  align-items: center;
+.db-ribbon-actions :is(.db-ribbon-actions__measure ul, .db-ribbon-actions__visible) {
+  gap: 4px;
 }
 
-.db-mail-actionbar__group-start::before {
-  content: '';
-  width: 1px;
-  height: 20px;
-  margin: 0 6px;
-  background: var(--c-border-1);
+.db-ribbon-actions .db-ribbon-actions__visible {
+  min-width: 0;
 }
 
-.db-mail-actionbar .db-submenu-main-btn {
+.db-ribbon-actions__visible > li {
+  flex: 0 0 auto;
+}
+
+.db-ribbon-actions .db-submenu-more-btn {
+  margin-inline-end: 0;
+}
+
+.db-mail-ribbon .db-submenu-main-btn {
   gap: 6px;
-  height: 32px;
-  padding: 0 9px;
-  font-size: 13px;
 }
 
-.db-mail-actionbar .db-submenu-main-btn .svg-icon-inline {
-  min-width: 16px;
-  min-height: 16px;
+.db-mail-ribbon .db-submenu-main-btn .svg-icon-inline {
   width: 16px;
   height: 16px;
+  min-width: 0;
+  min-height: 0;
 }
 
-.db-mail-actionbar .db-new-mail-btn {
-  display: flex;
-  align-items: center;
-  flex-shrink: 0;
-  border: none;
-  border-radius: 8px;
-  padding: 0 14px;
+.db-mail-ribbon .db-submenu--icon_small .db-ribbon-actions__visible .svg-icon-inline,
+.db-mail-ribbon .db-submenu--icon_small .db-ribbon-actions__measure .svg-icon-inline {
+  width: 14px;
+  height: 14px;
+}
+
+.db-mail-ribbon .db-submenu--icon_large .db-ribbon-actions__visible .svg-icon-inline,
+.db-mail-ribbon .db-submenu--icon_large .db-ribbon-actions__measure .svg-icon-inline {
+  width: 22px;
+  height: 22px;
+}
+
+.db-mail-ribbon .db-submenu-main-btn[aria-pressed="true"] {
+  background: var(--c-primary-soft);
+  box-shadow: inset 0 -2px var(--c-accent-2);
+}
+
+.db-mail-ribbon .db-submenu-main-btn[aria-pressed="true"]:hover {
+  background: var(--c-primary-soft-hover);
+}
+
+.db-mail-ribbon .db-submenu-main-btn.db-new-mail-btn {
+  padding-inline: 14px;
   background: var(--c-primary);
   color: var(--c-primary-contrast);
   font-weight: 600;
-  cursor: pointer;
 }
 
-.db-mail-actionbar .db-new-mail-btn:hover {
+.db-mail-ribbon .db-submenu-main-btn.db-new-mail-btn:hover {
   background: var(--c-primary-hover);
 }
 
-/* The icon files are black; match the dark charcoal label on Güvercin gold. */
-.db-mail-actionbar .db-new-mail-btn .svg-icon-inline,
-[data-theme='dark'] .db-mail-actionbar .db-new-mail-btn .svg-icon-inline {
+.db-mail-ribbon .db-new-mail-btn .svg-icon-inline,
+[data-theme='dark'] .db-mail-ribbon .db-new-mail-btn .svg-icon-inline {
   filter: brightness(0);
 }
 
-/* Sharing the navbar's row: no bar of its own, the actions are icons. */
-.db-tools-bar--navbar .db-submenu.db-mail-actionbar {
-  height: 32px;
-  padding: 0;
-  background: none;
-  border: none;
+.db-ribbon-actions .db-overflow-menu {
+  position: fixed;
+  top: 0;
+  left: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0;
+  box-sizing: border-box;
+  margin: 0;
+  padding: 6px;
+  min-width: min(200px, calc(100vw - 16px));
+  max-width: calc(100vw - 16px);
+  overflow-y: auto;
+  background: var(--c-surface-2);
+  border: 1px solid var(--c-border-1);
+  border-radius: 8px;
+  box-shadow: 0 12px 28px var(--shadow-color-4);
+  z-index: 5500;
 }
 
-.db-tools-bar--navbar .db-mail-actionbar__actions .db-submenu-main-btn {
-  justify-content: center;
-  width: 32px;
-  padding: 0;
+.db-ribbon-actions .db-overflow-menu .db-submenu-main-btn {
+  width: 100%;
+  min-height: 30px;
+  height: auto;
+  flex-direction: row;
+  justify-content: flex-start;
+  padding: 6px 10px;
+  text-align: start;
+  white-space: normal;
 }
 
-.db-tools-bar--navbar .db-mail-actionbar__actions .db-mail-actionbar__group-start::before {
-  height: 16px;
+.db-ribbon-actions .db-overflow-menu .db-submenu-main-btn__text {
+  font-size: 13px;
+  line-height: 1.25;
 }
 
-.db-submenu--icon_text_large_vertical.db-mail-actionbar .db-submenu-main-btn {
-  gap: 2px;
-}
-
-@media (max-width: 1040px) {
-  .db-mail-actionbar__actions .db-submenu-main-btn__text {
-    display: none;
-  }
-}
-
-@media (max-width: 1040px) {
-  /* A labels-only toolbar has no icons to fall back on. */
-  .db-submenu--text_small .db-mail-actionbar__actions .db-submenu-main-btn__text {
-    display: inline;
-  }
-
-  .db-submenu--text_small.db-mail-actionbar .db-mail-actionbar__actions .db-submenu-main-btn {
-    padding: 0 6px;
-    font-size: 12px;
-  }
+.dashboard-page .db-main-menu [role="tab"]:focus-visible,
+.dashboard-page .db-ribbon-actions button:focus-visible {
+  outline-offset: -2px;
 }
 
 .db-action-menu {
@@ -4970,9 +4943,43 @@ dialog.db-snooze-dialog::backdrop {
   flex-direction: column-reverse;
 }
 
-.db-layout-region--bottom .db-submenu {
+.db-layout-region--bottom :is(.db-main-menu, .db-submenu) {
   border-bottom: none;
   border-top: 1px solid var(--c-border-1);
+}
+
+:is(.db-layout-region--left, .db-layout-region--right) > .db-mail-ribbon {
+  width: clamp(120px, 30vw, 224px);
+  background: var(--c-surface-2);
+}
+
+.db-layout-region--left > .db-mail-ribbon {
+  border-inline-end: 1px solid var(--c-border-1);
+}
+
+.db-layout-region--right > .db-mail-ribbon {
+  border-inline-start: 1px solid var(--c-border-1);
+}
+
+:is(.db-layout-region--left, .db-layout-region--right) > .db-mail-ribbon .db-main-menu {
+  gap: 2px;
+  padding-inline: 6px;
+}
+
+:is(.db-layout-region--left, .db-layout-region--right) > .db-mail-ribbon [role="tab"] {
+  padding-inline: 6px;
+}
+
+@media (max-width: 760px) {
+  :is(.db-layout-region--left, .db-layout-region--right) > .db-mail-ribbon .db-main-menu {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    padding-inline: 4px;
+  }
+
+  :is(.db-layout-region--left, .db-layout-region--right) > .db-mail-ribbon [role="tab"] {
+    padding-inline: 4px;
+  }
 }
 
 /* 6. Tabs Bar (Right close on left) */
