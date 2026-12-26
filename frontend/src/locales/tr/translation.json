@@ -1818,8 +1818,8 @@
   "MBOX keeps read status, stars, and Gmail labels when available.": "MBOX, varsa okunma durumunu, yıldızları ve Gmail etiketlerini korur.",
   "Drop a mail file here": "Posta dosyasını buraya bırakın",
   "Blocked {{count}} trackers": "Engellenen izleyici sayısı: {{count}}",
-  "Insert free slots": "Boş zaman aralıklarını ekle",
-  "Free slots inserted": "Boş zaman aralıkları eklendi",
+  "Insert free slots": "Müsait saat ekle",
+  "Free slots inserted": "Müsait saatler eklendi",
   "Title": "Başlık",
   "Add attendee": "Katılımcı ekle",
   "Blocked {{count}} trackers_one": "Engellenen izleyici sayısı: {{count}}"
