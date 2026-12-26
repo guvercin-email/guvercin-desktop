@@ -257,7 +257,17 @@ async fn fetch_events(
         Some(body),
     )
     .await?;
-    dav::calendar_report(resp, collection)
+    let mut report = dav::calendar_report(resp, collection)?;
+    for href in std::mem::take(&mut report.missing_etags) {
+        if let Some((etag, ics)) = dav::get_versioned_resource(http, cfg, &href).await {
+            report.items.push(dav::CalendarResource {
+                href: href.to_string(),
+                etag,
+                ics,
+            });
+        }
+    }
+    Ok(report)
 }
 
 // ─────────────────────────── local rows ───────────────────────────
@@ -774,6 +784,7 @@ mod tests {
         for (uid, etag) in [
             ("conflict", r#"<d:getetag>"base"</d:getetag>"#),
             ("missing", ""),
+            ("recovered", ""),
             ("remote", r#"<d:getetag>"remote"</d:getetag>"#),
         ] {
             report.push_str(&format!(
@@ -782,9 +793,12 @@ mod tests {
             ));
         }
         report.push_str("</d:multistatus>");
+        let recovered = event("recovered", "Remote copy");
         let app = Router::new().fallback(any(move |request: Request| {
             let report = report.clone();
+            let recovered = recovered.clone();
             async move {
+                let mut headers = reqwest::header::HeaderMap::new();
                 let (status, body) = match (request.method().as_str(), request.uri().path()) {
                     ("PROPFIND", _) => (
                         207,
@@ -796,9 +810,25 @@ mod tests {
                             .to_owned(),
                     ),
                     ("REPORT", "/calendar/") => (207, report),
+                    ("GET", "/calendar/missing.ics") => (404, String::new()),
+                    ("GET", "/calendar/recovered.ics") => {
+                        headers.insert("etag", r#""base""#.parse().unwrap());
+                        (200, recovered)
+                    }
                     ("PUT", "/calendar/conflict.ics") => {
                         assert_eq!(request.headers()["if-match"], "\"base\"");
                         (412, String::new())
+                    }
+                    ("PUT", "/calendar/recovered.ics") => {
+                        assert_eq!(request.headers()["if-match"], "\"base\"");
+                        let payload = axum::body::to_bytes(request.into_body(), 16384)
+                            .await
+                            .unwrap();
+                        assert!(std::str::from_utf8(&payload)
+                            .unwrap()
+                            .contains("SUMMARY:Local edit"));
+                        headers.insert("etag", r#""updated""#.parse().unwrap());
+                        (204, String::new())
                     }
                     _ => panic!(
                         "unexpected DAV request: {} {}",
@@ -806,7 +836,11 @@ mod tests {
                         request.uri()
                     ),
                 };
-                (reqwest::StatusCode::from_u16(status).unwrap(), body)
+                (
+                    reqwest::StatusCode::from_u16(status).unwrap(),
+                    headers,
+                    body,
+                )
             }
         }));
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -835,7 +869,7 @@ mod tests {
         .await
         .unwrap();
 
-        for uid in ["conflict", "missing"] {
+        for uid in ["conflict", "missing", "recovered"] {
             let mut card = cal::parse_ics(&event(uid, "Local edit")).remove(0);
             card.calendar_id = Some(calendar_id);
             cal::receive_dav_series(
@@ -857,7 +891,7 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(stats["pulled"], 1);
-        assert_eq!(stats["pushed"], 0);
+        assert_eq!(stats["pushed"], 1);
         assert_eq!(
             stats["conflicts"],
             json!([url.join("conflict.ics").unwrap().as_str()])
@@ -874,6 +908,11 @@ mod tests {
                 ("missing".into(), "Local edit".into())
             ]
         );
+        let etag: String = sqlx::query_scalar("SELECT etag FROM events WHERE uid = 'recovered'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(etag, "\"updated\"");
         server.abort();
     }
 

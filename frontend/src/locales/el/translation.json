@@ -1816,5 +1816,11 @@
   "Save a message as EML in Outlook or export mail with the Proton Mail Export Tool.": "Αποθηκεύστε ένα μήνυμα ως EML στο Outlook ή εξαγάγετε την αλληλογραφία με το Proton Mail Export Tool.",
   "Choose an EML file from your export.": "Επιλέξτε ένα αρχείο EML από την εξαγωγή σας.",
   "MBOX keeps read status, stars, and Gmail labels when available.": "Το MBOX διατηρεί την κατάσταση ανάγνωσης, τα αστέρια και τις ετικέτες Gmail, όταν είναι διαθέσιμα.",
-  "Drop a mail file here": "Αποθέστε εδώ ένα αρχείο αλληλογραφίας"
+  "Drop a mail file here": "Αποθέστε εδώ ένα αρχείο αλληλογραφίας",
+  "Blocked {{count}} trackers": "Αποκλεισμένοι ανιχνευτές: {{count}}",
+  "Insert free slots": "Εισαγωγή διαθέσιμων ωρών",
+  "Free slots inserted": "Οι διαθέσιμες ώρες εισήχθησαν",
+  "Title": "Τίτλος",
+  "Add attendee": "Προσθήκη συμμετέχοντα",
+  "Blocked {{count}} trackers_one": "Αποκλεισμένοι ανιχνευτές: {{count}}"
 }

@@ -600,6 +600,17 @@ button.sp-tree__parent-label {
   gap: 6px;
 }
 
+/* Stacked fields directly in a panel, like the Local AI connection form. */
+.sp-section > .sp-form-field + .sp-form-field {
+  margin-top: 14px;
+}
+
+.sp-form-field input:disabled,
+.sp-form-field select:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
 .sp-form-field label {
   font-size: 12.5px;
   font-weight: 600;
@@ -609,7 +620,9 @@ button.sp-tree__parent-label {
 
 .sp-form-field input[type="text"],
 .sp-form-field input[type="number"],
-.sp-form-field input[type="password"] {
+.sp-form-field input[type="password"],
+.sp-form-field input[type="url"],
+.sp-form-field input[type="email"] {
   background: var(--c-surface-2);
   border: 1px solid var(--c-border-2);
   border-radius: 8px;

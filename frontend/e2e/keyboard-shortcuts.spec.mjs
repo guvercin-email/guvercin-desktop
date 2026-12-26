@@ -91,6 +91,42 @@ test('after a removal with nothing open, J continues below the removed row', asy
   await expect(readerSubject(page)).not.toHaveText(fourth)
 })
 
+test('closing a message with Escape keeps the cursor on its row for J and K', async ({ page }) => {
+  await openInbox(page)
+  const [, second, third, fourth] = await subjects(page, 4)
+  await rows(page).filter({ hasText: third }).first().click()
+  await expect(readerSubject(page)).toHaveText(third)
+  await blurToPage(page)
+  await page.keyboard.press('Escape')
+  await expect(readerSubject(page)).toHaveCount(0)
+  await page.keyboard.press('j')
+  await expect(readerSubject(page)).toHaveText(fourth)
+
+  await page.keyboard.press('Escape')
+  await expect(readerSubject(page)).toHaveCount(0)
+  await page.keyboard.press('k')
+  await expect(readerSubject(page)).toHaveText(third)
+  await page.keyboard.press('k')
+  await expect(readerSubject(page)).toHaveText(second)
+})
+
+test('searching Settings for the shortcuts panel lists every shortcut, a shortcut name filters them', async ({ page }) => {
+  await openInbox(page)
+  const settings = await openSettings(page)
+  const search = settings.getByRole('textbox', { name: 'Search settings…' })
+  const list = settings.locator('.sp-shortcut-list')
+  await search.fill('Keyboard shortcuts')
+  await expect(settings.getByRole('heading', { name: 'Keyboard Shortcuts', exact: true })).toBeVisible()
+  await expect(list.getByText('No shortcuts match your search.')).toHaveCount(0)
+  await expect(list.getByRole('checkbox', { name: 'Archive', exact: true })).toBeVisible()
+  await expect(list.getByRole('checkbox', { name: 'Next message', exact: true })).toBeVisible()
+
+  // "send" finds the panel through its keywords, so only matching rows stay.
+  await search.fill('send')
+  await expect(list.getByRole('checkbox', { name: 'Send message', exact: true })).toBeVisible()
+  await expect(list.getByRole('checkbox', { name: 'Archive', exact: true })).toHaveCount(0)
+})
+
 test('turning a shortcut off or clearing its keys in Settings really disables it (WCAG 2.1.4)', async ({ page }) => {
   await openInbox(page)
   const settings = await openSettings(page)

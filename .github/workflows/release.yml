@@ -18,6 +18,8 @@ jobs:
   preflight:
     runs-on: ubuntu-latest
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    outputs:
+      prerelease: ${{ steps.version.outputs.prerelease }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
@@ -26,12 +28,13 @@ jobs:
         with:
           node-version: 22
       - name: Tag matches every bundled version
+        id: version
         run: |
-          node --input-type=module -e '
-            import { readFileSync } from "node:fs"
+          node --input-type=module - "$GITHUB_REF_NAME" <<'NODE'
+            import { appendFileSync, readFileSync } from "node:fs"
             import { versionFromTag } from "./scripts/generate-latest-json.mjs"
 
-            const version = versionFromTag(process.argv[1])
+            const version = versionFromTag(process.argv[2])
             const jsonVersion = (file) => JSON.parse(readFileSync(file, "utf8")).version
             const cargoVersion = (file) => /^version\s*=\s*"([^"]+)"/m.exec(readFileSync(file, "utf8"))?.[1]
             const versions = {
@@ -45,7 +48,9 @@ jobs:
               console.error(`Tag ${version} disagrees with`, Object.fromEntries(mismatches))
               process.exit(1)
             }
-          ' "$GITHUB_REF_NAME"
+            const prerelease = version.split("+", 1)[0].includes("-")
+            appendFileSync(process.env.GITHUB_OUTPUT, `prerelease=${prerelease}\n`)
+          NODE
 
   build:
     name: build (${{ matrix.os }})
@@ -141,31 +146,29 @@ jobs:
             -o -name '*.deb.sig' -o -name '*.rpm.sig' \) \
             -exec sh -c 'cp -f -- "$@" "$0"' "$GITHUB_WORKSPACE/artifacts/" {} +
           ls -la "$GITHUB_WORKSPACE/artifacts/"
-          # A signed build must have produced this platform's updater bundle and
-          # its signature; catching it here names the runner that went wrong.
-          # The .deb and .rpm need theirs too: without one, those installs fall
-          # back to the AppImage entry in latest.json, which they cannot install.
-          if [ "$SIGNED" = "true" ]; then
-            cd "$GITHUB_WORKSPACE/artifacts"
-            case "$RUNNER_OS" in
-              macOS) pattern='*.app.tar.gz' ;;
-              Windows) pattern='*-setup.exe' ;;
-              Linux) pattern='*.AppImage *.deb *.rpm' ;;
-            esac
-            found=0
-            for bundle in $pattern; do
-              [ -f "$bundle" ] || continue
-              found=1
-              if [ ! -s "$bundle.sig" ]; then
+          cd "$GITHUB_WORKSPACE/artifacts"
+          check_bundles() {
+            local signed=$1 bundle
+            shift
+            for bundle in "$@"; do
+              if [ ! -s "$bundle" ]; then
+                echo "::error::Missing or empty installer matching $bundle" >&2
+                exit 1
+              fi
+              if [ "$signed" = "true" ] && [ ! -s "$bundle.sig" ]; then
                 echo "::error::$bundle has no updater signature ($bundle.sig)" >&2
                 exit 1
               fi
             done
-            if [ "$found" = 0 ]; then
-              echo "::error::No updater bundle matching $pattern was built" >&2
-              exit 1
-            fi
-          fi
+          }
+          case "$RUNNER_OS" in
+            macOS)
+              check_bundles false ./*.dmg
+              if [ "$SIGNED" = "true" ]; then check_bundles true ./*.app.tar.gz; fi
+              ;;
+            Windows) check_bundles "$SIGNED" ./*-setup.exe ;;
+            Linux) check_bundles "$SIGNED" ./*.AppImage ./*.deb ./*.rpm ;;
+          esac
       - name: Check macOS installation
         if: runner.os == 'macOS'
         shell: bash
@@ -236,7 +239,7 @@ jobs:
   publish:
     name: publish release
     # A tag publishes only if CI passed on this exact commit and all three builds succeeded.
-    needs: [ci, build]
+    needs: [preflight, ci, build]
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     permissions:
       contents: write
@@ -281,6 +284,8 @@ jobs:
       - name: Publish installers and checksums
         env:
           GH_TOKEN: ${{ github.token }}
+          PRERELEASE: ${{ needs.preflight.outputs.prerelease }}
+        shell: bash
         run: |
           notes="$RUNNER_TEMP/guvercin-release-notes.md"
           cat > "$notes" <<'EOF'
@@ -300,5 +305,9 @@ jobs:
           To upgrade manually, quit guvercin and install the new package over
           the existing installation. Replace the file if you use the AppImage.
           EOF
+          release_flags=()
+          if [ "$PRERELEASE" = "true" ]; then
+            release_flags=(--prerelease --latest=false)
+          fi
           gh release create "$GITHUB_REF_NAME" artifacts/* --repo "$GITHUB_REPOSITORY" \
-            --verify-tag --generate-notes --notes-file "$notes"
+            --verify-tag --generate-notes --notes-file "$notes" "${release_flags[@]}"

@@ -1816,5 +1816,11 @@
   "Save a message as EML in Outlook or export mail with the Proton Mail Export Tool.": "Saglabājiet vēstuli EML formātā programmā Outlook vai eksportējiet pastu ar Proton Mail Export Tool.",
   "Choose an EML file from your export.": "Izvēlieties EML failu no eksportētā pasta.",
   "MBOX keeps read status, stars, and Gmail labels when available.": "MBOX saglabā lasīšanas statusu, zvaigznītes un Gmail iezīmes, ja tās ir pieejamas.",
-  "Drop a mail file here": "Nometiet pasta failu šeit"
+  "Drop a mail file here": "Nometiet pasta failu šeit",
+  "Blocked {{count}} trackers": "Bloķētie izsekotāji: {{count}}",
+  "Insert free slots": "Ievietot brīvos laikus",
+  "Free slots inserted": "Brīvie laiki ievietoti",
+  "Title": "Nosaukums",
+  "Add attendee": "Pievienot dalībnieku",
+  "Blocked {{count}} trackers_one": "Bloķētie izsekotāji: {{count}}"
 }

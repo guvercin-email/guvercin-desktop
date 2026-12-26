@@ -1816,5 +1816,11 @@
   "Save a message as EML in Outlook or export mail with the Proton Mail Export Tool.": "Lưu thư dưới dạng EML trong Outlook hoặc xuất thư bằng Proton Mail Export Tool.",
   "Choose an EML file from your export.": "Chọn một tệp EML từ thư đã xuất.",
   "MBOX keeps read status, stars, and Gmail labels when available.": "MBOX giữ nguyên trạng thái đã đọc, dấu sao và nhãn Gmail nếu có.",
-  "Drop a mail file here": "Thả tệp thư vào đây"
+  "Drop a mail file here": "Thả tệp thư vào đây",
+  "Blocked {{count}} trackers": "Trình theo dõi đã chặn: {{count}}",
+  "Insert free slots": "Chèn khung giờ trống",
+  "Free slots inserted": "Đã chèn khung giờ trống",
+  "Title": "Tiêu đề",
+  "Add attendee": "Thêm người tham dự",
+  "Blocked {{count}} trackers_one": "Trình theo dõi đã chặn: {{count}}"
 }

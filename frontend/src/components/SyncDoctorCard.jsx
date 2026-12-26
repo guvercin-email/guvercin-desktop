@@ -153,7 +153,7 @@ export default function SyncDoctorCard() {
         started: t('Local diagnostics download started.'),
     }
     const failed = ['checkFailed', 'copyFailed', 'downloadFailed'].includes(feedback)
-    const numberFormat = new Intl.NumberFormat(i18n.resolvedLanguage || i18n.language)
+    const numberFormat = new Intl.NumberFormat(i18n.language)
 
     return (
         <section className="sync-doctor" aria-labelledby={id}>

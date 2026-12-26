@@ -86,6 +86,19 @@ test('classifyBundle ignores files the updater cannot install', () => {
   }
 })
 
+test('installer architecture comes from the suffix even when a prerelease contains an architecture', () => {
+  for (const name of [
+    'guvercin_0.9.0-arm64_x64-setup.exe',
+    'guvercin_0.9.0-arm64_x64_en-US.msi',
+    'guvercin_0.9.0-arm64_amd64.AppImage',
+    'guvercin_0.9.0-arm64_amd64.deb',
+    'guvercin-0.9.0-arm64-1.x86_64.rpm',
+  ]) {
+    assert.deepEqual(classifyBundle(name).arches, ['x86_64'], name)
+  }
+  assert.deepEqual(classifyBundle('guvercin_0.9.0-amd64_arm64_en-US.msi').arches, ['aarch64'])
+})
+
 test('versionFromTag strips the v prefix and rejects non-semver tags', () => {
   assert.equal(versionFromTag('v0.7.0'), '0.7.0')
   assert.equal(versionFromTag('1.2.3'), '1.2.3')
@@ -257,6 +270,8 @@ test('parseArgs rejects missing, unknown and malformed arguments', () => {
   assert.throws(() => parseArgs(['--dir', 'd', '--tag', TAG]), /--repo is required/)
   assert.throws(() => parseArgs(['--dir']), /Missing value for --dir/)
   assert.throws(() => parseArgs(['--dir', 'd', '--bogus', 'x']), /Unknown argument: --bogus/)
+  assert.throws(() => parseArgs(['--dir', 'd', 'constructor', 'x']), /Unknown argument: constructor/)
+  assert.throws(() => parseArgs(['--dir', 'd', '--tag', TAG, '--repo', REPO, '--notes', '--out', 'x.json']), /Missing value for --notes/)
   assert.throws(() => parseArgs(['--dir', 'd', '--tag', TAG, '--repo', REPO, '--pub-date', 'yesterday']), /Invalid --pub-date/)
 })
 

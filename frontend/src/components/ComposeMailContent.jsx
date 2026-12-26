@@ -67,7 +67,7 @@ export default function ComposeMailContent({
     return (
         <div className="db-mail-content db-mail-content--compose">
             <div className="db-mail-content-header">
-                <div className="db-mail-content-subject">{getComposeTitle(draft)}</div>
+                <div className="db-mail-content-subject">{getComposeTitle(draft, t)}</div>
                 <div className="db-mail-content-actions">
                     {onOpenInTab && (
                         <button

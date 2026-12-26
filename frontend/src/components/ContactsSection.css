@@ -464,9 +464,13 @@
 .cs-tl-row.is-unread .cs-tl-dot { background: var(--c-accent-2); }
 .cs-tl-row--event { padding-inline-start: 0; }
 .cs-tl-main { display: flex; flex: 1; flex-direction: column; gap: 1px; min-width: 0; }
-.cs-tl-title { overflow: hidden; font-size: 13.5px; line-height: 1.45; color: var(--c-text-1); text-overflow: ellipsis; white-space: nowrap; }
+.cs-tl-title { font-size: 13.5px; line-height: 1.45; color: var(--c-text-1); overflow-wrap: anywhere; }
 .cs-tl-row.is-unread .cs-tl-title { font-weight: 600; }
-.cs-tl-snippet { overflow: hidden; font-size: 12.5px; line-height: 1.4; color: var(--c-text-2); text-overflow: ellipsis; white-space: nowrap; }
+.cs-tl-snippet {
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
+  overflow: hidden; overflow-wrap: anywhere;
+  font-size: 12.5px; line-height: 1.4; color: var(--c-text-2);
+}
 .cs-tl-clip { display: inline-flex; flex: none; margin-top: 3px; color: var(--c-text-3); }
 .cs-tl-date {
   flex: none; padding-top: 1px; font-size: 12px; line-height: 1.5; color: var(--c-text-2);

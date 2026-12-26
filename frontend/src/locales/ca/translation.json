@@ -1816,5 +1816,11 @@
   "Save a message as EML in Outlook or export mail with the Proton Mail Export Tool.": "Deseu un missatge com a EML a l’Outlook o exporteu el correu amb l’eina Proton Mail Export Tool.",
   "Choose an EML file from your export.": "Trieu un fitxer EML del correu exportat.",
   "MBOX keeps read status, stars, and Gmail labels when available.": "L’MBOX conserva l’estat de lectura, les estrelles i les etiquetes de Gmail quan estan disponibles.",
-  "Drop a mail file here": "Deixeu anar un fitxer de correu aquí"
+  "Drop a mail file here": "Deixeu anar un fitxer de correu aquí",
+  "Blocked {{count}} trackers": "Rastrejadors bloquejats: {{count}}",
+  "Insert free slots": "Insereix les franges lliures",
+  "Free slots inserted": "S’han inserit les franges lliures",
+  "Title": "Títol",
+  "Add attendee": "Afegeix un participant",
+  "Blocked {{count}} trackers_one": "Rastrejadors bloquejats: {{count}}"
 }

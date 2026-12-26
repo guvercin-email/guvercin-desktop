@@ -43,6 +43,10 @@
     background: var(--c-surface-2);
 }
 
+.sync-doctor__check dt {
+    font-size: 13.5px;
+}
+
 .sync-doctor__count {
     font-variant-numeric: tabular-nums;
 }

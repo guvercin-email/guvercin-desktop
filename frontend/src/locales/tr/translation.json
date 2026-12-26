@@ -1816,5 +1816,11 @@
   "Save a message as EML in Outlook or export mail with the Proton Mail Export Tool.": "Outlook’ta bir e-postayı EML olarak kaydedin veya Proton Mail Export Tool ile postalarınızı dışa aktarın.",
   "Choose an EML file from your export.": "Dışa aktardığınız postalardan bir EML dosyası seçin.",
   "MBOX keeps read status, stars, and Gmail labels when available.": "MBOX, varsa okunma durumunu, yıldızları ve Gmail etiketlerini korur.",
-  "Drop a mail file here": "Posta dosyasını buraya bırakın"
+  "Drop a mail file here": "Posta dosyasını buraya bırakın",
+  "Blocked {{count}} trackers": "Engellenen izleyici sayısı: {{count}}",
+  "Insert free slots": "Boş zaman aralıklarını ekle",
+  "Free slots inserted": "Boş zaman aralıkları eklendi",
+  "Title": "Başlık",
+  "Add attendee": "Katılımcı ekle",
+  "Blocked {{count}} trackers_one": "Engellenen izleyici sayısı: {{count}}"
 }

@@ -216,6 +216,14 @@ body.resizing * {
   }
 }
 
+@media (max-width: 1000px) {
+  /* The browser demo's badge would push Notifications and the account menu
+     past the window edge beside the message actions; the download link stays. */
+  .db-navbar--with-tools .demo-badge__pill {
+    display: none;
+  }
+}
+
 @media (max-width: 900px) {
   .db-navbar--with-tools {
     gap: 10px;
@@ -5422,6 +5430,19 @@ summary.db-attachments__link:focus-visible {
   white-space: nowrap;
   font-size: 13.5px;
   color: var(--c-text-2);
+}
+
+/* Subjects and previews keep their own direction (dir="auto") but line up on
+   the sender side of the row, so an English subject in the Arabic interface
+   does not start wherever the account pill and date happen to end. */
+.db-unified-subject,
+.db-unified-snippet {
+  text-align: left;
+}
+
+[dir='rtl'] .db-unified-subject,
+[dir='rtl'] .db-unified-snippet {
+  text-align: right;
 }
 
 .db-unified-row.is-unread .db-unified-subject,

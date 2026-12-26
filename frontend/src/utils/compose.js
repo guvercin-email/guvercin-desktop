@@ -283,17 +283,18 @@ export function normalizeComposeDraft(draft = {}) {
   }
 }
 
-export function getComposeTitle(draft) {
+// `t` translates the fallback labels; the subject is shown as typed.
+export function getComposeTitle(draft, t = (label) => label) {
   const bulkReplyCount = Array.isArray(draft?.bulkReplyTargets) ? draft.bulkReplyTargets.length : 0
   if (bulkReplyCount > 0) {
-    return bulkReplyCount === 1 ? 'Reply' : `Reply (${bulkReplyCount})`
+    return bulkReplyCount === 1 ? t('Reply') : `${t('Reply')} (${bulkReplyCount})`
   }
   const forwardCount = Array.isArray(draft?.forwardTargets) ? draft.forwardTargets.length : 0
   if (forwardCount > 0) {
-    return forwardCount === 1 ? 'Forward' : `Forward (${forwardCount})`
+    return forwardCount === 1 ? t('Forward') : `${t('Forward')} (${forwardCount})`
   }
   const subject = `${draft?.subject || ''}`.trim()
-  return subject || 'New Message'
+  return subject || t('New message')
 }
 
 function getComposePayloadAttachments(attachments) {

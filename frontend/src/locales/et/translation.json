@@ -1816,5 +1816,11 @@
   "Save a message as EML in Outlook or export mail with the Proton Mail Export Tool.": "Salvesta Outlookis üks kiri EML-vormingus või ekspordi kirjad tööriistaga Proton Mail Export Tool.",
   "Choose an EML file from your export.": "Vali ekspordist EML-fail.",
   "MBOX keeps read status, stars, and Gmail labels when available.": "MBOX säilitab lugemisoleku, tärnid ja Gmaili sildid, kui need on saadaval.",
-  "Drop a mail file here": "Lohista meilifail siia"
+  "Drop a mail file here": "Lohista meilifail siia",
+  "Blocked {{count}} trackers": "Blokeeritud jälgijad: {{count}}",
+  "Insert free slots": "Lisa vabad ajad",
+  "Free slots inserted": "Vabad ajad lisatud",
+  "Title": "Pealkiri",
+  "Add attendee": "Lisa osaleja",
+  "Blocked {{count}} trackers_one": "Blokeeritud jälgijad: {{count}}"
 }

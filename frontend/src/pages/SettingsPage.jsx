@@ -189,7 +189,7 @@ const PANEL_SEARCH_INDEX = {
     links: 'links link click open browser copy clipboard external url mailto tel',
     blocked: 'blocked senders block delete spam archive email addresses automatically moved',
     spam_filter: 'spam filter junk automatically move suspected spam otomatik şüpheli posta spam filtresi',
-    encryption: 'security encryption encrypt encrypted stored data at rest sqlite decrypt plaintext AES-256 SQLCipher XChaCha20 encrypted backup encrypted profile backup export import inspect restore guvercin-backup automatic scheduled backups schedule daily weekly monthly retention backup folder otomatik zamanlanmış yedekleme passphrase password import mail mbox eml thunderbird apple mail migrate messages e-posta içe aktar local diagnostics diagnostic bundle logs troubleshooting report redacted support güvenlik şifreleme yedek openpgp pgp gpg gnupg public key keys fingerprint import asc pub encrypt sign verify signature anahtar parmak izi imza doğrula',
+    encryption: 'security encryption encrypt encrypted stored data at rest sqlite decrypt plaintext AES-256 SQLCipher XChaCha20 encrypted backup encrypted profile backup export import inspect restore guvercin-backup automatic scheduled backups schedule daily weekly monthly retention backup folder otomatik zamanlanmış yedekleme passphrase password import mail mbox eml thunderbird apple mail migrate messages e-posta içe aktar local diagnostics diagnostic bundle logs troubleshooting report redacted support sync health doctor check integrity search index outbox güvenlik şifreleme yedek openpgp pgp gpg gnupg public key keys fingerprint import asc pub encrypt sign verify signature anahtar parmak izi imza doğrula',
     storage: 'mail storage disk space usage size cache cached message bodies avatar avatars cleanup clean up purge clear compact vacuum database largest messages folders reclaim depolama alan önbellek temizle e-posta',
     uninstall: 'uninstall remove delete app application data local data wipe erase clean reset kaldır sil',
 }
@@ -213,21 +213,36 @@ function EmptySettingsSearch({ query, onClearSearch }) {
     )
 }
 
+// Case and accents are folded, and the dotless ı counts as i, so "tanilama"
+// or "TANILAMA" still find "Tanılama".
+function foldSearchText(value) {
+    return String(value || '').toLowerCase().normalize('NFD').replace(/\p{M}/gu, '').replace(/ı/g, 'i')
+}
+
 // Every word of the query has to appear somewhere in the text, so
 // "encrypted backup" or "backup restore" find the panel even though the
 // words are not adjacent in its index.
 function textMatchesSearch(text, query) {
-    const words = String(query || '').toLowerCase().split(/\s+/).filter(Boolean)
+    const words = foldSearchText(query).split(/\s+/).filter(Boolean)
     if (words.length === 0) return false
-    const haystack = String(text || '').toLowerCase()
+    const haystack = foldSearchText(text)
     return words.every((word) => haystack.includes(word))
 }
 
-function panelMatchesSearch(panelId, query, label = '') {
+// Headings inside a panel. They are matched in the interface language as well
+// as English, so a search in any language finds the card it can see.
+const PANEL_SEARCH_HEADINGS = {
+    encryption: ['Encryption', 'Encrypted Profile Backup (.guvercin-backup)', 'Automatic backups', 'Backup folder', 'Import MBOX / EML', 'Local Diagnostics', 'Sync & Health Doctor'],
+    local_ai: ['Local AI (Ollama — Offline Only)', 'Enable Local AI'],
+    keyboard_shortcuts: ['Keyboard Shortcuts'],
+}
+
+function panelMatchesSearch(panelId, query, label = '', t = (value) => value) {
     if (!query) return false
     const index = PANEL_SEARCH_INDEX[panelId]
-    if (!index && !label) return false
-    return textMatchesSearch(`${label} ${index || ''}`, query)
+    const headings = (PANEL_SEARCH_HEADINGS[panelId] || []).flatMap((heading) => [heading, t(heading)])
+    if (!index && !label && !headings.length) return false
+    return textMatchesSearch(`${label} ${headings.join(' ')} ${index || ''}`, query)
 }
 
 /* ─── Theme settings panel ──────────────────────────────────────── */
@@ -3204,14 +3219,20 @@ function KeyboardShortcutsSettings({ searchQuery = '' }) {
         reload()
     }, [clearPending, reload])
 
-    const q = (searchQuery || '').trim().toLowerCase()
+    const q = (searchQuery || '').trim()
+    // A search for the panel itself ("keyboard shortcuts", "kısayol") lists
+    // every shortcut; anything else filters the rows.
+    const listsAll = !q || textMatchesSearch(`Keyboard Shortcuts ${t('Keyboard Shortcuts')}`, q)
 
-    const groups = SHORTCUT_CATEGORIES.map((cat) => ({
-        ...cat,
-        items: shortcuts.filter((s) => s.category === cat.id
-            && (!q || s.label.toLowerCase().includes(q) || t(s.label).toLowerCase().includes(q)
-                || s.keys.some((key) => key.toLowerCase().includes(q)))),
-    })).filter((g) => g.items.length > 0)
+    const groups = SHORTCUT_CATEGORIES.map((cat) => {
+        const groupMatches = listsAll || textMatchesSearch(`${cat.label} ${t(cat.label)}`, q)
+        return {
+            ...cat,
+            items: shortcuts.filter((s) => s.category === cat.id
+                && (groupMatches || textMatchesSearch(`${s.label} ${t(s.label)}`, q)
+                    || s.keys.some((key) => key.toLowerCase().includes(q.toLowerCase())))),
+        }
+    }).filter((g) => g.items.length > 0)
 
     return (
         <div className="sp-section">
@@ -4220,11 +4241,7 @@ function SettingsPage(props) {
             .map((cat) => {
                 const catMatches = textMatchesSearch(`${t(cat.label)} ${cat.label}`, searchQuery)
                 const filteredChildren = cat.children.filter((ch) => (
-                    panelMatchesSearch(ch.id, searchQuery, [
-                        t(ch.label), ch.label,
-                        ch.id === 'encryption' && t('Automatic backups'),
-                        ch.id === 'encryption' && t('Backup folder'),
-                    ].filter(Boolean).join(' '))
+                    panelMatchesSearch(ch.id, searchQuery, `${t(ch.label)} ${ch.label}`, t)
                 ))
                 if (catMatches || filteredChildren.length > 0) {
                     return { ...cat, children: catMatches ? cat.children : filteredChildren }

@@ -358,6 +358,94 @@ test('Contacts timeline reports a failed load without breaking the details', asy
   await expect(page.locator('.cs-view-actions').getByRole('button', { name: 'Send email', exact: true })).toBeEnabled()
 })
 
+test('Arabic organizer at 850px keeps the quick-add preview and demo timelines readable', async ({ page }) => {
+  await page.setViewportSize({ width: 850, height: 950 })
+  await page.addInitScript(() => {
+    localStorage.setItem('language', 'ar')
+    localStorage.setItem('temp_language', 'ar')
+  })
+  await openInbox(page)
+  await expect(page.locator('html')).toHaveAttribute('dir', 'rtl')
+
+  await openSection(page, 'التقويم')
+  const quickAdd = page.locator('.cal-quickadd-input')
+  const preview = page.locator('.cal-quickadd-preview')
+  await quickAdd.fill('Meeting with Maya Fri 14:00 1h')
+  await expect(preview).toContainText('الجمعة')
+  const pillBox = await preview.boundingBox()
+  const inputBox = await quickAdd.boundingBox()
+  const navBox = await page.locator('.cal-navbar').boundingBox()
+  expect(pillBox.x + pillBox.width).toBeCloseTo(inputBox.x + inputBox.width)
+  expect(pillBox.y + pillBox.height).toBeLessThanOrEqual(navBox.y)
+
+  await openSection(page, 'المهام')
+  await expect(taskRow(page, 'Revise Q3 roadmap deck').locator('.td-chip--mail')).toContainText('Q3 roadmap')
+  await expect(taskRow(page, 'Water the balcony plants').locator('.td-chip--repeat')).toBeVisible()
+
+  await openSection(page, 'جهات الاتصال')
+  const list = page.locator('.cs-list-pane')
+  const timeline = page.locator('.cs-timeline[aria-busy="false"]')
+  for (const [contact, mail, meeting] of [
+    ['Priya Raman', 'Re: Q3 roadmap — final review before Friday', 'Roadmap review with Priya'],
+    ['Maya Osei', 'Icon set — second pass', 'Design review'],
+    ['Omar Haddad', 'Saturday photo walk', 'Plan the photo walk with Omar'],
+    ['Deniz Aydın', 'Coffee next week?', 'Coffee with Deniz'],
+  ]) {
+    await list.getByText(contact, { exact: true }).click()
+    const subject = timeline.locator('.cs-tl-title').filter({ has: page.getByText(mail, { exact: true }) })
+    await expect(subject).toBeVisible()
+    expect(await subject.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true)
+    await expect(timeline.getByText(meeting, { exact: true })).toBeVisible()
+  }
+})
+
+test('the migration wizard imports dropped EML and picked MBOX files', async ({ page }) => {
+  await openInbox(page)
+  await page.getByTitle('Import mail', { exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: 'Import mail' })
+  const sources = dialog.locator('.mail-import-modal__source-options')
+  const instructions = dialog.getByRole('list', { name: 'Thunderbird' })
+  await expect(instructions).toContainText('Export Folder')
+  await sources.getByRole('button', { name: 'Apple Mail' }).click()
+  await expect(dialog.getByRole('list', { name: 'Apple Mail' }).locator('code')).toHaveText('mbox')
+  await sources.getByRole('button', { name: 'Gmail Takeout' }).click()
+  await expect(dialog.getByRole('list', { name: 'Gmail Takeout' })).toContainText('Google Takeout')
+  await sources.getByRole('button', { name: 'Outlook / Proton EML' }).click()
+  await expect(dialog.getByRole('list', { name: 'Outlook / Proton EML' })).toContainText('Choose an EML file')
+  await expect(dialog.locator('.mail-import-modal__badge')).toBeHidden()
+
+  const message = (id) => `From: QA <qa@example.test>\nSubject: Migration test\nMessage-ID: <${id}@example.test>\n\nTest body\n`
+  const transfer = await page.evaluateHandle((content) => {
+    const data = new DataTransfer()
+    data.items.add(new File([content], 'outlook.eml', { type: 'message/rfc822' }))
+    return data
+  }, message('outlook'))
+  const dropzone = dialog.locator('.mail-import-modal__dropzone')
+  await dropzone.dispatchEvent('dragenter', { dataTransfer: transfer })
+  await expect(dropzone).toHaveAttribute('data-dragging', 'true')
+  await dropzone.dispatchEvent('drop', { dataTransfer: transfer })
+  await expect(dropzone.getByText('outlook.eml', { exact: true })).toBeVisible()
+
+  const submit = dialog.getByRole('button', { name: 'Import', exact: true })
+  const status = dialog.locator('.mail-import-modal__status')
+  await submit.click()
+  await expect(status).toHaveText('Folder Imported: 1 imported, 0 duplicates skipped, 0 failed.')
+
+  await sources.getByRole('button', { name: 'Thunderbird' }).click()
+  const chooser = page.waitForEvent('filechooser')
+  await dropzone.getByRole('button', { name: /^Select/ }).click()
+  await (await chooser).setFiles({
+    name: 'thunderbird.mbox',
+    mimeType: 'application/mbox',
+    buffer: Buffer.from(`From qa@example.test Wed Dec 23 09:00:00 2026\n${message('thunderbird')}`),
+  })
+  await expect(dropzone.getByText('thunderbird.mbox', { exact: true })).toBeVisible()
+  await expect(dropzone.locator('input[type="file"]')).toHaveValue('')
+  await expect(status).toBeEmpty()
+  await submit.click()
+  await expect(status).toHaveText('Folder Imported: 1 imported, 0 duplicates skipped, 0 failed.')
+})
+
 // ── WCAG AA in both themes ──
 
 for (const theme of ['light', 'dark']) {

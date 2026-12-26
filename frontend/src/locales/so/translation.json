@@ -1816,5 +1816,11 @@
   "Save a message as EML in Outlook or export mail with the Proton Mail Export Tool.": "Farriin ugu kaydi qaabka EML gudaha Outlook ama dhoofi boostada adoo adeegsanaya Proton Mail Export Tool.",
   "Choose an EML file from your export.": "Ka dooro fayl EML ah boostada aad dhoofisay.",
   "MBOX keeps read status, stars, and Gmail labels when available.": "MBOX wuxuu hayaa xaaladda akhriska, xiddigaha iyo summadaha Gmail haddii ay jiraan.",
-  "Drop a mail file here": "Halkan ku rid fayl boosto"
+  "Drop a mail file here": "Halkan ku rid fayl boosto",
+  "Blocked {{count}} trackers": "Raadraacayaasha la xannibay: {{count}}",
+  "Insert free slots": "Geli waqtiyada bannaan",
+  "Free slots inserted": "Waqtiyada bannaan waa la geliyey",
+  "Title": "Cinwaan",
+  "Add attendee": "Ku dar ka qaybgale",
+  "Blocked {{count}} trackers_one": "Raadraacayaasha la xannibay: {{count}}"
 }

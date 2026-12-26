@@ -90,8 +90,7 @@ export function invalidContactEmailIndexes(card) {
 // ── Person timeline: recent mail and meetings with a contact ──
 // Served from the account's local SQLite cache by
 // GET /api/contacts/:account/timeline?email=…, so opening it never touches the
-// network. Builds without that route (older backends, the browser demo) answer
-// 400/404/405/501; the card then stays hidden for the session.
+// network. Hide the card when an older backend has no timeline route.
 const TIMELINE_LIMIT = 20
 const TIMELINE_ROWS = 5
 const timelineUnsupported = new Set()
@@ -221,9 +220,9 @@ function ContactTimeline({ accountId, email, t, locale }) {
                       <span className="cs-tl-main">
                         <span className="cs-tl-title">
                           {!mail.seen && <span className="cs-visually-hidden">{t('Unread')}: </span>}
-                          {mail.subject || t('(No Subject)')}
+                          <bdi>{mail.subject || t('(No Subject)')}</bdi>
                         </span>
-                        {mail.snippet && <span className="cs-tl-snippet">{mail.snippet}</span>}
+                        {mail.snippet && <span className="cs-tl-snippet"><bdi>{mail.snippet}</bdi></span>}
                       </span>
                       {mail.hasAttachments && (
                         <span className="cs-tl-clip" role="img" aria-label={t('Has attachments')} title={t('Has attachments')}><TimelineGlyph name="clip" /></span>
@@ -248,7 +247,7 @@ function ContactTimeline({ accountId, email, t, locale }) {
                 {state.events.slice(0, TIMELINE_ROWS).map((event) => (
                   <li key={event.key} className="cs-tl-row cs-tl-row--event">
                     <span className="cs-tl-main">
-                      <span className="cs-tl-title">{event.title || t('Untitled event')}</span>
+                      <span className="cs-tl-title"><bdi>{event.title || t('Untitled event')}</bdi></span>
                     </span>
                     <span className="cs-tl-date">{formatTimelineDate(event.startDate, locale, { kind: 'event', withTime: event.hasTime }) || event.start}</span>
                   </li>
@@ -1152,7 +1151,7 @@ function ContactView({ rec, t, accountId, locale, onEdit, onDelete, onEmail, onE
             <div className="cs-view-section-title">{t('Phone')}</div>
             {card.phones.filter((p) => p.value).map((p, i) => (
               <Field key={i} label={labelText(t, p.label)}>
-                <a href={`tel:${p.value}`}>{p.value}</a>
+                <a href={`tel:${p.value}`}><bdi dir="ltr">{p.value}</bdi></a>
                 <button type="button" className="cs-btn cs-field-copy" aria-label={t('Copy {{value}}', { value: p.value })}
                   onClick={() => void onCopy(p.value)}>{t('Copy')}</button>
               </Field>

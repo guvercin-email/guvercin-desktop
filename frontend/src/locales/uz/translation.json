@@ -1816,5 +1816,11 @@
   "Save a message as EML in Outlook or export mail with the Proton Mail Export Tool.": "Outlook dasturida xatni EML sifatida saqlang yoki Proton Mail Export Tool orqali xatlarni eksport qiling.",
   "Choose an EML file from your export.": "Eksport qilingan xatlar orasidan EML faylini tanlang.",
   "MBOX keeps read status, stars, and Gmail labels when available.": "MBOX o‘qilganlik holati, yulduzchalar va Gmail yorliqlarini mavjud bo‘lsa saqlaydi.",
-  "Drop a mail file here": "Pochta faylini shu yerga tashlang"
+  "Drop a mail file here": "Pochta faylini shu yerga tashlang",
+  "Blocked {{count}} trackers": "Bloklangan kuzatuvchilar: {{count}}",
+  "Insert free slots": "Bo‘sh vaqtlarni kiriting",
+  "Free slots inserted": "Bo‘sh vaqtlar kiritildi",
+  "Title": "Sarlavha",
+  "Add attendee": "Ishtirokchi qo‘shish",
+  "Blocked {{count}} trackers_one": "Bloklangan kuzatuvchilar: {{count}}"
 }

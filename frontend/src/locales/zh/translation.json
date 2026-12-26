@@ -1816,5 +1816,11 @@
   "Save a message as EML in Outlook or export mail with the Proton Mail Export Tool.": "在 Outlook 中将邮件另存为 EML 文件，或使用 Proton Mail Export Tool 导出邮件。",
   "Choose an EML file from your export.": "从导出的邮件中选择一个 EML 文件。",
   "MBOX keeps read status, stars, and Gmail labels when available.": "MBOX 会保留导出文件中已有的已读状态、星标和 Gmail 标签。",
-  "Drop a mail file here": "将邮件文件拖放到此处"
+  "Drop a mail file here": "将邮件文件拖放到此处",
+  "Blocked {{count}} trackers": "已拦截的跟踪器：{{count}} 个",
+  "Insert free slots": "插入空闲时段",
+  "Free slots inserted": "已插入空闲时段",
+  "Title": "标题",
+  "Add attendee": "添加参会者",
+  "Blocked {{count}} trackers_one": "已拦截的跟踪器：{{count}} 个"
 }

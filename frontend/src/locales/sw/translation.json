@@ -1816,5 +1816,11 @@
   "Save a message as EML in Outlook or export mail with the Proton Mail Export Tool.": "Hifadhi ujumbe kama EML katika Outlook au hamisha barua ukitumia Proton Mail Export Tool.",
   "Choose an EML file from your export.": "Chagua faili la EML kutoka kwenye barua ulizohamisha.",
   "MBOX keeps read status, stars, and Gmail labels when available.": "MBOX huhifadhi hali ya usomaji, nyota na lebo za Gmail zinapopatikana.",
-  "Drop a mail file here": "Dondosha faili la barua pepe hapa"
+  "Drop a mail file here": "Dondosha faili la barua pepe hapa",
+  "Blocked {{count}} trackers": "Vifuatiliaji vilivyozuiwa: {{count}}",
+  "Insert free slots": "Ingiza nyakati zilizo wazi",
+  "Free slots inserted": "Nyakati zilizo wazi zimeingizwa",
+  "Title": "Kichwa",
+  "Add attendee": "Ongeza mshiriki",
+  "Blocked {{count}} trackers_one": "Vifuatiliaji vilivyozuiwa: {{count}}"
 }

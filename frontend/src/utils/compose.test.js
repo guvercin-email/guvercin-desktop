@@ -8,6 +8,7 @@ const {
   buildDraftSavePayload,
   composeRecipientsToString,
   ensureHtmlDraftSeed,
+  getComposeTitle,
   isComposeDraftDirty,
   isComposeDraftModified,
   normalizeComposeDraft,
@@ -345,4 +346,14 @@ test('send-later presets offer tomorrow and next Monday at 08:00', () => {
   // On a Monday, "Monday" means a week later.
   const [, nextMonday] = sendLaterPresets(new Date(2026, 11, 28, 9, 0))
   assert.equal(nextMonday.date.getDate(), 4)
+})
+
+test('compose titles translate their fallback labels but never the subject', () => {
+  const tr = { 'New message': 'Yeni e-posta', Reply: 'Yanıtla', Forward: 'İlet' }
+  const t = (label) => tr[label] ?? label
+  assert.equal(getComposeTitle({}, t), 'Yeni e-posta')
+  assert.equal(getComposeTitle({ subject: '  Reply  ' }, t), 'Reply')
+  assert.equal(getComposeTitle({ bulkReplyTargets: [{}, {}] }, t), 'Yanıtla (2)')
+  assert.equal(getComposeTitle({ forwardTargets: [{}] }, t), 'İlet')
+  assert.equal(getComposeTitle({}), 'New message')
 })

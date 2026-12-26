@@ -23,7 +23,11 @@ export function FilePicker({ label, file, onChange, accept, disabled }) {
       <label id={`${id}-label`} htmlFor={id}>{label}</label>
       <div className="settings-file-picker__control">
         <input ref={input} id={id} type="file" className="sr-only" tabIndex={-1} aria-hidden="true"
-          accept={accept} disabled={disabled} onChange={(event) => onChange(event.target.files[0] ?? null)} />
+          accept={accept} disabled={disabled} onChange={(event) => {
+            const selected = event.currentTarget.files[0] ?? null
+            event.currentTarget.value = ''
+            onChange(selected)
+          }} />
         <button type="button" id={`${id}-button`} className="settings-secondary-button" disabled={disabled}
           aria-labelledby={`${id}-button ${id}-label`} aria-describedby={file ? `${id}-filename` : undefined}
           onClick={() => input.current?.click()}>
@@ -52,7 +56,7 @@ const MAIL_SOURCES = [
     'Export Gmail from Google Takeout and extract the download.',
     'Choose the exported MBOX file.',
   ] },
-  { name: 'Outlook / Proton EML', steps: [
+  { name: 'Outlook / Proton EML', emlOnly: true, steps: [
     'Save a message as EML in Outlook or export mail with the Proton Mail Export Tool.',
     'Choose an EML file from your export.',
   ] },
@@ -193,7 +197,7 @@ function ImportDialog({ accountId, mailboxes, onClose }) {
           {MAIL_SOURCES.map((client) => (
             <button key={client.name} type="button" aria-pressed={source === client}
               aria-controls={`${id}-instructions`} onClick={() => setSource(client)}>
-              {client.name}
+              <bdi dir="ltr">{client.name}</bdi>
             </button>
           ))}
         </div>
@@ -202,7 +206,7 @@ function ImportDialog({ accountId, mailboxes, onClose }) {
             <li key={step}>{withSlot(t(step, { file: SLOT }), <code>mbox</code>)}</li>
           ))}
         </ol>
-        <p className="mail-import-modal__badge">{t('MBOX keeps read status, stars, and Gmail labels when available.')}</p>
+        {!source.emlOnly && <p className="mail-import-modal__badge">{t('MBOX keeps read status, stars, and Gmail labels when available.')}</p>}
       </fieldset>
       <form onSubmit={submit}>
         <div className="mail-import-modal__dropzone" data-dragging={dragging && !busy}

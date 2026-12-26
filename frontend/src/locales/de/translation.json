@@ -1816,5 +1816,11 @@
   "Save a message as EML in Outlook or export mail with the Proton Mail Export Tool.": "Speichern Sie in Outlook eine Nachricht als EML oder exportieren Sie die E-Mails mit dem Proton Mail Export Tool.",
   "Choose an EML file from your export.": "Wählen Sie eine EML-Datei aus dem Export aus.",
   "MBOX keeps read status, stars, and Gmail labels when available.": "MBOX behält Lesestatus, Sternmarkierungen und Gmail-Labels bei, wenn sie verfügbar sind.",
-  "Drop a mail file here": "Eine E-Mail-Datei hier ablegen"
+  "Drop a mail file here": "Eine E-Mail-Datei hier ablegen",
+  "Blocked {{count}} trackers": "Blockierte Tracker: {{count}}",
+  "Insert free slots": "Freie Zeitfenster einfügen",
+  "Free slots inserted": "Freie Zeitfenster eingefügt",
+  "Title": "Titel",
+  "Add attendee": "Teilnehmer hinzufügen",
+  "Blocked {{count}} trackers_one": "{{count}} Tracker blockiert"
 }
