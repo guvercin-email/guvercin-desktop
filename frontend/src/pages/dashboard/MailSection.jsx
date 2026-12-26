@@ -2404,6 +2404,18 @@ export function MailSection({
                     return
                 }
                 if (selectedMail) {
+                    // Closing the message keeps the keyboard cursor on its row:
+                    // J then opens the row below it and K the row above.
+                    if (keyboardRowIndex >= 0) {
+                        const order = keyboardRows.map((row) => row.key)
+                        cursorGapRef.current = {
+                            next: order[keyboardRowIndex + 1] ?? null,
+                            previous: order[keyboardRowIndex - 1] ?? null,
+                            removed: [],
+                            folder: selectedFolder,
+                            listMode,
+                        }
+                    }
                     setMailContent(null)
                     setSelectedMail(null)
                     return
@@ -2412,7 +2424,7 @@ export function MailSection({
         }
         window.addEventListener('keydown', handleKeyDown)
         return () => window.removeEventListener('keydown', handleKeyDown)
-    }, [shortcutsBlocked, isMailFullscreen, composeExitPrompt, closeMailItemMenu, overlayPanel, isFilterMenuOpen, isLabelMenuOpen, isMoveMenuOpen, isSelectionMenuOpen, isSortMenuOpen, mailItemMenu, selectMode, selectedMail, setMailContent, setSelectedMail])
+    }, [shortcutsBlocked, isMailFullscreen, composeExitPrompt, closeMailItemMenu, overlayPanel, isFilterMenuOpen, isLabelMenuOpen, isMoveMenuOpen, isSelectionMenuOpen, isSortMenuOpen, mailItemMenu, selectMode, selectedMail, setMailContent, setSelectedMail, keyboardRowIndex, keyboardRows, selectedFolder, listMode])
 
     useEffect(() => {
         if (!mailItemMenu) return
@@ -3646,10 +3658,10 @@ export function MailSection({
     const getTabTitle = useCallback((tab) => {
         if (!tab) return ''
         if (tab.kind === 'compose') {
-            return getComposeTitle(tab.linkedPanel && inlineComposeSession ? inlineComposeSession.draft : tab.draft)
+            return getComposeTitle(tab.linkedPanel && inlineComposeSession ? inlineComposeSession.draft : tab.draft, t)
         }
-        return tab.mail?.subject || '(No Subject)'
-    }, [inlineComposeSession])
+        return tab.mail?.subject || t('(No Subject)')
+    }, [inlineComposeSession, t])
 
     const closeTabsForMailIds = (mailIds) => {
         const ids = new Set(mailIds)

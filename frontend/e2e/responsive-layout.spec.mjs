@@ -56,6 +56,17 @@ test.describe('850x600', () => {
     await expect(page.locator('.db-mail-item').first()).toBeVisible()
     await expectNoPageScroll(page)
   })
+
+  test('with the message actions in the navbar, the right-hand controls stay on screen', async ({ page }) => {
+    await openInbox(page)
+    await openRoadmapMessage(page)
+    for (const control of [page.getByRole('button', { name: 'Notifications' }), page.locator('.db-account-btn')]) {
+      const { x, width } = await box(control)
+      expect(x + width).toBeLessThanOrEqual(850)
+    }
+    await expect(page.getByRole('link', { name: 'Download desktop' })).toBeVisible()
+    await expectNoPageScroll(page)
+  })
 })
 
 test.describe('1440x900', () => {

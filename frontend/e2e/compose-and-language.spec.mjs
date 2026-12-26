@@ -125,3 +125,26 @@ test('leaving an unsent message never offers Send, and Enter saves it to Drafts'
   await expect(drafts).toHaveAttribute('aria-selected', 'true')
   await expect(page.locator('.db-unified-subject').filter({ hasText: 'Half-written thought' })).toHaveCount(1)
 })
+
+test('Turkish: the composer title and a Settings search in Turkish are localized', async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem('language', 'tr')
+    localStorage.setItem('temp_language', 'tr')
+  })
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Yeni e-posta', exact: true }).click()
+  await expect(page.locator('.compose-view .ProseMirror')).toBeEditable()
+  await expect(page.locator('.db-mail-content-subject')).toHaveText('Yeni e-posta')
+
+  await page.locator('.db-account-btn').click()
+  await page.getByRole('button', { name: 'Ayarlar', exact: true }).click()
+  const settings = page.getByRole('dialog', { name: 'Ayarlar', exact: true })
+  const search = settings.getByRole('textbox', { name: 'Ayarlarda ara…' })
+  // Typed without Turkish letters, as on a US keyboard.
+  for (const query of ['Yerel Tanılama', 'yerel tanilama']) {
+    await search.fill(query)
+    await expect(settings.getByRole('heading', { name: 'Eşitleme ve sistem tanılama', exact: true })).toBeVisible()
+  }
+  await settings.getByRole('button', { name: 'Şimdi denetle', exact: true }).click()
+  await expect(settings.getByText('Veritabanı bütünlüğü', { exact: true })).toBeVisible()
+})
