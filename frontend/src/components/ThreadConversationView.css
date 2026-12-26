@@ -1,7 +1,7 @@
 .thread-view {
     display: flex;
     flex-direction: column;
-    gap: 16px;
+    gap: 18px;
     padding-block: 20px;
     padding-inline: 24px;
     color: var(--c-text-1);
@@ -15,7 +15,7 @@
     align-items: flex-start;
     justify-content: space-between;
     gap: 16px;
-    padding-bottom: 14px;
+    padding-bottom: 16px;
     border-bottom: 1px solid var(--c-border-1);
 }
 
@@ -35,7 +35,7 @@
 }
 
 .thread-view__count {
-    margin-block: 4px 0;
+    margin-block: 6px 0;
     margin-inline: 0;
     color: var(--c-text-3);
     font-size: 12.5px;
@@ -98,7 +98,7 @@
     padding: 0;
     display: flex;
     flex-direction: column;
-    gap: 10px;
+    gap: 12px;
 }
 
 .thread-view__message {
@@ -288,11 +288,11 @@
 }
 
 .thread-view__snippet {
-    margin-block: 10px 14px;
+    margin-block: 12px 14px;
     margin-inline: 0;
     color: var(--c-text-1);
     font-size: 14px;
-    line-height: 1.6;
+    line-height: 1.65;
     white-space: pre-wrap;
     overflow-wrap: anywhere;
 }

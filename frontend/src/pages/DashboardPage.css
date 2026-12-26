@@ -1685,7 +1685,7 @@ body.resizing * {
 }
 
 .db-folder-icon {
-  margin-inline-end: 8px;
+  margin-inline-end: 10px;
   font-size: 12px;
   width: 20px;
   opacity: 0.8;
@@ -1722,13 +1722,13 @@ body.resizing * {
 }
 
 .db-folder-section--divided {
-  margin-top: 20px;
+  margin-top: 22px;
 }
 
 .db-folder-section__header {
   height: 28px;
   padding-inline: 10px 2px;
-  margin-bottom: 2px;
+  margin-bottom: 4px;
   color: var(--c-text-2);
   font-size: 12px;
   font-weight: 600;
@@ -2404,17 +2404,16 @@ body.resizing * {
   /* The space around rows is padding and gap, not row margins: the windowed
      list positions its rows from these two. */
   padding: 4px 8px 12px;
-  gap: 4px;
+  gap: 5px;
   margin: 0;
   /* Normal: sender line, subject line and one preview line (17 + 17 + 15px
-     with 1px gaps) inside 62px. Rows without a preview keep the same height,
+     with 2px gaps) inside 63px. Rows without a preview keep the same height,
      so the windowed list's shared row height never changes. */
-  --db-row-height: 62px;
+  --db-row-height: 63px;
   --db-row-hover-bg: color-mix(in srgb, var(--c-surface-2), var(--c-text-1) 5%);
   --db-row-selected-bg: color-mix(in srgb, var(--c-surface-2), var(--c-primary) 10%);
   --db-row-padding: 4px;
   --db-row-line: 17px;
-  --db-row-line-gap: 1px;
   --db-row-avatar: 32px;
 }
 
@@ -2427,7 +2426,7 @@ body.resizing * {
 }
 
 .db-mail-list[data-density="compact"] {
-  gap: 2px;
+  gap: 3px;
   --db-row-height: 38px;
   --db-row-padding: 5px;
   --db-row-avatar: 24px;
@@ -2437,7 +2436,6 @@ body.resizing * {
   --db-row-height: 74px;
   --db-row-padding: 8px;
   --db-row-line: 18px;
-  --db-row-line-gap: 2px;
 }
 
 .db-mail-list:is([data-cols="2"], [data-cols="3"], [data-cols="4"]) {
@@ -2474,18 +2472,22 @@ body.resizing * {
   display: flex;
   align-items: center;
   flex-shrink: 0;
-  gap: 12px;
+  gap: 14px;
   transition: background-color 120ms ease, border-color 120ms ease;
   min-width: 0;
   min-height: var(--db-row-height);
   box-sizing: border-box;
   /* The leading gutter holds the unread dot, so names line up either way. */
   padding-block: var(--db-row-padding);
-  padding-inline: 18px 12px;
+  padding-inline: 20px 14px;
   border: 1px solid transparent;
   border-radius: 8px;
   cursor: pointer;
   position: relative;
+}
+
+.dashboard-page .db-mail-list .db-mail-item:not(.db-mail-item--thread-child) {
+  padding-inline: 16px;
 }
 
 .db-mail-drag-preview {
@@ -2614,13 +2616,15 @@ body.resizing * {
   justify-content: center;
   flex: 1;
   min-width: 0;
-  gap: var(--db-row-line-gap);
 }
 
-/* index.css spaces the two lines 3px apart; a row with a preview line needs
-   that space for the third line. */
+.dashboard-page .db-mail-list:not([data-density='compact']) .db-mail-item-content {
+  gap: 4px;
+}
+
+/* Keep the three lines of a preview inside the shared row height. */
 .dashboard-page .db-mail-list:not([data-density='compact']) .db-mail-item-content:has(> .db-mail-snippet) {
-  gap: var(--db-row-line-gap);
+  gap: 2px;
 }
 
 .db-mail-item-head {
@@ -3076,8 +3080,8 @@ body.resizing * {
 .db-reader-header {
   flex-shrink: 0;
   /* Bleeds to the pane's edges, over the content padding. */
-  margin: -20px -28px 20px;
-  padding: 18px 28px 14px;
+  margin: -20px -28px 22px;
+  padding: 17px 28px 13px;
   border-bottom: 1px solid var(--c-border-1);
 }
 
@@ -3119,7 +3123,7 @@ body.resizing * {
   align-items: center;
   gap: 12px;
   min-height: 32px;
-  margin-top: 6px;
+  margin-top: 8px;
 }
 
 .db-reader-sender {
@@ -3210,7 +3214,7 @@ body.resizing * {
   flex-direction: column;
   flex-shrink: 0;
   gap: 6px;
-  margin: 0 -28px 8px;
+  margin: 0 -28px 9px;
   padding: 2px 28px;
   border-bottom: 1px solid var(--c-border-1);
 }
@@ -3470,7 +3474,7 @@ body.resizing * {
 .db-mail-body {
   font-size: var(--mail-reading-font-size, 15px);
   color: var(--c-text-1);
-  line-height: 1.78;
+  line-height: 1.65;
   white-space: pre-wrap;
   word-break: break-word;
   flex: 1;
