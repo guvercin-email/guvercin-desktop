@@ -108,8 +108,17 @@
     display: none;
 }
 
-.db-sidebar-dialog__body .waiting-panel__header {
-    justify-content: flex-end;
+/* Embedded panels put their own actions (Refresh) next to the close button. */
+.db-sidebar-dialog__actions,
+.db-sidebar-dialog__slot {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.db-sidebar-dialog__slot .waiting-panel__btn {
+    min-height: 28px;
+    padding-inline: 10px;
 }
 
 /* Reading pane: cross-folder conversation strip and Track reply. */

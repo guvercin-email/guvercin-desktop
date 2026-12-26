@@ -150,6 +150,8 @@ const DashboardPage = () => {
     const commandPaletteReturnFocusRef = useRef(null)
     const [waitingCounts, setWaitingCounts] = useState(null)
     const [waitingRefreshKey, setWaitingRefreshKey] = useState(0)
+    // Header slot in the Waiting for reply dialog; the panel portals Refresh into it.
+    const [waitingActionsTarget, setWaitingActionsTarget] = useState(null)
     const [followUpRequest, setFollowUpRequest] = useState(null)
     const waitingDialogRef = useRef(null)
     const [shortcutHelpOpen, setShortcutHelpOpen] = useState(false)
@@ -2652,7 +2654,8 @@ const DashboardPage = () => {
     )
 
     const toggleTheme = () => {
-        const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark'
+        const root = document.documentElement
+        const next = (root.dataset.themeBase || root.dataset.theme) === 'dark' ? 'light' : 'dark'
         setStoredThemePreference('manual', next)
         window.dispatchEvent(new Event('guvercin-theme-changed'))
     }
@@ -2909,14 +2912,18 @@ const DashboardPage = () => {
                     <div className="db-sidebar-dialog__panel">
                         <div className="db-sidebar-dialog__header">
                             <h2 className="db-sidebar-dialog__title">{t('Waiting for reply')}</h2>
-                            <button type="button" className="db-sidebar-dialog__close" onClick={closeWaiting} aria-label={t('Close')} title={t('Close')}>
-                                <img alt="" src="/img/icons/close.svg" className="svg-icon-inline" />
-                            </button>
+                            <div className="db-sidebar-dialog__actions">
+                                <span ref={setWaitingActionsTarget} className="db-sidebar-dialog__slot" />
+                                <button type="button" className="db-sidebar-dialog__close" onClick={closeWaiting} aria-label={t('Close')} title={t('Close')}>
+                                    <img alt="" src="/img/icons/close.svg" className="svg-icon-inline" />
+                                </button>
+                            </div>
                         </div>
                         <div className="db-sidebar-dialog__body">
                             <WaitingForPanel
                                 accountId={accountId}
                                 refreshKey={waitingRefreshKey}
+                                actionsTarget={waitingActionsTarget}
                                 onChanged={() => void refreshWaitingCounts()}
                                 onOpen={(item) => {
                                     closeWaiting()

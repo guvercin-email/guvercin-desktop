@@ -217,11 +217,11 @@ body.resizing * {
   display: none;
 }
 
-[data-theme='dark'] .db-logo-img--light {
+:is([data-theme='dark'], [data-theme-base='dark']) .db-logo-img--light {
   display: none;
 }
 
-[data-theme='dark'] .db-logo-img--dark {
+:is([data-theme='dark'], [data-theme-base='dark']) .db-logo-img--dark {
   display: block;
 }
 
@@ -861,6 +861,7 @@ body.resizing * {
   border: none;
   display: flex;
   align-items: center;
+  gap: 6px;
   height: 28px;
   padding: 0 9px;
   font-size: 12px;
@@ -1049,7 +1050,7 @@ body.resizing * {
 }
 
 .db-mail-ribbon .db-new-mail-btn .svg-icon-inline,
-[data-theme='dark'] .db-mail-ribbon .db-new-mail-btn .svg-icon-inline {
+:is([data-theme='dark'], [data-theme-base='dark']) .db-mail-ribbon .db-new-mail-btn .svg-icon-inline {
   filter: brightness(0);
 }
 
@@ -2396,7 +2397,7 @@ body.resizing * {
 /* Gold mixed into the dark surface turns olive; lifting the neutral surface
    and keeping only a trace of gold reads as warm and selected without mud.
    The gold border still names the row. */
-[data-theme='dark'] .db-mail-list {
+:is([data-theme='dark'], [data-theme-base='dark']) .db-mail-list {
   --db-row-hover-bg: color-mix(in srgb, var(--c-surface-2), var(--c-text-1) 6%);
   --db-row-selected-bg: color-mix(in srgb, var(--c-surface-3), var(--c-primary) 9%);
 }
@@ -2965,7 +2966,7 @@ body.resizing * {
   white-space: nowrap;
 }
 
-[data-theme='dark'] .db-mail-label-chip {
+:is([data-theme='dark'], [data-theme-base='dark']) .db-mail-label-chip {
   background: color-mix(in srgb, var(--label-color, var(--c-text-2)) 17%, transparent);
   color: color-mix(in srgb, var(--label-color, var(--c-text-2)) 30%, var(--c-text-1));
 }
@@ -3851,11 +3852,11 @@ details[open] > summary.db-attachments__link::before {
 }
 
 .db-empty-logo-img--dark,
-[data-theme='dark'] .db-empty-logo-img--light {
+:is([data-theme='dark'], [data-theme-base='dark']) .db-empty-logo-img--light {
   display: none;
 }
 
-[data-theme='dark'] .db-empty-logo-img--dark {
+:is([data-theme='dark'], [data-theme-base='dark']) .db-empty-logo-img--dark {
   display: block;
 }
 
@@ -4686,10 +4687,10 @@ dialog.db-snooze-dialog::backdrop {
 }
 
 /* --- Dark Mode Icon Inversion & Enhancement --- */
-[data-theme='dark'] img.svg-icon-inline,
-[data-theme='dark'] img[src*='/img/icons/'],
-[data-theme='dark'] .db-folder-icon img,
-[data-theme='dark'] .account-popover__action-icon {
+:is([data-theme='dark'], [data-theme-base='dark']) img.svg-icon-inline,
+:is([data-theme='dark'], [data-theme-base='dark']) img[src*='/img/icons/'],
+:is([data-theme='dark'], [data-theme-base='dark']) .db-folder-icon img,
+:is([data-theme='dark'], [data-theme-base='dark']) .account-popover__action-icon {
   filter: brightness(0) invert(0.92);
 }
 

@@ -70,7 +70,8 @@ function createStore() {
     blockedSenders: [],
     offlineConfig: {
       enabled: true,
-      initial_sync_policy: { mode: 'recent', days: 30, count: 500 },
+      // Same shape the backend returns: mode is all | by_days | by_count.
+      initial_sync_policy: { mode: 'by_days', value: 30 },
       download_rules: [],
       cache_raw_rfc822: true,
     },

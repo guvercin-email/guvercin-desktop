@@ -28,6 +28,13 @@ const LIST_COLORS = [
 ]
 const PRIORITIES = ['none', 'low', 'medium', 'high']
 const PRIORITY_COLOR = { none: 'transparent', low: 'var(--c-success-text)', medium: 'var(--c-warning-text)', high: 'var(--c-danger-text)' }
+// Static keys so the i18n scanner (and translators) see every priority label.
+const priorityLabel = (t, priority) => ({
+  none: t('None'),
+  low: t('Low'),
+  medium: t('Medium'),
+  high: t('High'),
+}[priority] ?? priority)
 const icon = (name) => <img src={`/img/icons/${name}.svg`} className="svg-icon-inline" alt="" />
 
 // Minimal 16px line glyphs drawn with currentColor, so they follow the theme
@@ -990,7 +997,7 @@ function TaskRow({ rec, locale, t, showList, lists, onToggle, onStar, onOpen, dr
         {card.completed && <Glyph name="check" size={12} />}
       </button>
       {card.priority !== 'none'
-        ? <span className="td-prio" style={{ background: PRIORITY_COLOR[card.priority] }} title={`${t('Priority')}: ${t(card.priority.charAt(0).toUpperCase() + card.priority.slice(1))}`} />
+        ? <span className="td-prio" style={{ background: PRIORITY_COLOR[card.priority] }} title={`${t('Priority')}: ${priorityLabel(t, card.priority)}`} />
         : <span className="td-prio td-prio--none" aria-hidden="true" />}
       <button className="td-task-main" onClick={onOpen}>
         <span className="td-task-title"><bdi>{card.title || t('(untitled task)')}</bdi></span>
@@ -1112,7 +1119,7 @@ function TaskEditor({ t, draft, setDraft, saving, isNew, lists, onCancel, onSave
             <label className="td-labeled">
               <span>{t('Priority')}</span>
               <select className="td-select" value={draft.priority} onChange={(e) => set({ priority: e.target.value })}>
-                {PRIORITIES.map((p) => <option key={p} value={p}>{t(p === 'none' ? 'None' : p.charAt(0).toUpperCase() + p.slice(1))}</option>)}
+                {PRIORITIES.map((p) => <option key={p} value={p}>{priorityLabel(t, p)}</option>)}
               </select>
             </label>
           </div>

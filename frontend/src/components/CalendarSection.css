@@ -19,23 +19,24 @@
 
 /* ── Toolbar (reuses .db-submenu look from the mail ribbon) ── */
 .cal-toolbar-bar { z-index: 6; }
-.cal-root .cal-toolbar-bar { height: auto; min-height: 44px; }
+/* 38px matches the mail .db-submenu, so switching modules doesn't jump. */
+.cal-root .cal-toolbar-bar { height: auto; min-height: 38px; }
 .cal-root .cal-toolbar-bar.db-submenu--icon_large { min-height: 52px; }
 .cal-root .cal-toolbar-bar.db-submenu--icon_text_large_vertical { min-height: 58px; }
 .cal-toolbar-bar > ul {
   min-width: 0; flex-wrap: wrap; align-items: start; gap: 6px 4px;
-  margin-block: 0; padding-block: 6px;
+  margin-block: 0; padding-block: 4px;
 }
 .db-submenu .cal-toolbar-primary {
   background: var(--c-primary);
   color: var(--c-primary-contrast);
   border-radius: 7px;
-  column-gap: 5px;
+  column-gap: 6px;
   font-weight: 600;
 }
 .db-submenu .cal-toolbar-primary:hover { background: var(--c-primary-hover); }
 .cal-toolbar-primary .svg-icon-inline { filter: brightness(0); }
-[data-theme='dark'] .cal-toolbar-primary .svg-icon-inline { filter: brightness(0); }
+:is([data-theme='dark'], [data-theme-base='dark']) .cal-toolbar-primary .svg-icon-inline { filter: brightness(0); }
 .cal-toolbar-sep {
   width: 1px; height: 20px;
   background: var(--c-border-1);
@@ -48,8 +49,9 @@
   display: flex; flex-direction: column; align-items: start; gap: 5px;
   flex: 1 1 200px; min-inline-size: 0; max-inline-size: 280px;
 }
+/* Same 28px as the toolbar buttons, so the bar stays at Mail's 38px. */
 .cal-quickadd-input {
-  inline-size: 100%; min-block-size: 32px; padding: 4px 10px;
+  inline-size: 100%; min-block-size: 28px; padding: 3px 10px;
   border: 1px solid var(--c-border-2); border-radius: 8px;
   background: var(--c-surface-1); color: var(--c-text-1);
   font: inherit; font-size: 13px; outline: none;
@@ -194,9 +196,11 @@
 }
 .cal-mini-head button:hover { background: var(--overlay-hover-1); color: var(--c-text-1); }
 .cal-mini-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); row-gap: 2px; column-gap: 0; justify-items: center; }
+/* Two-letter headers ("Mo Tu", "Pt Sa") read best in their own case. */
 .cal-mini-dow {
   width: 100%; text-align: center; font-size: 10px; line-height: 20px;
-  color: var(--c-text-3); font-weight: 600; text-transform: uppercase; letter-spacing: 0.02em;
+  color: var(--c-text-3); font-weight: 600; letter-spacing: 0.02em;
+  overflow: hidden; white-space: nowrap;
 }
 .cal-mini-cell {
   border: none; background: transparent; color: var(--c-text-1);

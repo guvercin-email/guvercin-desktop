@@ -187,9 +187,15 @@ function ImportDialog({ accountId, mailboxes, onClose }) {
         close()
       }}
     >
-      <header>
-        <h2 id={`${id}-title`}>{t('Import mail')}</h2>
-        <p id={`${id}-description`}>{t('Import into this account’s local mail cache. Each file can be up to 50 MiB.')}</p>
+      <header className="mail-import-modal__header">
+        <div className="mail-import-modal__heading">
+          <h2 id={`${id}-title`}>{t('Import mail')}</h2>
+          <p id={`${id}-description`}>{t('Import into this account’s local mail cache. Each file can be up to 50 MiB.')}</p>
+        </div>
+        <button type="button" className="mail-import-modal__close" aria-disabled={busy} onClick={close}
+          aria-label={t('Close')} title={t('Close')}>
+          <img alt="" src="/img/icons/close.svg" className="svg-icon-inline" />
+        </button>
       </header>
       <fieldset className="mail-import-modal__sources" disabled={busy}>
         <legend>{t('Source')}</legend>

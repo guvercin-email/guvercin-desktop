@@ -135,7 +135,9 @@ const CATEGORIES = [
             { id: 'remote_images', label: 'Remote Images', parentId: 'email' },
             { id: 'read_behavior', label: 'Mark as Read', parentId: 'email' },
             { id: 'offline', label: 'Offline', parentId: 'email' },
-            { id: 'local_ai', label: 'Local AI (Ollama — Offline Only)', parentId: 'email' },
+            // Short nav label so it fits on one line; the panel heading keeps the
+            // "Ollama — Offline Only" detail (and search still matches it).
+            { id: 'local_ai', label: 'Local AI', parentId: 'email' },
             { id: 'imap', label: 'IMAP', parentId: 'email' },
             { id: 'smtp', label: 'SMTP', parentId: 'email' },
             { id: 'links', label: 'Links', parentId: 'email' },
@@ -1260,17 +1262,18 @@ function OfflineSettings({ accountId, searchQuery = '' }) {
     const renderNode = (node, depth = 0) => {
         const hasChildren = Array.isArray(node.children) && node.children.length > 0
         const open = expanded.has(node.key)
+        const label = node.real ? node.name : t(node.name)
         return (
             <div key={node.key} className="sp-off-node">
                 <div className="sp-off-node__row" style={{ paddingInlineStart: `${depth * 14}px` }}>
                     {hasChildren ? (
-                        <button type="button" className={`sp-off-chevron ${open ? 'open' : ''}`} aria-expanded={open} aria-label={node.name} onClick={() => toggleExpand(node.key)}>❯</button>
+                        <button type="button" className={`sp-off-chevron ${open ? 'open' : ''}`} aria-expanded={open} aria-label={label} onClick={() => toggleExpand(node.key)}>❯</button>
                     ) : (
                         <span className="sp-off-chevron-placeholder" />
                     )}
                     <label className="sp-off-node__label">
                         <input type="checkbox" checked={isIncluded(node)} onChange={() => toggleNode(node)} />
-                        <span><HighlightMatch text={node.real ? node.name : t(node.name)} query={searchQuery} /></span>
+                        <span><HighlightMatch text={label} query={searchQuery} /></span>
                     </label>
                 </div>
                 {hasChildren && open && (
@@ -1281,7 +1284,7 @@ function OfflineSettings({ accountId, searchQuery = '' }) {
     }
 
     const tree = [{
-        key: 'all', name: 'all', real: false,
+        key: 'all', name: 'All', real: false,
         children: [
             { key: 'group:folders', name: 'Folders', real: false, children: folderTree },
             { key: 'group:labels', name: 'Labels', real: false, children: labelTree },

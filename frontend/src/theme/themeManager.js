@@ -280,9 +280,9 @@ export async function applyThemePreference(pref) {
   const revision = ++applyRevision
   const effectiveName = resolveEffectiveThemeName(pref)
   const theme = await loadThemeJson(effectiveName)
-  const base = BUILTIN_THEMES.includes(effectiveName)
-    ? null
-    : await loadThemeJson(baseThemeNameFor(theme, getSystemPreferredThemeName())).catch(() => null)
+  const builtin = BUILTIN_THEMES.includes(effectiveName)
+  const baseName = builtin ? effectiveName : baseThemeNameFor(theme, getSystemPreferredThemeName())
+  const base = builtin ? null : await loadThemeJson(baseName).catch(() => null)
   if (revision === applyRevision) {
     const vars = base ? { ...base.vars, ...customFocusVars(theme.vars), ...theme.vars } : { ...theme.vars }
     const root = document.documentElement
@@ -292,6 +292,10 @@ export async function applyThemePreference(pref) {
     applyThemeVars(vars)
     appliedVariables = new Set(Object.keys(vars))
     root.dataset.theme = theme.name
+    // Brightness of the active theme ('light' | 'dark'). An imported theme keeps
+    // its own name in data-theme, so CSS that has to know "is this dark" (icon
+    // inversion, logo variant, color-scheme) matches data-theme-base instead.
+    root.dataset.themeBase = baseName
   }
   return { effectiveName: theme.name, theme }
 }

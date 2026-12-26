@@ -321,7 +321,7 @@ test('submits an import once and keeps the dialog open while the import runs', a
   await expect.poll(() => page.evaluate(() => window.importCalls)).toBe(1)
   await page.evaluate(() => window.finishImport())
   await expect(dialog.getByRole('status')).toContainText('1 imported')
-  await dialog.getByRole('button', { name: 'Close' }).click()
+  await dialog.locator('.mail-import-modal__actions').getByRole('button', { name: 'Close' }).click()
   await expect(trigger).toBeFocused()
 })
 

@@ -19,6 +19,7 @@ import {
 } from '../utils/calendarApi.js'
 import { instantForWallTime, projectCalendarInstance, supportedTimeZone, timeZoneObservances, wallTimeAt } from '../utils/calendarTimeZone.js'
 import { formatNaturalDatePreview, parseNaturalDate, toIsoLocal } from '../utils/naturalDateParser.js'
+import { compactWeekdayLabels } from '../utils/weekdayLabels.js'
 import './CalendarSection.css'
 
 const LOCAL_ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
@@ -1182,7 +1183,7 @@ function MiniMonth({ weekStart, cursor, locale, t, onPick }) {
 
   const gridStart = startOfWeek(new Date(month.getFullYear(), month.getMonth(), 1), weekStart)
   const cells = Array.from({ length: 42 }, (_, i) => addDays(gridStart, i))
-  const dow = Array.from({ length: 7 }, (_, i) => addDays(gridStart, i).toLocaleDateString(locale, { weekday: 'narrow' }))
+  const dow = compactWeekdayLabels(Array.from({ length: 7 }, (_, i) => addDays(gridStart, i)), locale)
 
   return (
     <div className="cal-mini">

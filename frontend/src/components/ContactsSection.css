@@ -30,9 +30,10 @@
 .cs-toolbar-bar {
   z-index: 5;
 }
+/* 38px matches the mail .db-submenu, so switching modules doesn't jump. */
 .cs-toolbar-bar.db-submenu {
   height: auto;
-  min-height: 44px;
+  min-height: 38px;
 }
 .cs-toolbar-bar.db-submenu ul {
   gap: 2px;
@@ -44,12 +45,12 @@
   background: var(--c-primary);
   color: var(--c-primary-contrast);
   border-radius: 7px;
-  column-gap: 5px;
+  column-gap: 6px;
   font-weight: 600;
 }
 .db-submenu .cs-toolbar-primary:hover { background: var(--c-primary-hover); }
 .cs-toolbar-primary .svg-icon-inline { filter: brightness(0); }
-[data-theme='dark'] .cs-toolbar-primary .svg-icon-inline { filter: brightness(0); }
+:is([data-theme='dark'], [data-theme-base='dark']) .cs-toolbar-primary .svg-icon-inline { filter: brightness(0); }
 .cs-toolbar-sep {
   width: 1px;
   height: 20px;

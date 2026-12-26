@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { useTranslation } from 'react-i18next'
 import EmptyState from './common/EmptyState.jsx'
 import {
@@ -23,6 +24,9 @@ const DEFAULT_API = {
 // Sent messages still waiting for a reply, split into overdue and waiting.
 // onNudge(item) lets the host open a follow-up compose for the message;
 // onOpen(item) lets it show the original sent message.
+// A host dialog that already shows the title passes `actionsTarget` (an element
+// in its own header): the panel then drops its header row and renders Refresh
+// there instead, so the dialog has no empty strip under its title.
 export default function WaitingForPanel(props) {
     return <AccountWaitingPanel key={props.accountId} {...props} />
 }
@@ -34,6 +38,7 @@ function AccountWaitingPanel({
     onOpen,
     onChanged,
     refreshKey = 0,
+    actionsTarget,
 }) {
     const { t } = useTranslation()
     const [items, setItems] = useState([])
@@ -215,19 +220,27 @@ function AccountWaitingPanel({
 
     const isEmpty = !overdue.length && !waiting.length
 
+    const refreshButton = (
+        <button
+            type="button"
+            className="waiting-panel__btn waiting-panel__btn--quiet"
+            disabled={loading || busyId !== null}
+            onClick={() => void load()}
+        >
+            {t('Refresh')}
+        </button>
+    )
+
     return (
         <div className="waiting-panel" role="region" aria-label={t('Waiting for reply')} aria-busy={loading}>
-            <header className="waiting-panel__header">
-                <h2 className="waiting-panel__title">{t('Waiting for reply')}</h2>
-                <button
-                    type="button"
-                    className="waiting-panel__btn waiting-panel__btn--quiet"
-                    disabled={loading || busyId !== null}
-                    onClick={() => void load()}
-                >
-                    {t('Refresh')}
-                </button>
-            </header>
+            {actionsTarget !== undefined
+                ? actionsTarget && createPortal(refreshButton, actionsTarget)
+                : (
+                    <header className="waiting-panel__header">
+                        <h2 className="waiting-panel__title">{t('Waiting for reply')}</h2>
+                        {refreshButton}
+                    </header>
+                )}
 
             {error && (
                 <EmptyState

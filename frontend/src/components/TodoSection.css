@@ -14,18 +14,19 @@
 .td-empty-account { align-items: center; justify-content: center; color: var(--c-text-2); }
 
 .td-toolbar-bar { z-index: 6; }
-.td-root .td-toolbar-bar { height: auto; min-height: 44px; }
+/* 38px matches the mail .db-submenu, so switching modules doesn't jump. */
+.td-root .td-toolbar-bar { height: auto; min-height: 38px; }
 .td-toolbar-bar > ul { min-width: 0; flex-wrap: wrap; gap: 4px 2px; padding-block: 4px; }
 .db-submenu .td-toolbar-primary {
   background: var(--c-primary);
   color: var(--c-primary-contrast);
   border-radius: 7px;
-  column-gap: 5px;
+  column-gap: 6px;
   font-weight: 600;
 }
 .db-submenu .td-toolbar-primary:hover { background: var(--c-primary-hover); }
 .td-toolbar-primary .svg-icon-inline { filter: brightness(0); }
-[data-theme='dark'] .td-toolbar-primary .svg-icon-inline { filter: brightness(0); }
+:is([data-theme='dark'], [data-theme-base='dark']) .td-toolbar-primary .svg-icon-inline { filter: brightness(0); }
 .td-toolbar-sep { width: 1px; height: 20px; background: var(--c-border-2); margin: 0 6px; list-style: none; }
 
 .td-body { display: flex; flex: 1; min-height: 0; overflow: hidden; }

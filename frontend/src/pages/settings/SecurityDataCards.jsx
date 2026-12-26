@@ -613,6 +613,8 @@ export function LocalAiSettings({ searchQuery }) {
         ? catalog.models
         : null
     const options = models || (model ? [model] : [])
+    // Dim the whole field (label included) while Local AI is off, not just the control.
+    const fieldClass = `sp-form-field${enabled ? '' : ' sp-form-field--off'}`
 
     return (
         <div className="sp-section">
@@ -627,19 +629,19 @@ export function LocalAiSettings({ searchQuery }) {
                     <span className="sp-toggle__knob" />
                 </button>
             </div>
-            <div className="sp-form-field">
+            <div className={fieldClass}>
                 <label htmlFor={`${id}-endpoint`}>{t('Endpoint URL')}</label>
                 <input id={`${id}-endpoint`} className="sp-input" type="url" dir="ltr" spellCheck={false}
                     disabled={!enabled} value={endpoint_url} onChange={(event) => changeConnection({ endpoint_url: event.target.value })} />
             </div>
-            <div className="sp-form-field">
+            <div className={fieldClass}>
                 <label htmlFor={`${id}-provider`}>{t('Provider')}</label>
                 <select id={`${id}-provider`} disabled={!enabled} value={provider} onChange={(event) => changeConnection({ provider: event.target.value })}>
                     <option value="ollama">{t('Ollama')}</option>
                     <option value="openai_compat">{t('OpenAI-compatible')}</option>
                 </select>
             </div>
-            <div className="sp-form-field">
+            <div className={fieldClass}>
                 <button type="button" className="sp-save-btn" disabled={!enabled || pending || !endpoint_url.trim()} onClick={() => void loadModels()}>
                     {pending ? t('Loading models…') : t('Test & Load Models')}
                 </button>
@@ -647,7 +649,7 @@ export function LocalAiSettings({ searchQuery }) {
                 {models?.length > 0 && <p className="sp-form-message sp-form-message--success" role="status">{t('Ready')}</p>}
                 <LocalAiError code={error} />
             </div>
-            <div className="sp-form-field">
+            <div className={fieldClass}>
                 <label htmlFor={`${id}-model`}>{t('Model')}</label>
                 <select id={`${id}-model`} disabled={!enabled || pending || !options.length} value={model} onChange={(event) => update({ model: event.target.value })}>
                     <option value="">{t('Select a model')}</option>

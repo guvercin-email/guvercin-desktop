@@ -115,7 +115,7 @@ function readThemeCanvas() {
   try {
     if (typeof document === 'undefined' || !document.documentElement) return fallback
     const root = document.documentElement
-    const themeName = (root.dataset.theme || '').toLowerCase()
+    const themeName = (root.dataset.themeBase || root.dataset.theme || '').toLowerCase()
     let isDark
     if (themeName.includes('dark')) isDark = true
     else if (themeName.includes('light')) isDark = false

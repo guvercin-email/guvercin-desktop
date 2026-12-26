@@ -160,13 +160,13 @@ export default function DetachedMailWindow({ initialLabel = '' } = {}) {
   useLayoutEffect(() => {
     const root = document.documentElement
     const update = () => {
-      const theme = root.dataset.theme
+      const theme = root.dataset.themeBase || root.dataset.theme
       setDarkReader(theme === 'dark' || (theme !== 'light' && getSystemPreferredThemeName() === 'dark'))
     }
     update()
     if (typeof MutationObserver === 'undefined') return undefined
     const observer = new MutationObserver(update)
-    observer.observe(root, { attributes: true, attributeFilter: ['data-theme'] })
+    observer.observe(root, { attributes: true, attributeFilter: ['data-theme', 'data-theme-base'] })
     return () => observer.disconnect()
   }, [])
 

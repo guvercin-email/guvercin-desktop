@@ -90,3 +90,19 @@ test('formats sequences one step at a time', () => {
   assert.equal(formatCombo('Ctrl++'), isMac ? '⌘+' : 'Ctrl++')
   assert.equal(formatCombo(''), '')
 })
+
+// Labels reach t() as variables, so the i18n scanner and check:translations
+// never see them; a label missing from a catalog shows up in English.
+test('every shortcut and category label is translated in all locales', async () => {
+  const { readdir, readFile } = await import('node:fs/promises')
+  const { SHORTCUT_CATEGORIES, SHORTCUT_DEFINITIONS } = await import('./keyboardShortcuts.js')
+  const localesDir = new URL('../locales/', import.meta.url)
+  const labels = [...SHORTCUT_CATEGORIES, ...SHORTCUT_DEFINITIONS].map(({ label }) => label)
+  const locales = (await readdir(localesDir, { withFileTypes: true })).filter((entry) => entry.isDirectory())
+  assert.ok(locales.length > 1)
+  for (const { name } of locales) {
+    const catalog = JSON.parse(await readFile(new URL(`${name}/translation.json`, localesDir), 'utf8'))
+    const missing = labels.filter((label) => typeof catalog[label] !== 'string' || !catalog[label].trim())
+    assert.deepEqual(missing, [], `${name} is missing shortcut labels`)
+  }
+})
