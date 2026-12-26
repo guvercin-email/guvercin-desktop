@@ -67,6 +67,7 @@ pub struct MboxReader<R> {
     format: MboxFormat,
     message_limit: usize,
     started: bool,
+    allow_short_envelopes: bool,
     finished: bool,
 }
 
@@ -77,6 +78,7 @@ impl<R: BufRead> MboxReader<R> {
             format,
             message_limit: MAX_MBOX_MESSAGE_BYTES,
             started: false,
+            allow_short_envelopes: false,
             finished: false,
         }
     }
@@ -94,6 +96,9 @@ impl<R: BufRead> MboxReader<R> {
                     "missing MBOX envelope",
                 ));
             }
+            // Legacy archives use bare `From sender` separators. Do not
+            // treat those lines as separators in a dated archive's body.
+            self.allow_short_envelopes = !looks_like_envelope(&message);
             self.started = true;
             message.clear();
         }
@@ -116,7 +121,8 @@ impl<R: BufRead> MboxReader<R> {
             if !truncated
                 && line.starts_with(FROM_PREFIX)
                 && (looks_like_envelope(line)
-                    || ((in_headers || previous_blank)
+                    || (self.allow_short_envelopes
+                        && (in_headers || previous_blank)
                         && line[FROM_PREFIX.len()..]
                             .split(|b| b.is_ascii_whitespace())
                             .filter(|word| !word.is_empty())
@@ -474,6 +480,18 @@ mod tests {
                     b"Subject: Next\n\nsecond\n".as_slice(),
                 ]
             );
+        }
+    }
+
+    #[test]
+    fn preserves_unquoted_short_from_lines_after_blanks_in_dated_archives() {
+        let first =
+            b"Subject: First\r\n\r\nFrom sender\r\n\r\nFrom here\r\nKeep this paragraph.\r\n";
+        let second = b"Subject: Second\r\n\r\nSecond message.\r\n";
+        let archive = [ENVELOPE, first.as_slice(), b"\r\n", ENVELOPE, second].concat();
+
+        for format in [MboxFormat::MboxO, MboxFormat::MboxRd] {
+            assert_eq!(import(&archive, format), [first.as_slice(), second]);
         }
     }
 
