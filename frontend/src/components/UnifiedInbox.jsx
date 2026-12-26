@@ -4,7 +4,6 @@ import Avatar from './Avatar.jsx'
 import { apiFetch } from '../utils/api.js'
 import { mailboxIdentity, mailKey } from '../utils/mailIdentity.js'
 import { loadSnoozedMail } from '../utils/snoozedMail.js'
-import { systemHour12Preference } from '../utils/timeFormat.js'
 import { splitRecipientList } from '../utils/compose.js'
 
 const PAGE_SIZE = 50
@@ -195,6 +194,8 @@ async function readFallback(role, query, page, signal) {
 // folder counts.
 export default function UnifiedInbox({ onOpen, onChanged, online, searchQuery = '' }) {
     const { t, i18n } = useTranslation()
+    // The interface language picks the clock as well, like the main mail
+    // list: Turkish shows 15:43, never "ÖS 3:43" from an English browser.
     const locale = i18n.language || undefined
     const dateFormatter = useMemo(() => {
         try {
@@ -203,7 +204,6 @@ export default function UnifiedInbox({ onOpen, onChanged, online, searchQuery = 
                 day: 'numeric',
                 hour: 'numeric',
                 minute: '2-digit',
-                hour12: systemHour12Preference(),
             })
         } catch {
             return null

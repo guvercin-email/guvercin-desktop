@@ -4099,15 +4099,12 @@ export function MailSection({
             key: 'archive', icon: 'archive', label: t('Archive'),
             onClick: guardMailRemoval(toolbarInTab ? handleActiveTabArchiveAction : handleArchiveAction),
         },
+        // Delete already moves to Trash outside Trash (and deletes for good
+        // inside it), so the ribbon carries no separate "Move to Trash". That
+        // stays on the keyboard shortcut and in the Move menu.
         {
-            key: 'delete', icon: 'recycle-bin', label: t('Delete'),
+            key: 'delete', icon: 'trash-bin', label: t('Delete'),
             onClick: guardMailRemoval(toolbarInTab ? handleActiveTabDeleteAction : handleDeleteAction),
-        },
-        {
-            key: 'trash', icon: 'move-to-folder', label: t('Move to Trash'),
-            onClick: guardMailRemoval(toolbarInTab
-                ? () => handleActiveTabMoveAction(resolveFolderDestination('Trash'))
-                : handleMoveToTrashAction),
         },
         {
             key: 'move', icon: 'folder', label: t('Move'), wrapRef: moveMenuRef, open: isMoveMenuOpen,
@@ -4168,6 +4165,17 @@ export function MailSection({
             { key: 'send', icon: 'sentbox', label: t('Send'), onClick: handleActiveComposeTabSend },
             { key: 'discard', icon: 'close', label: t('Discard'), onClick: handleActiveComposeTabDiscard },
             { key: 'window', icon: 'open-in-new-window', label: t('Open in Window'), onClick: handleActiveComposeTabWindow },
+        ]
+    } else if (inlineComposeSession && !toolbarInTab && toolbarBlocked) {
+        // Inline compose in the reading pane: offer its actions rather than a
+        // ribbon of disabled mail buttons.
+        homeActions = [
+            { key: 'send', icon: 'sentbox', label: t('Send'), onClick: () => { closeActionMenus(); void handleInlineComposeSend() } },
+            { key: 'discard', icon: 'close', label: t('Discard'), onClick: () => { closeActionMenus(); handleInlineComposeDiscard() } },
+            {
+                key: 'window', icon: 'open-in-new-window', label: t('Open in Window'),
+                onClick: () => { closeActionMenus(); void openComposeWindow(inlineComposeSession, inlineComposeSession.source) },
+            },
         ]
     } else if (toolbarImported) {
         homeActions = [
@@ -4237,7 +4245,7 @@ export function MailSection({
         { key: 'bug', icon: 'notification', label: t('Report Bug'), onClick: () => requestNewCompose({ to: 'support@guvercin.email' }) },
     ]
     const ribbonTabs = [
-        { key: 'home', label: t('Home'), actions: homeActions },
+        { key: 'home', label: t('Home', { context: 'ribbon' }), actions: homeActions },
         { key: 'file', label: t('File'), actions: fileActions },
         { key: 'view', label: t('View'), actions: viewActions },
         { key: 'help', label: t('Help'), actions: helpActions },

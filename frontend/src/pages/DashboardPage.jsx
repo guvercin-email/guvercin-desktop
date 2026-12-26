@@ -45,7 +45,7 @@ import ShortcutHelpModal from '../components/ShortcutHelpModal.jsx'
 import { listOutboxItems, summarizeOutboxCounts } from '../utils/outboxApi.js'
 import { createFolder, deleteFolder, emptyFolder, renameFolder } from '../utils/foldersApi.js'
 import { createReminderScheduler } from '../utils/reminderScheduler.js'
-import { OPEN_MAIL_DEEPLINK } from '../utils/multiAccountNotifications.js'
+import { OPEN_MAIL_DEEPLINK, mailDeepLink } from '../utils/multiAccountNotifications.js'
 import { clearAccountSession, hydrateAccountSession } from '../utils/accountStorage.js'
 
 // Hand focus back to the control that opened a dialog. That control may be gone
@@ -1420,7 +1420,10 @@ const DashboardPage = () => {
 
     // Passive-account notification clicks (multiAccountNotifications.js):
     // switch to that account, select the mailbox, then open the message.
+    // The Unified Inbox reuses the same handler (through the ref) when no
+    // separate mail window can be opened, e.g. in the browser demo.
     const [pendingDeepLink, setPendingDeepLink] = useState(null)
+    const mailDeepLinkHandlerRef = useRef(null)
     useEffect(() => {
         let openingAccount
         const onDeepLink = async (event) => {
@@ -1469,19 +1472,22 @@ const DashboardPage = () => {
             setPendingDeepLink({ ...detail, accountId: targetId })
         }
         const listener = (event) => { void onDeepLink(event) }
+        mailDeepLinkHandlerRef.current = listener
         window.addEventListener(OPEN_MAIL_DEEPLINK, listener)
         return () => {
             openingAccount?.abort()
+            if (mailDeepLinkHandlerRef.current === listener) mailDeepLinkHandlerRef.current = null
             window.removeEventListener(OPEN_MAIL_DEEPLINK, listener)
         }
     }, [refreshStatus])
 
     useEffect(() => {
         if (!pendingDeepLink || String(accountId) !== pendingDeepLink.accountId) return
-        const { mailbox, uid, uidValidity } = pendingDeepLink
+        const { mailbox, uid, uidValidity, mail } = pendingDeepLink
         setPendingDeepLink(null)
         handleSelectFolder(mailbox)
         void openMailRef.current?.({
+            ...(mail || {}),
             id: uid,
             uid,
             mailbox,
@@ -2115,7 +2121,30 @@ const DashboardPage = () => {
         } : null
     }, [accountEmailLabel, accountId, email, loadFolders, loadMailsFromCache, mailboxRoles, perPage, queueAction, selectedFolder])
 
+    // Opens a Unified Inbox row in its own window on desktop. Where that is
+    // not possible (the browser demo, or the window call fails), the message
+    // opens in the Mail section's reading pane instead, switching account
+    // first when it belongs to another one.
+    const openUnifiedMessageInline = (mail, mailbox) => {
+        const uid = `${mail?.uid ?? mail?.id ?? ''}`
+        if (!uid) return false
+        if (mail.accountId == null || String(mail.accountId) === String(accountIdRef.current ?? '')) {
+            setActiveSection('mail')
+            setSettingsPageOpen(false)
+            handleSelectFolder(mailbox)
+            void openMailRef.current?.({ ...mail, id: uid, uid, mailbox })
+            return true
+        }
+        const detail = mailDeepLink(mail.accountId, mailbox, mail)
+        const handler = mailDeepLinkHandlerRef.current
+        if (!detail || !handler) return false
+        handler({ detail: { ...detail, mail: { ...mail, mailbox } } })
+        return true
+    }
+
     const openUnifiedMessage = async (mail) => {
+        if (!mail) return
+        const mailbox = mail.mailbox || 'INBOX'
         try {
             nextMailWindowId.current += 1
             await invoke('open_mail_window', {
@@ -2124,12 +2153,14 @@ const DashboardPage = () => {
                     mail,
                     accountId: mail.accountId,
                     accountEmail: mail.accountEmail,
-                    mailbox: 'INBOX',
+                    mailbox,
                     preferOffline: true,
                 }),
             })
         } catch (error) {
-            notify.error(error.message || t('Could not open the message.'))
+            if (openUnifiedMessageInline(mail, mailbox)) return
+            console.error('Failed to open unified message:', error)
+            notify.error(t('Could not open the message.'))
         }
     }
 

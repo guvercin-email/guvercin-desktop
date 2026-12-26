@@ -1,31 +1,40 @@
-/* Bottom start: the compose Send button and the reader actions sit at the end.
+/* Bottom end, over the reading pane: at the start corner toasts covered the
+   folder sidebar, the mail list and, in narrow windows, the reader's reply
+   buttons. One fixed width keeps stacked toasts aligned.
    Keep z-index below Settings modal (8000) so toasts never float over settings dialogs. */
 .notify-host {
   z-index: 7500 !important;
   bottom: 16px;
-  inset-inline-start: 16px;
-  max-width: min(300px, calc(100vw - 32px)) !important;
+  inset-inline-end: 16px;
+  width: min(320px, calc(100vw - 32px));
+  max-width: min(320px, calc(100vw - 32px)) !important;
   gap: 8px !important;
 }
 
-/* The undo notices use the same corner; stack above one of them. */
-body:has(.db-action-notices) .notify-host {
-  bottom: 84px;
-}
-
-/* Keep the compose footer (attachments, advanced options) clear. */
+/* Keep the compose footer (Discard, Send, advanced options) clear. In a
+   narrow reading pane it wraps to two rows, about 100px tall. */
 body:has(.cv-actions) .notify-host {
-  bottom: 72px;
+  bottom: 124px;
 }
 
-body:has(.cv-actions):has(.db-action-notices) .notify-host {
-  bottom: 140px;
+/* The undo notices sit in the start corner. Only a window too narrow for
+   both side by side stacks the toasts above them. */
+@media (max-width: 720px) {
+  body:has(.db-action-notices) .notify-host {
+    bottom: 84px;
+  }
+
+  body:has(.cv-actions):has(.db-action-notices) .notify-host {
+    bottom: 192px;
+  }
 }
 
 /* Sleeker, less obtrusive toast card; preserves inline per-level start accent. */
 .notify-host > [role="status"],
 .notify-host > [role="alert"] {
-  max-width: 300px;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: none;
   align-items: flex-start !important;
   gap: 8px !important;
   padding: 10px 12px !important;

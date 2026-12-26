@@ -737,8 +737,11 @@
     background: var(--c-primary-hover);
 }
 
+/* Flat disabled colours, not a faded primary: at half opacity the gold
+   turned olive next to the full-strength "Send later" half. */
 .cv-send-btn:disabled {
-    opacity: 0.5;
+    background: var(--c-disabled-bg);
+    color: var(--c-disabled-text);
     cursor: default;
 }
 

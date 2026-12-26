@@ -108,6 +108,19 @@ test.describe('Unified inbox', () => {
     await expect(badge).toHaveCount(0)
   })
 
+  // The browser demo has no separate mail windows, so a row opens in the
+  // Mail section's reading pane, with no error toast.
+  test('clicking a row opens the message in the reading pane without an error toast', async ({ page }) => {
+    const view = await openUnified(page)
+    await subjects(page).filter({ hasText: /Q3 roadmap — final review/ }).click()
+    await expect(view).toBeHidden()
+    await expect(readerSubject(page)).toHaveText(/Q3 roadmap — final review before Friday/)
+    await expect(page.locator('iframe[title="mail-content"]').contentFrame()
+      .getByText(/Thanks for turning the deck around so quickly/)).toBeVisible()
+    await expect(page.locator('.notify-host [role="alert"]')).toHaveCount(0)
+    await expect(page.getByText('Not running inside Tauri', { exact: false })).toHaveCount(0)
+  })
+
   test('role tabs are a single Tab stop driven by arrows, Home and End', async ({ page }) => {
     await openUnified(page)
     const tablist = page.getByRole('tablist', { name: 'Mailbox role' })
@@ -334,16 +347,38 @@ test.describe('Mail ribbon', () => {
     }
   })
 
-  test('a second trash click leaves the auto-advanced message in the inbox', async ({ page }) => {
+  test('a second delete click leaves the auto-advanced message in the inbox', async ({ page }) => {
     const subjects = await page.locator('.db-mail-subject').allTextContents()
     await openRoadmapMessage(page)
     const next = subjects[subjects.findIndex((subject) => /Q3 roadmap — final review/.test(subject)) + 1].trim()
-    const trash = toolbarButton(page, 'Move to Trash')
-    await trash.click()
+    const remove = toolbarButton(page, 'Delete')
+    await remove.click()
     await expect(readerSubject(page)).toHaveText(next)
-    await trash.dispatchEvent('click', { detail: 2 })
+    await remove.dispatchEvent('click', { detail: 2 })
     await expect(readerSubject(page)).toHaveText(next)
     await expect(page.locator('.db-mail-subject', { hasText: next })).toBeVisible()
+  })
+
+  // Delete already moves to Trash, so Home carries no second trash button.
+  test('Home has a single Delete and switches to compose actions while composing inline', async ({ page }) => {
+    await openRoadmapMessage(page)
+    const ribbon = page.locator('.db-mail-ribbon')
+    await expect(toolbarButton(page, 'Delete').locator('img')).toHaveAttribute('src', /\/trash-bin\.svg$/)
+    const more = ribbon.getByRole('button', { name: 'More actions', exact: true })
+    await expect(more).toBeVisible()
+    await more.click()
+    await expect(ribbon.locator('.db-overflow-menu')).toBeVisible()
+    await expect(ribbon.getByRole('button', { name: 'Move to Trash', exact: true })).toHaveCount(0)
+    await more.click()
+
+    const compose = await openCompose(page)
+    for (const name of ['Send', 'Discard', 'Open in Window']) {
+      await expect(toolbarButton(page, name)).toBeEnabled()
+    }
+    await expect(toolbarButton(page, 'Reply')).toHaveCount(0)
+    await toolbarButton(page, 'Discard').click()
+    await expect(compose).toBeHidden()
+    await expect(toolbarButton(page, 'Send')).toHaveCount(0)
   })
 })
 

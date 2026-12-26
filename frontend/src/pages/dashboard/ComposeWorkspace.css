@@ -189,9 +189,22 @@
   outline-offset: 1px;
 }
 
+/* While Send is disabled (an empty draft), the clock half matches it so the
+   split button reads as one control. It still opens, so a time can be set first. */
+.cv-send-split:has(> .cv-send-btn:disabled) .cv-send-later__toggle,
+.cv-send-split:has(> .cv-send-btn:disabled) .cv-send-later[open] > .cv-send-later__toggle {
+  border-inline-start-color: var(--c-border-1);
+  background-color: var(--c-disabled-bg);
+  color: var(--c-disabled-text);
+}
+
+.cv-send-split:has(> .cv-send-btn:disabled) .cv-send-later__toggle:hover {
+  background-color: color-mix(in srgb, var(--c-disabled-bg) 88%, var(--c-text-1));
+}
+
 /* A scheduled time gets a dot on the clock, so it shows while the panel is shut. */
 .cv-send-later.is-scheduled > .cv-send-later__toggle {
-  background-image: radial-gradient(circle at 75% 25%, var(--c-primary-contrast) 0 2.5px, transparent 3px);
+  background-image: radial-gradient(circle at 75% 25%, currentColor 0 2.5px, transparent 3px);
 }
 
 .cv-send-later__panel {

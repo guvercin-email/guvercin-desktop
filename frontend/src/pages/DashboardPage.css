@@ -32,9 +32,10 @@
   z-index: 7500;
 }
 
-/* Toasts float over the bottom-start corner. While one is up, the panes
-   under that corner get scroll room, so the last rows, the Save search field
-   and the end of a draft can always be scrolled out from under it. */
+/* Undo notices float over the bottom-start corner, toasts over the
+   bottom-end one. While either is up, the panes get scroll room, so the last
+   rows, the Save search field and the end of a draft can always be scrolled
+   out from under it. */
 body:has(:is(.notify-host, .db-action-notices)) :is(.db-mail-list, .db-folder-scroll-area, .ce-editor-area .ProseMirror) {
   padding-bottom: 104px;
 }
@@ -1025,9 +1026,11 @@ body.resizing * {
   height: 22px;
 }
 
+/* A pressed toggle is framed, not underlined: the gold underline belongs to
+   the selected ribbon tab, and toggles must not read as a nested tab row. */
 .db-mail-ribbon .db-submenu-main-btn[aria-pressed="true"] {
   background: var(--c-primary-soft);
-  box-shadow: inset 0 -2px var(--c-accent-2);
+  box-shadow: inset 0 0 0 1px var(--c-warm-border-4);
 }
 
 .db-mail-ribbon .db-submenu-main-btn[aria-pressed="true"]:hover {
@@ -2697,7 +2700,9 @@ body.resizing * {
   width: 7px;
   height: 7px;
   border-radius: 50%;
-  background: var(--c-primary);
+  /* Accent 2, as in the Unified Inbox: the primary gold is under 2:1 on a
+     white list in the light theme. */
+  background: var(--c-accent-2);
 }
 
 .db-mail-item.unread .db-mail-sender {
@@ -3837,13 +3842,12 @@ details[open] > summary.db-attachments__link::before {
 }
 
 .db-empty-logo-img {
-  width: 112px;
+  width: 96px;
   height: auto;
   max-height: 25vh;
   object-fit: contain;
   display: block;
   margin: 0 auto;
-  opacity: 0.72;
 }
 
 .db-empty-logo-img--dark,
