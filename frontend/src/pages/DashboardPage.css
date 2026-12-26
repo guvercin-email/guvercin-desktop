@@ -758,8 +758,8 @@ body.resizing * {
 .db-main-menu {
   display: flex;
   align-items: stretch;
-  gap: 4px;
-  padding: 4px 8px 0;
+  gap: 2px;
+  padding: 2px 6px 0;
   background: var(--c-surface-2);
   border-bottom: 1px solid var(--c-border-1);
   overflow: hidden;
@@ -767,8 +767,8 @@ body.resizing * {
 
 .db-main-menu [role="tab"] {
   min-width: 0;
-  padding: 5px 12px;
-  min-height: 32px;
+  padding: 3px 10px;
+  min-height: 27px;
   border: 0;
   border-bottom: 2px solid transparent;
   border-radius: 6px 6px 0 0;
@@ -795,7 +795,7 @@ body.resizing * {
 .db-submenu {
   background: var(--c-surface-2);
   border-bottom: 1px solid var(--db-panel-header-border, var(--c-border-1));
-  height: 44px;
+  height: 38px;
   box-sizing: border-box;
   display: flex;
   align-items: center;
@@ -814,9 +814,9 @@ body.resizing * {
 .db-submenu ul {
   list-style: none;
   display: flex;
-  gap: 2px;
+  gap: 1px;
   align-items: center;
-  padding: 0 10px;
+  padding: 0 6px;
   min-width: max-content;
   flex: 1;
 }
@@ -860,8 +860,8 @@ body.resizing * {
   border: none;
   display: flex;
   align-items: center;
-  height: 30px;
-  padding: 0 14px;
+  height: 28px;
+  padding: 0 9px;
   font-size: 12px;
   border-radius: 6px;
   cursor: pointer;
@@ -903,9 +903,9 @@ body.resizing * {
 .db-submenu--icon_small .db-submenu-main-btn,
 .db-submenu--text_small .db-submenu-main-btn,
 .db-submenu--icon_text_small .db-submenu-main-btn {
-  height: 30px;
+  height: 28px;
   font-size: 12px;
-  padding: 0 14px;
+  padding: 0 9px;
 }
 
 .db-submenu--icon_small .db-submenu-main-btn .svg-icon-inline,
@@ -930,17 +930,17 @@ body.resizing * {
 }
 
 .db-submenu--icon_text_large_vertical {
-  height: 58px;
+  height: 52px;
 }
 
 .db-submenu--icon_text_large_vertical .db-submenu-main-btn {
-  min-height: 44px;
-  padding: 5px 12px 4px;
+  min-height: 40px;
+  padding: 4px 9px 3px;
   display: inline-flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 3px;
+  gap: 2px;
 }
 
 .db-submenu--icon_text_large_vertical .db-submenu-main-btn .svg-icon-inline {
@@ -959,14 +959,14 @@ body.resizing * {
 }
 
 .db-mail-ribbon .db-submenu {
-  padding: 0 8px;
+  padding: 0 6px;
 }
 
 .db-ribbon-actions {
   position: relative;
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 2px;
   width: 100%;
   min-width: 0;
 }
@@ -987,7 +987,7 @@ body.resizing * {
 }
 
 .db-ribbon-actions :is(.db-ribbon-actions__measure ul, .db-ribbon-actions__visible) {
-  gap: 4px;
+  gap: 2px;
 }
 
 .db-ribbon-actions .db-ribbon-actions__visible {
@@ -1003,7 +1003,7 @@ body.resizing * {
 }
 
 .db-mail-ribbon .db-submenu-main-btn {
-  gap: 6px;
+  gap: 5px;
 }
 
 .db-mail-ribbon .db-submenu-main-btn .svg-icon-inline {
@@ -1035,7 +1035,7 @@ body.resizing * {
 }
 
 .db-mail-ribbon .db-submenu-main-btn.db-new-mail-btn {
-  padding-inline: 14px;
+  padding-inline: 11px;
   background: var(--c-primary);
   color: var(--c-primary-contrast);
   font-weight: 600;
