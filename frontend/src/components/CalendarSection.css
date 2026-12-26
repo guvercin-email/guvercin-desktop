@@ -23,7 +23,7 @@
 .cal-root .cal-toolbar-bar.db-submenu--icon_large { min-height: 52px; }
 .cal-root .cal-toolbar-bar.db-submenu--icon_text_large_vertical { min-height: 58px; }
 .cal-toolbar-bar > ul {
-  min-width: 0; flex-wrap: wrap; align-items: start; gap: 6px 2px;
+  min-width: 0; flex-wrap: wrap; align-items: start; gap: 6px 4px;
   margin-block: 0; padding-block: 6px;
 }
 .db-submenu .cal-toolbar-primary {
@@ -38,7 +38,7 @@
 [data-theme='dark'] .cal-toolbar-primary .svg-icon-inline { filter: brightness(0); }
 .cal-toolbar-sep {
   width: 1px; height: 20px;
-  background: var(--c-border-2);
+  background: var(--c-border-1);
   margin: 6px 6px 0;
   list-style: none;
 }
@@ -46,24 +46,25 @@
 /* The preview stays with its input when the ribbon wraps. */
 .cal-quickadd {
   display: flex; flex-direction: column; align-items: start; gap: 5px;
-  inline-size: clamp(190px, 27vw, 280px); max-inline-size: 100%; margin-inline-start: 6px;
+  flex: 1 1 200px; min-inline-size: 0; max-inline-size: 280px;
 }
 .cal-quickadd-input {
-  box-sizing: border-box; inline-size: 100%; height: 30px; padding: 0 10px;
-  border: 1px solid var(--c-border-2); border-radius: 7px;
+  inline-size: 100%; min-block-size: 32px; padding: 4px 10px;
+  border: 1px solid var(--c-border-2); border-radius: 8px;
   background: var(--c-surface-1); color: var(--c-text-1);
   font: inherit; font-size: 13px; outline: none;
   transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
-.cal-quickadd-input::placeholder { color: var(--c-text-3); }
-.cal-quickadd-input:focus { border-color: var(--c-accent-2); box-shadow: 0 0 0 1px var(--c-accent-2), 0 0 0 4px var(--c-primary-soft); }
+.cal-quickadd-input::placeholder { color: var(--c-text-2); }
+.cal-quickadd-input:focus { border-color: var(--c-focus-ring); box-shadow: 0 0 0 1px var(--c-focus-ring), 0 0 0 3px var(--c-primary-soft); }
 /* The border and ring above are the focus indicator; skip the global outline. */
 .cal-quickadd .cal-quickadd-input:focus-visible { outline: none; }
 .cal-quickadd-preview {
-  padding: 3px 10px; border-radius: 12px;
+  max-inline-size: 100%; padding: 2px 9px; border-radius: 999px;
   font-size: 12px; font-weight: 600; line-height: 1.5; font-variant-numeric: tabular-nums;
-  color: var(--c-accent-text); background: var(--c-surface-2);
-  box-shadow: inset 0 0 0 1px var(--c-info-outline), var(--shadow-1);
+  overflow-wrap: anywhere;
+  color: var(--c-accent-text); background: var(--c-warm-surface-2);
+  box-shadow: inset 0 0 0 1px var(--c-warm-border-4);
 }
 .cal-quickadd-preview:not(.is-visible) { position: absolute; visibility: hidden; }
 
@@ -158,7 +159,7 @@
   transition: background-color 0.15s ease, color 0.15s ease;
 }
 .cal-view-tab:hover { background: var(--overlay-hover-1); color: var(--c-text-1); }
-.cal-view-tab.active { background: var(--c-primary-soft); color: var(--c-text-1); box-shadow: inset 0 0 0 1px var(--c-warm-border-4); }
+.cal-view-tab.active { background: var(--c-primary-soft); color: var(--c-accent-text); box-shadow: inset 0 0 0 1px var(--c-warm-border-4); }
 .cal-view-tab:focus-visible { outline: none; box-shadow: inset 0 0 0 2px var(--c-accent-2); }
 
 /* ── Body ── */
@@ -714,6 +715,11 @@
 .cal-toast-close:hover { background: var(--overlay-hover-1); }
 
 @media (max-width: 980px) {
+  .cal-toolbar-bar:is(.db-submenu--text_small, .db-submenu--icon_text_small) .db-submenu-main-btn:not(.cal-toolbar-primary) {
+    padding-inline: 8px;
+  }
+  .cal-toolbar-sep { display: none; }
+  .cal-quickadd { flex-basis: 190px; }
   .cal-sidebar { width: 190px; min-width: 170px; }
   .cal-search { width: 130px; }
 }
@@ -725,4 +731,5 @@
   .cal-detail,
   .cal-editor { animation: none; }
   .cal-loading { animation: none; }
+  .cal-quickadd-input { transition: none; }
 }

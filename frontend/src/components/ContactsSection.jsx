@@ -203,11 +203,11 @@ function ContactTimeline({ accountId, email, t, locale }) {
       {state.status === 'ready' && (
         <>
           <div className="cs-tl-group">
-            <div className="cs-tl-head">
+            <h4 className="cs-tl-head">
               <TimelineGlyph name="mail" />
               <span>{t('Mails')}</span>
               {state.mailCount > 0 && <span className="cs-tl-count">{state.mailCount}</span>}
-            </div>
+            </h4>
             {state.mails.length === 0 ? (
               <p className="cs-tl-empty">{t('No messages')}</p>
             ) : (
@@ -215,8 +215,7 @@ function ContactTimeline({ accountId, email, t, locale }) {
                 {state.mails.slice(0, TIMELINE_ROWS).map((mail) => {
                   const date = mail.date ? new Date(mail.date) : null
                   return (
-                    <li key={mail.key} className={`cs-tl-row${mail.seen ? '' : ' is-unread'}`}>
-                      <span className="cs-tl-dot" aria-hidden="true" />
+                    <li key={mail.key} className={`cs-tl-row cs-tl-row--mail${mail.seen ? '' : ' is-unread'}`}>
                       <span className="cs-tl-main">
                         <span className="cs-tl-title">
                           {!mail.seen && <span className="cs-visually-hidden">{t('Unread')}: </span>}
@@ -224,10 +223,12 @@ function ContactTimeline({ accountId, email, t, locale }) {
                         </span>
                         {mail.snippet && <span className="cs-tl-snippet"><bdi>{mail.snippet}</bdi></span>}
                       </span>
-                      {mail.hasAttachments && (
-                        <span className="cs-tl-clip" role="img" aria-label={t('Has attachments')} title={t('Has attachments')}><TimelineGlyph name="clip" /></span>
-                      )}
-                      <span className="cs-tl-date">{formatTimelineDate(date, locale) || mail.date}</span>
+                      <span className="cs-tl-meta">
+                        {mail.hasAttachments && (
+                          <span className="cs-tl-clip" role="img" aria-label={t('Has attachments')} title={t('Has attachments')}><TimelineGlyph name="clip" /></span>
+                        )}
+                        <bdi className="cs-tl-date">{formatTimelineDate(date, locale) || mail.date}</bdi>
+                      </span>
                     </li>
                   )
                 })}
@@ -235,11 +236,11 @@ function ContactTimeline({ accountId, email, t, locale }) {
             )}
           </div>
           <div className="cs-tl-group">
-            <div className="cs-tl-head">
+            <h4 className="cs-tl-head">
               <TimelineGlyph name="event" />
               <span>{t('Agenda')}</span>
               {state.eventCount > 0 && <span className="cs-tl-count">{state.eventCount}</span>}
-            </div>
+            </h4>
             {state.events.length === 0 ? (
               <p className="cs-tl-empty">{t('No events in this period.')}</p>
             ) : (
@@ -249,7 +250,7 @@ function ContactTimeline({ accountId, email, t, locale }) {
                     <span className="cs-tl-main">
                       <span className="cs-tl-title"><bdi>{event.title || t('Untitled event')}</bdi></span>
                     </span>
-                    <span className="cs-tl-date">{formatTimelineDate(event.startDate, locale, { kind: 'event', withTime: event.hasTime }) || event.start}</span>
+                    <bdi className="cs-tl-date">{formatTimelineDate(event.startDate, locale, { kind: 'event', withTime: event.hasTime }) || event.start}</bdi>
                   </li>
                 ))}
               </ul>

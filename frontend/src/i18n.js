@@ -17,28 +17,33 @@ for (const path in localeLoaders) {
     if (parts.length >= 3) LOCALE_BY_LANG[parts[2]] = localeLoaders[path];
 }
 
+// Catalog paths and the language selector use lowercase locale IDs.
+function normalizeLanguage(lang) {
+    return typeof lang === 'string' ? lang.trim().toLowerCase().replace(/_/g, '-') : lang;
+}
+
 /**
  * Makes sure `lang`'s bundle is registered with i18next. Safe to call repeatedly;
  * resolves immediately once a language has been loaded. Unknown languages resolve
  * without doing anything — i18next then falls back to English.
  */
 export async function loadLanguage(lang) {
-    if (!lang || lang === 'en') return;
-    if (i18n.hasResourceBundle(lang, 'translation')) return;
-    const loader = LOCALE_BY_LANG[lang];
-    if (!loader) return;
+    const code = normalizeLanguage(lang);
+    if (!Object.hasOwn(LOCALE_BY_LANG, code) || code === 'en') return;
+    if (i18n.hasResourceBundle(code, 'translation')) return;
     try {
-        const mod = await loader();
-        i18n.addResourceBundle(lang, 'translation', mod.default || mod, true, true);
+        const mod = await LOCALE_BY_LANG[code]();
+        i18n.addResourceBundle(code, 'translation', mod.default || mod, true, true);
     } catch (error) {
-        console.error(`Failed to load the ${lang} translation`, error);
+        console.error(`Failed to load the ${code} translation`, error);
     }
 }
 
 /** Loads `lang` before switching, so the UI never flashes the fallback text. */
 export async function changeLanguage(lang) {
-    await loadLanguage(lang);
-    return i18n.changeLanguage(lang);
+    const code = normalizeLanguage(lang);
+    await loadLanguage(code);
+    return i18n.changeLanguage(code);
 }
 
 // Languages written right-to-left. Keyed by base language so regional variants
@@ -61,21 +66,19 @@ export function applyDocumentDirection(lang) {
 }
 
 function getInitialLanguage() {
-    const saved = localStorage.getItem('temp_language') || localStorage.getItem('language');
+    const saved = normalizeLanguage(localStorage.getItem('temp_language') || localStorage.getItem('language'));
     if (saved) return saved;
 
     try {
         const candidates = Array.isArray(navigator.languages) && navigator.languages.length > 0
             ? navigator.languages
             : (navigator.language ? [navigator.language] : []);
-        const available = Object.keys(LOCALE_BY_LANG);
-        const byLower = new Map(available.map((code) => [code.toLowerCase(), code]));
         for (const candidate of candidates) {
             if (!candidate) continue;
-            const normalized = String(candidate).trim().toLowerCase().replace(/_/g, '-');
-            if (byLower.has(normalized)) return byLower.get(normalized);
+            const normalized = normalizeLanguage(candidate);
+            if (Object.hasOwn(LOCALE_BY_LANG, normalized)) return normalized;
             const base = normalized.split('-')[0];
-            if (byLower.has(base)) return byLower.get(base);
+            if (Object.hasOwn(LOCALE_BY_LANG, base)) return base;
         }
     } catch (e) {
         console.error('Failed to detect system language', e);
@@ -95,6 +98,7 @@ i18n
         resources: { en: { translation: enTranslation } },
         lng: initialLang,
         fallbackLng: "en",
+        lowerCaseLng: true,
         // Keys are the English sentences themselves, so ':' and '.' are text,
         // not namespace or nesting separators (same as i18next-scanner.config).
         nsSeparator: false,
@@ -109,9 +113,10 @@ i18n.on('languageChanged', applyDocumentDirection);
 
 /**
  * Resolves once the startup language is usable. `main.jsx` awaits it before the
- * first render so a non-English user never sees a frame of English.
+ * first render. Selecting the language again updates resolvedLanguage after
+ * its catalog has been registered.
  */
-export const i18nReady = loadLanguage(initialLang);
+export const i18nReady = changeLanguage(initialLang);
 
 export default i18n;
 
