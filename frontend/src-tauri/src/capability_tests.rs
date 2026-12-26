@@ -90,11 +90,7 @@ fn registered_app_commands_have_explicit_acl_entries() {
         .flat_map(str::split_whitespace)
         .filter(|command| !command.starts_with("plugin:"))
         .collect();
-    // These handlers are only reached through the optional global Tauri API,
-    // which is disabled in the shipped configuration.
-    let dormant = BTreeSet::from(["list_user_themes", "read_user_theme", "write_user_theme"]);
-    assert!(granted.is_disjoint(&dormant));
-    assert_eq!(registered, granted.union(&dormant).copied().collect());
+    assert_eq!(registered, granted);
 }
 
 #[test]
@@ -185,9 +181,8 @@ fn desktop_acl_grants_only_reviewed_ipc_to_each_local_window_role() {
             "plugin:webview|webview_close",
             "plugin:updater|download",
             "plugin:updater|install",
-            "list_user_themes",
-            "read_user_theme",
-            "write_user_theme",
+            "plugin:dialog|open",
+            "plugin:dialog|save",
         ]) {
             assert_eq!(
                 authority
@@ -207,6 +202,8 @@ fn desktop_acl_grants_only_reviewed_ipc_to_each_local_window_role() {
 }
 
 // IPC methods used by each role, including calls made by the Tauri SDK.
+// main.jsx mounts ThemeProvider in all three windows. It lists and loads native
+// themes and can write a legacy WebView theme during startup migration.
 const MAIN_COMMANDS: &str = "
     attach_files_to_compose
     copy_to_clipboard
@@ -219,11 +216,13 @@ const MAIN_COMMANDS: &str = "
     is_default_mail_client
     is_file_context_menu_registered
     list_user_data_paths
+    list_user_themes
     open_compose_window
     open_external_url
     open_mail_window
     open_startup_logs
     read_eml_file
+    read_user_theme
     register_file_context_menu
     remove_domain_link_behavior
     restart_after_startup_failure
@@ -236,6 +235,7 @@ const MAIN_COMMANDS: &str = "
     take_launch_files
     uninstall_app
     unregister_file_context_menu
+    write_user_theme
     plugin:app|version
     plugin:event|listen
     plugin:event|unlisten
@@ -272,10 +272,14 @@ const READER_COMMANDS: &str = "
     get_domain_link_behavior
     get_link_click_behavior
     get_mail_window_data
+    list_user_themes
     open_compose_window
     open_external_url
+    read_user_theme
+    save_export_file
     set_domain_link_behavior
     set_link_click_behavior
+    write_user_theme
     plugin:dialog|message
     plugin:log|log
     plugin:notification|is_permission_granted
@@ -285,6 +289,9 @@ const COMPOSER_COMMANDS: &str = "
     close_compose_window
     get_backend_connection
     get_compose_window_data
+    list_user_themes
+    read_user_theme
+    write_user_theme
     plugin:event|emit
     plugin:event|listen
     plugin:event|unlisten

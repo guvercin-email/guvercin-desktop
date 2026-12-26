@@ -40,6 +40,9 @@ export function parseChecksums(content) {
     const hash = match[1].toLowerCase()
     const rawFile = match[2].trim()
     const filename = path.posix.basename(rawFile.replace(/\\/g, '/'))
+    if (map.has(filename) && map.get(filename) !== hash) {
+      throw new Error(`Conflicting checksums for "${filename}" on line ${i + 1}.`)
+    }
     map.set(filename, hash)
   }
   return map
@@ -143,15 +146,17 @@ export async function syncPackagingManifests({ version: rawVersion, checksumsPat
     },
   ]
 
-  const updatedFiles = []
+  const updates = []
   for (const target of targets) {
     if (!target.required && !(await fileExists(target.file))) continue
     const original = await readFile(target.file, 'utf8')
     const next = target.transform(original)
-    if (!dryRun && next !== original) {
-      await writeFile(target.file, next, 'utf8')
+    updates.push({ file: target.file, changed: next !== original, content: next })
+  }
+  if (!dryRun) {
+    for (const { file, changed, content } of updates) {
+      if (changed) await writeFile(file, content, 'utf8')
     }
-    updatedFiles.push({ file: target.file, changed: next !== original })
   }
 
   return {
@@ -161,7 +166,7 @@ export async function syncPackagingManifests({ version: rawVersion, checksumsPat
       exe: exeSha256,
       deb: debSha256,
     },
-    updatedFiles,
+    updatedFiles: updates.map(({ file, changed }) => ({ file, changed })),
   }
 }
 

@@ -54,6 +54,15 @@ test('parseChecksums throws on malformed lines', () => {
   assert.throws(() => parseChecksums('short-hash  file.dmg'), /Invalid SHA256SUMS line 1/)
 })
 
+test('parseChecksums rejects conflicting checksums for the same release filename', () => {
+  const sameFile = `${DMG_HASH}  guvercin.dmg\n${DMG_HASH.toUpperCase()}  dist/guvercin.dmg`
+  assert.equal(parseChecksums(sameFile).get('guvercin.dmg'), DMG_HASH)
+  assert.throws(
+    () => parseChecksums(`${sameFile}\n${EXE_HASH}  other/guvercin.dmg`),
+    /Conflicting checksums for "guvercin\.dmg" on line 3/,
+  )
+})
+
 test('parseCliArgs supports flags, equals syntax, and positional arguments', () => {
   assert.deepEqual(
     parseCliArgs(['--version', '0.7.0', '--checksums', 'SHA256SUMS.txt', '--dry-run']),
@@ -185,6 +194,25 @@ test('syncPackagingManifests fails when a required artifact checksum is missing'
   } finally {
     await rm(tmpDir, { recursive: true, force: true })
   }
+})
+
+test('a missing required manifest leaves earlier manifests untouched', async (t) => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'guvercin-pkg-incomplete-'))
+  t.after(() => rm(dir, { recursive: true, force: true }))
+  const packagingDir = path.join(dir, 'packaging')
+  await cp(PACKAGING_SRC, packagingDir, { recursive: true })
+  const cask = path.join(packagingDir, 'homebrew', 'guvercin.rb')
+  const original = await readFile(cask, 'utf8')
+  const checksumsPath = path.join(dir, 'SHA256SUMS.txt')
+  await writeFile(checksumsPath, [
+    `${DMG_HASH}  guvercin_0.9.0_universal.dmg`,
+    `${EXE_HASH}  guvercin_0.9.0_x64-setup.exe`,
+    `${DEB_HASH}  guvercin_0.9.0_amd64.deb`,
+  ].join('\n'))
+  await rm(path.join(packagingDir, 'aur', 'PKGBUILD'))
+
+  await assert.rejects(syncPackagingManifests({ version: 'v0.9.0', checksumsPath, packagingDir }), { code: 'ENOENT' })
+  assert.equal(await readFile(cask, 'utf8'), original)
 })
 
 // The manifests were published as MIT while the project is Apache-2.0 with the

@@ -43,11 +43,13 @@ export const DEFAULT_REQUIRED_PLATFORMS = ['darwin-aarch64', 'darwin-x86_64', 'w
 
 export class ManifestError extends Error {}
 
-function archOf(name, { fallback }) {
-  const lower = name.toLowerCase()
-  if (/(^|[^a-z0-9])(aarch64|arm64)([^a-z0-9]|$)/.test(lower)) return ['aarch64']
-  if (/(^|[^a-z0-9])(x86_64|x64|amd64|intel)([^a-z0-9]|$)/.test(lower)) return ['x86_64']
-  if (/(^|[^a-z0-9])(i686|x86|i386)([^a-z0-9]|$)/.test(lower)) return ['i686']
+function bundleArches(stem, fallback = ['x86_64']) {
+  const lower = stem.toLowerCase()
+  // The bundler puts the architecture after the version. A prerelease can
+  // itself contain words like arm64, so only read the final suffix.
+  if (/(^|[_.-])(aarch64|arm64)$/.test(lower)) return ['aarch64']
+  if (/(^|[_.-])(x86_64|x64|amd64|intel)$/.test(lower)) return ['x86_64']
+  if (/(^|[_.-])(i686|x86|i386)$/.test(lower)) return ['i686']
   return fallback
 }
 
@@ -60,22 +62,23 @@ function archOf(name, { fallback }) {
 export function classifyBundle(name) {
   if (name.endsWith('.app.tar.gz')) {
     // Without an arch in the name it is the universal-apple-darwin build.
-    return { os: 'darwin', arches: archOf(name, { fallback: ['aarch64', 'x86_64'] }), installer: 'app', primary: true }
+    return { os: 'darwin', arches: bundleArches(name.slice(0, -'.app.tar.gz'.length), ['aarch64', 'x86_64']), installer: 'app', primary: true }
   }
   if (/-setup\.exe$/i.test(name)) {
-    return { os: 'windows', arches: archOf(name, { fallback: ['x86_64'] }), installer: 'nsis', primary: true }
+    return { os: 'windows', arches: bundleArches(name.slice(0, -'-setup.exe'.length)), installer: 'nsis', primary: true }
   }
   if (name.endsWith('.AppImage')) {
-    return { os: 'linux', arches: archOf(name, { fallback: ['x86_64'] }), installer: 'appimage', primary: true }
+    return { os: 'linux', arches: bundleArches(name.slice(0, -'.AppImage'.length)), installer: 'appimage', primary: true }
   }
   if (/\.msi$/i.test(name)) {
-    return { os: 'windows', arches: archOf(name, { fallback: ['x86_64'] }), installer: 'msi', primary: false }
+    const stem = name.replace(/(?:_[a-z]{2,3}(?:-[a-z0-9]{2,8})+)?\.msi$/i, '')
+    return { os: 'windows', arches: bundleArches(stem), installer: 'msi', primary: false }
   }
   if (name.endsWith('.deb')) {
-    return { os: 'linux', arches: archOf(name, { fallback: ['x86_64'] }), installer: 'deb', primary: false }
+    return { os: 'linux', arches: bundleArches(name.slice(0, -'.deb'.length)), installer: 'deb', primary: false }
   }
   if (name.endsWith('.rpm')) {
-    return { os: 'linux', arches: archOf(name, { fallback: ['x86_64'] }), installer: 'rpm', primary: false }
+    return { os: 'linux', arches: bundleArches(name.slice(0, -'.rpm'.length)), installer: 'rpm', primary: false }
   }
   return null
 }
@@ -177,9 +180,11 @@ export function parseArgs(argv) {
     const arg = argv[i]
     const [flag, inline] = arg.includes('=') ? [arg.slice(0, arg.indexOf('=')), arg.slice(arg.indexOf('=') + 1)] : [arg, undefined]
     const key = flags[flag]
-    if (!key) throw new ManifestError(`Unknown argument: ${arg}`)
+    if (!Object.hasOwn(flags, flag)) throw new ManifestError(`Unknown argument: ${arg}`)
     const value = inline ?? argv[++i]
-    if (value === undefined) throw new ManifestError(`Missing value for ${flag}`)
+    if (value === undefined || (inline === undefined && value.startsWith('--'))) {
+      throw new ManifestError(`Missing value for ${flag}`)
+    }
     options[key] = value
   }
   if (!options.dir) throw new ManifestError('--dir is required')
