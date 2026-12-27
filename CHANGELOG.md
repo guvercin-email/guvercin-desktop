@@ -1,6 +1,6 @@
 # Changelog
 
-All notable changes to Güvercin Desktop are documented in this file.
+All notable changes to guvercin are documented in this file.
 
 ## [0.8.0] - 2026-12-22
 

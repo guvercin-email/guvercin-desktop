@@ -109,12 +109,12 @@ engellerse Apple’ın **Sistem Ayarları → Gizlilik ve Güvenlik → Yine de 
 talimatlarını izle. Windows’ta SmartScreen **Daha fazla bilgi → Yine de çalıştır**
 seçeneğini sunabilir. [Apple’ın kılavuzu](https://support.apple.com/tr-tr/102445)
 
-0.1.0’dan yükseltmek için Güvercin’den çık ve yeni paketi mevcut kurulumun
+0.1.0’dan yükseltmek için guvercin’den çık ve yeni paketi mevcut kurulumun
 üzerine kur. AppImage kullanıyorsan dosyayı değiştir. Sonraki sürümler macOS,
-Windows ve AppImage'da uygulamanın içinden sunulur: Güvercin günde bir kez
+Windows ve AppImage'da uygulamanın içinden sunulur: guvercin günde bir kez
 GitHub'a bakar, indirilen dosyanın imzasını doğrular ve onay verirsen kurar.
 `.deb` veya `.rpm` kullanıyorsan yeni paketi mevcut kurulumun üzerine kur.
-Linux’ta Güvercin’in şifreli postayı açması ve eski veritabanı anahtarını taşıması
+Linux’ta guvercin’in şifreli postayı açması ve eski veritabanı anahtarını taşıması
 için Secret Service sağlayıcısı çalışmalı ve sistem anahtarlığı açık olmalı.
 
 aynı masaüstü bütünleşmeleri üçünde de kuruluyor: guvercin varsayılan `mailto:` ve

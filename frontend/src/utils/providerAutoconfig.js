@@ -774,7 +774,7 @@ export function diagnoseConnectionError(error, context = {}) {
             category: 'backend_offline',
             title: 'Local mail service unreachable',
             message: rawMessage || 'The backend service may not be running.',
-            hint: 'Make sure the local Guvercin backend service is running, then retry the connection test.',
+            hint: 'Make sure the local guvercin backend service is running, then retry the connection test.',
         }
     }
 

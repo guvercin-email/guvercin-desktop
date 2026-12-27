@@ -1895,7 +1895,7 @@ fn task_to_google(card: &todo::TaskCard) -> Result<Value, AppError> {
     }
     if notes.encode_utf16().count() > 8192 {
         return Err(AppError::BadRequest(
-            "Task notes and Guvercin metadata exceed the Google Tasks limit.".into(),
+            "Task notes and guvercin metadata exceed the Google Tasks limit.".into(),
         ));
     }
     let mut obj = json!({

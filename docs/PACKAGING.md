@@ -1,6 +1,6 @@
 # Packaging & Distribution Guide
 
-Guvercin maintains ready-to-submit package manager manifests under `packaging/`.
+guvercin maintains ready-to-submit package manager manifests under `packaging/`.
 
 ## 1. Sync Version & SHA-256 Checksums
 

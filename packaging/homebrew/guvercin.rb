@@ -3,7 +3,7 @@ cask "guvercin" do
   sha256 "0000000000000000000000000000000000000000000000000000000000000000"
 
   url "https://github.com/guvercin-email/guvercin-desktop/releases/download/v#{version}/guvercin_#{version}_universal.dmg"
-  name "Guvercin"
+  name "guvercin"
   desc "Privacy-first desktop email client"
   homepage "https://github.com/guvercin-email/guvercin-desktop"
 

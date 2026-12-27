@@ -619,7 +619,7 @@ export function LocalAiSettings({ searchQuery }) {
     return (
         <div className="sp-section">
             <h2 className="sp-section__title"><HighlightMatch text={t('Local AI (Ollama — Offline Only)')} query={searchQuery} /></h2>
-            <p className="sp-section__desc">{t('Guvercin sends email text only to the local server you configure. Choose a model that runs on this device.')}</p>
+            <p className="sp-section__desc">{t('guvercin sends email text only to the local server you configure. Choose a model that runs on this device.')}</p>
             <div className="sp-toggle-row">
                 <div className="sp-toggle-row__info">
                     <span id={`${id}-enabled`} className="sp-toggle-row__label">{t('Enable Local AI')}</span>
