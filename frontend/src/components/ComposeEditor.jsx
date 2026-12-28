@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useCallback, useMemo } from 'react'
+import { useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, useCallback, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { EditorState, Plugin, TextSelection } from 'prosemirror-state'
 import { Decoration, DecorationSet, EditorView } from 'prosemirror-view'
@@ -7,11 +7,14 @@ import { schema as basicSchema } from 'prosemirror-schema-basic'
 import { addListNodes } from 'prosemirror-schema-list'
 import { keymap } from 'prosemirror-keymap'
 import { baseKeymap, setBlockType, toggleMark, wrapIn } from 'prosemirror-commands'
-import { history, undo, redo } from 'prosemirror-history'
+import { closeHistory, history, undo, redo } from 'prosemirror-history'
 import { inputRules, wrappingInputRule, smartQuotes, emDash, ellipsis } from 'prosemirror-inputrules'
 import { gapCursor } from 'prosemirror-gapcursor'
 import { wrapInList, splitListItem, liftListItem, sinkListItem } from 'prosemirror-schema-list'
 import { useComposeEditorContext } from '../context/ComposeEditorContext.jsx'
+import { seedHtmlFromPlainText } from '../utils/composeHtml.js'
+import { composeCommands, composeSlashPlugin, insertComposeContent, setSlash, slashKey, slashOptions } from '../utils/composeSlash.js'
+import ComposeSlashMenu from './ComposeSlashMenu.jsx'
 import ComposeIcon from './ComposeIcon.jsx'
 import './ComposeEditor.css'
 
@@ -352,8 +355,59 @@ function parseFromHtml(schema, html) {
     return PmDOMParser.fromSchema(schema).parse(div)
 }
 
+// Apply the same policy to plain URL pastes and links in rich clipboard
+// content. Keep the original string so signed query parameters round-trip.
+function safeWebAddress(value) {
+    const raw = value?.trim()
+    if (!/^https?:\/\/[^/\s?#]/i.test(raw) || /[\s\\\p{Cc}\p{Cf}]/u.test(raw)) return null
+    try {
+        const url = new URL(raw)
+        return url.hostname && !url.username && !url.password ? raw : null
+    } catch {
+        return null
+    }
+}
+
+function pasteLink(view, event) {
+    const { selection, doc, schema } = view.state
+    const { from, to, $from, $to } = selection
+    const data = event.clipboardData
+    if (!view.editable || view.composing || !(selection instanceof TextSelection)
+        || selection.empty || !$from.sameParent($to) || !$from.parent.type.allowsMarkType(schema.marks.link)
+        || !data || data.files?.length || Array.from(data.types || []).some((type) => type === 'text/html' || type === 'Files')
+        || data.getData('text/html') || doc.rangeHasMark(from, to, schema.marks.link)) return false
+    const href = safeWebAddress(data.getData('text/plain'))
+    if (!href || doc.slice(from, to).content.content.some((node) => !node.isText)) return false
+    const link = schema.marks.link.create({ href, title: null })
+    view.dispatch(closeHistory(view.state.tr).addMark(from, to, link))
+    return true
+}
+
+function clipboardParser(schema) {
+    const rules = PmDOMParser.schemaRules(schema).map((rule) => rule.mark !== 'link' ? rule : {
+        ...rule,
+        getAttrs(dom) {
+            const href = safeWebAddress(dom.getAttribute('href'))
+            return href ? { href, title: dom.getAttribute('title') } : false
+        },
+    })
+    return new PmDOMParser(schema, rules)
+}
+
+function commandDocument(schema, entry) {
+    // Keep saved HTML inert until the schema has extracted supported nodes.
+    const template = document.createElement('template')
+    template.innerHTML = entry.htmlBody || seedHtmlFromPlainText(entry.plainBody)
+    template.content.querySelectorAll('img,style,script').forEach((node) => node.remove())
+    return clipboardParser(schema).parse(template.content)
+}
+
 /* ─── Component ─── */
 export default function ComposeEditor({
+    ref,
+    accountId,
+    draftId,
+    slash,
     initialContent,
     onChange,
     lineSpacing = '1.6',
@@ -395,6 +449,65 @@ export default function ComposeEditor({
 
     const schema = useMemo(() => buildSchema(), [])
 
+    const { snippets, banks } = slash || {}
+    const commands = useMemo(() => banks ? composeCommands(snippets, banks, t, !!accountId) : [],
+        [accountId, banks, snippets, t])
+    const commandRef = useRef(null)
+    const pendingRef = useRef(null)
+    const active = editorState && slashKey.getState(editorState)
+
+    useLayoutEffect(() => {
+        const previous = commandRef.current
+        commandRef.current = { slash, commands, accountId, draftId, t }
+        const view = viewRef.current
+        if (view && slashKey.getState(view.state)
+            && (!slash || previous.accountId !== accountId || previous.draftId !== draftId)) {
+            setSlash(view, null)
+        }
+    }, [slash, commands, accountId, draftId, t])
+
+    const chooseCommand = useCallback(async (view, item) => {
+        const range = slashKey.getState(view.state)
+        const context = commandRef.current
+        if (!context.slash || !range || range.pending || view.composing || !view.editable) return
+        const request = new AbortController()
+        pendingRef.current = request
+        const pending = { ...range, pending: true }
+        setSlash(view, pending)
+        // Any document/selection change replaces the plugin's range object.
+        const current = () => !request.signal.aborted && !view.isDestroyed && !view.composing
+            && commandRef.current.accountId === context.accountId && commandRef.current.draftId === context.draftId
+            && commandRef.current.slash && slashKey.getState(view.state) === pending
+        try {
+            const entry = await context.slash.resolveCommand(item, request.signal)
+            if (!current()) return
+            if (!entry) return setSlash(view, null)
+            if (item.kind === 'slots' && !entry.plainBody) {
+                return setSlash(view, { ...range, error: context.t('No results found.') })
+            }
+            const content = commandDocument(schema, entry)
+            const previous = item.kind === 'signature' && context.slash.signature
+            insertComposeContent(view, range, content, item.kind, previous && commandDocument(schema, previous), {
+                kind: item.kind, entry, htmlBody: serializeToHtml(schema, content),
+            })
+        } catch {
+            if (current()) {
+                const error = item.kind === 'slots' ? context.t('Could not load free slots.') : context.t('Could not insert text.')
+                setSlash(view, { ...range, error })
+            }
+        } finally {
+            if (pendingRef.current === request) pendingRef.current = null
+        }
+    }, [schema])
+
+    useImperativeHandle(ref, () => ({
+        insertSlots(text) {
+            const view = viewRef.current
+            const content = commandDocument(schema, { plainBody: text })
+            insertComposeContent(view, view.state.selection, content, 'slots')
+        },
+    }), [schema])
+
     /* Bridge to an external toolbar (app ribbon / detached window top bar) */
     const editorCtx = useComposeEditorContext()
 
@@ -409,9 +522,17 @@ export default function ComposeEditor({
             ? parseFromHtml(schema, initialHtml)
             : schema.node('doc', null, [schema.node('paragraph', { align: null, lineHeight: initialLineSpacing })])
 
+        const quotes = quotedReplyPlugin()
         const state = EditorState.create({
             doc,
             plugins: [
+                quotes,
+                composeSlashPlugin({
+                    enabled: () => commandRef.current.slash && !viewRef.current?.composing,
+                    options: (query) => slashOptions(commandRef.current.commands, query),
+                    choose: chooseCommand,
+                    quoted: (state) => quotes.getState(state).decorations.find(state.selection.from, state.selection.to).length > 0,
+                }),
                 buildInputRules(schema),
                 keymap({
                     'Mod-z': undo,
@@ -428,7 +549,6 @@ export default function ComposeEditor({
                 keymap(baseKeymap),
                 history(),
                 gapCursor(),
-                quotedReplyPlugin(),
             ],
         })
 
@@ -437,9 +557,14 @@ export default function ComposeEditor({
             // Each paragraph takes its direction from its own text (see
             // ComposeEditor.css), so English typed in an Arabic UI, or an
             // English quote, keeps its punctuation at the right end.
-            attributes: { dir: 'auto' },
+            attributes: () => ({
+                dir: 'auto', role: 'textbox', 'aria-multiline': 'true', 'aria-label': commandRef.current.t('Message body'),
+            }),
+            clipboardParser: clipboardParser(schema),
+            handlePaste: pasteLink,
             dispatchTransaction(tr) {
                 const newState = view.state.apply(tr)
+                if (!slashKey.getState(newState)?.pending) pendingRef.current?.abort()
                 view.updateState(newState)
                 setEditorState(newState)
                 lastSelectionRef.current = {
@@ -449,7 +574,10 @@ export default function ComposeEditor({
                 if (tr.docChanged && onChangeRef.current) {
                     const html = serializeToHtml(schema, newState.doc)
                     lastHtmlRef.current = html
-                    onChangeRef.current(html, normalizeHtml)
+                    const command = tr.getMeta('composeCommand')
+                    onChangeRef.current(html, normalizeHtml, command && {
+                        ...command, plainBody: newState.doc.textBetween(0, newState.doc.content.size, '\n\n', '\n'),
+                    })
                 }
             },
         })
@@ -463,10 +591,11 @@ export default function ComposeEditor({
         }
 
         return () => {
+            pendingRef.current?.abort()
             view.destroy()
             viewRef.current = null
         }
-    }, [schema])
+    }, [schema, chooseCommand])
 
     useEffect(() => {
         const view = viewRef.current
@@ -1042,6 +1171,10 @@ export default function ComposeEditor({
                 </div>
             )}
 
+            {active && slash && viewRef.current && (
+                <ComposeSlashMenu view={viewRef.current} active={active}
+                    items={slashOptions(commands, active.query)} onChoose={chooseCommand} />
+            )}
             {/* Editor area */}
             <div
                 className="ce-editor-area"

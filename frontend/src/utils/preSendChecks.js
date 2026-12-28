@@ -77,6 +77,18 @@ export function checkExternalReplyAll(senderEmail, toList = [], ccList = []) {
     }
 }
 
+const DOMAIN_CORRECTIONS = new Map([
+    ['gmial.com', 'gmail.com'],
+    ['gamil.com', 'gmail.com'],
+    ['hotmial.com', 'hotmail.com'],
+])
+
+export function suggestRecipientDomain(address) {
+    const match = /^([^\s@<>;,]+)@([a-zA-Z.]+)$/.exec(address)
+    const domain = match && DOMAIN_CORRECTIONS.get(match[2].toLowerCase())
+    return domain ? `${match[1]}@${domain}` : null
+}
+
 function levenshteinDistance(a, b) {
     if (a === b) return 0
     if (!a.length) return b.length

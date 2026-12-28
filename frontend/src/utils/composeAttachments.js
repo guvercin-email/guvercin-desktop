@@ -31,6 +31,7 @@ export function checkAttachmentTotal(currentBytes, incomingBytes = 0, limit = AT
         total,
         limit,
         ratio,
+        remainingBytes: limit - total,
         exceeds: total > limit,
         nearLimit: total <= limit && ratio >= 0.8,
     }

@@ -40,6 +40,12 @@
   transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
 }
 
+.guv-quick-reply__start {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 .guv-quick-reply__start:hover,
 .guv-quick-reply__secondary:hover,
 .guv-quick-reply__mode:hover {
