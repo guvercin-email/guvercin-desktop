@@ -48,7 +48,7 @@ import { uiLocale } from '../../utils/uiLocale.js'
 import { mailListEmptyKind } from '../../utils/mailListEmptyState.js'
 import { confirmDialog, promptDialog } from '../../utils/dialog.js'
 import { notify } from '../../utils/notify.js'
-import MailAuthBanner from '../../components/MailAuthBanner.jsx'
+import MailAuthBanner, { AuthEvidenceCard } from '../../components/MailAuthBanner.jsx'
 import ListUnsubscribeBanner from '../../components/ListUnsubscribeBanner.jsx'
 import SenderScreenerBanner from '../../components/SenderScreenerBanner.jsx'
 import FollowUpBanner, { buildThreeDayReminderPayload } from '../../components/FollowUpBanner.jsx'
@@ -4639,9 +4639,10 @@ export function MailSection({
                             >
                                 <ReaderNotices
                                     resetKey={activeTabContent?.id}
-                                    trust={<MailAuthBanner authStatus={activeTabContent?.auth_status} showEvidence={Boolean(activeTabContent)} />}
+                                    trust={<MailAuthBanner authStatus={activeTabContent?.auth_status} />}
                                 >
                                     <ListUnsubscribeBanner key={activeTabContent?.id} unsubscribe={activeTabContent?.list_unsubscribe} />
+                                    {activeTabContent && <AuthEvidenceCard authStatus={activeTabContent.auth_status} />}
                                 </ReaderNotices>
                             </ReaderHeader>
                             {renderHeadersPanelFor(activeTabMail, activeTabContent, activeTab?.mailbox || activeTabMail?.mailbox || selectedFolder || 'INBOX')}
@@ -5686,7 +5687,7 @@ export function MailSection({
                                         >
                                             <ReaderNotices
                                                 resetKey={mailContent?.id}
-                                                trust={<MailAuthBanner authStatus={mailContent?.auth_status} showEvidence={Boolean(mailContent)} />}
+                                                trust={<MailAuthBanner authStatus={mailContent?.auth_status} />}
                                             >
                                                 {renderScreenerBanner()}
                                                 <FollowUpBanner
@@ -5696,6 +5697,7 @@ export function MailSection({
                                                     showQuickActions={false}
                                                 />
                                                 <ListUnsubscribeBanner key={mailContent?.id} unsubscribe={mailContent?.list_unsubscribe} />
+                                                {mailContent && <AuthEvidenceCard authStatus={mailContent.auth_status} />}
                                             </ReaderNotices>
                                         </ReaderHeader>
                                             {localAi.enabled && mailContent && (

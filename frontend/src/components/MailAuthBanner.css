@@ -269,6 +269,43 @@ details[open].mail-smime .mail-smime__toggle::after {
   outline-offset: 2px;
 }
 
+.db-reader-notices .db-reader-notices__list > .mail-auth-evidence {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0;
+}
+
+.db-reader-notices__list .mail-auth-evidence__summary {
+  flex-wrap: nowrap;
+  gap: 4px 8px;
+  padding: 0;
+  min-height: 22px;
+  overflow: hidden;
+}
+
+.db-reader-notices__list .mail-auth-evidence__toggle {
+  min-height: 22px;
+  height: 22px;
+  padding-inline: 4px;
+  border: 0;
+  background: none;
+}
+
+.db-reader-notices__list .mail-auth-evidence__state,
+.db-reader-notices__list .mail-auth-evidence__source {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.db-reader-notices__list .mail-auth-evidence__panel {
+  margin-top: 6px;
+  padding: 8px 10px;
+  border: 1px solid var(--c-border-1);
+  border-radius: 8px;
+  background: var(--c-surface-2);
+}
+
 .mail-auth-evidence__state {
   color: var(--c-text-1);
 }

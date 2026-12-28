@@ -70,7 +70,7 @@ export default function ShortcutHelpModal({ onClose }) {
                         <img alt="" src="/img/icons/close.svg" className="svg-icon-inline" />
                     </button>
                 </header>
-                <div className="db-shortcut-help__body">
+                <div className="db-shortcut-help__body" tabIndex={0}>
                     {groups.map((group) => (
                         <section key={group.id}>
                             <h3>{t(group.label)}</h3>
