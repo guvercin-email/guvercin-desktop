@@ -1,0 +1,66 @@
+.ce-slash {
+    position: fixed;
+    z-index: 1000;
+    width: min(21rem, calc(100vw - 16px));
+    box-sizing: border-box;
+    overflow: auto;
+    overscroll-behavior: contain;
+    padding: 4px;
+    color: var(--c-text-1);
+    background: var(--c-surface-2);
+    border: 1px solid var(--c-border-2);
+    border-radius: 10px;
+    box-shadow: var(--shadow-2);
+    font: 0.875rem/1.4 var(--font-sans);
+    overflow-wrap: anywhere;
+}
+
+.ce-slash__status {
+    position: sticky;
+    top: -4px;
+    background: inherit;
+    padding: 4px 10px;
+    font-size: 0.8125rem;
+}
+
+.ce-slash [role="option"] {
+    display: grid;
+    grid-template-columns: 1.5em minmax(0, 1fr);
+    scroll-margin-block-start: 2rem;
+    padding: 8px;
+    border: 2px solid transparent;
+    border-radius: 6px;
+    cursor: pointer;
+}
+
+.ce-slash small {
+    display: block;
+    font-size: 0.8125rem;
+}
+
+.ce-slash [role="option"]:hover,
+.ce-slash [aria-selected="true"] {
+    background: var(--c-surface-1);
+}
+
+.ce-slash [aria-selected="true"] {
+    border-color: currentColor;
+    font-weight: 600;
+}
+
+/* An imported palette can override the surfaces independently of its text. */
+@supports (color: contrast-color(white)) {
+    :root[data-theme]:not([data-theme="light"], [data-theme="dark"]) .ce-slash {
+        color: contrast-color(var(--c-surface-2));
+    }
+
+    :root[data-theme]:not([data-theme="light"], [data-theme="dark"]) .ce-slash [role="option"]:is(:hover, [aria-selected="true"]) {
+        color: contrast-color(var(--c-surface-1));
+    }
+}
+
+@media (forced-colors: active) {
+    .ce-slash [aria-selected="true"] {
+        border-color: Highlight;
+    }
+}

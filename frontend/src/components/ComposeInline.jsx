@@ -110,6 +110,15 @@ export default function ComposeInline({
                         <span>{t('Reply all')}</span>
                     </button>
                 )}
+                {text === '' && [t('Thank you, I received it.'), t('I’ll review it and get back to you.')].map((phrase) => (
+                    <button key={phrase} type="button" className="guv-quick-reply__start" disabled={disabled || sending}
+                        onClick={() => {
+                            setText(phrase)
+                            open('reply')
+                        }}>
+                        {phrase}
+                    </button>
+                ))}
             </div>
         )
     }

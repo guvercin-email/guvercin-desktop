@@ -150,6 +150,11 @@ function validateComposeRecipientList(value) {
   return normalizeComposeRecipients(value).map((entry) => normalizeRecipientForSend(entry))
 }
 
+// Unsaved drafts have no server id. Keep a per-draft key across local
+// spreads and normalization, without persisting it in recovery or send JSON.
+export const editorDraftKey = Symbol('editorDraftKey')
+let nextEditorDraftKey = 0
+
 export function normalizeComposeDraft(draft = {}) {
   const legacyBody = typeof draft?.body === 'string' ? draft.body : ''
   const plainBody = typeof draft?.plainBody === 'string' ? draft.plainBody : legacyBody
@@ -246,6 +251,7 @@ export function normalizeComposeDraft(draft = {}) {
     : null
 
   return {
+    [editorDraftKey]: draft?.[editorDraftKey] ?? ++nextEditorDraftKey,
     to: composeRecipientsToString(toRecipients),
     cc: composeRecipientsToString(ccRecipients),
     bcc: composeRecipientsToString(bccRecipients),
