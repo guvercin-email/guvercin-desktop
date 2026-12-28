@@ -51,11 +51,20 @@
 }
 
 .attachments-hub__toolbar form {
-  flex: 1 1 16rem;
-  max-inline-size: 28rem;
+  flex: 1 1 100%;
+  align-items: flex-end;
+  min-inline-size: 0;
 }
 
-.attachments-hub input,
+.attachments-hub__toolbar label {
+  display: grid;
+  gap: 4px;
+  flex: 1 1 12rem;
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+
+.attachments-hub :is(input, select),
 .attachments-hub button {
   display: inline-flex;
   align-items: center;
@@ -75,14 +84,15 @@
   transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease, box-shadow 120ms ease, transform 120ms ease;
 }
 
-.attachments-hub input {
-  flex: 1 1 12rem;
+.attachments-hub :is(input, select) {
+  inline-size: 100%;
+  box-sizing: border-box;
   min-inline-size: 0;
   border-color: var(--c-border-2);
   font-weight: 400;
 }
 
-.attachments-hub input:focus {
+.attachments-hub :is(input, select):focus {
   border-color: var(--c-focus-ring);
   box-shadow: var(--focus-ring-input);
   outline: none;
@@ -121,7 +131,7 @@
   color: var(--c-disabled-text);
 }
 
-.attachments-hub :is(input, button):focus-visible {
+.attachments-hub :is(input, select, button):focus-visible {
   outline: 2px solid var(--c-focus-ring);
   outline-offset: 2px;
 }

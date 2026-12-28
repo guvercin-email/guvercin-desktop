@@ -30,6 +30,29 @@ function storageKey(accountId) {
   return `notification_settings_${accountId ?? 'default'}`
 }
 
+// A temporary mute is independent of the preferences edited in Settings.
+export function getMailMuteUntil(accountId, nowMs = Date.now()) {
+  if (accountId == null || accountId === '') return 0
+  try {
+    const until = Number(localStorage.getItem(`mail_mute_until_${accountId}`))
+    return Number.isSafeInteger(until) && until > nowMs && until <= 8.64e15 ? until : 0
+  } catch {
+    return 0
+  }
+}
+
+export function setMailMuteUntil(accountId, untilMs) {
+  if (accountId == null || accountId === '' || !Number.isSafeInteger(untilMs) || untilMs < 0 || untilMs > 8.64e15) return false
+  try {
+    const key = `mail_mute_until_${accountId}`
+    if (untilMs === 0) localStorage.removeItem(key)
+    else localStorage.setItem(key, String(untilMs))
+    return true
+  } catch {
+    return false
+  }
+}
+
 const TIME_RE = /^([01]?\d|2[0-3]):([0-5]\d)$/
 
 function coerceTime(value, fallback) {
@@ -115,8 +138,9 @@ function mailSenderAddress(mail) {
 }
 
 /** Whether a native notification should fire for this mail given the prefs. */
-export function shouldNotifyForMail(prefs, mail, date = new Date()) {
+export function shouldNotifyForMail(prefs, mail, date = new Date(), accountId = null) {
   if (!prefs?.enabled) return false
+  if (getMailMuteUntil(accountId, date.getTime())) return false
   if (isWithinQuietHours(prefs, date)) return false
   if (prefs.senderMode === 'vip') {
     const addr = mailSenderAddress(mail)

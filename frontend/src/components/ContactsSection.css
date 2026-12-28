@@ -634,6 +634,11 @@
   .cs-tl-row { grid-template-columns: minmax(0, 1fr); }
 }
 
+.cs-email-heading { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-block-end: 8px; }
+.cs-email-heading .cs-view-section-title { margin: 0; }
+.cs-email-heading .cs-btn { height: auto; min-height: 32px; white-space: normal; overflow-wrap: anywhere; }
+.cs-email-heading .cs-btn:focus-visible { outline: 2px solid var(--c-focus-ring); outline-offset: 2px; }
+
 .cs-btn.cs-field-copy {
   height: 22px;
   padding: 0 8px;

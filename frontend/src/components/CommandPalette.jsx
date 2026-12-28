@@ -3,6 +3,12 @@ import { useTranslation } from 'react-i18next'
 import { foldSearchText } from '../utils/searchText.js'
 import './CommandPalette.css'
 
+// Never retain mailbox paths, positional folder IDs, labels or search text.
+const RECENT_COMMANDS = new Set([
+    'compose', 'search', 'section-mail', 'section-calendar', 'section-contacts',
+    'section-todo', 'subscriptions', 'theme', 'refresh',
+])
+
 function matchesQuery(action, normalizedQuery) {
     if (!normalizedQuery) return true
     const haystack = foldSearchText([
@@ -20,14 +26,20 @@ function matchesQuery(action, normalizedQuery) {
 export default function CommandPalette({ isOpen, onClose, actions = [] }) {
     const { t } = useTranslation()
     const [query, setQuery] = useState('')
+    const [recentIds, setRecentIds] = useState([])
     const [activeIndex, setActiveIndex] = useState(0)
     const inputRef = useRef(null)
     const listRef = useRef(null)
 
+    const search = query.trim()
     const filteredActions = useMemo(() => {
-        const normalized = foldSearchText(query.trim())
-        return actions.filter((action) => matchesQuery(action, normalized))
-    }, [actions, query])
+        if (search) {
+            const normalized = foldSearchText(search)
+            return actions.filter((action) => matchesQuery(action, normalized))
+        }
+        const recent = recentIds.map((id) => actions.find((action) => action.id === id)).filter(Boolean)
+        return [...recent, ...actions.filter((action) => !recentIds.includes(action.id))]
+    }, [actions, search, recentIds])
 
     useEffect(() => {
         if (!isOpen) return
@@ -59,6 +71,10 @@ export default function CommandPalette({ isOpen, onClose, actions = [] }) {
 
     const executeAction = (action) => {
         if (!action) return
+        const { id } = action
+        if (RECENT_COMMANDS.has(id)) {
+            setRecentIds((prev) => [id, ...prev.filter((previousId) => previousId !== id)].slice(0, 3))
+        }
         onClose()
         action.onSelect?.()
     }
@@ -164,6 +180,9 @@ export default function CommandPalette({ isOpen, onClose, actions = [] }) {
                                         <span className="cmd-palette-item-label">{action.label}</span>
                                     </span>
                                     <span className="cmd-palette-item-meta">
+                                        {!search && recentIds.includes(action.id) && (
+                                            <span className="cmd-palette-item-category" style={{ color: 'inherit' }}>{t('Recently used')}</span>
+                                        )}
                                         {action.category && (
                                             <span className="cmd-palette-item-category">{action.category}</span>
                                         )}

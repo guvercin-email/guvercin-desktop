@@ -1,6 +1,7 @@
-import { useLayoutEffect, useRef } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { createFocusTrap } from '../../utils/focusTrap.js'
+import { formatIsoLocalDateTime } from '../../utils/calendarApi.js'
 import { folderDisplayName } from './dashboardShared.jsx'
 
 // Modal dialogs rendered at the bottom of MailSection. The state and handlers
@@ -8,6 +9,23 @@ import { folderDisplayName } from './dashboardShared.jsx'
 
 export function SnoozeDialog({ snoozeDialog, snoozeDraft, setSnoozeDraft, saveSnooze }) {
     const { t } = useTranslation()
+    const [ambiguousTime, setAmbiguousTime] = useState(false)
+    const applyPreset = (preset) => {
+        const target = new Date()
+        if (preset === 'hour') {
+            // Add elapsed time before formatting. A repeated local hour may
+            // resolve to the earlier instant when the draft is saved.
+            target.setTime(target.getTime() + 3_600_000)
+        } else {
+            const days = preset === 'tomorrow' ? 1 : (8 - target.getDay()) % 7 || 7
+            target.setDate(target.getDate() + days)
+            target.setHours(9, 0, 0, 0)
+        }
+        const date = formatIsoLocalDateTime(target)
+        const ambiguous = new Date(date).getTime() !== Math.floor(target.getTime() / 60_000) * 60_000
+        setAmbiguousTime(ambiguous)
+        if (!ambiguous) setSnoozeDraft((prev) => prev ? { ...prev, date } : prev)
+    }
     return (
         <dialog ref={snoozeDialog} className="db-compose-exit-panel db-snooze-dialog" aria-labelledby="db-snooze-title"
             onCancel={(event) => { event.preventDefault(); setSnoozeDraft(null) }}>
@@ -16,10 +34,24 @@ export function SnoozeDialog({ snoozeDialog, snoozeDraft, setSnoozeDraft, saveSn
                     <h2 id="db-snooze-title" className="db-compose-exit-panel__title">{t('Snooze message')}</h2>
                 </div>
                 <div className="db-compose-exit-panel__body">
+                    <div className="db-snooze-dialog__presets" style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBlockEnd: 12 }}>
+                        {[
+                            ['hour', t('In one hour')],
+                            ['tomorrow', t('Tomorrow at 09:00')],
+                            ['monday', t('Next Monday at 09:00')],
+                        ].map(([preset, label]) => (
+                            <button key={preset} type="button" className="db-advanced-search-btn db-advanced-search-btn--secondary"
+                                onClick={() => applyPreset(preset)}>{label}</button>
+                        ))}
+                    </div>
+                    {ambiguousTime && <div role="alert">{t('Choose a future snooze time.')}</div>}
                     <label className="db-snooze-dialog__field">
                         <span>{t('Snooze until')}</span>
                         <input type="datetime-local" required value={snoozeDraft.date} className="db-advanced-search-input"
-                            onChange={(event) => setSnoozeDraft({ ...snoozeDraft, date: event.target.value })} />
+                            onChange={(event) => {
+                                setAmbiguousTime(false)
+                                setSnoozeDraft({ ...snoozeDraft, date: event.target.value })
+                            }} />
                     </label>
                 </div>
                 <div className="db-compose-exit-panel__actions">

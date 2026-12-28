@@ -5,7 +5,7 @@ import {
   copyTextToClipboard, getUrlDomain, openExternalUrl, setDomainLinkBehavior,
   setLinkClickBehavior, stripTrackingParams,
 } from '../utils/externalLinks.js'
-import { sanitizeLink } from '../utils/linkSanitizer.js'
+import { analyzeLink } from '../utils/linkSanitizer.js'
 import './ExternalLinkPrompt.css'
 
 function truncateMiddle(value, maxLen = 86) {
@@ -35,7 +35,7 @@ export default function ExternalLinkPrompt({
   useEscapeToClose(onCancel, open)
   const titleId = useId()
 
-  const cleanUrl = useMemo(() => sanitizeLink(url), [url])
+  const { url: cleanUrl, removed, preserved } = useMemo(() => analyzeLink(url), [url])
   const domain = useMemo(() => getUrlDomain(url), [url])
 
   if (!open) return null
@@ -65,6 +65,13 @@ export default function ExternalLinkPrompt({
       <div className="elp-modal" role="dialog" aria-modal="true" aria-labelledby={titleId}>
         <div className="elp-title" id={titleId}>{t('What should be done with this link?')}</div>
         <div className="elp-url" dir="ltr" title={cleanUrl || ''}>{truncateMiddle(cleanUrl, 96)}</div>
+        {(removed > 0 || preserved) && (
+          <div className="elp-clean-note" style={{ color: 'var(--c-text-1)', overflowWrap: 'anywhere', marginBlockEnd: 12, fontSize: 13 }}>
+            {preserved
+              ? t('Original query kept to avoid breaking this link.')
+              : t('Tracking fields removed: {{number}}', { number: removed }) + ' ' + t('This limits how sites can track your clicks.')}
+          </div>
+        )}
         {cleanUrl !== url && (
           <details key={url} className="elp-source">
             <summary>{t('Source')}</summary>

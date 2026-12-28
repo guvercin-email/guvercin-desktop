@@ -6,7 +6,8 @@ import { useLocation, useNavigate } from 'react-router-dom'
 import { useOfflineSync } from '../context/OfflineSyncContext.jsx'
 import { currentPlatform, dismissNotificationForMail, notifyMailSync, notifyNewMail, setUnreadBadge, subscribeNotificationOpen } from '../utils/notifications.js'
 import { getGeneralSettings } from '../utils/generalSettings.js'
-import { getNotificationSettings, isWithinQuietHours, shouldNotifyForMail } from '../utils/notificationSettings.js'
+import { formatIsoLocalDate } from '../utils/calendarApi.js'
+import { getMailMuteUntil, getNotificationSettings, isWithinQuietHours, setMailMuteUntil, shouldNotifyForMail } from '../utils/notificationSettings.js'
 import { buildDraftSavePayload, closeLinkedDraftEditors, normalizeComposeDraft, rememberDraftMessageContext } from '../utils/compose.js'
 import { getUIPreferences } from '../utils/uiPreferences.js'
 import { copyTextToClipboard, getLinkClickBehavior, getUrlDomain, openExternalUrl, setDomainLinkBehavior, setLinkClickBehavior } from '../utils/externalLinks.js'
@@ -69,6 +70,67 @@ const ContactsSection = lazy(() => import('../components/ContactsSection.jsx'))
 const CalendarSection = lazy(() => import('../components/CalendarSection.jsx'))
 const TodoSection = lazy(() => import('../components/TodoSection.jsx'))
 const SettingsPage = lazy(() => import('./SettingsPage.jsx'))
+
+export function MailMuteControl({ accountId }) {
+    const { t, i18n } = useTranslation()
+    const [until, setUntil] = useState(() => getMailMuteUntil(accountId))
+    const refresh = useCallback(() => setUntil(getMailMuteUntil(accountId)), [accountId])
+
+    useEffect(() => {
+        window.addEventListener('storage', refresh)
+        window.addEventListener('focus', refresh)
+        const timer = until ? window.setTimeout(refresh, Math.min(2_147_483_647, Math.max(0, until - Date.now()))) : null
+        return () => {
+            window.clearTimeout(timer)
+            window.removeEventListener('storage', refresh)
+            window.removeEventListener('focus', refresh)
+        }
+    }, [refresh, until])
+
+    const toggle = () => {
+        const next = getMailMuteUntil(accountId) ? 0 : Date.now() + 3_600_000
+        if (!setMailMuteUntil(accountId, next)) notify.error(t('Failed to save.'))
+        refresh()
+    }
+
+    return (
+        <div style={{ padding: '8px 4px', fontSize: 13, color: 'var(--c-text-1)' }}>
+            <div role="status">
+                {until > 0 && t('New mail muted until {{time}}', {
+                    time: new Date(until).toLocaleTimeString(i18n.language, { hour: '2-digit', minute: '2-digit' }),
+                })}
+            </div>
+            <button type="button" role="menuitem" className="db-advanced-search-btn db-advanced-search-btn--secondary"
+                style={{ width: '100%', whiteSpace: 'normal' }} onClick={toggle}>
+                {until ? t('End temporary mute') : t('Mute new mail for this account for 1 hour')}
+            </button>
+        </div>
+    )
+}
+
+export function SearchDatePresets({ setAdvancedSearchDraft }) {
+    const { t } = useTranslation()
+    const apply = (days) => {
+        let dateStart = ''
+        let dateEnd = ''
+        if (days) {
+            const end = new Date()
+            const start = new Date(end)
+            start.setDate(start.getDate() - (days - 1))
+            dateStart = formatIsoLocalDate(start)
+            dateEnd = formatIsoLocalDate(end)
+        }
+        setAdvancedSearchDraft((prev) => ({ ...prev, dateStart, dateEnd }))
+    }
+    return (
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, flexBasis: '100%' }}>
+            {[[7, t('Last 7 days')], [30, t('Last 30 days')], [0, t('Clear dates')]].map(([days, label]) => (
+                <button key={days} type="button" className="db-advanced-search-btn db-advanced-search-btn--secondary"
+                    onClick={() => apply(days)}>{label}</button>
+            ))}
+        </div>
+    )
+}
 
 const DashboardPage = () => {
     const { t } = useTranslation()
@@ -412,6 +474,21 @@ const DashboardPage = () => {
             document.removeEventListener('touchstart', onPointerDown)
         }
     }, [accountMenuOpen])
+
+    useLayoutEffect(() => {
+        if (!notifOpen) return
+        const menu = notifWrapperRef.current?.querySelector('.db-notif-popover')
+        if (!menu) return
+        const fitMenu = () => {
+            menu.style.translate = 'none'
+            const { left, right } = menu.getBoundingClientRect()
+            const shift = left < 8 ? 8 - left : Math.min(0, window.innerWidth - 8 - right)
+            menu.style.translate = `${shift}px`
+        }
+        fitMenu()
+        window.addEventListener('resize', fitMenu)
+        return () => window.removeEventListener('resize', fitMenu)
+    }, [notifOpen])
 
     useEffect(() => {
         if (!notifOpen) return
@@ -1194,7 +1271,7 @@ const DashboardPage = () => {
                     if (prevIds.has(m.id)) continue
                     const entry = { ...m, mailbox: 'INBOX', receivedAt: Date.now() }
                     fresh.push(entry)
-                    if (shouldNotifyForMail(notifPrefs, entry)) {
+                    if (shouldNotifyForMail(notifPrefs, entry, undefined, accountId)) {
                         notifyNewMail(entry, {
                             showPreview: notifPrefs.showPreview,
                             sound: notifPrefs.soundMode !== 'none',
@@ -2489,8 +2566,9 @@ const DashboardPage = () => {
                                     role="menu"
                                     onWheel={(e) => e.stopPropagation()}
                                     style={{
-                                        position: 'absolute', top: 'calc(100% + 6px)', right: 0,
-                                        width: 320, maxHeight: 420, overflowY: 'auto', zIndex: 1000,
+                                        position: 'absolute', top: 'calc(100% + 6px)', insetInlineEnd: 0,
+                                        width: 'min(320px, 100vw - 16px)', boxSizing: 'border-box', overflowWrap: 'anywhere',
+                                        maxHeight: 'min(420px, 75vh)', overflowY: 'auto', zIndex: 1000,
                                         background: 'var(--c-surface-2, #fff)', color: 'var(--c-text-1, #111)',
                                         border: '1px solid var(--c-border-1, rgba(0,0,0,0.12))',
                                         borderRadius: 10, boxShadow: '0 8px 28px rgba(0,0,0,0.18)',
@@ -2515,6 +2593,7 @@ const DashboardPage = () => {
                                             </button>
                                         )}
                                     </div>
+                                    {accountId != null && <MailMuteControl key={accountId} accountId={accountId} />}
                                     {notifications.length === 0 ? (
                                         <div style={{ padding: '18px 8px', textAlign: 'center', color: 'var(--c-text-2, #888)', fontSize: 13 }}>
                                             {t('No new notifications')}
@@ -2854,6 +2933,7 @@ const DashboardPage = () => {
             )}
             <UpdateBanner />
             <CommandPalette
+                key={accountId ?? 'no-account'}
                 isOpen={commandPaletteOpen}
                 onClose={() => setCommandPaletteOpen(false)}
                 actions={commandActions}
@@ -3156,7 +3236,7 @@ const DashboardPage = () => {
                                 />
 
                                 <div className="db-advanced-search-label" id={advancedField('date')}>{t('Date')}</div>
-                                <div className="db-advanced-search-date-row" role="group" aria-labelledby={advancedField('date')}>
+                                <div className="db-advanced-search-date-row" style={{ flexWrap: 'wrap' }} role="group" aria-labelledby={advancedField('date')}>
                                     <div className="db-advanced-search-date-field">
                                         <label className="db-advanced-search-date-caption" htmlFor={advancedField('date-start')}>{t('Start')}</label>
                                         <input
@@ -3177,6 +3257,7 @@ const DashboardPage = () => {
                                             onChange={(e) => setAdvancedSearchDraft((prev) => ({ ...prev, dateEnd: e.target.value }))}
                                         />
                                     </div>
+                                    <SearchDatePresets setAdvancedSearchDraft={setAdvancedSearchDraft} />
                                 </div>
 
                                 <label className="db-advanced-search-label" htmlFor={advancedField('read-status')}>{t('Read status')}</label>

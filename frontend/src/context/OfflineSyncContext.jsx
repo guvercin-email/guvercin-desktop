@@ -5,7 +5,7 @@ import { getActiveAccountSessionId, hydrateAccountSession } from '../utils/accou
 import { htmlToPlainText } from '../utils/mailExportHelpers.js'
 import { mailQuery } from '../utils/mailIdentity.js'
 import { notificationSoundName } from '../utils/notifications.js'
-import { getNotificationSettings, shouldNotifyForMail } from '../utils/notificationSettings.js'
+import { getMailMuteUntil, getNotificationSettings, setMailMuteUntil, shouldNotifyForMail } from '../utils/notificationSettings.js'
 import {
   OPEN_MAIL_DEEPLINK, aggregateUnreadCounts, createNotificationDelivery, createNotificationEngine,
   dispatchMailDeepLink, resolveAccountShortcutIndex, updateUnreadBadge,
@@ -113,6 +113,7 @@ export function OfflineSyncProvider({ children }) {
         if (!(await nativeReady) || signal.aborted || activeAccountIdRef.current === link.accountId) return false
         const { isPermissionGranted } = await import('@tauri-apps/plugin-notification')
         if (!(await isPermissionGranted()) || signal.aborted || activeAccountIdRef.current === link.accountId) return false
+        if (getMailMuteUntil(link.accountId)) return false
         await invoke('plugin:notification|notify', { options: { ...options, extra: { guvercinMail: link } } })
         return true
       } : undefined,
@@ -155,7 +156,7 @@ export function OfflineSyncProvider({ children }) {
         })
         const preferences = getNotificationSettings(id)
         for (const { mail, link } of arrivals) {
-          if (!shouldNotifyForMail(preferences, mail)) continue
+          if (!shouldNotifyForMail(preferences, mail, undefined, id)) continue
           void deliver(link, {
             title: preferences.showPreview ? (mail.from_name || mail.name || mail.from || mail.address || 'New message') : 'guvercin',
             body: preferences.showPreview ? (mail.subject || '(no subject)') : 'You have new mail',
@@ -184,6 +185,7 @@ export function OfflineSyncProvider({ children }) {
         for (const id of accounts.keys()) {
           if (!next.has(id)) {
             engine.forget(id)
+            setMailMuteUntil(id, 0)
             activeAtLastPoll.delete(id)
           }
         }

@@ -15,6 +15,7 @@ const CATEGORIES = {
   other: 'Other',
 }
 const PAGE_SIZE = 50
+const EMPTY_FILTERS = { search: '', sender: '', size: '' }
 const PREVIEW_TYPES = new Set(['image/avif', 'image/gif', 'image/jpeg', 'image/png', 'image/webp'])
 
 function AttachmentPreview({ attachment }) {
@@ -109,13 +110,18 @@ function AttachmentCard({ attachment, gallery, onOpenMessage }) {
 function AttachmentBrowser({ accountId, onOpenMessage }) {
   const { t } = useTranslation()
   const [category, setCategory] = useState('all')
-  const [draftSearch, setDraftSearch] = useState('')
-  const [search, setSearch] = useState('')
+  const [draft, setDraft] = useState(EMPTY_FILTERS)
+  const [filters, setFilters] = useState(EMPTY_FILTERS)
   const [view, setView] = useState('gallery')
   const [offset, setOffset] = useState(0)
   const [retry, setRetry] = useState(0)
   const [result, setResult] = useState(null)
-  const request = useMemo(() => ({ category, search, offset, retry }), [category, search, offset, retry])
+  const request = useMemo(() => ({
+    category, offset, retry,
+    search: filters.search,
+    sender: filters.sender,
+    minSize: filters.size ? Number(filters.size) * 1_048_576 : undefined,
+  }), [category, filters, offset, retry])
   const current = result?.request === request ? result : null
 
   useEffect(() => {
@@ -136,18 +142,29 @@ function AttachmentBrowser({ accountId, onOpenMessage }) {
       <div className="attachments-hub__toolbar">
         <form role="search" onSubmit={(event) => {
           event.preventDefault()
-          setSearch(draftSearch.trim())
+          setFilters({ search: draft.search.trim(), sender: draft.sender.trim(), size: draft.size })
           setOffset(0)
         }}>
-          <input type="search" aria-label={t('Search filenames')} placeholder={t('Search filenames')}
-            value={draftSearch} onChange={(event) => {
-              setDraftSearch(event.target.value)
-              if (!event.target.value) {
-                setSearch('')
-                setOffset(0)
-              }
-            }} />
+          <label>{t('Search filenames')}
+            <input type="search" placeholder={t('Search filenames')} value={draft.search}
+              onChange={(event) => setDraft({ ...draft, search: event.target.value })} />
+          </label>
+          <label>{t('Sender name or address')}
+            <input type="search" value={draft.sender}
+              onChange={(event) => setDraft({ ...draft, sender: event.target.value })} />
+          </label>
+          <label>{t('Minimum attachment size')}
+            <select value={draft.size} onChange={(event) => setDraft({ ...draft, size: event.target.value })}>
+              <option value="">{t('Any size')}</option>
+              {[1, 5, 10].map((size) => <option key={size} value={size}>{t('At least {{size}} MiB', { size })}</option>)}
+            </select>
+          </label>
           <button type="submit">{t('Search')}</button>
+          <button type="button" onClick={() => {
+            setDraft(EMPTY_FILTERS)
+            setFilters(EMPTY_FILTERS)
+            setOffset(0)
+          }}>{t('Clear filters')}</button>
         </form>
         <div className="attachments-hub__actions" role="group" aria-label={t('Attachment layout')}>
           {['gallery', 'list'].map((layout) => (
