@@ -181,3 +181,179 @@ details[open].mail-smime .mail-smime__toggle::after {
   color: var(--c-text-2);
   font-size: 12px;
 }
+
+/* "Sender checks": an informational card, never an alert. It stays neutral
+   for a pass on purpose: a header claim is not proof, so it gets no success
+   colour. Only reported failures use the danger text ramp. */
+.mail-auth-evidence {
+  container-type: inline-size;
+  flex-shrink: 0;
+  margin-block: 8px;
+  border: 1px solid var(--c-border-1);
+  border-radius: 8px;
+  background: var(--c-surface-2);
+  color: var(--c-text-1);
+  font-size: 13px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.mail-auth-evidence[data-state='warning'] {
+  border-inline-start: 3px solid var(--c-danger);
+}
+
+.mail-auth-evidence__summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  padding: 4px 12px;
+}
+
+.mail-auth-evidence__mark {
+  display: inline-grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border: 1px solid currentColor;
+  border-radius: 999px;
+  color: var(--c-text-1);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.mail-auth-evidence[data-state='warning'] .mail-auth-evidence__mark,
+.mail-auth-evidence[data-state='warning'] .mail-auth-evidence__state {
+  color: var(--c-danger-text);
+}
+
+.mail-auth-evidence__toggle {
+  min-height: 24px;
+  padding-inline: 6px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--c-text-1);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.mail-auth-evidence__toggle::after {
+  content: " \25B8";
+}
+
+[dir='rtl'] .mail-auth-evidence__toggle::after {
+  content: " \25C2";
+}
+
+.mail-auth-evidence__toggle[aria-expanded='true']::after {
+  content: " \25BE";
+}
+
+.mail-auth-evidence__toggle:disabled {
+  cursor: default;
+}
+
+.mail-auth-evidence__toggle:disabled::after {
+  content: none;
+}
+
+.mail-auth-evidence__toggle:not(:disabled):hover {
+  background: var(--overlay-hover-1);
+}
+
+.mail-auth-evidence .mail-auth-evidence__toggle:focus-visible {
+  outline: 2px solid var(--c-focus-ring);
+  outline-offset: 2px;
+}
+
+.mail-auth-evidence__state {
+  color: var(--c-text-1);
+}
+
+/* Always visible: the results are claims from a header, not checked here. */
+.mail-auth-evidence__source {
+  margin-inline-start: auto;
+  padding: 1px 8px;
+  border: 1px solid var(--c-border-2);
+  border-radius: 999px;
+  color: var(--c-text-1);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.mail-auth-evidence__panel {
+  padding: 4px 12px 10px;
+  border-top: 1px solid var(--c-border-1);
+}
+
+.mail-auth-evidence__panel[hidden] {
+  display: none;
+}
+
+.mail-auth-evidence__note,
+.mail-auth-evidence__meta {
+  margin: 8px 0 0;
+  color: var(--c-text-1);
+  font-size: 12px;
+}
+
+.mail-auth-evidence__rows {
+  display: grid;
+  gap: 4px;
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.mail-auth-evidence__row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 1.2fr);
+  align-items: baseline;
+  gap: 4px 12px;
+}
+
+.mail-auth-evidence__method {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 6px;
+  min-width: 0;
+}
+
+.mail-auth-evidence__method-name {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 600;
+  unicode-bidi: isolate;
+}
+
+.mail-auth-evidence__method-text {
+  color: var(--c-text-1);
+}
+
+.mail-auth-evidence__result {
+  font-weight: 600;
+}
+
+.mail-auth-evidence__row[data-result='fail'] .mail-auth-evidence__result,
+.mail-auth-evidence__row[data-result='softfail'] .mail-auth-evidence__result {
+  color: var(--c-danger-text);
+}
+
+.mail-auth-evidence__domain {
+  min-width: 0;
+  color: var(--c-text-1);
+  overflow-wrap: anywhere;
+}
+
+@container (max-width: 420px) {
+  .mail-auth-evidence__row {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .mail-auth-evidence__domain {
+    grid-column: 1 / -1;
+  }
+}

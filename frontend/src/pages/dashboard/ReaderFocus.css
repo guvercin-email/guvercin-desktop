@@ -1,0 +1,33 @@
+/* Focus reading. The panes around the reader are hidden by MailDynamicLayout
+   and LayoutFrame (display: none + inert); these rules only settle the reader
+   itself into a calm, readable column. Theme tokens only, so Light, Dark and
+   custom themes all keep their measured contrast. */
+
+.db-reader-focus .db-right-panel {
+  background: var(--c-surface-2);
+}
+
+/* A comfortable line length for text. HTML newsletters are often laid out
+   for ~600-720 px, so the column never gets narrower than that; anything
+   wider (a big table) scrolls sideways inside the message, not the page. */
+.db-reader-focus .db-right-panel > .db-mail-content {
+  inline-size: 100%;
+  max-inline-size: max(76ch, 720px);
+  margin-inline: auto;
+  overflow-x: auto;
+}
+
+.db-reader-focus .db-right-panel > .db-mail-content .db-mail-body {
+  max-inline-size: 76ch;
+}
+
+.db-reader-focus .db-reader-focus-toggle:focus-visible {
+  outline: 2px solid var(--c-focus-ring);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .db-reader-focus .db-right-panel > .db-mail-content {
+    transition: max-inline-size 0.15s ease;
+  }
+}

@@ -7,6 +7,8 @@ import {
     normalizeThread,
     participantLabel,
     threadMessageKey,
+    threadStateKey,
+    unreadMessageKeys,
 } from '../utils/threadApi.js'
 import './ThreadConversationView.css'
 
@@ -85,7 +87,9 @@ export default function ThreadConversationView({
     const loading = request && !current
     const messages = useMemo(() => thread?.messages ?? [], [thread])
 
-    const threadKey = useMemo(() => JSON.stringify([accountId, thread?.anchor, messages.map(threadMessageKey)]), [accountId, thread, messages])
+    // Includes each message's UIDVALIDITY: a resynced mailbox reuses UIDs, and
+    // the open/closed state must not carry over to the messages they now name.
+    const threadKey = useMemo(() => threadStateKey(accountId, thread, messages), [accountId, thread, messages])
     const expanded = expandedState.key === threadKey ? expandedState.keys : initialExpandedKeys(messages)
     const setExpanded = useCallback((update) => {
         setExpandedState((previous) => {
@@ -106,6 +110,11 @@ export default function ThreadConversationView({
     const allExpanded = messages.length > 0 && messages.every((m) => expanded.has(threadMessageKey(m)))
     const expandAll = () => setExpanded(() => new Set(messages.map(threadMessageKey)))
     const collapseAll = () => setExpanded(() => new Set())
+    // A one-off choice: afterwards each message, Expand all and Collapse all
+    // work as before. Opening only changes what is shown; nothing is marked
+    // read and no content is requested.
+    const unreadKeys = useMemo(() => unreadMessageKeys(messages), [messages])
+    const expandUnreadOnly = () => setExpanded(() => new Set(unreadKeys))
 
     if (loading) {
         return (
@@ -156,6 +165,14 @@ export default function ThreadConversationView({
                         aria-pressed={allExpanded}
                     >
                         {allExpanded ? t('Collapse all') : t('Expand all')}
+                    </button>
+                    <button
+                        type="button"
+                        className="thread-view__tool"
+                        onClick={expandUnreadOnly}
+                        disabled={unreadKeys.size === 0}
+                    >
+                        {t('Expand unread only')}
                     </button>
                 </div>
             </header>

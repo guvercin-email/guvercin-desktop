@@ -193,6 +193,17 @@ export function splitPlainQuote(text) {
   return { main, signature, quote, hasFold: true }
 }
 
+/**
+ * Number of lines in a folded plain-text quote, for the toggle's label. Blank
+ * lines inside the quote and its attribution line ("On … wrote:") count;
+ * trailing blank lines do not. 0 when there is nothing quoted.
+ */
+export function countQuoteLines(quote) {
+  const trimmed = `${quote ?? ''}`.replace(/\s+$/, '')
+  if (!trimmed) return 0
+  return trimmed.split(/\r\n|\n|\r/).length
+}
+
 // ---------------------------------------------------------------------------
 // HTML
 // ---------------------------------------------------------------------------

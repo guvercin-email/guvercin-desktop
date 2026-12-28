@@ -3,7 +3,67 @@ import { useTranslation } from 'react-i18next'
 import Avatar from '../../components/Avatar.jsx'
 import { parseComposeRecipients } from '../../utils/compose.js'
 import { normalizeSenderAddress } from '../../utils/senderScreener.js'
+import { copyTextToClipboard } from '../../utils/externalLinks.js'
+import { notify } from '../../utils/notify.js'
+import { copyableSenderAddress } from '../../utils/senderCopy.js'
 import { ActionMenu } from './MailToolbar.jsx'
+import './ReaderMeta.css'
+
+const COPY_FEEDBACK_MS = 2000
+
+/**
+ * The sender's address as a button that copies exactly that mailbox (case
+ * and `+tag` kept, no display name or angle brackets). Mount it with a key
+ * per account + message + address: a copy that finishes after the reader has
+ * moved on reports nothing, so its result never lands on another message.
+ */
+export function SenderCopyButton({ address, asName = false }) {
+    const { t } = useTranslation()
+    const [copied, setCopied] = useState(false)
+    const mountedRef = useRef(false)
+    const timerRef = useRef(null)
+
+    useEffect(() => {
+        mountedRef.current = true
+        return () => {
+            mountedRef.current = false
+            window.clearTimeout(timerRef.current)
+        }
+    }, [])
+
+    const copy = async () => {
+        window.clearTimeout(timerRef.current)
+        setCopied(false)
+        try {
+            await copyTextToClipboard(address, { throwOnError: true })
+        } catch {
+            if (mountedRef.current) notify.error(t('Could not copy to clipboard'))
+            return
+        }
+        if (!mountedRef.current) return
+        setCopied(true)
+        // The toast is the spoken confirmation (a polite status region); it
+        // never repeats the address.
+        notify.success(t('Copied'))
+        timerRef.current = window.setTimeout(() => {
+            if (mountedRef.current) setCopied(false)
+        }, COPY_FEEDBACK_MS)
+    }
+
+    const label = t('Copy sender address {{address}}', { address })
+    return (
+        <button
+            type="button"
+            className={`db-reader-sender__copy${asName ? ' db-reader-sender__copy--name' : ''}${copied ? ' is-copied' : ''}`}
+            aria-label={label}
+            title={label}
+            onClick={() => { void copy() }}
+        >
+            <bdi className="db-reader-sender__copy-text">{address}</bdi>
+            <span className="db-reader-sender__copy-mark" aria-hidden="true">{copied ? '✓' : ''}</span>
+        </button>
+    )
+}
 
 /**
  * The notice lines above the message, in two tiers.
@@ -92,12 +152,15 @@ export default function ReaderHeader({
     actions = null,
     menuGroups = [],
     toggleSlotRef = null,
+    focusMode = null,
     children = null,
 }) {
     const { t } = useTranslation()
     const [detailsOpen, setDetailsOpen] = useState(false)
     const address = `${content?.from_address || mail?.address || ''}`.trim()
     const name = `${content?.from_name || mail?.name || ''}`.trim() || address || t('Unknown')
+    const copyAddress = copyableSenderAddress(address)
+    const copyKey = JSON.stringify([accountId ?? null, mail?.mailbox ?? null, mail?.uid_validity ?? null, mail?.id ?? content?.id ?? null, copyAddress])
     const to = `${content?.to || mail?.recipient_to || ''}`.trim()
     const cc = `${content?.cc || ''}`.trim()
     const bcc = `${content?.bcc || ''}`.trim()
@@ -120,8 +183,16 @@ export default function ReaderHeader({
                     <Avatar email={address} name={name} accountId={accountId} size={32} className="db-reader-avatar" />
                     <div className="db-reader-sender">
                         <div className="db-reader-sender__line">
-                            <strong className="db-reader-sender__name">{name}</strong>
-                            {address && address !== name && <span className="db-reader-sender__address">{address}</span>}
+                            {copyAddress && address === name ? (
+                                <strong className="db-reader-sender__name">
+                                    <SenderCopyButton key={copyKey} address={copyAddress} asName />
+                                </strong>
+                            ) : (
+                                <strong className="db-reader-sender__name">{name}</strong>
+                            )}
+                            {address && address !== name && (copyAddress
+                                ? <SenderCopyButton key={copyKey} address={copyAddress} />
+                                : <span className="db-reader-sender__address">{address}</span>)}
                             <time className="db-reader-sender__time" title={dateLabel}>{shortDate || dateLabel}</time>
                         </div>
                         <button
@@ -147,6 +218,25 @@ export default function ReaderHeader({
                             </button>
                         )}
                         {actions}
+                        {focusMode && (
+                            <button
+                                type="button"
+                                ref={focusMode.buttonRef}
+                                className={`db-mail-action-btn db-reader-focus-toggle${focusMode.active ? ' is-active' : ''}`}
+                                onClick={focusMode.onToggle}
+                                aria-pressed={Boolean(focusMode.active)}
+                                aria-label={t('Focus reading')}
+                                aria-describedby={focusMode.disabledReason ? `${focusMode.id}-reason` : undefined}
+                                title={focusMode.disabledReason
+                                    || (focusMode.hint ? `${t('Focus reading')} (${focusMode.hint})` : t('Focus reading'))}
+                                disabled={Boolean(focusMode.disabledReason)}
+                            >
+                                <img alt="" src="/img/icons/columns-1.svg" className="svg-icon-inline" />
+                                {focusMode.disabledReason && (
+                                    <span id={`${focusMode.id}-reason`} className="db-reader-meta-visually-hidden">{focusMode.disabledReason}</span>
+                                )}
+                            </button>
+                        )}
                         {toggleSlotRef && <div className="db-reader-toggle-slot" data-reader-tools="" ref={toggleSlotRef} />}
                         <ActionMenu groups={menuGroups} label={t('More actions')} buttonClassName="db-mail-action-btn" />
                     </div>

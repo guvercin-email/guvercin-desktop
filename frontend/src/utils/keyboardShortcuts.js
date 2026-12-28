@@ -59,6 +59,11 @@ export const SHORTCUT_DEFINITIONS = [
   { id: 'select_all', category: 'mail', label: 'Select all messages', defaultKeys: 'Ctrl+A', enabled: true },
   { id: 'add_label', category: 'mail', label: 'Add label…', defaultKeys: 'L', enabled: false },
   { id: 'print', category: 'mail', label: 'Print message', defaultKeys: 'Ctrl+P', enabled: true },
+  // Shows only unread messages; a second press returns to the filter that was
+  // active before. It never changes a message's read state (that is Ctrl+U).
+  // The label reuses a key every catalogue already has; see the test that
+  // checks shortcut labels across all locales.
+  { id: 'filter_unread', category: 'mail', label: 'Unread', defaultKeys: 'Ctrl+Shift+U', enabled: true },
 
   /* ── Navigation & tabs ────────────────────────────────────────── */
   { id: 'next_mail', category: 'navigation', label: 'Next message', defaultKeys: 'J', enabled: true },
@@ -79,6 +84,10 @@ export const SHORTCUT_DEFINITIONS = [
 
   /* ── View & layout ────────────────────────────────────────────── */
   { id: 'toggle_fullscreen', category: 'view', label: 'Toggle reading fullscreen', defaultKeys: 'F11', enabled: false },
+  // Focus reading: hides the app rail, mailboxes, list and tabs around the open
+  // message. Listed after every mail action, so a user who has already bound Z
+  // to something else keeps it (getActiveComboMap keeps the first binding).
+  { id: 'reader_focus', category: 'view', label: 'Reading Pane', defaultKeys: 'Z', enabled: true },
 
   /* ── Compose (active within a compose view) ───────────────────── */
   { id: 'compose_send', category: 'compose', label: 'Send message', defaultKeys: 'Ctrl+Enter', enabled: true },
