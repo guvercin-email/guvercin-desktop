@@ -43,8 +43,11 @@
 
 .thread-view__toolbar {
     display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
     gap: 8px;
-    flex-shrink: 0;
+    flex-shrink: 1;
+    min-width: 0;
 }
 
 .thread-view__tool,
@@ -62,7 +65,13 @@
     transition: background-color 0.15s ease, border-color 0.15s ease;
 }
 
-.thread-view__tool:hover,
+.thread-view__tool:disabled {
+    cursor: default;
+    color: var(--c-text-2);
+    border-style: dashed;
+}
+
+.thread-view__tool:not(:disabled):hover,
 .thread-view__action:hover {
     background: var(--overlay-hover-1);
     border-color: var(--c-border-2);

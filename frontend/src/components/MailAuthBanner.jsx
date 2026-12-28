@@ -1,4 +1,6 @@
+import { useId, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { AUTH_METHOD_DESCRIPTIONS, AUTH_RESULT_LABELS, buildAuthEvidence } from '../utils/authEvidence.js'
 import './MailAuthBanner.css'
 
 const AUTH_METHODS = ['SPF', 'DKIM', 'DMARC']
@@ -97,12 +99,112 @@ function SmimeDetails({ smime, warning, trusted }) {
   )
 }
 
-export default function MailAuthBanner({ authStatus }) {
+const EVIDENCE_SUMMARIES = {
+  loading: 'Loading sender checks…',
+  not_checked: 'This copy has no sender check results',
+  passed: 'Reported as passing',
+  incomplete: 'Some checks did not pass or were not reported',
+  warning: 'Problems reported',
+}
+
+// A shape beside every state, so it never rests on colour alone.
+const EVIDENCE_MARKS = { loading: '…', not_checked: '○', passed: '✓', incomplete: '–', warning: '!' }
+
+/**
+ * The "Sender checks" card: what the receiving server's Authentication-Results
+ * header claims for SPF, DKIM, DMARC and ARC, one row per result. It is
+ * informational only. It never grants trust, loads images or vouches for a
+ * contact, and it always says that the source was not verified. Warnings stay
+ * in the separate alert above it, visible whether or not this is open.
+ */
+export function AuthEvidenceCard({ authStatus, loading = false }) {
   const { t } = useTranslation()
-  if (!authStatus) return null
+  const baseId = useId()
+  const buttonRef = useRef(null)
+  const [open, setOpen] = useState(false)
+  const evidence = useMemo(() => buildAuthEvidence(authStatus), [authStatus])
+  const state = loading ? 'loading' : (authStatus ? evidence.state : 'not_checked')
+  const panelId = `${baseId}-panel`
+  const canOpen = state !== 'loading'
+
+  const onKeyDown = (event) => {
+    if (event.key !== 'Escape' || !open) return
+    // Handled here: the reader must not also close the message.
+    event.preventDefault()
+    setOpen(false)
+    buttonRef.current?.focus()
+  }
+
+  return (
+    <section
+      className="mail-auth-evidence"
+      data-state={state}
+      aria-label={t('Sender checks')}
+      aria-busy={state === 'loading' ? 'true' : undefined}
+      onKeyDown={onKeyDown}
+    >
+      <div className="mail-auth-evidence__summary">
+        <span className="mail-auth-evidence__mark" aria-hidden="true">{EVIDENCE_MARKS[state]}</span>
+        <button
+          type="button"
+          ref={buttonRef}
+          className="mail-auth-evidence__toggle"
+          aria-expanded={open}
+          aria-controls={panelId}
+          disabled={!canOpen}
+          onClick={() => setOpen((value) => !value)}
+        >
+          {t('Sender checks')}
+        </button>
+        <span className="mail-auth-evidence__state">{t(EVIDENCE_SUMMARIES[state])}</span>
+        <span className="mail-auth-evidence__source">{t('Source not verified')}</span>
+      </div>
+      <div id={panelId} className="mail-auth-evidence__panel" hidden={!open || !canOpen}>
+        <p className="mail-auth-evidence__note">
+          {t('These results come from a message header that guvercin did not verify. They never make a sender trusted.')}
+        </p>
+        {state === 'not_checked' ? (
+          <p className="mail-auth-evidence__note">{t('This copy has no sender check results')}</p>
+        ) : (
+          <ul className="mail-auth-evidence__rows">
+            {evidence.rows.map((row) => (
+              <li key={row.key} className="mail-auth-evidence__row" data-result={row.result}>
+                <span className="mail-auth-evidence__method">
+                  <span className="mail-auth-evidence__method-name" dir="ltr">{row.method.toUpperCase()}</span>
+                  <span className="mail-auth-evidence__method-text">{t(AUTH_METHOD_DESCRIPTIONS[row.method])}</span>
+                </span>
+                <span className="mail-auth-evidence__result">{t(AUTH_RESULT_LABELS[row.result])}</span>
+                {row.domain && <bdi className="mail-auth-evidence__domain">{row.domain}</bdi>}
+              </li>
+            ))}
+          </ul>
+        )}
+        {evidence.authservId && (
+          <p className="mail-auth-evidence__meta">
+            {t('Reported by')} <bdi>{evidence.authservId}</bdi>
+          </p>
+        )}
+        {evidence.truncated && (
+          <p className="mail-auth-evidence__meta">{t('Only the first results are shown.')}</p>
+        )}
+      </div>
+    </section>
+  )
+}
+
+/**
+ * Sender authentication warnings, S/MIME details and, with `showEvidence`,
+ * the "Sender checks" card. Without `showEvidence` the banner keeps its
+ * v0.9.0 behaviour and renders nothing for a clean or missing result.
+ * `loading` tells a message still on its way apart from one without results.
+ */
+export default function MailAuthBanner({ authStatus, showEvidence = false, loading = false }) {
+  const { t } = useTranslation()
+  if (!authStatus && !showEvidence) return null
+  const status = authStatus && typeof authStatus === 'object' ? authStatus : {}
 
   const failedMethods = AUTH_METHODS.filter((method) => {
-    const verdict = authStatus[method.toLowerCase()]
+    const verdict = status[method.toLowerCase()]
     return verdict === 'fail' || verdict === 'softfail'
   })
   const reasons = []
@@ -112,15 +214,15 @@ export default function MailAuthBanner({ authStatus }) {
     }))
   }
 
-  const signals = Array.isArray(authStatus.signals) ? authStatus.signals : []
+  const signals = Array.isArray(status.signals) ? status.signals : []
   if (signals.some((signal) => signal?.kind === 'display_name_spoof')) {
     reasons.push(t('The sender display name may be impersonating another sender.'))
   }
   if (signals.some((signal) => signal?.kind === 'reply_to_mismatch')) {
     reasons.push(t('Replies go to a different domain than the sender.'))
   }
-  const smime = authStatus.smime?.kind === 'signed' || authStatus.smime?.kind === 'encrypted'
-    ? authStatus.smime
+  const smime = status.smime?.kind === 'signed' || status.smime?.kind === 'encrypted'
+    ? status.smime
     : null
   const signatureWarnings = []
   if (smime?.kind === 'signed') {
@@ -140,7 +242,7 @@ export default function MailAuthBanner({ authStatus }) {
     }
   }
   reasons.push(...signatureWarnings)
-  if (reasons.length === 0 && !smime) return null
+  if (reasons.length === 0 && !smime && !showEvidence) return null
 
   return (
     <>
@@ -154,6 +256,7 @@ export default function MailAuthBanner({ authStatus }) {
           </ul>
         </div>
       )}
+      {showEvidence && <AuthEvidenceCard authStatus={authStatus} loading={loading && !authStatus} />}
       {smime && <SmimeDetails
         smime={smime}
         warning={signatureWarnings.length > 0}

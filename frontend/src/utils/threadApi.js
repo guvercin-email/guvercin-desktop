@@ -151,3 +151,21 @@ export function participantLabel(participant) {
     const address = text(participant?.address).trim()
     return name || address
 }
+
+// Keys of the unread messages, for "Expand unread only". Read messages stay
+// closed even when they are the one the user opened or the newest one.
+export function unreadMessageKeys(messages = []) {
+    return new Set(messages.filter((message) => message?.isUnread).map(threadMessageKey))
+}
+
+// Identity of a conversation's open/closed state. `threadMessageKey` is only
+// mailbox + UID, and a UID can name a different message once the mailbox's
+// UIDVALIDITY changes, so the generation is part of the state key: after a
+// resync the expanded set starts over instead of opening an unrelated message.
+export function threadStateKey(accountId, thread, messages = thread?.messages ?? []) {
+    return JSON.stringify([
+        accountId ?? null,
+        thread?.anchor ?? null,
+        messages.map((message) => [message?.mailbox ?? '', `${message?.uid ?? ''}`, message?.uidValidity ?? null]),
+    ])
+}

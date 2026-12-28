@@ -26,8 +26,11 @@ import { subscribeEml } from '../../utils/emlInbox.js'
 import { getSystemPreferredThemeName } from '../../theme/themeManager.js'
 import { defaultMailboxSidebarPriority, indexInOrderIgnoreCase } from '../../utils/mailboxes'
 import { requestNewEvent, requestNewTask } from '../../utils/crossLinks.js'
-import { getActiveComboMap } from '../../utils/keyboardShortcuts.js'
-import { createShortcutMatcher, cursorGapAfterRemoval, indexFromCursorGap } from '../../utils/shortcuts.js'
+import { formatCombo, getActiveComboMap } from '../../utils/keyboardShortcuts.js'
+import { createShortcutMatcher, cursorGapAfterRemoval, indexFromCursorGap, isEditingEvent } from '../../utils/shortcuts.js'
+import { emptyListReset, toggleUnreadFilter } from '../../utils/unreadFilterToggle.js'
+import { READER_FOCUS_HIDDEN_BARS, canUseReaderFocus, readerFocusListScroll, readerFocusReturnTarget } from '../../utils/readerFocus.js'
+import './ReaderFocus.css'
 import EmptyState from '../../components/common/EmptyState.jsx'
 import './MailSidebarExtras.css'
 // The editor itself is lazy, but the format dock measures its tool groups on
@@ -224,6 +227,14 @@ export function MailSection({
     const [isMoveMenuOpen, setIsMoveMenuOpen] = useState(false)
     const [isLabelMenuOpen, setIsLabelMenuOpen] = useState(false)
     const [activeFilter, setActiveFilter] = useState('all')
+    // What the quick unread toggle replaced (see utils/unreadFilterToggle.js).
+    // Any other way of choosing a filter forgets it.
+    const [unreadToggleMemory, setUnreadToggleMemory] = useState(null)
+    const chooseFilter = useCallback((key) => {
+        setUnreadToggleMemory(null)
+        setActiveFilter(key)
+    }, [])
+    const filterStatusId = useId()
     const [sortBy, setSortBy] = useState('date')
     const [sortDirection, setSortDirection] = useState('desc')
     const [attachmentsExpanded, setAttachmentsExpanded] = useState(true)
@@ -2325,6 +2336,93 @@ export function MailSection({
         }
     }, [isDownloadAsMenuOpen, isLabelMenuOpen, isMoveMenuOpen, layoutRegions.tools])
 
+    /* ─── Focus reading ───────────────────────────────────────────── */
+    // The open message alone: the app rail, mailboxes, list and tabs are
+    // hidden (still mounted, inert) and the reading pane, with its iframe, is
+    // left exactly as it is. Nothing here is persisted.
+    const [readerFocus, setReaderFocus] = useState(null) // { accountId, mailKey, returnFocus, listScroll }
+    const readerFocusToggleRef = useRef(null)
+    const readerFocusButtonId = useId()
+    const readerFocusEligible = canUseReaderFocus({
+        selectedMail,
+        activeTabId,
+        composing: Boolean(inlineComposeSession),
+        importPreview: Boolean(importPreview),
+        mailFullscreen: isMailFullscreen,
+        hasMailSource,
+        keyringBlocked,
+    })
+    const readerFocusActive = Boolean(readerFocus) && readerFocusEligible && readerFocus.accountId === accountId
+    // Anything that takes the message out of the reading pane (a draft, a tab,
+    // another account) ends focus reading; it does not come back by itself.
+    if (readerFocus && !readerFocusActive) setReaderFocus(null)
+    const readerFocusLatestRef = useRef({})
+    readerFocusLatestRef.current = { accountId, mailKey: selectedMessageKey, listNode: mailListNode }
+    const readerFocusSnapshotRef = useRef(null)
+    const readerFocusExplicitExitRef = useRef(false)
+    // Keeps the reader on the same paragraph while its width changes.
+    const keepReaderScroll = () => {
+        const node = containerRef.current?.querySelector('.db-right-panel > .db-mail-content')
+        if (!node) return
+        const range = node.scrollHeight - node.clientHeight
+        const ratio = range > 0 ? node.scrollTop / range : 0
+        window.requestAnimationFrame(() => {
+            const next = node.scrollHeight - node.clientHeight
+            if (node.isConnected && next > 0) node.scrollTop = Math.round(ratio * next)
+        })
+    }
+    const enterReaderFocus = () => {
+        if (!readerFocusEligible || readerFocusActive) return
+        const active = document.activeElement
+        const returnFocus = active && active !== document.body && typeof active.focus === 'function' ? active : null
+        // Move focus out of the panes before they are hidden, never leave it
+        // on an element that is about to disappear.
+        const reader = containerRef.current?.querySelector('.db-right-panel')
+        if (!reader?.contains(active)) {
+            const toggle = readerFocusToggleRef.current
+            if (toggle) toggle.focus({ preventScroll: true })
+            else active?.blur?.()
+        }
+        keepReaderScroll()
+        setReaderFocus({
+            accountId,
+            mailKey: selectedMessageKey,
+            returnFocus,
+            listScroll: mailListNode ? mailListNode.scrollTop : null,
+        })
+    }
+    const exitReaderFocus = () => {
+        if (!readerFocus) return
+        readerFocusExplicitExitRef.current = true
+        keepReaderScroll()
+        setReaderFocus(null)
+    }
+    const toggleReaderFocus = () => (readerFocusActive ? exitReaderFocus() : enterReaderFocus())
+    const readerFocusControlsRef = useRef(null)
+    readerFocusControlsRef.current = { exit: exitReaderFocus, toggle: toggleReaderFocus }
+    useEffect(() => {
+        if (readerFocusActive) {
+            readerFocusSnapshotRef.current = readerFocus
+            return undefined
+        }
+        const snapshot = readerFocusSnapshotRef.current
+        if (!snapshot) return undefined
+        readerFocusSnapshotRef.current = null
+        const explicit = readerFocusExplicitExitRef.current
+        readerFocusExplicitExitRef.current = false
+        // After the panes are laid out again: the list returns to where it was
+        // if the same message is still open, and focus returns to where it was
+        // only when the user left focus reading themselves (a reply that ended
+        // it keeps focus in the composer).
+        const frame = window.requestAnimationFrame(() => {
+            const latest = readerFocusLatestRef.current
+            const listScroll = readerFocusListScroll(snapshot, latest)
+            if (listScroll !== null && latest.listNode?.isConnected) latest.listNode.scrollTop = listScroll
+            if (explicit) readerFocusReturnTarget(snapshot, readerFocusToggleRef.current)?.focus({ preventScroll: true })
+        })
+        return () => window.cancelAnimationFrame(frame)
+    }, [readerFocusActive, readerFocus])
+
     useEffect(() => {
         const handleKeyDown = (e) => {
             if (e.key === 'Escape' && !e.defaultPrevented && !shortcutsBlocked && !isMailFullscreen && !composeExitPrompt) {
@@ -2360,6 +2458,11 @@ export function MailSection({
                     setOverlayPanel(null)
                     return
                 }
+                if (readerFocusActive) {
+                    e.preventDefault()
+                    readerFocusControlsRef.current?.exit()
+                    return
+                }
                 if (selectMode) {
                     setSelectMode(false)
                     setSelectedMailIds(new Set())
@@ -2386,7 +2489,7 @@ export function MailSection({
         }
         window.addEventListener('keydown', handleKeyDown)
         return () => window.removeEventListener('keydown', handleKeyDown)
-    }, [shortcutsBlocked, isMailFullscreen, composeExitPrompt, closeMailItemMenu, overlayPanel, isDownloadAsMenuOpen, isFilterMenuOpen, isLabelMenuOpen, isMoveMenuOpen, isSelectionMenuOpen, isSortMenuOpen, mailItemMenu, selectMode, selectedMail, setMailContent, setSelectedMail, keyboardRowIndex, keyboardRows, selectedFolder, listMode])
+    }, [shortcutsBlocked, isMailFullscreen, composeExitPrompt, closeMailItemMenu, overlayPanel, isDownloadAsMenuOpen, isFilterMenuOpen, isLabelMenuOpen, isMoveMenuOpen, isSelectionMenuOpen, isSortMenuOpen, mailItemMenu, readerFocusActive, selectMode, selectedMail, setMailContent, setSelectedMail, keyboardRowIndex, keyboardRows, selectedFolder, listMode])
 
     useEffect(() => {
         if (!mailItemMenu) return
@@ -3896,6 +3999,16 @@ export function MailSection({
             else void requestWindowClose()
         },
         toggle_fullscreen: () => toggleMailFullscreen(),
+        filter_unread: () => {
+            const next = toggleUnreadFilter({
+                activeFilter,
+                memory: unreadToggleMemory,
+                context: { accountId, folder: selectedFolder, listMode },
+            })
+            setUnreadToggleMemory(next.memory)
+            setActiveFilter(next.filter)
+        },
+        reader_focus: () => readerFocusControlsRef.current?.toggle(),
         compose_send: () => {
             if (activeComposeTab) void handleActiveComposeTabSend()
             else if (inlineComposeSession) void handleInlineComposeSend()
@@ -3951,6 +4064,15 @@ export function MailSection({
     // its key away here too. The matcher ignores editable targets for plain keys.
     const shortcutMatcherRef = useRef(null)
     if (!shortcutMatcherRef.current) shortcutMatcherRef.current = createShortcutMatcher()
+    // Shortcuts that only apply in some states. A guard returning false lets
+    // the key through untouched (no preventDefault), so a field, a draft or a
+    // tab keeps its own meaning for it. Ctrl+Shift+U is also Unicode entry in
+    // GTK text fields, which matchChord does not skip because of the modifier.
+    const shortcutGuardsRef = useRef({})
+    shortcutGuardsRef.current = {
+        filter_unread: (event) => !isEditingEvent(event) && !inlineComposeSession && !activeTabId,
+        reader_focus: () => readerFocusActive || readerFocusEligible,
+    }
     const jumpToFolderShortcut = (folder) => {
         if (activeTabId) setActiveTabId(null)
         const target = folder === 'INBOX'
@@ -3967,6 +4089,7 @@ export function MailSection({
     shortcutActionsRef.current.go_archive = () => jumpToFolderShortcut('Archive')
 
     const [shortcutComboMap, setShortcutComboMap] = useState(() => getActiveComboMap())
+    const readerFocusHint = formatCombo(Object.keys(shortcutComboMap).find((key) => shortcutComboMap[key] === 'reader_focus') || '')
     useEffect(() => {
         const reload = () => setShortcutComboMap(getActiveComboMap())
         window.addEventListener('guvercin-shortcuts-changed', reload)
@@ -3986,6 +4109,8 @@ export function MailSection({
             const actionId = matcher.match(event, shortcutComboMap)
             const run = actionId ? shortcutActionsRef.current[actionId] : null
             if (!run) return
+            const guard = shortcutGuardsRef.current[actionId]
+            if (guard && !guard(event)) return
             event.preventDefault()
             // Holding E or # must move one message, not empty the folder.
             if (event.repeat && NON_REPEATING_SHORTCUTS.has(actionId)) return
@@ -4237,6 +4362,10 @@ export function MailSection({
             disabled: isNarrow || isMailFullscreen, onClick: toggleListPane,
         },
         { key: 'view-full', icon: 'mails-fullscreen', label: t('Mails fullscreen'), checked: Boolean(isMailFullscreen), onClick: toggleMailFullscreen },
+        {
+            key: 'view-focus', icon: 'columns-1', label: t('Focus reading'), checked: readerFocusActive,
+            disabled: !readerFocusActive && !readerFocusEligible, onClick: toggleReaderFocus,
+        },
     ]
     const helpActions = [
         { key: 'help', icon: 'settings', label: t('Help'), onClick: () => requestNewCompose({ to: 'support@guvercin.email' }) },
@@ -4510,7 +4639,7 @@ export function MailSection({
                             >
                                 <ReaderNotices
                                     resetKey={activeTabContent?.id}
-                                    trust={<MailAuthBanner authStatus={activeTabContent?.auth_status} />}
+                                    trust={<MailAuthBanner authStatus={activeTabContent?.auth_status} showEvidence={Boolean(activeTabContent)} />}
                                 >
                                     <ListUnsubscribeBanner key={activeTabContent?.id} unsubscribe={activeTabContent?.list_unsubscribe} />
                                 </ReaderNotices>
@@ -4713,6 +4842,26 @@ export function MailSection({
     const listTitle = listMode === 'search' ? t('Search results') : activeFolderTitle
     // While messages are checked, the list title says how many.
     const selectedCount = isBulkSelection ? actionableMails.length : 0
+    // Counted over the same visible, actionable rows the bulk actions use.
+    const selectedUnreadCount = selectedCount > 0
+        ? actionableMails.reduce((count, mail) => count + Number(mail.seen !== true), 0)
+        : 0
+    const activeFilterLabel = MAIL_FILTER_OPTIONS.find((option) => option.key === activeFilter)?.label || 'All'
+    // "Nothing matches": offer to undo what narrowed the list. After the quick
+    // unread toggle that is the filter it replaced, not always "All".
+    const emptyReset = emptyListReset({
+        activeFilter,
+        activeCategory,
+        memory: unreadToggleMemory,
+        context: { accountId, folder: selectedFolder, listMode },
+    })
+    const emptyResetLabel = emptyReset?.kind === 'filter'
+        ? MAIL_FILTER_OPTIONS.find((option) => option.key === emptyReset.filter)?.label || 'All'
+        : 'All'
+    const applyEmptyReset = () => {
+        if (emptyReset?.kind === 'category') selectSmartCategory('all')
+        else if (emptyReset) chooseFilter(emptyReset.filter)
+    }
     const maillistBarNode = (
         <React.Fragment>
                         {showListPane && (
@@ -4752,10 +4901,17 @@ export function MailSection({
                                                 </button>
                                             )}
                                     {selectedCount > 0 ? (
-                                        <h2 className="db-list-title db-list-title--selection" title={listTitle} aria-live="polite">
+                                        <h2
+                                            className="db-list-title db-list-title--selection"
+                                            title={`${t('{{count}} messages', { count: selectedCount })} · ${t('{{unread}} unread', { unread: selectedUnreadCount })}`}
+                                            aria-live="polite"
+                                        >
                                             <span className="db-list-selection-count">
                                                 <img alt="" src="/img/icons/choice-choosen.svg" className="svg-icon-inline" />
                                                 {t('{{count}} messages', { count: selectedCount })}
+                                            </span>
+                                            <span className="db-list-selection-unread">
+                                                {t('{{unread}} unread', { unread: selectedUnreadCount })}
                                             </span>
                                         </h2>
                                     ) : (
@@ -4815,6 +4971,8 @@ export function MailSection({
                                             type="button"
                                             className={`db-mail-toolbar-btn ${isFilterMenuOpen ? 'menu-open' : ''}`}
                                             title={t('Filter')}
+                                            aria-label={t('Filter')}
+                                            aria-describedby={filterStatusId}
                                             onClick={() => {
                                                 setIsSortMenuOpen(false)
                                                 setIsFilterMenuOpen((prev) => !prev)
@@ -4824,6 +4982,7 @@ export function MailSection({
                                         >
                                             <img alt="" src="/img/icons/search.svg" className="svg-icon-inline" />
                                         </button>
+                                        <span id={filterStatusId} hidden>{t(activeFilterLabel)}</span>
                                         {isFilterMenuOpen && (
                                             <div
                                                 className="db-toolbar-popover"
@@ -4839,7 +4998,7 @@ export function MailSection({
                                                         role="menuitemradio"
                                                         aria-checked={activeFilter === option.key}
                                                         onClick={() => {
-                                                            setActiveFilter(option.key)
+                                                            chooseFilter(option.key)
                                                             setIsFilterMenuOpen(false)
                                                         }}
                                                     >
@@ -5055,8 +5214,8 @@ export function MailSection({
                                     <EmptyState
                                         icon={<img alt="" src="/img/icons/search.svg" style={{ width: '120px', height: 'auto' }} />}
                                         title={t('No mails match the current filter.')}
-                                        actionLabel={activeFilter !== 'all' ? t('All') : ''}
-                                        onAction={activeFilter !== 'all' ? () => setActiveFilter('all') : null}
+                                        actionLabel={emptyReset ? t(emptyResetLabel) : ''}
+                                        onAction={emptyReset ? applyEmptyReset : null}
                                     />
                                 ) : (
                                     <>
@@ -5310,7 +5469,7 @@ export function MailSection({
                                                             className="db-submenu-popover__item"
                                                             disabled={!backendReachable}
                                                             onClick={() => {
-                                                                setActiveFilter('all')
+                                                                chooseFilter('all')
                                                                 resetBulkSelection()
                                                                 closeMailItemMenu()
                                                                 onSearchBySender(mailItemMenuMail.address)
@@ -5480,6 +5639,18 @@ export function MailSection({
                                             onReply={() => { void composeReplyDraft([selectedMail], 'reply') }}
                                             onForward={() => { void composeForwardDraft([selectedMail]) }}
                                             toggleSlotRef={setReaderToggleSlot}
+                                            focusMode={{
+                                                id: readerFocusButtonId,
+                                                active: readerFocusActive,
+                                                onToggle: toggleReaderFocus,
+                                                buttonRef: readerFocusToggleRef,
+                                                hint: readerFocusHint,
+                                                // Nothing to read without the body; entering would
+                                                // only hide the list.
+                                                disabledReason: !readerFocusActive && !mailContent
+                                                    ? (remoteMailAvailable ? t('Failed to load message content.') : t('Message not downloaded for offline use.'))
+                                                    : '',
+                                            }}
                                             actions={(
                                                 <button
                                                     type="button"
@@ -5515,7 +5686,7 @@ export function MailSection({
                                         >
                                             <ReaderNotices
                                                 resetKey={mailContent?.id}
-                                                trust={<MailAuthBanner authStatus={mailContent?.auth_status} />}
+                                                trust={<MailAuthBanner authStatus={mailContent?.auth_status} showEvidence={Boolean(mailContent)} />}
                                             >
                                                 {renderScreenerBanner()}
                                                 <FollowUpBanner
@@ -5789,8 +5960,10 @@ export function MailSection({
         <ComposeEditorProvider>
         <React.Fragment>
             <LayoutFrame region={mainBarRegion} bar={injectedMainBar}>
-                <LayoutFrame region={appsBarRegion} bar={injectedAppsBar}>
+                <LayoutFrame region={appsBarRegion} bar={injectedAppsBar} hidden={readerFocusActive}>
                     <MailDynamicLayout
+                        className={readerFocusActive ? 'db-reader-focus' : ''}
+                        hiddenBars={readerFocusActive ? READER_FOCUS_HIDDEN_BARS : undefined}
                         layoutData={innerLayoutData}
                         containerRef={containerRef}
                         mailboxesBar={activeTabId ? null : (isMailboxesRight ? <>{mailboxesBarNode}{foldedTabsNode}</> : <>{foldedTabsNode}{mailboxesBarNode}</>)}

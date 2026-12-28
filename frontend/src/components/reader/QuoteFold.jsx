@@ -1,6 +1,6 @@
 import React, { useId, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { splitPlainQuote } from '../../utils/quoteDetect.js'
+import { countQuoteLines, splitPlainQuote } from '../../utils/quoteDetect.js'
 import '../ComposeInline.css'
 
 function FoldToggle({ expanded, onToggle, controls, showLabel, hideLabel }) {
@@ -28,6 +28,8 @@ export default function QuoteFold({ text, className = 'db-mail-body', emptyLabel
     const { t } = useTranslation()
     const baseId = useId()
     const split = useMemo(() => splitPlainQuote(text || ''), [text])
+    // Counted on the quote alone: a folded signature never adds to it.
+    const quoteLines = useMemo(() => countQuoteLines(split.quote), [split.quote])
     const [showQuote, setShowQuote] = useState(false)
     const [showSignature, setShowSignature] = useState(false)
 
@@ -48,7 +50,9 @@ export default function QuoteFold({ text, className = 'db-mail-body', emptyLabel
                         expanded={showQuote}
                         onToggle={() => setShowQuote((v) => !v)}
                         controls={quoteId}
-                        showLabel={t('Show quoted text')}
+                        showLabel={quoteLines > 0
+                            ? t('Show quoted text · lines: {{lines}}', { lines: quoteLines })
+                            : t('Show quoted text')}
                         hideLabel={t('Hide quoted text')}
                     />
                     <div id={quoteId} className="guv-quote-fold-plain__hidden" data-collapsed={showQuote ? 'false' : 'true'}>

@@ -268,13 +268,20 @@ export function SubmenuBar({ items, renderItem }) {
     )
 }
 
-export function LayoutFrame({ region, bar, children }) {
+// A bar hidden for focus reading stays mounted (its scroll position and
+// state survive) but leaves the layout, the tab order and the accessibility
+// tree: `display: none` plus `inert`.
+const hiddenBarProps = (hidden) => (hidden
+    ? { style: { display: 'none' }, inert: true, 'data-focus-hidden': '' }
+    : { style: { display: 'contents' } })
+
+export function LayoutFrame({ region, bar, hidden = false, children }) {
     if (!bar) return children
     const safeRegion = ['top', 'bottom', 'left', 'right'].includes(region) ? region : 'top'
     const isRow = safeRegion === 'left' || safeRegion === 'right'
     const placeBefore = safeRegion === 'top' || safeRegion === 'left'
     const wrapBar = (node) => (
-        <div className={`db-layout-region db-layout-region--${safeRegion}`} style={{ display: 'contents' }}>
+        <div className={`db-layout-region db-layout-region--${safeRegion}`} {...hiddenBarProps(hidden)}>
             {node}
         </div>
     )
@@ -701,7 +708,11 @@ export function useSnoozedMail(accountId, t) {
     return { activeSnoozes, saveSnoozes }
 }
 
-export function MailDynamicLayout({ layoutData, mailboxesBar, maillistBar, tabsBar, toolsBar, centerPlane, containerRef, hideCenterPlane = false }) {
+const NO_HIDDEN_BARS = []
+
+// `hiddenBars` lists bars to hide without unmounting them (focus reading);
+// the center plane, and the message iframe in it, is never re-created.
+export function MailDynamicLayout({ layoutData, mailboxesBar, maillistBar, tabsBar, toolsBar, centerPlane, containerRef, hideCenterPlane = false, hiddenBars = NO_HIDDEN_BARS, className = '' }) {
     const bars = {
         mailboxes: mailboxesBar,
         maillist: maillistBar,
@@ -729,14 +740,14 @@ export function MailDynamicLayout({ layoutData, mailboxesBar, maillistBar, tabsB
     const renderStack = (keys, reverse = false, region) => {
         const arr = reverse ? [...keys].reverse() : keys
         return arr.filter((key) => bars[key]).map(key => (
-            <div key={key} className={`db-layout-region db-layout-region--${region}`} style={{ display: 'contents' }}>
+            <div key={key} className={`db-layout-region db-layout-region--${region}`} {...hiddenBarProps(hiddenBars.includes(key))}>
                 {bars[key]}
             </div>
         ))
     }
 
 	    return (
-	        <div style={{ display: 'flex', flexDirection: 'column', height: '100%', width: '100%', overflow: 'hidden', background: 'var(--c-bg)' }}>
+	        <div className={className || undefined} style={{ display: 'flex', flexDirection: 'column', height: '100%', width: '100%', overflow: 'hidden', background: 'var(--c-bg)' }}>
 	            {renderStack(topStack, false, 'top')}
 	            <div ref={containerRef} style={{ display: 'flex', flex: 1, minHeight: 0, overflow: 'hidden', position: 'relative' }}>
 	                {renderStack(leftStack, false, 'left')}

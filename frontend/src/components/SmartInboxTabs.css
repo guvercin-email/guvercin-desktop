@@ -36,7 +36,10 @@
   font-weight: 600;
 }
 
+/* Unread among the loaded rows; the full "unread of loaded" wording is the
+   tab's accessible name and tooltip. */
 .smart-tabs__count {
+  color: var(--c-text-1);
   font-size: 11px;
   font-weight: 400;
   font-variant-numeric: tabular-nums;
