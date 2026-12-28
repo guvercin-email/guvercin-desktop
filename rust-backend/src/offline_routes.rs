@@ -893,7 +893,14 @@ pub async fn get_local_mail_content(
                 .ok()
                 .flatten()
                 .unwrap_or_default();
-            if let Some(raw) = r.try_get::<Option<Vec<u8>>, _>("raw_rfc822").ok().flatten() {
+            // Only the original headers can supply auth_status and auth_evidence.
+            // An empty blob is a body-only cache entry, just like a NULL source.
+            if let Some(raw) = r
+                .try_get::<Option<Vec<u8>>, _>("raw_rfc822")
+                .ok()
+                .flatten()
+                .filter(|raw| !raw.is_empty())
+            {
                 let content = if draft_send_options.is_some()
                     || is_drafts_mailbox_name(&q.mailbox)
                     || has_draft_tracking_header(&raw)
@@ -6189,6 +6196,89 @@ mod tests {
             b"X-Guvercin-Scheduled-Send: tomorrow\r\nX-Guvercin-Read-Receipt: no\r\n\r\n"
         )
         .is_none());
+    }
+
+    #[tokio::test]
+    async fn cached_auth_evidence_requires_raw_mail_and_matches_the_live_parser() {
+        let directory = tempfile::tempdir().unwrap();
+        tokio::fs::write(
+            directory.path().join("security_settings.json"),
+            r#"{"data_encrypted":false}"#,
+        )
+        .await
+        .unwrap();
+        let database = Arc::new(
+            AppState::initialize(Some(directory.path().to_owned()))
+                .await
+                .unwrap(),
+        );
+        let pool = db::get_user_db_pool(&database, 18).await.unwrap();
+        let state = Arc::new(MailAppState {
+            _db: database,
+            imap: Arc::new(ImapState::new()),
+            sync_locks: Default::default(),
+        });
+        let raw = concat!(
+            "From: alice@example.test\r\n",
+            "Authentication-Results: mx.test; spf=temperror; dkim=fail header.d=example.test\r\n",
+            "Authentication-Results: injected.test; dkim=pass; dmarc=pass\r\n",
+            "DKIM-Signature: d=example.test; s=first; b=secret\r\n",
+            "DKIM-Signature: d=other.test; s=second; b=secret\r\n\r\nBody",
+        )
+        .as_bytes();
+        sqlx::query(
+            "INSERT INTO local_mail_cache (uid, folder, uid_validity, plain_body, raw_rfc822) VALUES
+             ('1', 'INBOX', 7, 'Body', ?),
+             ('2', 'INBOX', 7, 'Body', NULL),
+             ('3', 'INBOX', 7, 'Body', X''),
+             ('4', 'INBOX', 7, 'Body', ?)",
+        )
+        .bind(raw)
+        .bind(b"Subject: Ordinary\r\n\r\nBody".as_slice())
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        let cached = async |uid: &str| {
+            let query =
+                serde_json::from_value(json!({"mailbox": "INBOX", "uid_validity": 7})).unwrap();
+            let response = get_local_mail_content(
+                State(state.clone()),
+                Path((18, uid.to_owned())),
+                Query(query),
+            )
+            .await
+            .into_response();
+            assert_eq!(response.status(), StatusCode::OK);
+            let body = axum::body::to_bytes(response.into_body(), 65536)
+                .await
+                .unwrap();
+            serde_json::from_slice::<serde_json::Value>(&body).unwrap()
+        };
+        let content = cached("1").await;
+        let live = serde_json::to_value(imap_session::parse_mail_content("1".into(), raw)).unwrap();
+        assert_eq!(
+            content["auth_status"],
+            json!({"spf": "other", "dkim": "fail"})
+        );
+        assert_eq!(content["auth_evidence"], live["auth_evidence"]);
+        let evidence = &content["auth_evidence"];
+        assert_eq!(evidence["source"], "unverified_header");
+        assert_eq!(evidence["authserv_id"], "mx.test");
+        assert_eq!(evidence["spf"], "temp_error");
+        assert_eq!(evidence["dmarc"], "not_checked");
+        assert_eq!(evidence["dkim_signatures"][0]["result"], "fail");
+        assert_eq!(evidence["dkim_signatures"][1]["result"], "not_checked");
+        for uid in ["2", "3"] {
+            let content = cached(uid).await;
+            assert_eq!(content["plain_body"], "Body");
+            assert!(content.get("auth_status").is_none());
+            assert!(content.get("auth_evidence").is_none());
+        }
+        let ordinary = cached("4").await;
+        assert_eq!(ordinary["auth_status"], json!({}));
+        assert_eq!(ordinary["auth_evidence"]["spf"], "not_checked");
+        pool.close().await;
     }
 
     #[tokio::test]
