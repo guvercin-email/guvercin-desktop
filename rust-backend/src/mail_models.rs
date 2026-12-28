@@ -192,10 +192,30 @@ pub struct MailContent {
     pub attachments: Vec<AttachmentInfo>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub list_unsubscribe: Option<crate::list_unsubscribe::ListUnsubscribe>,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(flatten, serialize_with = "serialize_mail_auth")]
     pub auth_status: Option<crate::mail_auth::MailAuthReport>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub draft_send_options: Option<DraftSendOptions>,
+}
+
+// Keep one parsed report for both fields. A body-only cache entry has neither.
+fn serialize_mail_auth<S: serde::Serializer>(
+    report: &Option<crate::mail_auth::MailAuthReport>,
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    #[derive(Serialize)]
+    struct MailAuthFields<'a> {
+        auth_status: &'a crate::mail_auth::MailAuthReport,
+        auth_evidence: &'a crate::mail_auth::AuthEvidence,
+    }
+
+    report
+        .as_ref()
+        .map(|status| MailAuthFields {
+            auth_status: status,
+            auth_evidence: &status.auth_evidence,
+        })
+        .serialize(serializer)
 }
 
 #[derive(Debug, Default, Deserialize, Serialize)]
