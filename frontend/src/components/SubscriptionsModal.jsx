@@ -46,6 +46,7 @@ function SubscriptionsDialog({ accountId, onClose, onOpenMessage, onChanged, ret
     const [items, setItems] = useState([])
     const [loading, setLoading] = useState(true)
     const [error, setError] = useState('')
+    const [allUnreadOnly, setAllUnreadOnly] = useState(false)
     const [query, setQuery] = useState('')
     const [busyAction, setBusyAction] = useState(null)
     // { sender, kind: 'trash' } or { sender, kind: 'link', url }
@@ -200,7 +201,10 @@ function SubscriptionsDialog({ accountId, onClose, onOpenMessage, onChanged, ret
         return Number.isNaN(date.getTime()) ? '' : dateFormat.format(date)
     }
 
-    const visible = filterSubscriptions(items, query)
+    const matches = filterSubscriptions(items, query)
+    const visible = allUnreadOnly ? matches.filter(({ message_count, unread_count }) =>
+        Number.isSafeInteger(message_count) && message_count > 0 && unread_count === message_count
+    ) : matches
     const actionsLocked = loading || busyAction !== null
 
     const renderConfirmation = (item) => {
@@ -390,6 +394,14 @@ function SubscriptionsDialog({ accountId, onClose, onOpenMessage, onChanged, ret
                         >
                             {t('Refresh')}
                         </button>
+                        <label style={{ display: 'flex', alignItems: 'center', gap: 6, flexBasis: '100%', minHeight: 24, color: 'var(--c-text-1)' }}>
+                            <input type="checkbox" checked={allUnreadOnly} disabled={actionsLocked}
+                                onChange={(event) => {
+                                    setAllUnreadOnly(event.target.checked)
+                                    setConfirming(null)
+                                }} />
+                            {t('All counted subscription messages unread')}
+                        </label>
                     </div>
 
                     <div className={`subs-modal__notice${notice?.variant ? ` is-${notice.variant}` : ''}`} role="status">

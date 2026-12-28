@@ -905,7 +905,7 @@ export default function TodoSection({ accountId, toolbarStyle = 'icon_text_small
       </div>
 
       {draft && (
-        <TaskEditor t={t} draft={draft} setDraft={setDraft} saving={saving} isNew={!draftId} lists={lists}
+        <TaskEditor key={JSON.stringify([accountId, draftId])} t={t} draft={draft} setDraft={setDraft} saving={saving} isNew={!draftId} lists={lists}
           onCancel={() => { setDraft(null); setDraftId(null) }} onSave={handleSave}
           onAddToCalendar={() => addTaskToCalendar(draft)}
           onDelete={draftId ? () => handleDelete(null) : null} />
@@ -1051,17 +1051,69 @@ function SubtaskTree({ entries, onChange, t, depth = 0 }) {
   ))
 }
 
-function TaskEditor({ t, draft, setDraft, saving, isNew, lists, onCancel, onSave, onDelete, onAddToCalendar }) {
+const MAX_PASTE_BYTES = 16 * 1024
+const MAX_PASTE_LINES = 50
+const MAX_SUBTASK_TITLE = 256
+
+export function TaskEditor({ t, draft, setDraft, saving, isNew, lists, onCancel, onSave, onDelete, onAddToCalendar }) {
   const dialogRef = useRef(null)
   useNestedFocusTrap(dialogRef, true, () => { if (!saving) onCancel() })
   const set = (patch) => setDraft((d) => ({ ...d, ...patch }))
   const { date, time } = splitDue(draft.due)
   const [newSub, setNewSub] = useState('')
+  const subInput = useRef(null)
+  const [pendingLines, setPendingLines] = useState(null)
+  const [pasteError, setPasteError] = useState('')
+
+  const pasteSubtasks = (event) => {
+    if (pendingLines || saving) {
+      event.preventDefault()
+      return
+    }
+    const text = event.clipboardData.getData('text/plain')
+    setPasteError('')
+    // Bound even the encoder allocation and the split for oversized pastes.
+    if (text.length > MAX_PASTE_BYTES || new TextEncoder().encode(text).length > MAX_PASTE_BYTES) {
+      event.preventDefault()
+      setPasteError(t('Paste up to 16 KiB of text at once.'))
+      return
+    }
+    const lines = text.split(/\r\n?|\n/).map((line) => line.trim()).filter(Boolean)
+    if (lines.length > MAX_PASTE_LINES) {
+      event.preventDefault()
+      setPasteError(t('Paste up to 50 subtasks at once. You pasted {{lines}}.', { lines: lines.length }))
+      return
+    }
+    if (lines.some((title) => Array.from(title).length > MAX_SUBTASK_TITLE)) {
+      event.preventDefault()
+      setPasteError(t('Each subtask title can have up to 256 characters.'))
+      return
+    }
+    if (lines.length < 2) return
+    event.preventDefault()
+    setPendingLines(lines)
+  }
+
+  const finishPaste = (confirm) => {
+    if (confirm && pendingLines) {
+      const additions = pendingLines.map((title) => ({ title, done: false }))
+      setDraft((prev) => ({ ...prev, subtasks: [...prev.subtasks, ...additions] }))
+    }
+    setPendingLines(null)
+    subInput.current?.focus()
+  }
 
   const setDate = (val) => {
     if (!val) { set({ due: '', hasDueTime: false }); return }
     if (draft.hasDueTime) set({ due: `${val}T${time}` })
     else set({ due: val })
+  }
+  const nextWeekday = () => {
+    const base = date ? parseIsoLocal(date) : startOfDay(new Date())
+    if (!base || (draft.due && formatIsoLocalDate(base) !== draft.due.slice(0, 10))) return
+    let next = addDays(base, 1)
+    while (next.getDay() === 0 || next.getDay() === 6) next = addDays(next, 1)
+    setDate(formatIsoLocalDate(next))
   }
   const setTime = (val) => set({ due: `${date || formatIsoLocalDate(new Date())}T${val}`, hasDueTime: true })
   const toggleTime = (checked) => {
@@ -1069,7 +1121,12 @@ function TaskEditor({ t, draft, setDraft, saving, isNew, lists, onCancel, onSave
     else set({ due: date || draft.due.split('T')[0] || '', hasDueTime: false })
   }
 
-  const addSub = () => { const v = newSub.trim(); if (!v) return; set({ subtasks: [...draft.subtasks, { title: v, done: false }] }); setNewSub('') }
+  const addSub = () => {
+    const title = newSub.trim()
+    if (!title || pendingLines || saving) return
+    set({ subtasks: [...draft.subtasks, { title, done: false }] })
+    setNewSub('')
+  }
   const source = taskSourceOf({ card: draft })
   const repeat = taskRecurrenceOf({ card: draft })
 
@@ -1080,7 +1137,7 @@ function TaskEditor({ t, draft, setDraft, saving, isNew, lists, onCancel, onSave
           <div className="td-editor-title">{isNew ? t('New task') : t('Edit task')}</div>
           <div className="td-editor-actions">
             <button className="td-btn" onClick={onCancel} disabled={saving}>{t('Cancel')}</button>
-            <button className="td-btn td-btn--primary" onClick={onSave} disabled={saving}>{saving ? t('Saving…') : t('Save')}</button>
+            <button className="td-btn td-btn--primary" onClick={onSave} disabled={saving || !!pendingLines}>{saving ? t('Saving…') : t('Save')}</button>
           </div>
         </div>
 
@@ -1130,6 +1187,8 @@ function TaskEditor({ t, draft, setDraft, saving, isNew, lists, onCancel, onSave
               <div className="td-datetime">
                 <input className="td-input" type="date" aria-label={t('Date')} value={date} onChange={(e) => setDate(e.target.value)} />
                 {draft.hasDueTime && <input className="td-input" type="time" aria-label={t('Time')} value={time} onChange={(e) => setTime(e.target.value)} />}
+                <button type="button" className="td-btn" disabled={saving} onClick={nextWeekday}>{t('Next weekday')}</button>
+                <output className="td-visually-hidden" aria-label={t('Due date')}>{date}</output>
               </div>
             </div>
             <div className="td-labeled">
@@ -1151,10 +1210,29 @@ function TaskEditor({ t, draft, setDraft, saving, isNew, lists, onCancel, onSave
             <SubtaskTree entries={draft.subtasks} t={t} onChange={(subtasks) => set({ subtasks })} />
             <div className="td-subrow td-subrow--add">
               <span className="td-check td-check--sm td-check--ghost" />
-              <input className="td-input" placeholder={t('Add a subtask')} value={newSub} onChange={(e) => setNewSub(e.target.value)}
+              <input ref={subInput} className="td-input" placeholder={t('Add a subtask')} aria-label={t('Add a subtask')}
+                readOnly={!!pendingLines || saving} value={newSub} onPaste={pasteSubtasks}
+                onChange={(e) => { setNewSub(e.target.value); setPasteError('') }}
                 onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); addSub() } }} />
-              <button className="td-add-btn" onClick={addSub} disabled={!newSub.trim()} aria-label={t('Add a subtask')}><Glyph name="plus" size={14} /></button>
+              <button type="button" className="td-add-btn" onClick={addSub} disabled={!newSub.trim() || !!pendingLines || saving}
+                aria-label={t('Add a subtask')}><Glyph name="plus" size={14} /></button>
             </div>
+            <div role="status" className={pasteError ? undefined : 'td-visually-hidden'}>
+              {pasteError || (pendingLines && t('Add {{lines}} subtasks', { lines: pendingLines.length }))}
+            </div>
+            {pendingLines && (
+              <>
+                <ol className="td-sub-preview" tabIndex={0}>
+                  {pendingLines.map((line, index) => <li key={index}>{line}</li>)}
+                </ol>
+                <div className="td-sub-actions">
+                  <button type="button" className="td-btn" onClick={() => finishPaste(false)}>{t('Cancel')}</button>
+                  <button type="button" className="td-btn" disabled={saving} onClick={() => finishPaste(true)}>
+                    {t('Add {{lines}} subtasks', { lines: pendingLines.length })}
+                  </button>
+                </div>
+              </>
+            )}
           </div>
         </div>
 

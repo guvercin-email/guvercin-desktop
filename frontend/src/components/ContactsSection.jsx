@@ -292,14 +292,6 @@ export default function ContactsSection({ accountId, toolbarStyle = 'icon_text_s
   const [draft, setDraft] = useState(null)
   const [saving, setSaving] = useState(false)
   const { toasts, pushToast, dismissToast } = useToasts(3200)
-  async function copyContactValue(value) {
-    try {
-      await copyTextToClipboard(value)
-      pushToast(t('Copied'))
-    } catch {
-      pushToast(t('Could not copy to clipboard'), 'error')
-    }
-  }
 
   const [creatingList, setCreatingList] = useState(false)
   const [renamingId, setRenamingId] = useState(null)
@@ -920,7 +912,8 @@ export default function ContactsSection({ accountId, toolbarStyle = 'icon_text_s
           )}
           {mode === 'view' && selected && (
             <ContactView
-              rec={selected} t={t} onCopy={copyContactValue} accountId={accountId} locale={i18n.language || 'en'}
+              key={JSON.stringify([accountId, selected.id])}
+              rec={selected} t={t} pushToast={pushToast} accountId={accountId} locale={i18n.language || 'en'}
               onEdit={startEdit} onDelete={() => handleDelete(selected)}
               onEmail={() => emailContact(selected)} onExport={() => handleExportOne(selected)}
               onToggleFavorite={() => handleToggleFavorite(selected)}
@@ -986,7 +979,7 @@ export default function ContactsSection({ accountId, toolbarStyle = 'icon_text_s
         />
       )}
 
-      <div className="cs-toasts">
+      <div className="cs-toasts" role="status">
         {toasts.map((toast) => (
           <div key={toast.id} className={`cs-toast cs-toast--${toast.type}`}>
             <span className="cs-toast-text">{toast.text}</span>
@@ -1095,8 +1088,23 @@ function Field({ label, children }) {
   )
 }
 
-function ContactView({ rec, t, accountId, locale, onEdit, onDelete, onEmail, onExport, onToggleFavorite, onNewEvent, onNewTask, onOpenList, onCopy }) {
+export function ContactView({ rec, t, accountId, locale, onEdit, onDelete, onEmail, onExport, onToggleFavorite, onNewEvent, onNewTask, onOpenList, pushToast }) {
   const card = rec.card
+  const viewRef = useRef(null)
+  const emails = (card.emails ?? []).map((entry) => String(entry?.value ?? ''))
+  const addresses = [...new Set(emails.map((value) => value.trim()).filter(Boolean))]
+  const safeToCopyAll = addresses.length > 1 && addresses.every(isPlausibleContactEmail)
+    && !emails.some((value) => /[\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}]/u.test(value))
+
+  async function copyContactValue(value) {
+    try {
+      await copyTextToClipboard(value, { throwOnError: true })
+      if (viewRef.current) pushToast(t('Copied'))
+    } catch {
+      if (viewRef.current) pushToast(t('Could not copy to clipboard'), 'error')
+    }
+  }
+
   const timelineEmail = (primaryEmailOf(card) || '').trim()
   const org = card.organization || {}
   const person = card.personal || {}
@@ -1109,7 +1117,7 @@ function ContactView({ rec, t, accountId, locale, onEdit, onDelete, onEmail, onE
   ].filter((s) => (s || '').trim()).join('\n')
 
   return (
-    <div className="cs-view">
+    <div ref={viewRef} className="cs-view">
       <div className="cs-view-header">
         <ContactAvatar card={card} size={72} />
         <div className="cs-view-heading">
@@ -1134,14 +1142,21 @@ function ContactView({ rec, t, accountId, locale, onEdit, onDelete, onEmail, onE
       </div>
 
       <div className="cs-view-body">
-        {card.emails?.some((e) => e.value) && (
+        {card.emails?.some((e) => e?.value) && (
           <div className="cs-view-section">
-            <div className="cs-view-section-title">{t('Email')}</div>
-            {card.emails.filter((e) => e.value).map((e, i) => (
+            <div className="cs-email-heading">
+              <div className="cs-view-section-title">{t('Email')}</div>
+              {safeToCopyAll && (
+                <button type="button" className="cs-btn" onClick={() => void copyContactValue(addresses.join(', '))}>
+                  {t('Copy all email addresses')}
+                </button>
+              )}
+            </div>
+            {card.emails.filter((e) => e?.value).map((e, i) => (
               <Field key={i} label={labelText(t, e.label)}>
                 <a href={`mailto:${e.value}`} onClick={(ev) => { ev.preventDefault(); requestNewCompose({ to: e.value }) }}>{e.value}</a>
                 <button type="button" className="cs-btn cs-field-copy" aria-label={t('Copy {{value}}', { value: e.value })}
-                  onClick={() => void onCopy(e.value)}>{t('Copy')}</button>
+                  onClick={() => void copyContactValue(e.value)}>{t('Copy')}</button>
               </Field>
             ))}
           </div>
@@ -1154,7 +1169,7 @@ function ContactView({ rec, t, accountId, locale, onEdit, onDelete, onEmail, onE
               <Field key={i} label={labelText(t, p.label)}>
                 <a href={`tel:${p.value}`}><bdi dir="ltr">{p.value}</bdi></a>
                 <button type="button" className="cs-btn cs-field-copy" aria-label={t('Copy {{value}}', { value: p.value })}
-                  onClick={() => void onCopy(p.value)}>{t('Copy')}</button>
+                  onClick={() => void copyContactValue(p.value)}>{t('Copy')}</button>
               </Field>
             ))}
           </div>

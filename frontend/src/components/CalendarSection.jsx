@@ -5,6 +5,7 @@ import { confirmDialog } from '../utils/dialog.js'
 import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import CalendarSharing from './CalendarSharing.jsx'
+import { copyTextToClipboard } from '../utils/externalLinks.js'
 import { requestNewCompose } from '../utils/mailtoInbox.js'
 import { requestNewTask, subscribeNewEvent } from '../utils/crossLinks.js'
 import { useOfflineSync } from '../context/OfflineSyncContext.jsx'
@@ -91,6 +92,7 @@ export default function CalendarSection({ accountId, toolbarStyle = 'icon_text_s
   const [events, setEvents] = useState([])
   const [loading, setLoading] = useState(false)
   const [view, setView] = useState(() => readStorage('calendar_view') || 'month')
+  const [nowRequest, setNowRequest] = useState(0)
   const dayTabRef = useRef(null)
   const [weekStart, setWeekStart] = useState(() => readStorage('calendar_week_start') === '0' ? 0 : 1)
   const [cursor, setCursor] = useState(() => startOfDay(new Date()))
@@ -843,6 +845,10 @@ export default function CalendarSection({ accountId, toolbarStyle = 'icon_text_s
       <div className="cal-navbar">
         <div className="cal-nav-left">
           <button className="cal-today-btn" aria-label={t('Today')} aria-keyshortcuts="T" onClick={goToday}>{t('Today')}</button>
+          {(view === 'day' || view === 'week') && (
+            <button type="button" className="cal-today-btn" aria-label={t('Now') + ' — ' + t('Jump to current time')}
+              onClick={() => { goToday(); setNowRequest((n) => n + 1) }}>{t('Now')}</button>
+          )}
           <button className="cal-nav-arrow rtl-flip" onClick={() => movePeriod(-1)} aria-label={t('Previous')} aria-keyshortcuts="ArrowLeft" title={t('Previous')}>‹</button>
           <button className="cal-nav-arrow rtl-flip" onClick={() => movePeriod(1)} aria-label={t('Next')} aria-keyshortcuts="ArrowRight" title={t('Next')}>›</button>
           <span className="cal-range-title">{rangeTitle}</span>
@@ -919,7 +925,7 @@ export default function CalendarSection({ accountId, toolbarStyle = 'icon_text_s
               }} />
           )}
           {(view === 'week' || view === 'day') && (
-            <TimeGridView weekStart={weekStart} days={view === 'week' ? 7 : 1} cursor={cursor} events={events} locale={locale} t={t}
+            <TimeGridView nowRequest={nowRequest} weekStart={weekStart} days={view === 'week' ? 7 : 1} cursor={cursor} events={events} locale={locale} t={t}
               onSlotClick={(d) => startCreateAt(d)} onAllDayClick={(d) => startCreateAt(d, { allDay: true })}
               onEventClick={openEvent} onEventMove={moveEventToDate} />
           )}
@@ -932,7 +938,7 @@ export default function CalendarSection({ accountId, toolbarStyle = 'icon_text_s
 
       {/* ── Detail popover ── */}
       {selected && !draft && (
-        <EventDetail inst={selected} locale={locale} t={t} calColorMap={calColorMap}
+        <EventDetail key={JSON.stringify([accountId, selected.instanceKey])} inst={selected} locale={locale} t={t} calColorMap={calColorMap}
           onClose={() => setSelected(null)} onEdit={() => startEdit(selected)}
           onEditOccurrence={selected.isRecurring ? () => startEdit(selected, true) : null}
           onDeleteOccurrence={selected.isRecurring ? () => handleDelete(selected, true) : null}
@@ -1330,7 +1336,12 @@ function MonthView({ weekStart, cursor, events, locale, t, onDayClick, onEventCl
 
 // ─────────────────────────── Week / Day (time grid) ───────────────────────────
 
-function TimeGridView({ weekStart, days, cursor, events, locale, t, onSlotClick, onAllDayClick, onEventClick, onEventMove }) {
+function currentTimeTop() {
+  const now = new Date()
+  return (now.getHours() + now.getMinutes() / 60) * HOUR_PX
+}
+
+export function TimeGridView({ nowRequest, weekStart, days, cursor, events, locale, t, onSlotClick, onAllDayClick, onEventClick, onEventMove }) {
   const dragged = useRef(null)
   const scrollRef = useRef(null)
   const startDay = days === 7 ? startOfWeek(cursor, weekStart) : startOfDay(cursor)
@@ -1341,12 +1352,20 @@ function TimeGridView({ weekStart, days, cursor, events, locale, t, onSlotClick,
     if (scrollRef.current) scrollRef.current.scrollTop = 7 * HOUR_PX
   }, [days])
 
-  const [nowTop, setNowTop] = useState(() => (new Date().getHours() + new Date().getMinutes() / 60) * HOUR_PX)
+  const [nowTop, setNowTop] = useState(currentTimeTop)
+  const lastRequest = useRef(nowRequest)
+  const showsToday = cols.some(isToday)
   useEffect(() => {
-    const id = setInterval(() => {
-      const n = new Date()
-      setNowTop((n.getHours() + n.getMinutes() / 60) * HOUR_PX)
-    }, 60000)
+    const grid = scrollRef.current
+    if (!grid || lastRequest.current === nowRequest || !showsToday) return
+    lastRequest.current = nowRequest
+    const top = currentTimeTop()
+    setNowTop(top)
+    grid.scrollTop = Math.max(0, Math.min(grid.scrollHeight - grid.clientHeight, top - grid.clientHeight / 3))
+  }, [nowRequest, showsToday])
+
+  useEffect(() => {
+    const id = setInterval(() => setNowTop(currentTimeTop()), 60000)
     return () => clearInterval(id)
   }, [])
 
@@ -1544,7 +1563,43 @@ function AgendaView({ events, locale, t, onEventClick, onEmptyNew }) {
 
 // ─────────────────────────── Event detail popover ───────────────────────────
 
-function EventDetail({ inst, locale, t, onClose, onEdit, onDelete, onEmail, onNewTask, onEditOccurrence, onDeleteOccurrence }) {
+function EventSummary({ card, when, t }) {
+  const [includeLocation, setIncludeLocation] = useState(false)
+  const [status, setStatus] = useState('')
+  const title = card.title?.replace(/\s+/gu, ' ').trim() || t('(untitled event)')
+  const location = card.location?.replace(/\s+/gu, ' ').trim() || ''
+  // Even when opted in, keep meeting links and email addresses out of the summary.
+  const canInclude = location && !/(?:@|\/\/|www\.|\b[a-z][\w+.-]{0,31}:\S|[\p{L}\d-]\.[\p{L}\d-])/iu.test(location)
+  const summary = [title, when, canInclude && includeLocation && location].filter(Boolean).join(' · ')
+
+  const copy = async () => {
+    setStatus('')
+    try {
+      await copyTextToClipboard(summary, { throwOnError: true })
+      setStatus(t('Copied'))
+    } catch {
+      setStatus(t('Could not copy to clipboard'))
+    }
+  }
+  return (
+    <div className="cal-summary">
+      <bdi>{summary}</bdi>
+      {canInclude && (
+        <label>
+          <input type="checkbox" checked={includeLocation} onChange={(event) => {
+            setIncludeLocation(event.target.checked)
+            setStatus('')
+          }} />
+          {t('Include location')}
+        </label>
+      )}
+      <button type="button" className="cal-btn" onClick={copy}>{t('Copy event summary')}</button>
+      <span role="status">{status}</span>
+    </div>
+  )
+}
+
+export function EventDetail({ inst, locale, t, onClose, onEdit, onDelete, onEmail, onNewTask, onEditOccurrence, onDeleteOccurrence }) {
   const dialogRef = useRef(null)
   const card = inst.card
   const s = eventStart(inst); const e = eventEnd(inst)
@@ -1552,6 +1607,13 @@ function EventDetail({ inst, locale, t, onClose, onEdit, onDelete, onEmail, onNe
     ? (sameDay(s, e) ? s.toLocaleDateString(locale, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })
       : `${s.toLocaleDateString(locale, { day: 'numeric', month: 'short' })} – ${e.toLocaleDateString(locale, { day: 'numeric', month: 'short', year: 'numeric' })}`)
     : `${s.toLocaleDateString(locale, { weekday: 'long', day: 'numeric', month: 'long' })} · ${s.toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' })} – ${e.toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' })}`
+  const dateTime = { dateStyle: 'medium', timeStyle: 'short' }
+  // Date normalizes impossible local days (e.g. February 30) on construction.
+  const validEndpoint = (raw, date) => Number.isFinite(date.getTime())
+    && (!raw || (card.allDay ? formatIsoLocalDate(date) : formatIsoLocalDateTime(date)) === raw)
+  const when = card.allDay ? dateText + ' · ' + t('All day')
+    : sameDay(s, e) ? dateText
+      : s.toLocaleString(locale, dateTime) + ' – ' + e.toLocaleString(locale, dateTime)
   const attendees = (card.attendees || []).filter((a) => a.email || a.name)
 
   useNestedFocusTrap(dialogRef, true, onClose)
@@ -1565,7 +1627,10 @@ function EventDetail({ inst, locale, t, onClose, onEdit, onDelete, onEmail, onNe
           <button className="cal-detail-close" onClick={onClose} title={t('Close')}><img alt="" src="/img/icons/close.svg" className="svg-icon-inline" /></button>
         </div>
         <div className="cal-detail-body">
-          <div className="cal-detail-row"><span className="cal-detail-ic"><img alt="" src="/img/icons/clock.svg" className="svg-icon-inline" /></span><span>{dateText}{card.allDay ? ` · ${t('All day')}` : ''}</span></div>
+          <div className="cal-detail-row"><span className="cal-detail-ic"><img alt="" src="/img/icons/clock.svg" className="svg-icon-inline" /></span><span>{when}</span></div>
+          {validEndpoint(card.start, s) && validEndpoint(card.end, e) && e >= s && (
+            <EventSummary card={card} when={when} t={t} />
+          )}
           {inst.isRecurring && <div className="cal-detail-row"><span className="cal-detail-ic"><img alt="" src="/img/icons/reload.svg" className="svg-icon-inline" /></span><span>{t('Repeating event')}</span></div>}
           {inst.calendarName && <div className="cal-detail-row"><span className="cal-detail-ic"><img alt="" src="/img/icons/folder.svg" className="svg-icon-inline" /></span><span>{inst.calendarName}</span></div>}
           {card.location && <div className="cal-detail-row"><span className="cal-detail-ic"><img alt="" src="/img/icons/location.svg" className="svg-icon-inline" /></span><span>{card.location}</span></div>}
