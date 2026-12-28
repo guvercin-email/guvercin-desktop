@@ -839,7 +839,7 @@ export default function DetachedMailWindow({ initialLabel = '' } = {}) {
                 />
               )}
               <div className="db-mail-meta"><strong>{t('From:')}</strong> {fromLine}</div>
-              <MailAuthBanner authStatus={mailContent?.auth_status} />
+              <MailAuthBanner authStatus={mailContent?.auth_status} showEvidence={Boolean(mailContent)} />
               <ListUnsubscribeBanner key={mailContent?.id} unsubscribe={mailContent?.list_unsubscribe} />
               <hr className="db-mail-divider" />
               {mailContent?.html_body ? (

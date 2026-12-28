@@ -63,7 +63,7 @@ export const SHORTCUT_DEFINITIONS = [
   // active before. It never changes a message's read state (that is Ctrl+U).
   // The label reuses a key every catalogue already has; see the test that
   // checks shortcut labels across all locales.
-  { id: 'filter_unread', category: 'mail', label: 'Unread', defaultKeys: 'Ctrl+Shift+U', enabled: true },
+  { id: 'filter_unread', category: 'mail', label: 'Toggle unread filter', defaultKeys: 'Ctrl+Shift+U', enabled: true },
 
   /* ── Navigation & tabs ────────────────────────────────────────── */
   { id: 'next_mail', category: 'navigation', label: 'Next message', defaultKeys: 'J', enabled: true },
@@ -87,7 +87,7 @@ export const SHORTCUT_DEFINITIONS = [
   // Focus reading: hides the app rail, mailboxes, list and tabs around the open
   // message. Listed after every mail action, so a user who has already bound Z
   // to something else keeps it (getActiveComboMap keeps the first binding).
-  { id: 'reader_focus', category: 'view', label: 'Reading Pane', defaultKeys: 'Z', enabled: true },
+  { id: 'reader_focus', category: 'view', label: 'Focus reading', defaultKeys: 'Z', enabled: true },
 
   /* ── Compose (active within a compose view) ───────────────────── */
   { id: 'compose_send', category: 'compose', label: 'Send message', defaultKeys: 'Ctrl+Enter', enabled: true },
