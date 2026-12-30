@@ -1,18 +1,21 @@
 import { Fragment, createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { invoke } from '@tauri-apps/api/core'
+import i18n from 'i18next'
 import { apiFetch } from '../utils/api.js'
 import { getActiveAccountSessionId, hydrateAccountSession } from '../utils/accountStorage.js'
+import { createCalmDigest, digestText } from '../utils/calmDigest.js'
 import { htmlToPlainText } from '../utils/mailExportHelpers.js'
 import { mailQuery } from '../utils/mailIdentity.js'
-import { notificationSoundName } from '../utils/notifications.js'
+import { mailNotificationText, notificationSoundName, notifyMailDigest, notifyNewMail } from '../utils/notifications.js'
 import { getMailMuteUntil, getNotificationSettings, setMailMuteUntil, shouldNotifyForMail } from '../utils/notificationSettings.js'
 import {
   OPEN_MAIL_DEEPLINK, aggregateUnreadCounts, createNotificationDelivery, createNotificationEngine,
-  dispatchMailDeepLink, resolveAccountShortcutIndex, updateUnreadBadge,
+  dispatchMailDeepLink, inboxBadgeCount, resolveAccountShortcutIndex, updateUnreadBadge,
 } from '../utils/multiAccountNotifications.js'
 
 const OfflineSyncContext = createContext(null)
 const ACCOUNT_POLL_MS = 10_000
+const INBOX_PAGE_SIZE = 50
 
 async function requestAccountData(path, signal) {
   const response = await apiFetch(path, {
@@ -44,8 +47,11 @@ export function OfflineSyncProvider({ children }) {
   const openingMailRef = useRef(null)
   const activeAccountIdRef = useRef(activeAccountId)
   const statusRequestIdRef = useRef(0)
+  const newMailListeners = useRef(new Set())
   const hasSession = Boolean(activeAccountId)
 
+  // The only observer of new mail: it feeds the native notifications, the
+  // in-app notification center and the unread counts of every account.
   useEffect(() => {
     if (!hasSession || window.__GUV_DETACHED__) return
 
@@ -56,7 +62,6 @@ export function OfflineSyncProvider({ children }) {
     let accounts = new Map()
     let discoveryPending = false
     const polling = new Set()
-    const activeAtLastPoll = new Set()
     let nativeActions
 
     const openMail = async ({ detail }) => {
@@ -108,24 +113,47 @@ export function OfflineSyncProvider({ children }) {
       return true
     }
     const nativeReady = desktop ? startNativeActions().catch(() => false) : Promise.resolve(false)
-    const deliver = createNotificationDelivery({
-      native: desktop ? async (link, options) => {
-        if (!(await nativeReady) || signal.aborted || activeAccountIdRef.current === link.accountId) return false
-        const { isPermissionGranted } = await import('@tauri-apps/plugin-notification')
-        if (!(await isPermissionGranted()) || signal.aborted || activeAccountIdRef.current === link.accountId) return false
-        if (getMailMuteUntil(link.accountId)) return false
-        await invoke('plugin:notification|notify', { options: { ...options, extra: { guvercinMail: link } } })
-        return true
-      } : undefined,
-      web: desktop ? undefined : (_link, { title, body, sound }, open) => {
-        if (signal.aborted || window.Notification?.permission !== 'granted') return false
-        const notification = new window.Notification(title, { body, silent: !sound })
-        notification.onclick = () => {
-          window.focus()
-          open()
-          notification.close()
+    const isActive = (id) => activeAccountIdRef.current === id
+    const notifyPassive = async (id, options) => {
+      if (!(await nativeReady) || signal.aborted || isActive(id)) return false
+      const { isPermissionGranted } = await import('@tauri-apps/plugin-notification')
+      if (!(await isPermissionGranted()) || signal.aborted || isActive(id)) return false
+      if (getMailMuteUntil(id)) return false
+      await invoke('plugin:notification|notify', { options })
+      return true
+    }
+    const notifyWeb = ({ title, body, sound }, open) => {
+      if (signal.aborted || window.Notification?.permission !== 'granted') return false
+      const notification = new window.Notification(title, { body, silent: !sound })
+      notification.onclick = () => {
+        window.focus()
+        open?.()
+        notification.close()
+      }
+      return true
+    }
+    // The active account's messages open in the main window and their banners
+    // are dismissed once read; other accounts carry a link to the message.
+    const deliverMessage = createNotificationDelivery({
+      native: desktop ? (link, { mail, showPreview, ...options }) => (isActive(link.accountId)
+        ? notifyNewMail({ ...mail, mailbox: link.mailbox }, { showPreview, sound: Boolean(options.sound) })
+        : notifyPassive(link.accountId, { ...options, extra: { guvercinMail: link } })) : undefined,
+      web: desktop ? undefined : (_link, options, open) => notifyWeb(options, open),
+    })
+    const digest = createCalmDigest({
+      windowSeconds: (id) => getNotificationSettings(id).digestSeconds,
+      qualifies: (id, { mail }) => shouldNotifyForMail(getNotificationSettings(id), mail, undefined, id),
+      deliver: (id, messages) => {
+        const { showPreview, soundMode } = getNotificationSettings(id)
+        const sound = soundMode === 'none' ? undefined : notificationSoundName('mail')
+        if (messages.length === 1) {
+          const [{ mail, link }] = messages
+          return deliverMessage(link, { ...mailNotificationText(mail, showPreview), sound, mail, showPreview })
         }
-        return true
+        const t = i18n.t.bind(i18n)
+        const options = { ...digestText(messages, { showPreview, t }), sound }
+        if (!desktop) return notifyWeb(options)
+        return isActive(id) ? notifyMailDigest({ ...options, sound: Boolean(sound) }) : notifyPassive(id, options)
       },
     })
 
@@ -133,35 +161,28 @@ export function OfflineSyncProvider({ children }) {
       if (polling.has(id)) return
       polling.add(id)
       const account = accounts.get(id)
-      if (activeAccountIdRef.current === id) activeAtLastPoll.add(id)
       const isCurrent = () => !signal.aborted && accounts.has(id)
       const path = `/api/offline/${encodeURIComponent(id)}`
       try {
         const status = await requestAccountData(`${path}/status`, signal)
         const [inbox, mailboxCounts] = await Promise.all([
-          requestAccountData(`${path}/local-list?mailbox=INBOX&page=1&per_page=50`, signal),
+          requestAccountData(`${path}/local-list?mailbox=INBOX&page=1&per_page=${INBOX_PAGE_SIZE}`, signal),
           requestAccountData(`${path}/mailbox-counts`, signal),
         ])
         if (!isCurrent()) return
         const error = status.last_error || null
         setAccountMail((previous) => ({ ...previous, [id]: { counts: mailboxCounts.counts ?? {}, error } }))
-        const active = activeAccountIdRef.current === id
         const ready = status.sync_state !== 'syncing' && Boolean(status.last_sync_at || account?.last_sync_time)
-        const wasActive = ready && activeAtLastPoll.delete(id)
-        if (active) activeAtLastPoll.add(id)
-        // The dashboard already sends native notifications for its active account.
-        const arrivals = engine.observe(id, 'INBOX', inbox.mails ?? [], {
-          ready,
-          silent: desktop && (active || wasActive),
-        })
-        const preferences = getNotificationSettings(id)
-        for (const { mail, link } of arrivals) {
-          if (!shouldNotifyForMail(preferences, mail, undefined, id)) continue
-          void deliver(link, {
-            title: preferences.showPreview ? (mail.from_name || mail.name || mail.from || mail.address || 'New message') : 'guvercin',
-            body: preferences.showPreview ? (mail.subject || '(no subject)') : 'You have new mail',
-            sound: preferences.soundMode === 'none' ? undefined : notificationSoundName('mail'),
-          })
+        if (!ready) return
+        const mails = inbox.mails ?? []
+        const arrivals = engine.observe(id, 'INBOX', mails)
+        digest.reconcile(id, mails, INBOX_PAGE_SIZE)
+        digest.add(id, arrivals)
+        if (arrivals.length) {
+          const entries = arrivals.map(({ mail, link }) => (
+            { ...mail, accountId: id, mailbox: link.mailbox, receivedAt: Date.now() }
+          ))
+          for (const listener of newMailListeners.current) listener(entries)
         }
       } catch (error) {
         if (isCurrent()) {
@@ -185,8 +206,8 @@ export function OfflineSyncProvider({ children }) {
         for (const id of accounts.keys()) {
           if (!next.has(id)) {
             engine.forget(id)
+            digest.forget(id)
             setMailMuteUntil(id, 0)
-            activeAtLastPoll.delete(id)
           }
         }
         const added = [...next.keys()].filter((id) => !accounts.has(id))
@@ -211,7 +232,6 @@ export function OfflineSyncProvider({ children }) {
       const [id, account] = [...accounts][index]
       event.preventDefault()
       if (id === activeAccountIdRef.current) return
-      if (activeAccountIdRef.current) activeAtLastPoll.add(activeAccountIdRef.current)
       hydrateAccountSession(account)
       setOpenedMail(null)
       window.history.replaceState({ ...window.history.state, usr: null }, '', '/dashboard')
@@ -223,12 +243,27 @@ export function OfflineSyncProvider({ children }) {
     const timer = setInterval(poll, ACCOUNT_POLL_MS)
     return () => {
       controller.abort()
+      digest.dispose()
       clearInterval(timer)
       window.removeEventListener('keydown', onKeyDown)
       window.removeEventListener(OPEN_MAIL_DEEPLINK, onOpenMail)
       void nativeActions?.unregister().catch(() => {})
     }
   }, [hasSession])
+
+  // Receives batches of newly arrived messages, tagged with their accountId.
+  const subscribeNewMail = useCallback((listener) => {
+    newMailListeners.current.add(listener)
+    return () => newMailListeners.current.delete(listener)
+  }, [])
+
+  // The dashboard refreshes the active account's counts right after an action;
+  // taking them here keeps the badge current without waiting for the next poll.
+  const reportMailboxCounts = useCallback((accountId, counts) => {
+    const id = String(accountId)
+    if (id !== activeAccountIdRef.current) return
+    setAccountMail((previous) => ({ ...previous, [id]: { ...previous[id], counts } }))
+  }, [])
 
   const { unreadCountsByAccount, totalUnreadCount, failedAccounts } = useMemo(() => {
     const entries = hasSession ? Object.entries(accountMail) : []
@@ -238,16 +273,13 @@ export function OfflineSyncProvider({ children }) {
     }
   }, [accountMail, hasSession])
 
+  // The only writer of the app badge.
   useEffect(() => {
     if (window.__GUV_DETACHED__) return
-    const badgeMode = getNotificationSettings(activeAccountId).badgeMode
-    const badgeCount = badgeMode === 'total'
-      ? Object.values(accountMail).reduce((sum, state) => (
-          sum + Object.values(state.counts ?? {}).reduce((total, mailbox) => total + (Number(mailbox?.total) || 0), 0)
-        ), 0)
-      : totalUnreadCount
-    void updateUnreadBadge(!hasSession || badgeMode === 'off' ? 0 : badgeCount)
-  }, [accountMail, activeAccountId, hasSession, totalUnreadCount])
+    const { badgeMode } = getNotificationSettings(activeAccountId)
+    const counts = Object.fromEntries(Object.entries(accountMail).map(([id, state]) => [id, state.counts]))
+    void updateUnreadBadge(hasSession ? inboxBadgeCount(counts, badgeMode) : 0)
+  }, [accountMail, activeAccountId, hasSession])
 
   useEffect(() => {
     if (openedMail && openedMailDialog.current && !openedMailDialog.current.open && typeof openedMailDialog.current.showModal === 'function') {
@@ -438,6 +470,8 @@ export function OfflineSyncProvider({ children }) {
       unreadCountsByAccount,
       totalUnreadCount,
       failedAccounts,
+      subscribeNewMail,
+      reportMailboxCounts,
       refreshStatus,
       flushQueue,
     }),
@@ -458,6 +492,8 @@ export function OfflineSyncProvider({ children }) {
       unreadCountsByAccount,
       totalUnreadCount,
       failedAccounts,
+      subscribeNewMail,
+      reportMailboxCounts,
       refreshStatus,
       flushQueue,
     ],
