@@ -1,0 +1,210 @@
+.rule-packs {
+  --pack-paper: var(--c-surface-1);
+  --pack-ink: var(--c-text-1);
+  --pack-action: var(--c-primary);
+  --pack-action-text: var(--c-primary-contrast);
+  --pack-ring: var(--c-focus-ring);
+  inline-size: min(40rem, calc(100vw - 1.5rem));
+  max-block-size: calc(100dvh - 1.5rem);
+  margin: auto;
+  padding: clamp(0.875rem, 4vw, 1.5rem);
+  overflow: auto;
+  overscroll-behavior: contain;
+  background: var(--pack-paper);
+  color: var(--pack-ink);
+  border: 1px solid var(--c-border-strong);
+  border-radius: 1rem;
+  box-shadow: var(--shadow-3);
+  font: 0.875rem/1.5 var(--font-sans);
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+
+.rule-packs[data-safe-colors] {
+  --pack-paper: var(--c-button-inverse-bg);
+  --pack-ink: var(--c-button-inverse-text);
+  --pack-action: var(--pack-ink);
+  --pack-action-text: var(--pack-paper);
+  --pack-ring: var(--pack-ink);
+}
+
+.rule-packs::backdrop {
+  background: var(--overlay-1);
+}
+
+.rule-packs header,
+.rule-packs [role="tablist"],
+.rule-packs__choices {
+  display: flex;
+  align-items: stretch;
+  gap: 0.625rem;
+  flex-wrap: wrap;
+  margin-block-end: 1rem;
+}
+
+.rule-packs header {
+  align-items: center;
+  justify-content: space-between;
+}
+
+.rule-packs h2 {
+  font-size: 1.125rem;
+}
+
+.rule-packs h3,
+.rule-packs h4 {
+  font-size: 1em;
+}
+
+.rule-packs button,
+.rule-packs input[type="file"]::file-selector-button {
+  min-block-size: 2.25rem;
+  min-inline-size: 0;
+  padding: 0.375rem 0.75rem;
+  border: 1px solid var(--pack-ink);
+  border-radius: 0.5rem;
+  background: var(--pack-paper);
+  color: var(--pack-ink);
+  cursor: pointer;
+  font: inherit;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.rule-packs [role="tab"] {
+  flex: 1 1 7rem;
+  border: 0;
+  border-block-end: 3px solid var(--c-border-2);
+  border-radius: 0;
+}
+
+.rule-packs button[aria-selected="true"] {
+  border-block-end-color: var(--pack-ink);
+}
+
+.rule-packs__choices button {
+  flex: 1 1 auto;
+}
+
+.rule-packs button[aria-pressed="true"],
+.rule-packs .rule-packs__primary {
+  background: var(--pack-action);
+  color: var(--pack-action-text);
+}
+
+.rule-packs button[aria-pressed="true"] {
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
+.rule-packs button:enabled:hover {
+  text-decoration: underline;
+}
+
+.rule-packs button:disabled {
+  cursor: not-allowed;
+  border-style: dashed;
+  background: var(--pack-paper);
+  color: var(--pack-ink);
+}
+
+.rule-packs :focus-visible {
+  outline: 2px solid var(--pack-ring);
+  outline-offset: 3px;
+  scroll-margin-block: 0.75rem;
+}
+
+.rule-packs label,
+.rule-packs input[type="file"],
+.rule-packs textarea {
+  display: block;
+  max-inline-size: 100%;
+}
+
+.rule-packs label,
+.rule-packs fieldset,
+.rule-packs__notice,
+.rule-packs [role="alert"],
+.rule-packs [role="status"]:not(:empty) {
+  margin-block: 0.875rem;
+}
+
+.rule-packs input[type="file"] {
+  margin-block-start: 0.375rem;
+  color: inherit;
+}
+
+.rule-packs textarea {
+  inline-size: 100%;
+  margin-block-start: 0.375rem;
+  padding: 0.625rem;
+  resize: vertical;
+  border: 1px solid var(--pack-ink);
+  border-radius: 0.5rem;
+  background: var(--pack-paper);
+  color: var(--pack-ink);
+  font-family: monospace;
+  text-align: start;
+}
+
+.rule-packs__notice,
+.rule-packs [role="alert"] {
+  padding-inline-start: 0.75rem;
+  border-inline-start: 3px solid var(--pack-ink);
+  font-weight: 600;
+}
+
+.rule-packs article {
+  display: grid;
+  gap: 0.25rem;
+  padding-block: 0.75rem;
+  border-block-start: 1px solid var(--c-border-2);
+}
+
+.rule-packs h3 {
+  margin-block-end: 0.5rem;
+}
+
+.rule-packs ul {
+  padding-inline-start: 1.25rem;
+}
+
+.rule-packs__body {
+  white-space: pre-wrap;
+}
+
+.rule-packs fieldset {
+  min-inline-size: 0;
+  border: 0;
+}
+
+.rule-packs legend {
+  font-weight: 600;
+}
+
+.rule-packs .rule-packs__check {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  min-block-size: 2rem;
+  margin-block: 0.375rem;
+  cursor: pointer;
+}
+
+.rule-packs input[type="checkbox"] {
+  flex: none;
+  inline-size: 1.125rem;
+  block-size: 1.125rem;
+  accent-color: var(--pack-ink);
+}
+
+.rule-packs .rule-packs__primary {
+  margin-block-start: 0.75rem;
+  min-inline-size: min(100%, 8rem);
+}
+
+@media (forced-colors: active) {
+  .rule-packs button[aria-selected="true"] {
+    text-decoration: underline;
+  }
+}
