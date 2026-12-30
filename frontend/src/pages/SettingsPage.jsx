@@ -27,6 +27,8 @@ import {
     compareMailboxesDefaultOrder,
 } from '../utils/mailboxes'
 import { importThemeFromFile } from '../theme/importThemeFile.js'
+import ThemeStudioModal from '../components/ThemeStudioModal.jsx'
+import { exportThemeJson } from '../utils/themeStudio.js'
 import {
     applyThemePreference,
     getStoredThemePreference,
@@ -170,7 +172,7 @@ const PANEL_SEARCH_INDEX = {
     sync: 'sync synchronize interval auto automatic refresh mail periodic background',
     keyboard_shortcuts: 'keyboard shortcut shortcuts hotkey hotkeys custom keybinding keybindings key binding chord input cmd ctrl alt shift send enter kısayol',
     updates: 'update updates updater upgrade new version release check install restart automatic about güncelleme sürüm',
-    theme: 'theme themes light dark system import imported theme file json custom appearance colors colours mode manual choose tema',
+    theme: 'theme themes light dark system import imported theme file json custom appearance colors colours mode manual choose studio editor contrast wcag tema',
     font: 'font typeface typography family inter sans serif system appearance text readability',
     layout: 'layout drag drop sidebar toolbar tabs top bottom left right',
     toolbar: 'toolbar ribbon submenu icon text button style compact large vertical appearance',
@@ -807,6 +809,7 @@ function ThemeSettings({
     const themeImportInputRef = useRef(null)
     const [importThemeBusy, setImportThemeBusy] = useState(false)
     const [importThemeMessage, setImportThemeMessage] = useState(null)
+    const [themeStudioOpen, setThemeStudioOpen] = useState(false)
     const [saving, setSaving] = useState(false)
 
     const persistThemeToBackend = useCallback(async (themeValue) => {
@@ -858,6 +861,19 @@ function ThemeSettings({
         } finally {
             setImportThemeBusy(false)
         }
+    }
+
+    // The studio keeps its draft open when this rejects.
+    const applyStudioTheme = async (theme) => {
+        const file = new File([exportThemeJson(theme)], `${theme.name}.json`, { type: 'application/json' })
+        const result = await importThemeFromFile(file, { skipTempKeys: true })
+        if (!result.ok) throw new Error('theme_save_failed')
+        await refreshThemes()
+        await applyPreview({ mode: 'manual', name: result.themeName })
+        // Editing the theme already in use leaves nothing for Save to do.
+        const saved = themeBaselineRef.current
+        setImportThemeMessage(saved?.mode === 'manual' && saved.name === result.themeName
+            ? null : { type: 'success', text: 'Theme applied — click Save to keep it.' })
     }
 
     const persistTheme = useCallback(async () => {
@@ -995,10 +1011,26 @@ function ThemeSettings({
                     </svg>
                     <HighlightMatch text={t('Import Theme')} query={searchQuery} />
                 </button>
+                <button
+                    type="button"
+                    className="sp-ghost-btn"
+                    aria-haspopup="dialog"
+                    disabled={importThemeBusy}
+                    onClick={() => {
+                        setImportThemeMessage(null)
+                        setThemeStudioOpen(true)
+                    }}
+                >
+                    <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                        <path d="M12 3s6 6.5 6 11a6 6 0 0 1-12 0c0-4.5 6-11 6-11z" /><path d="M12 17a3 3 0 0 0 3-3" />
+                    </svg>
+                    <HighlightMatch text={t('Open Theme Studio')} query={searchQuery} />
+                </button>
             </div>
+            <ThemeStudioModal open={themeStudioOpen} onApply={applyStudioTheme} onClose={() => setThemeStudioOpen(false)} />
             {importThemeMessage && (
                 <div className={`sp-form-message sp-form-message--${importThemeMessage.type}`} style={{ marginTop: 14 }}>
-                    {importThemeMessage.text}
+                    {t(importThemeMessage.text)}
                 </div>
             )}
 

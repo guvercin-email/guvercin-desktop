@@ -118,7 +118,7 @@ export function exportMeetingNoteMarkdown(event, note, t = key => key) {
   const title = (event?.card ?? event)?.title || ''
   const heading = markdownText(title).replace(/\n/g, ' ') || t('Meeting notes')
   const sections = ['# ' + heading, meetingDay(event)]
-  if (note.agenda?.trim()) sections.push('## ' + t('Agenda'), markdownText(note.agenda))
+  if (note.agenda?.trim()) sections.push('## ' + t('Agenda', { context: 'meeting' }), markdownText(note.agenda))
   if (note.decisions?.trim()) sections.push('## ' + t('Decisions'), markdownText(note.decisions))
   if (note.actionItems?.length) {
     sections.push('## ' + t('Action Items'), note.actionItems.map(item =>

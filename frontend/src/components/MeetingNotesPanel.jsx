@@ -141,7 +141,7 @@ function NoteEditor({ accountId, event, noteKey, onCreateTask }) {
         <small>{t('Local only — not shared with attendees')}</small>
       </header>
       <label>
-        {t('Agenda')}
+        {t('Agenda', { context: 'meeting' })}
         <textarea dir="auto" rows={3} value={note.agenda}
           onChange={e => update(current => ({ ...current, agenda: e.target.value }))} />
       </label>

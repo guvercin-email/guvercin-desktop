@@ -97,6 +97,10 @@ function Radar({ accountId, mails, onOpenMessage, onCreateTask, onClose, now = n
   return (
     <div className="rr-overlay" onMouseDown={event => {
       if (event.target === event.currentTarget) onClose?.()
+    }} onKeyDown={event => {
+      // Mail shortcuts listen on window. Keep them off the list behind this
+      // dialog, but let the document-level focus trap see Tab and Escape.
+      if (event.key !== 'Tab' && event.key !== 'Escape') event.stopPropagation()
     }}>
       <section ref={dialog} className="rr-modal" role="dialog" aria-modal="true"
         aria-labelledby={id} aria-describedby={`${id}-privacy`}>

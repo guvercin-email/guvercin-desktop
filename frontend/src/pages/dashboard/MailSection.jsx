@@ -6,6 +6,8 @@ import { useLocalAiPreferences } from '../../utils/localAiApi.js'
 import MailReadingControls, { useMailReadingSettings } from '../../components/MailReadingControls.jsx'
 import React, { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import ReadingQueueModal, { BookmarkIcon } from '../../components/ReadingQueueModal.jsx'
+import ReceiptRadarModal from '../../components/ReceiptRadarModal.jsx'
+import { createTask } from '../../utils/todoApi.js'
 import { changeReadingFolder, readingIdentity, readingKey, readingMinutes, readingQueue, setReadLater } from '../../utils/readingQueue.js'
 import { changeFavoriteFolder, favoriteFolders, folderIsInside, mailboxDisplayKey, moveFavorite, readMailboxDisplay, renamedFolder, setFavorite, updateMailboxDisplay, validFolderPath } from '../../utils/favoriteFolders.js'
 import { mailboxIdentity, mailKey, mailQuery, queueMailActions, sameMail } from '../../utils/mailIdentity.js'
@@ -2827,6 +2829,13 @@ export function MailSection({
 
     const [readingListAccount, setReadingListAccount] = useState(null)
     const queue = useMemo(() => readingQueue(displayPreferences.readingQueue), [displayPreferences.readingQueue])
+    const [receiptRadarAccount, setReceiptRadarAccount] = useState(null)
+    const receiptRadarOpen = !!accountId && receiptRadarAccount === accountId
+    // Folder rows carry no mailbox of their own. Name it, so a dismissed row is
+    // the same one in search results and the same UID elsewhere is not.
+    const receiptRadarMails = useMemo(() => (receiptRadarOpen && Array.isArray(mails)
+        ? mails.map((mail) => (mail?.mailbox ? mail : { ...mail, mailbox: selectedFolder || 'INBOX' }))
+        : []), [receiptRadarOpen, mails, selectedFolder])
     const saveReadingEntry = (item, saved) => updateDisplayPreferences((current) => ({
         readingQueue: setReadLater(current.readingQueue, item, saved),
     }))
@@ -2962,6 +2971,7 @@ export function MailSection({
     useEffect(() => {
         setFolderMenu(null)
         setReadingListAccount(null)
+        setReceiptRadarAccount(null)
         closeMailItemMenu()
     }, [accountId, closeMailItemMenu])
     const canPin = (name) => !!accountId && visibleFolders.includes(name) && validFolderPath(name)
@@ -3087,6 +3097,10 @@ export function MailSection({
                 setReadingListAccount(accountId)
             } : undefined}
             readingCount={queue.length}
+            onOpenReceipts={accountId ? (event) => {
+                event.currentTarget.focus()
+                setReceiptRadarAccount(accountId)
+            } : undefined}
             onOpenWaiting={onOpenWaiting}
             onOpenSubscriptions={onOpenSubscriptions}
             waitingCounts={waitingCounts}
@@ -6127,6 +6141,14 @@ export function MailSection({
                         onOpenMessageAt?.(target)
                     }} />
             )}
+            <ReceiptRadarModal open={receiptRadarOpen} accountId={accountId} mails={receiptRadarMails}
+                onClose={() => setReceiptRadarAccount(null)}
+                onOpenMessage={(mail) => {
+                    setReceiptRadarAccount(null)
+                    setOverlayPanel(null)
+                    void openMailOrDraft(mail)
+                }}
+                onCreateTask={(card) => createTask(accountId, card)} />
             {snoozeDraft && snoozeDraft.accountId === accountId && (
                 <SnoozeDialog snoozeDialog={snoozeDialog} snoozeDraft={snoozeDraft} setSnoozeDraft={setSnoozeDraft} saveSnooze={saveSnooze} />
             )}
