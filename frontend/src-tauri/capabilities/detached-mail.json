@@ -14,6 +14,7 @@
     "allow-get-mail-window-data",
     "allow-list-user-themes",
     "allow-open-compose-window",
+    "allow-open-ephemeral-peek-window",
     "allow-open-external-url",
     "allow-read-user-theme",
     "allow-save-export-file",

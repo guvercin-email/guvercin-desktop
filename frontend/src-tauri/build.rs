@@ -13,6 +13,7 @@ const APP_COMMANDS: &[&str] = &[
     "set_domain_link_behavior",
     "remove_domain_link_behavior",
     "get_all_domain_link_behaviors",
+    "open_ephemeral_peek_window",
     "open_external_url",
     "set_as_default_mail_client",
     "is_default_mail_client",

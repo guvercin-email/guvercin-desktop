@@ -2,10 +2,11 @@ import { useEscapeToClose } from '../utils/useEscapeToClose.js'
 import { useEffect, useId, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
-  copyTextToClipboard, getUrlDomain, openExternalUrl, setDomainLinkBehavior,
-  setLinkClickBehavior, stripTrackingParams,
+  copyTextToClipboard, getUrlDomain, isAllowedPeekUrl, isProbablyTauri, openEphemeralPeekUrl,
+  openExternalUrl, setDomainLinkBehavior, setLinkClickBehavior, stripTrackingParams,
 } from '../utils/externalLinks.js'
 import { analyzeLink } from '../utils/linkSanitizer.js'
+import { notify } from '../utils/notify.js'
 import './ExternalLinkPrompt.css'
 
 function truncateMiddle(value, maxLen = 86) {
@@ -39,6 +40,14 @@ export default function ExternalLinkPrompt({
   const domain = useMemo(() => getUrlDomain(url), [url])
 
   if (!open) return null
+
+  // Preview is a one-time choice, independent of both remember checkboxes.
+  const peek = async () => {
+    onCancel?.()
+    if (!await openEphemeralPeekUrl(cleanUrl)) {
+      notify.error(t('Could not open the private preview.'))
+    }
+  }
 
   const select = async (action, original = false) => {
     if (!url) return
@@ -122,8 +131,13 @@ export default function ExternalLinkPrompt({
           <button type="button" className="elp-btn" onClick={() => select('copy')}>
             {t('Copy')}
           </button>
+          {isProbablyTauri() && isAllowedPeekUrl(cleanUrl) && (
+            <button type="button" className="elp-btn" onClick={peek}>
+              {t('Quick peek (private window)')}
+            </button>
+          )}
           <button type="button" className="elp-btn elp-btn-primary" onClick={() => select('open')}>
-            {t('Open')}
+            {t('Open link')}
           </button>
         </div>
       </div>
