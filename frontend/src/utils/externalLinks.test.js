@@ -4,6 +4,7 @@ import { JSDOM } from 'jsdom'
 import {
   isAllowedAttachmentImagePath,
   loadMailImages,
+  openEphemeralPeekUrl,
   openExternalUrl,
   sanitizeMailHtml,
   stripTrackingParams,
@@ -298,3 +299,69 @@ test('openExternalUrl opens the cleaned address', async () => {
     else global.window = oldWindow
   }
 })
+
+function installPeekWindow(t, native) {
+  const oldWindow = global.window
+  t.after(() => {
+    if (oldWindow === undefined) delete global.window
+    else global.window = oldWindow
+  })
+  const open = t.mock.fn()
+  const invoke = t.mock.fn(async () => {})
+  global.window = { open, __TAURI_INTERNALS__: native ? { invoke } : undefined }
+  return { open, invoke }
+}
+
+test('peek sends only the cleaned target to the native command', async (t) => {
+  const { open, invoke } = installPeekWindow(t, true)
+  const url = 'https://example.com/?utm%5Fsource=a&x=%2f&UTM_medium=b&fbclid=c&gbraid=d#top'
+  assert.equal(await openEphemeralPeekUrl(url), true)
+  assert.equal(invoke.mock.callCount(), 1)
+  assert.deepEqual(invoke.mock.calls[0].arguments.slice(0, 2), [
+    'open_ephemeral_peek_window', { url: 'https://example.com/?x=%2f#top' },
+  ])
+  assert.equal(open.mock.callCount(), 0)
+})
+
+test('peek never falls back to a normal browser when native access fails', async (t) => {
+  const { open, invoke } = installPeekWindow(t, true)
+  invoke.mock.mockImplementation(async () => { throw new Error('denied') })
+  assert.equal(await openEphemeralPeekUrl('https://example.com'), false)
+  assert.equal(invoke.mock.callCount(), 1)
+  assert.equal(open.mock.callCount(), 0)
+})
+
+test('web peek strips tracking and isolates the new tab from the opener and referrer', async (t) => {
+  const { open } = installPeekWindow(t, false)
+  for (const base of ['http://example.com', 'https://8.8.8.8', 'https://[2606:4700:4700::1111]']) {
+    assert.equal(await openEphemeralPeekUrl(base + '/?gclid=1&q=a+b%20c#top'), true)
+    assert.deepEqual(open.mock.calls.at(-1).arguments, [
+      base + '/?q=a+b%20c#top', '_blank', 'noopener,noreferrer',
+    ])
+  }
+  assert.equal(open.mock.callCount(), 3)
+})
+
+for (const native of [true, false]) {
+  test('peek rejects malformed, non-web and non-public targets in ' + (native ? 'Tauri' : 'web'), async (t) => {
+    const { open, invoke } = installPeekWindow(t, native)
+    for (const url of [
+      null, undefined, '', 'www.example.com', '//example.com', 'https:example.com',
+      'https:///example.com', 'https://', 'http://[bad]', 'http://example.com:99999',
+      'https://example.com\n', 'https://example.com\\@other.example', 'https://@example.com',
+      'https://user:pass@example.com/', 'file:///etc/passwd', 'javascript:alert(1)',
+      'data:text/html,x', 'asset://localhost', 'tauri://localhost', 'mailto:a@example.com', 'tel:1',
+      'http://LOCALHOST.', 'http://tauri.localhost', 'http://printer.local', 'http://intranet',
+      'https://metadata.google.internal', 'http://localhost%2e', 'http://127.0.0.1:5500/api',
+      'http://127.1', 'http://2130706433', 'http://0x7f000001', 'http://0177.0.0.1',
+      'http://0.0.0.0', 'http://10.2.3.4', 'http://100.64.0.1', 'http://169.254.169.254',
+      'http://172.16.0.1', 'http://172.31.255.255', 'http://192.168.1.1', 'http://224.0.0.1',
+      'http://[::1]', 'http://[::ffff:127.0.0.1]', 'http://[fe80::1]', 'http://[fd00::1]',
+      'http://[2002:7f00:1::]', 'http://[2001:db8::1]',
+    ]) {
+      assert.equal(await openEphemeralPeekUrl(url), false, String(url))
+    }
+    assert.equal(invoke.mock.callCount(), 0)
+    assert.equal(open.mock.callCount(), 0)
+  })
+}

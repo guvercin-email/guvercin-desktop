@@ -158,6 +158,11 @@ fn desktop_acl_grants_only_reviewed_ipc_to_each_local_window_role() {
         url: "https://example.com".parse().unwrap(),
     };
     let attachment = unique_compose_label("detached-compose-attach");
+    let (peek, profile) = super::unique_peek_identity();
+    let (other_peek, other_profile) = super::unique_peek_identity();
+    assert!(peek.starts_with("peek-"));
+    assert_ne!(peek, other_peek);
+    assert_ne!(profile, other_profile);
     let all_commands: BTreeSet<_> = roles
         .into_iter()
         .flat_map(|(_, cmds)| cmds.split_whitespace())
@@ -169,6 +174,9 @@ fn desktop_acl_grants_only_reviewed_ipc_to_each_local_window_role() {
         ("detached-mail-notification-Ab_3", READER_COMMANDS),
         ("detached-compose-1", COMPOSER_COMMANDS),
         (&attachment, COMPOSER_COMMANDS),
+        // No IPC even if a preview ever loads a local origin.
+        (&peek, ""),
+        ("peek-main", ""),
         ("compose-1", ""),
         ("mail-1", ""),
         ("unmatched", ""),
@@ -218,6 +226,7 @@ const MAIN_COMMANDS: &str = "
     list_user_data_paths
     list_user_themes
     open_compose_window
+    open_ephemeral_peek_window
     open_external_url
     open_mail_window
     open_startup_logs
@@ -274,6 +283,7 @@ const READER_COMMANDS: &str = "
     get_mail_window_data
     list_user_themes
     open_compose_window
+    open_ephemeral_peek_window
     open_external_url
     read_user_theme
     save_export_file

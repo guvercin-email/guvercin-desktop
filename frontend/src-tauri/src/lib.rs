@@ -253,6 +253,77 @@ fn is_allowed_external_url(url: &str) -> bool {
     })
 }
 
+fn peek_url(input: &str) -> Option<tauri::Url> {
+    // Reject ambiguous input before the URL parser can repair it.
+    let (scheme, rest) = input.split_once("://")?;
+    if !scheme.eq_ignore_ascii_case("https") && !scheme.eq_ignore_ascii_case("http") {
+        return None;
+    }
+    let authority = rest.split(['/', '?', '#']).next()?;
+    if authority.is_empty()
+        || authority.contains('@')
+        || input.contains('\\')
+        || input.chars().any(|c| c.is_control() || c.is_whitespace())
+    {
+        return None;
+    }
+    let url = tauri::Url::parse(input).ok()?;
+    // Reuse the mail image policy for schemes, credentials and canonical IP
+    // literals, including non-decimal IPv4 and IPv4-mapped IPv6.
+    if !rust_backend::safe_fetch::is_public_image_url(&url) {
+        return None;
+    }
+    if let Some(domain) = url.domain() {
+        let host = domain.strip_suffix('.').unwrap_or(domain);
+        if !host.contains('.')
+            || host.split('.').any(|label| {
+                label.is_empty()
+                    || label.len() > 63
+                    || label.starts_with('-')
+                    || label.ends_with('-')
+                    || !label
+                        .bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || b == b'-')
+            })
+            || [".localhost", ".local", ".internal", ".lan", ".home.arpa"]
+                .iter()
+                .any(|suffix| host.ends_with(suffix))
+            || host == "home.arpa"
+        {
+            return None;
+        }
+    }
+    Some(url)
+}
+
+fn public_peek_addresses(url: &tauri::Url, ips: impl Iterator<Item = std::net::IpAddr>) -> bool {
+    let mut candidate = url.clone();
+    let mut ips = ips.peekable();
+    ips.peek().is_some()
+        && ips.all(|ip| {
+            candidate.set_ip_host(ip).is_ok()
+                && rust_backend::safe_fetch::is_public_image_url(&candidate)
+        })
+}
+
+fn allow_peek_navigation(initial: &tauri::Url, next: &tauri::Url) -> bool {
+    // Only the initial host has passed DNS preflight. Permit its normal
+    // HTTP-to-HTTPS upgrade, but never follow a redirect to another host.
+    rust_backend::safe_fetch::is_public_image_url(next)
+        && (next.origin() == initial.origin()
+            || (initial.scheme() == "http"
+                && next.scheme() == "https"
+                && initial.host() == next.host()
+                && initial.port().is_none()
+                && next.port().is_none()))
+}
+
+fn unique_peek_identity() -> (String, [u8; 16]) {
+    static SEQ: AtomicU64 = AtomicU64::new(1);
+    let id = SEQ.fetch_add(1, Ordering::Relaxed);
+    (format!("peek-{id}"), u128::from(id).to_be_bytes())
+}
+
 /// Files the OS handed us on the command line, kept until the frontend is up.
 ///
 /// A cold start races the UI: the OS launches us *because* the user opened a
@@ -1374,6 +1445,74 @@ fn restart_after_startup_failure(window: tauri::WebviewWindow) -> Result<(), Str
 }
 
 #[tauri::command]
+async fn open_ephemeral_peek_window(
+    caller: tauri::WebviewWindow,
+    url: String,
+) -> Result<(), String> {
+    let handle = caller.app_handle();
+    let label = caller.label();
+    if label != MAIN_WINDOW_LABEL
+        && !(label.starts_with(MAIL_WINDOW_PREFIX)
+            && handle.state::<MailWindowStore>().contains(label))
+    {
+        return Err("Only the main window or a detached reader can open a preview.".into());
+    }
+
+    const BLOCKED: &str = "Cannot preview this address.";
+    let target = peek_url(&url).ok_or(BLOCKED)?;
+    if let Some(domain) = target.domain() {
+        // Fail closed on empty, mixed or unavailable answers. The native
+        // webview resolves independently, so this is not DNS pinning.
+        let lookup = tokio::net::lookup_host((domain, 0));
+        let addresses = tokio::time::timeout(std::time::Duration::from_secs(5), lookup)
+            .await
+            .map_err(|_| BLOCKED)?
+            .map_err(|_| BLOCKED)?;
+        if !public_peek_addresses(&target, addresses.map(|addr| addr.ip())) {
+            return Err(BLOCKED.into());
+        }
+    }
+
+    let (label, _profile) = unique_peek_identity();
+    let builder = WebviewWindowBuilder::new(handle, label, WebviewUrl::External(target.clone()))
+        .parent(&caller)
+        .map_err(|_| "Cannot attach preview window.")?
+        .title(format!("guvercin — {}", target.host_str().ok_or(BLOCKED)?))
+        .inner_size(960.0, 720.0)
+        .incognito(true)
+        .disable_drag_drop_handler()
+        .disable_javascript()
+        .general_autofill_enabled(false)
+        .devtools(false)
+        .on_navigation(move |next| allow_peek_navigation(&target, next))
+        .on_new_window(|_, _| tauri::webview::NewWindowResponse::Deny)
+        .on_permission_request(|_, _| tauri::webview::PermissionResponse::Deny)
+        .on_download(|_, _| false);
+
+    // Older WebView2 runtimes ignore InPrivate controller options. Give
+    // concurrent previews independent profiles on supported runtimes.
+    #[cfg(windows)]
+    let builder = {
+        let version = tauri::webview_version().map_err(|_| BLOCKED)?;
+        let major = version
+            .split('.')
+            .next()
+            .and_then(|v| v.parse::<u32>().ok());
+        if major.is_none_or(|v| v < 101) {
+            return Err(BLOCKED.into());
+        }
+        builder.profile_identifier(_profile)
+    };
+    #[cfg(target_os = "macos")]
+    let builder = builder.allow_link_preview(false);
+
+    builder
+        .build()
+        .map(|_| ())
+        .map_err(|_| "Cannot open private preview.".into())
+}
+
+#[tauri::command]
 fn open_external_url(url: String) -> Result<(), String> {
     let Some(url) = external_url(&url) else {
         return Err("URL scheme not allowed".to_string());
@@ -2160,6 +2299,7 @@ pub fn run() {
       set_domain_link_behavior,
       remove_domain_link_behavior,
       get_all_domain_link_behaviors,
+      open_ephemeral_peek_window,
       open_external_url,
       set_as_default_mail_client,
       is_default_mail_client,
@@ -2436,6 +2576,93 @@ mod tests {
             &root.join("private").join("tmp").join("dev").join("a.eml")
         )
         .is_ok());
+    }
+
+    #[test]
+    fn peek_requires_explicit_public_web_addresses() {
+        for url in [
+            "https://example.com/a?b=1#top",
+            "HTTP://example.com.:8080/",
+            "https://8.8.8.8/",
+            "https://[2606:4700:4700::1111]/",
+        ] {
+            assert!(peek_url(url).is_some(), "{url}");
+        }
+        for url in [
+            "file:///etc/passwd",
+            "javascript:alert(1)",
+            "data:text/html,test",
+            "tauri://localhost/",
+            "asset://localhost/",
+            "mailto:user@example.com",
+            "tel:123",
+            "//example.com",
+            "https:example.com",
+            "http:example.com/a://b",
+            "https:///example.com",
+            "https://example.com\n",
+            "https://example.com\\@other.example",
+            "https://user:pass@example.com",
+            "https://@example.com",
+            "https://intranet",
+            "http://LOCALHOST.",
+            "http://tauri.localhost",
+            "http://printer.local",
+            "https://metadata.google.internal",
+            "http://0.0.0.0",
+            "http://127.0.0.1",
+            "http://127.1",
+            "http://2130706433",
+            "http://0x7f000001",
+            "http://0177.0.0.1",
+            "http://169.254.169.254/",
+            "http://10.0.0.1",
+            "http://100.64.0.1",
+            "http://172.31.255.255",
+            "http://192.168.1.1",
+            "http://[::1]",
+            "http://[::ffff:127.0.0.1]",
+            "https://[fd00::1]",
+            "https://[fe80::1]",
+        ] {
+            assert!(peek_url(url).is_none(), "{url}");
+        }
+    }
+
+    #[test]
+    fn peek_rejects_empty_and_mixed_dns_answers() {
+        let url = peek_url("https://example.com").unwrap();
+        let public = "8.8.8.8".parse().unwrap();
+        let private = "10.0.0.1".parse().unwrap();
+        assert!(!public_peek_addresses(&url, std::iter::empty()));
+        assert!(public_peek_addresses(&url, [public].into_iter()));
+        assert!(!public_peek_addresses(&url, [public, private].into_iter()));
+    }
+
+    #[test]
+    fn peek_navigation_stays_on_the_checked_origin_or_its_https_upgrade() {
+        let initial = peek_url("http://example.com").unwrap();
+        let secure = peek_url("https://example.com/path").unwrap();
+        assert!(allow_peek_navigation(&initial, &secure));
+        assert!(allow_peek_navigation(
+            &secure,
+            &secure.join("/next").unwrap()
+        ));
+        for url in [
+            "http://example.com",
+            "https://example.com:8443",
+            "https://other.example.com",
+            "https://user@example.com",
+            "http://127.0.0.1",
+            "tauri://localhost",
+            "file:///etc/passwd",
+            "blob:https://example.com/id",
+        ] {
+            assert!(
+                !allow_peek_navigation(&secure, &url.parse().unwrap()),
+                "{url}"
+            );
+        }
     }
 
     #[test]

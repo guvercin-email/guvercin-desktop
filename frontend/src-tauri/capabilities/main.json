@@ -19,6 +19,7 @@
     "allow-list-user-data-paths",
     "allow-list-user-themes",
     "allow-open-compose-window",
+    "allow-open-ephemeral-peek-window",
     "allow-open-external-url",
     "allow-open-mail-window",
     "allow-open-startup-logs",

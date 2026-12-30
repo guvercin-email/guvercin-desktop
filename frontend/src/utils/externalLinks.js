@@ -1,10 +1,11 @@
 import { apiFetch } from './api.js'
+import { sanitizeLink } from './linkSanitizer.js'
 import { mailboxIdentity } from './mailIdentity.js'
 import { invoke } from '@tauri-apps/api/core'
 
 const WEB_FALLBACK_KEY = 'guv_link_click_behavior'
 
-function isProbablyTauri() {
+export function isProbablyTauri() {
   return typeof window !== 'undefined' && !!(window.__TAURI_INTERNALS__ || window.__TAURI__)
 }
 
@@ -791,6 +792,55 @@ export async function getAllDomainLinkBehaviors() {
     }
   }
   return results
+}
+
+// Check canonical hosts in both the prompt and the web fallback. Only the
+// native command can additionally check the addresses returned by DNS.
+export function isAllowedPeekUrl(url) {
+  if (typeof url !== 'string' || !/^https?:\/\/[^/?#]/i.test(url) || /[\s\p{Cc}\\]/u.test(url)) return false
+  if (/^https?:\/\/[^/?#]*@/i.test(url)) return false
+  let host
+  try {
+    host = new URL(url).hostname.replace(/\.$/, '')
+  } catch {
+    return false
+  }
+
+  // URL normalizes abbreviated, integer, hexadecimal and octal IPv4 first.
+  if (/^\d+\.\d+\.\d+\.\d+$/.test(host)) {
+    const [a, b, c] = host.split('.').map(Number)
+    return !(a === 0 || a === 10 || a === 127 || a >= 224
+      || (a === 100 && b >= 64 && b <= 127)
+      || (a === 169 && b === 254)
+      || (a === 172 && b >= 16 && b <= 31)
+      || (a === 192 && (b === 168 || (b === 0 && [0, 2].includes(c)) || (b === 88 && c === 99)))
+      || (a === 198 && (b === 18 || b === 19 || (b === 51 && c === 100)))
+      || (a === 203 && b === 0 && c === 113))
+  }
+  if (host.startsWith('[')) {
+    const [a, b] = host.slice(1, -1).split(':', 2).map((part) => parseInt(part || '0', 16))
+    return a >= 0x2000 && a < 0x3fff && a !== 0x2002
+      && !(a === 0x2001 && (b < 0x200 || b === 0xdb8))
+  }
+  return host.includes('.') && !/(^|\.)(localhost|local|internal|lan|home\.arpa)$/.test(host)
+    && host.split('.').every((label) => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(label))
+}
+
+export async function openEphemeralPeekUrl(url) {
+  if (!isAllowedPeekUrl(url)) return false
+  // Match the prompt's tracking removal and signed-query preservation.
+  const cleaned = sanitizeLink(url)
+  try {
+    if (isProbablyTauri()) {
+      await invoke('open_ephemeral_peek_window', { url: cleaned })
+    } else {
+      window.open(cleaned, '_blank', 'noopener,noreferrer')
+    }
+    return true
+  } catch {
+    // A failed native preview must never silently open the regular browser.
+    return false
+  }
 }
 
 export async function openExternalUrl(url, { throwOnError = false, preserveUrl = false } = {}) {
