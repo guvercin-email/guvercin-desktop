@@ -9,6 +9,7 @@ import MailImportModal, { FilePicker } from '../../components/MailImportModal.js
 import PgpKeyManager from '../../components/PgpKeyManager.jsx'
 import { LocalAiError } from '../../components/LocalAiPanel.jsx'
 import SyncDoctorCard from '../../components/SyncDoctorCard.jsx'
+import TravelReadinessCard from '../../components/TravelReadinessCard.jsx'
 import { getLocalAiPreferences, loadLocalAiModels, saveLocalAiPreferences, useLocalAiPreferences } from '../../utils/localAiApi.js'
 import { notify } from '../../utils/notify.js'
 import { HighlightMatch } from './settingsShared.jsx'
@@ -558,6 +559,7 @@ export function EncryptionSettings({ accountId, searchQuery = '' }) {
             <EncryptedBackupCard searchQuery={searchQuery} />
             <MailImportCard accountId={accountId} searchQuery={searchQuery} />
             <LocalDiagnosticsCard searchQuery={searchQuery} />
+            <TravelReadinessCard accountId={accountId} highlight={text => <HighlightMatch text={text} query={searchQuery} />} />
         </div>
     )
 }
