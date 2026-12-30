@@ -237,6 +237,7 @@ const PANEL_SEARCH_HEADINGS = {
     encryption: ['Encryption', 'Encrypted Profile Backup (.guvercin-backup)', 'Automatic backups', 'Backup folder', 'Import MBOX / EML', 'Local Diagnostics', 'Sync & Health Doctor'],
     local_ai: ['Local AI (Ollama — Offline Only)', 'Enable Local AI'],
     keyboard_shortcuts: ['Keyboard Shortcuts'],
+    notifications: ['Group new mail notifications', 'Allow VIP senders during quiet hours'],
 }
 
 function panelMatchesSearch(panelId, query, label = '', t = (value) => value) {
@@ -2569,6 +2570,25 @@ function NotificationSettings({ accountId, searchQuery = '' }) {
                 <input type="checkbox" disabled={disabled} checked={settings.showPreview} onChange={(e) => update({ showPreview: e.target.checked })} />
                 <HighlightMatch text={t('Show sender and subject in the notification')} query={searchQuery} />
             </label>
+            <div className="sp-form-field" style={{ marginTop: 12, opacity: disabled ? 0.5 : 1 }}>
+                <label htmlFor="sp-digest-window"><HighlightMatch text={t('Group new mail notifications')} query={searchQuery} /></label>
+                <select
+                    id="sp-digest-window"
+                    className="sp-font-select"
+                    aria-describedby="sp-digest-window-hint"
+                    disabled={disabled}
+                    value={settings.digestSeconds}
+                    onChange={(e) => update({ digestSeconds: Number(e.target.value) })}
+                >
+                    <option value={0}>{t('Off')}</option>
+                    <option value={60}>{t('1 minute')}</option>
+                    <option value={300}>{t('5 minutes')}</option>
+                    <option value={900}>{t('15 minutes')}</option>
+                </select>
+                <p id="sp-digest-window-hint" className="sp-section__hint">
+                    <HighlightMatch text={t('After a notification, mail that arrives within this time is announced together.')} query={searchQuery} />
+                </p>
+            </div>
 
             {/* Do Not Disturb */}
             <h4 className="sp-section__title" style={{ fontSize: '1rem', marginTop: 20, opacity: disabled ? 0.5 : 1 }}>
@@ -2588,6 +2608,10 @@ function NotificationSettings({ accountId, searchQuery = '' }) {
                     <input type="time" className="sp-font-select" disabled={disabled || !settings.dndEnabled} value={settings.quietEnd} onChange={(e) => update({ quietEnd: e.target.value })} />
                 </label>
             </div>
+            <label className="sp-radio-label" style={{ marginTop: 12, opacity: (disabled || !settings.dndEnabled) ? 0.5 : 1 }}>
+                <input type="checkbox" disabled={disabled || !settings.dndEnabled} checked={settings.vipBypassQuietHours} onChange={(e) => update({ vipBypassQuietHours: e.target.checked })} />
+                <HighlightMatch text={t('Allow VIP senders during quiet hours')} query={searchQuery} />
+            </label>
 
             {/* Sender filter */}
             <h4 className="sp-section__title" style={{ fontSize: '1rem', marginTop: 20, opacity: disabled ? 0.5 : 1 }}>
@@ -2603,7 +2627,7 @@ function NotificationSettings({ accountId, searchQuery = '' }) {
                     <HighlightMatch text={t('Only from VIP senders')} query={searchQuery} />
                 </label>
             </div>
-            {settings.senderMode === 'vip' && !disabled && (
+            {(settings.senderMode === 'vip' || (settings.dndEnabled && settings.vipBypassQuietHours)) && !disabled && (
                 <div style={{ marginTop: 12 }}>
                     <div style={{ display: 'flex', gap: 8 }}>
                         <input
