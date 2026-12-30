@@ -5,7 +5,10 @@ import LocalAiPanel from '../../components/LocalAiPanel.jsx'
 import { useLocalAiPreferences } from '../../utils/localAiApi.js'
 import MailReadingControls, { useMailReadingSettings } from '../../components/MailReadingControls.jsx'
 import React, { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { mailKey, mailQuery, queueMailActions, sameMail } from '../../utils/mailIdentity.js'
+import ReadingQueueModal, { BookmarkIcon } from '../../components/ReadingQueueModal.jsx'
+import { changeReadingFolder, readingIdentity, readingKey, readingMinutes, readingQueue, setReadLater } from '../../utils/readingQueue.js'
+import { changeFavoriteFolder, favoriteFolders, folderIsInside, mailboxDisplayKey, moveFavorite, readMailboxDisplay, renamedFolder, setFavorite, updateMailboxDisplay, validFolderPath } from '../../utils/favoriteFolders.js'
+import { mailboxIdentity, mailKey, mailQuery, queueMailActions, sameMail } from '../../utils/mailIdentity.js'
 import { MAX_SPAM_EXAMPLES, buildSpamModel, isLikelySpam, spamFeatures } from '../../utils/spamModel.js'
 import { apiFetch } from '../../utils/api'
 import { intersectVisibleSelection } from '../../utils/mailSafety.js'
@@ -2044,6 +2047,15 @@ export function MailSection({
         openMailItemMenuAt(mail, event.clientX, event.clientY)
     }, [openMailItemMenuAt])
 
+    useEffect(() => {
+        if (!mailItemMenu?.mail) return
+        const trigger = document.activeElement
+        mailItemMenuRef.current?.querySelector('button:enabled')?.focus({ preventScroll: true })
+        return () => {
+            if (document.activeElement === document.body && trigger?.isConnected) trigger.focus({ preventScroll: true })
+        }
+    }, [mailItemMenu?.mail])
+
     useLayoutEffect(() => {
         if (!mailItemMenu?.mail || !mailItemMenuRef.current) return
         const raf = window.requestAnimationFrame(() => {
@@ -2787,32 +2799,76 @@ export function MailSection({
     // Treat non-selectable containers (e.g. Gmail's "[Gmail]") as namespace
     // roots so their children are lifted to the top level instead of being
     // buried under an unusable parent, matching how native clients present them.
-    const mailboxDisplayKey = `mailbox_display_${accountId}`
     const [mailboxDisplay, setMailboxDisplay] = useState(null)
-    const displayPreferences = useMemo(() => {
-        if (mailboxDisplay?.key === mailboxDisplayKey) return mailboxDisplay.value
-        try {
-            return JSON.parse(localStorage.getItem(mailboxDisplayKey) || '{}') || {}
-        } catch {
-            return {}
+    const displayPreferences = useMemo(() => mailboxDisplay && mailboxDisplay.accountId === accountId
+        ? mailboxDisplay.value : readMailboxDisplay(accountId), [mailboxDisplay, accountId])
+    useEffect(() => {
+        const reload = (event) => {
+            if (!event.key || event.key === mailboxDisplayKey(accountId)) {
+                setMailboxDisplay({ accountId, value: readMailboxDisplay(accountId) })
+            }
         }
-    }, [mailboxDisplay, mailboxDisplayKey])
+        window.addEventListener('storage', reload)
+        return () => window.removeEventListener('storage', reload)
+    }, [accountId])
+
     const hiddenFolders = Array.isArray(displayPreferences.hidden) ? displayPreferences.hidden : []
     const labelColors = displayPreferences.colors || {}
-    const updateDisplayPreferences = (patch) => {
-        const value = { ...displayPreferences, ...patch }
+    const updateDisplayPreferences = useCallback((change) => {
         try {
-            localStorage.setItem(mailboxDisplayKey, JSON.stringify(value))
-            setMailboxDisplay({ key: mailboxDisplayKey, value })
+            const value = updateMailboxDisplay(accountId, typeof change === 'function' ? change : () => change)
+            setMailboxDisplay({ accountId, value })
+            return true
         } catch {
             notify.error(t('Could not save mailbox preferences.'))
+            return false
         }
+    }, [accountId, t])
+
+    const [readingListAccount, setReadingListAccount] = useState(null)
+    const queue = useMemo(() => readingQueue(displayPreferences.readingQueue), [displayPreferences.readingQueue])
+    const saveReadingEntry = (item, saved) => updateDisplayPreferences((current) => ({
+        readingQueue: setReadLater(current.readingQueue, item, saved),
+    }))
+    const renderReadLater = (mail, { mailbox, inMenu = false, minutes } = {}) => {
+        if (!accountId || !mail || mail.isImported) return null
+        const item = readingIdentity(mail, mailbox || (listMode === 'search' ? null : selectedFolder))
+        const saved = !!item && queue.some((entry) => readingKey(entry) === readingKey(item))
+        const label = saved ? t('Remove from reading list') : t('Read later')
+        const title = !item ? t('Message unavailable') : minutes ? t('{{action}} · {{minutes}} min read', { action: label, minutes }) : label
+        return (
+            <button type="button" disabled={!item} title={title} aria-pressed={saved}
+                aria-label={inMenu ? undefined : t('Read later')}
+                className={inMenu ? 'db-submenu-popover__item' : `db-mail-action-btn db-read-later${saved ? ' is-active' : ''}`}
+                onClick={() => {
+                    saveReadingEntry(item, !saved)
+                    if (inMenu) closeMailItemMenu()
+                }}>
+                <BookmarkIcon saved={saved} />{inMenu && label}
+            </button>
+        )
     }
-    const folderIsInside = (path, parent) => path === parent || path.startsWith(`${parent}/`)
-    const folderTree = buildTree(
-        folderMailboxes.filter((folder) => !hiddenFolders.some((parent) => folderIsInside(folder, parent))),
-        ['Folders', ...noselectMailboxes],
-    )
+    const visibleFolders = folderMailboxes.filter((folder) => !hiddenFolders.some((parent) => folderIsInside(folder, parent)))
+    const byPath = new Map(visibleFolders.map((path) => [mailboxIdentity(path), path]))
+    const favorites = favoriteFolders(displayPreferences.favorites).map((path) => byPath.get(path)).filter(Boolean)
+    // Lift top-level leaves, keeping parent nodes and their hierarchy intact.
+    const folderTree = buildTree(visibleFolders, ['Folders', ...noselectMailboxes])
+        .filter((node) => node.children.length || !favorites.includes(node.fullPath))
+    const favoriteNodes = favorites.map((fullPath) => ({ fullPath, children: [], favorite: true }))
+
+    const [completedRename, setCompletedRename] = useState(null)
+    useEffect(() => {
+        if (!completedRename) return
+        setCompletedRename(null)
+        if (completedRename.accountId !== accountId) return
+        const { before, name } = completedRename
+        const next = renamedFolder(before, folders, name)
+        if (next) updateDisplayPreferences((current) => ({
+            favorites: changeFavoriteFolder(current.favorites, name, next),
+            readingQueue: changeReadingFolder(current.readingQueue, name, next),
+        }))
+    }, [accountId, completedRename, folders, updateDisplayPreferences])
+
     const labelTree = buildTree(labels, LABEL_NAMESPACE_ROOTS)
     const getLabelColor = (label) => {
         const color = labelColors[stripLabelMailboxNamespace(label).toLowerCase()]
@@ -2873,10 +2929,12 @@ export function MailSection({
         </details>
     )
 
-    const renderFolderCountBadges = (fullPath) => {
-        if (!mailboxCountDisplayMode || mailboxCountDisplayMode === 'none') return null
+    const renderFolderCountBadges = (fullPath, favorite) => {
+        if (mailboxCountDisplayMode === 'none' || (!favorite && !mailboxCountDisplayMode)) return null
         const raw = mailboxCounts?.[fullPath]
-        if (!raw || typeof raw !== 'object') return null
+        if (!raw || typeof raw !== 'object') return favorite
+            ? <span className="db-folder-count" aria-label={t('Count not yet known')} title={t('Count not yet known')}>—</span>
+            : null
         const unread = Number(raw.unread) || 0
         const total = Number(raw.total) || 0
         // One quiet number per folder; the totals stay available on hover.
@@ -2892,7 +2950,23 @@ export function MailSection({
     // Folder management menu (right-click or the "⋯" button on a folder).
     const [folderMenu, setFolderMenu] = useState(null)
     const folderMenuRef = useRef(null)
+    const focusFolder = useRef(null)
+    // A pinned leaf changes lists, which unmounts its original menu trigger.
+    useLayoutEffect(() => {
+        if (folderMenu || !focusFolder.current) return
+        const rows = containerRef.current?.querySelectorAll('[data-folder-path]') || []
+        const row = [...rows].find((node) => node.dataset.folderPath === focusFolder.current)
+        row?.focus()
+        focusFolder.current = null
+    }, [folderMenu])
+    useEffect(() => {
+        setFolderMenu(null)
+        setReadingListAccount(null)
+        closeMailItemMenu()
+    }, [accountId, closeMailItemMenu])
+    const canPin = (name) => !!accountId && visibleFolders.includes(name) && validFolderPath(name)
     const folderMenuAvailable = (name) => {
+        if (canPin(name)) return true
         if (!folderActions || !name) return false
         if (!folders.includes(name) && !labels.includes(name)) return false
         return !folderActions.isProtected(name) || folderActions.canEmpty(name)
@@ -2904,18 +2978,31 @@ export function MailSection({
         const rect = event.type === 'contextmenu' ? null : event.currentTarget.getBoundingClientRect()
         const left = rect ? rect.left : event.clientX
         const top = rect ? rect.bottom + 4 : event.clientY
-        setFolderMenu({ folder: name, style: clampFloatingMenuPosition(left, top, 220, 160) })
+        setFolderMenu({ accountId, folder: name, trigger: event.currentTarget, style: clampFloatingMenuPosition(left, top, 220, 210) })
     }
     const closeFolderMenu = useCallback(() => setFolderMenu(null), [])
     useEffect(() => {
-        if (!folderMenu) return undefined
+        if (!folderMenu || !folderMenuRef.current) return undefined
+        folderMenuRef.current?.querySelector('button:enabled')?.focus()
         const onPointerDown = (event) => {
             if (!folderMenuRef.current?.contains(event.target)) closeFolderMenu()
         }
         const onKeyDown = (event) => {
-            if (event.key !== 'Escape') return
-            event.preventDefault()
-            closeFolderMenu()
+            if (event.key === 'Escape') {
+                event.preventDefault()
+                closeFolderMenu()
+                folderMenu.trigger.focus()
+            } else if (['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) {
+                if (!folderMenuRef.current) return
+                const buttons = [...folderMenuRef.current.querySelectorAll('button:enabled')]
+                if (!buttons.length) return
+                event.preventDefault()
+                const index = buttons.indexOf(document.activeElement)
+                const step = event.key === 'ArrowDown' ? 1 : -1
+                const next = event.key === 'Home' ? 0 : event.key === 'End' ? buttons.length - 1
+                    : (index + step + buttons.length) % buttons.length
+                buttons[next].focus()
+            }
         }
         document.addEventListener('mousedown', onPointerDown)
         window.addEventListener('keydown', onKeyDown, true)
@@ -2926,18 +3013,47 @@ export function MailSection({
             window.removeEventListener('resize', closeFolderMenu)
         }
     }, [closeFolderMenu, folderMenu])
-    const runFolderMenuAction = (kind) => {
-        const name = folderMenu?.folder
+    const favoriteIndex = favorites.indexOf(folderMenu?.folder)
+    const runFolderMenuAction = async (kind) => {
+        const name = folderMenu.folder
         closeFolderMenu()
-        if (!name || !folderActions) return
-        if (kind === 'rename') void folderActions.rename(name)
-        else if (kind === 'delete') void folderActions.remove(name)
-        else if (kind === 'empty') void folderActions.empty(name)
+        if (kind === 'pin' || kind === 'up' || kind === 'down') {
+            const neighbour = favorites[favoriteIndex + (kind === 'up' ? -1 : 1)]
+            updateDisplayPreferences((current) => ({
+                favorites: kind === 'pin' ? setFavorite(current.favorites, name, favoriteIndex < 0)
+                    : moveFavorite(current.favorites, name, neighbour),
+            }))
+            focusFolder.current = name
+        } else if (kind === 'rename' && await folderActions.rename(name)) {
+            setCompletedRename({ accountId, name, before: folders })
+        } else if (kind === 'delete' && await folderActions.remove(name)) {
+            updateDisplayPreferences((current) => ({
+                favorites: changeFavoriteFolder(current.favorites, name),
+                readingQueue: changeReadingFolder(current.readingQueue, name),
+            }))
+        } else if (kind === 'empty') await folderActions.empty(name)
     }
-    const folderMenuNode = folderMenu && folderActions ? (
-        <div ref={folderMenuRef}>
-            <div className="db-submenu-popover db-folder-menu" role="menu" style={folderMenu.style}>
-                {!folderActions.isProtected(folderMenu.folder) && (
+    const folderMenuNode = folderMenu && folderMenu.accountId === accountId ? (
+        <div ref={folderMenuRef} onBlur={(event) => {
+            if (!event.currentTarget.contains(event.relatedTarget)) closeFolderMenu()
+        }}>
+            <div className="db-submenu-popover db-folder-menu" role="menu" aria-label={folderMenu.folder} style={folderMenu.style}>
+                {canPin(folderMenu.folder) && (
+                    <button type="button" role="menuitemcheckbox" aria-checked={favoriteIndex >= 0}
+                        className="db-submenu-popover__item" onClick={() => runFolderMenuAction('pin')}>
+                        <img alt="" src="/img/icons/star.svg" className="svg-icon-inline" />
+                        {favoriteIndex >= 0 ? t('Unpin from Favorites') : t('Pin to Favorites')}
+                    </button>
+                )}
+                {favoriteIndex >= 0 && favorites.length > 1 && (
+                    <>
+                        <button type="button" role="menuitem" className="db-submenu-popover__item"
+                            disabled={favoriteIndex === 0} onClick={() => runFolderMenuAction('up')}>{t('Move up')}</button>
+                        <button type="button" role="menuitem" className="db-submenu-popover__item"
+                            disabled={favoriteIndex === favorites.length - 1} onClick={() => runFolderMenuAction('down')}>{t('Move down')}</button>
+                    </>
+                )}
+                {folderActions && !folderActions.isProtected(folderMenu.folder) && (
                     <>
                         <button type="button" role="menuitem" className="db-submenu-popover__item"
                             disabled={folderActions.blocked} onClick={() => runFolderMenuAction('rename')}>
@@ -2949,7 +3065,7 @@ export function MailSection({
                         </button>
                     </>
                 )}
-                {folderActions.canEmpty(folderMenu.folder) && (
+                {folderActions?.canEmpty(folderMenu.folder) && (
                     <button type="button" role="menuitem" className="db-submenu-popover__item"
                         disabled={folderActions.blocked} onClick={() => runFolderMenuAction('empty')}>
                         <img alt="" src="/img/icons/trash-bin.svg" className="svg-icon-inline" /> {t('Empty folder')}
@@ -2966,6 +3082,11 @@ export function MailSection({
         <MailToolsSidebarItems
             onImportMail={onImportMail}
             onOpenAttachments={onOpenAttachments}
+            onOpenReadingList={accountId ? (event) => {
+                event.currentTarget.focus()
+                setReadingListAccount(accountId)
+            } : undefined}
+            readingCount={queue.length}
             onOpenWaiting={onOpenWaiting}
             onOpenSubscriptions={onOpenSubscriptions}
             waitingCounts={waitingCounts}
@@ -2976,6 +3097,8 @@ export function MailSection({
         const info = folderInfo(node.fullPath, mailboxRoles[node.fullPath])
         const isSelected = listMode !== 'search' && selectedFolder === node.fullPath
         const isExpanded = expandedFolders.includes(node.fullPath)
+        const title = node.favorite ? mailboxPathLabel(t, node.fullPath, mailboxRoles[node.fullPath])
+            : info.builtin ? t(info.label, { context: 'folder' }) : info.label
         const hasChildren = node.children.length > 0
         const labelKey = isLabelMailbox(node.fullPath) ? stripLabelMailboxNamespace(node.fullPath) : ''
         const isDroppableLabel = Boolean(labelKey)
@@ -3037,7 +3160,17 @@ export function MailSection({
                             }
                         } : undefined}
                     >
-                        <div className="db-folder-item-main">
+                        <div className="db-folder-item-main" role="button" tabIndex={0} title={title}
+                            data-folder-path={node.fullPath} aria-label={title} aria-current={isSelected ? 'page' : undefined}
+                            onKeyDown={(event) => {
+                                if (event.key === 'Enter' || event.key === ' ') {
+                                    event.preventDefault()
+                                    event.currentTarget.click()
+                                } else if (hasChildren && ['ArrowLeft', 'ArrowRight'].includes(event.key)) {
+                                    event.preventDefault()
+                                    if (isExpanded === (event.key === 'ArrowLeft')) toggleExpand(event, node.fullPath)
+                                }
+                            }}>
                             {hasChildren ? (
                                 <span className={`db-folder-chevron ${isExpanded ? 'expanded' : ''}`} onClick={(e) => toggleExpand(e, node.fullPath)}>
                                     <img alt="" src="/img/icons/arrow-no-tail.svg" className="svg-icon-inline" />
@@ -3052,9 +3185,9 @@ export function MailSection({
                             ) : (
                                 <span className="db-folder-icon">{info.icon}</span>
                             )}
-                            <span className="db-folder-text">{info.builtin ? t(info.label, { context: 'folder' }) : info.label}</span>
+                            <span className="db-folder-text">{title}</span>
                         </div>
-                        {renderFolderCountBadges(node.fullPath)}
+                        {renderFolderCountBadges(node.fullPath, node.favorite)}
                         {folderMenuAvailable(node.fullPath) && (
                             <button
                                 type="button"
@@ -3086,8 +3219,8 @@ export function MailSection({
         else await createMailbox(mailboxName)
     }
 
-    const renderFolderSection = (title, nodes, withDivider = false) => (
-        <li className={`db-folder-section${withDivider ? ' db-folder-section--divided' : ''}`}>
+    const renderFolderSection = (title, nodes, className = '') => (
+        <li className={`db-folder-section ${className}`.trim()}>
             <div className="db-folder-section__header">
                 <span>{title}</span>
                 {(title === t('Labels') || title === 'Labels') && (
@@ -3714,6 +3847,9 @@ export function MailSection({
 
     const activeTab = tabs.find((tab) => tab.id === activeTabId) || null
     const activeTabContent = activeTab?.kind === 'mail' && activeTabId ? tabContents[activeTabId] : null
+    const minutes = useMemo(() => readingMinutes(activeTabId ? activeTabContent?.plain_body : mailContent?.plain_body),
+        [activeTabId, activeTabContent?.plain_body, mailContent?.plain_body])
+
     const activeTabMail = activeTab?.kind === 'mail'
         ? (mails.find((mail) => sameMail(mail, activeTab.mail, selectedFolder)) || activeTab.mail)
         : null
@@ -4631,6 +4767,7 @@ export function MailSection({
                                 onReply={activeTabMail?.isImported ? null : () => { void handleActiveTabReplyAction() }}
                                 onForward={activeTabMail?.isImported ? null : () => { void handleActiveTabForwardAction() }}
                                 toggleSlotRef={setReaderToggleSlot}
+                                actions={renderReadLater(activeTabMail, { mailbox: activeTab.mailbox, minutes })}
                                 menuGroups={[
                                     activeTabMail && createItemActions(activeTabMail, activeTabContent),
                                     [{ key: 'reading', node: <MailReadingControls settings={readingSettings} /> }],
@@ -4779,9 +4916,10 @@ export function MailSection({
                     <img alt="" src="/img/icons/dock-shown.svg" className="svg-icon-inline" />
                 </button>
             </div>
-            {hasFolderAccess ? (
+            {hasFolderAccess || (!keyringBlocked && queue.length > 0) ? (
                 <div className="db-folder-scroll-area">
                     <ul className="db-folder-list">
+                        {favoriteNodes.length > 0 && renderFolderSection(t('Favorites'), favoriteNodes, 'db-favorites')}
                         {listMode === 'search' && (
                             <li className="db-folder-item selected">
                                 <div className="db-folder-item-content">
@@ -4800,7 +4938,7 @@ export function MailSection({
                         )}
                         {outboxSidebarNode}
                         {mailToolsSidebarNode}
-                        {labelTree.length > 0 && renderFolderSection(t('Labels'), labelTree, folderTree.length > 0)}
+                        {labelTree.length > 0 && renderFolderSection(t('Labels'), labelTree, folderTree.length ? 'db-folder-section--divided' : '')}
                     </ul>
                     {folderMenuNode}
                     {savedSearchesNode}
@@ -5423,6 +5561,7 @@ export function MailSection({
                                                         </button>
                                                     )}
                                                     <hr className="db-submenu-popover__divider" />
+                                                    {renderReadLater(mailItemMenuMail, { inMenu: true })}
                                                     <button type="button" className="db-submenu-popover__item" onClick={handleMailItemMenuReadToggle}>
                                                         <img alt="" src="/img/icons/read.svg" className="svg-icon-inline" /> {t(mailItemReadLabel)}
                                                     </button>
@@ -5652,7 +5791,8 @@ export function MailSection({
                                                     ? (remoteMailAvailable ? t('Failed to load message content.') : t('Message not downloaded for offline use.'))
                                                     : '',
                                             }}
-                                            actions={(
+                                            actions={<>
+                                                {renderReadLater(selectedMail, { minutes })}
                                                 <button
                                                     type="button"
                                                     className={`db-mail-action-btn ${conversationOpen ? 'is-active' : ''}`}
@@ -5663,7 +5803,7 @@ export function MailSection({
                                                 >
                                                     <img alt="" src="/img/icons/all-mails.svg" className="svg-icon-inline" />
                                                 </button>
-                                            )}
+                                            </>}
                                             menuGroups={[
                                                 [
                                                     { key: 'tab', icon: 'open-in-new-tab', label: t('Move to tab'), onSelect: () => openMailInTab(selectedMail, mailContent) },
@@ -5977,6 +6117,16 @@ export function MailSection({
                     />
                 </LayoutFrame>
             </LayoutFrame>
+            {accountId && readingListAccount === accountId && (
+                <ReadingQueueModal key={accountId} accountId={accountId} entries={queue}
+                    onClose={() => setReadingListAccount(null)}
+                    onRemove={(item) => saveReadingEntry(item, false)}
+                    onOpen={(target) => {
+                        setReadingListAccount(null)
+                        setOverlayPanel(null)
+                        onOpenMessageAt?.(target)
+                    }} />
+            )}
             {snoozeDraft && snoozeDraft.accountId === accountId && (
                 <SnoozeDialog snoozeDialog={snoozeDialog} snoozeDraft={snoozeDraft} setSnoozeDraft={setSnoozeDraft} saveSnooze={saveSnooze} />
             )}

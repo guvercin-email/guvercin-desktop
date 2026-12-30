@@ -1,3 +1,4 @@
+import { BookmarkIcon } from '../../components/ReadingQueueModal.jsx'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
@@ -48,7 +49,7 @@ export function OutboxSidebarItem({ outboxCounts, onOpenOutbox }) {
     )
 }
 
-// Attachments hub, Waiting For and Subscriptions entries, shown under the Outbox.
+// Local tools shown under the Outbox.
 const renderSidebarToolItem = ({ key, className = '', icon, label, title, onActivate, badge = null, dialog = false, focusProps }) => (
     <li key={key} className={`db-folder-item ${className}`.trim()} {...focusProps}>
         <div
@@ -67,7 +68,8 @@ const renderSidebarToolItem = ({ key, className = '', icon, label, title, onActi
         >
             <div className="db-folder-item-main">
                 <span className="db-folder-chevron-placeholder" />
-                <span className="db-folder-icon"><img alt="" src={icon} className="svg-icon-inline" /></span>
+                <span className="db-folder-icon">{typeof icon === 'string'
+                    ? <img alt="" src={icon} className="svg-icon-inline" /> : icon}</span>
                 <span className="db-folder-text">{label}</span>
             </div>
             {badge}
@@ -75,7 +77,7 @@ const renderSidebarToolItem = ({ key, className = '', icon, label, title, onActi
     </li>
 )
 
-export function MailToolsSidebarItems({ onImportMail, onOpenAttachments, onOpenWaiting, onOpenSubscriptions, waitingCounts }) {
+export function MailToolsSidebarItems({ onImportMail, onOpenAttachments, onOpenWaiting, onOpenSubscriptions, waitingCounts, onOpenReadingList, readingCount }) {
     const { t } = useTranslation()
     const [, focusProps] = useHoldWhileFocused()
     const waitingOverdue = Number(waitingCounts?.overdue) || 0
@@ -94,6 +96,15 @@ export function MailToolsSidebarItems({ onImportMail, onOpenAttachments, onOpenW
                 icon: '/img/icons/note.svg',
                 label: t('Attachments'),
                 onActivate: onOpenAttachments,
+            })}
+            {onOpenReadingList && renderSidebarToolItem({
+                key: 'reading-list',
+                className: 'db-folder-item--reading',
+                icon: <BookmarkIcon />,
+                label: t('Reading list'),
+                dialog: true,
+                onActivate: onOpenReadingList,
+                badge: readingCount > 0 && <span className="db-folder-count">{readingCount}</span>,
             })}
             {onOpenWaiting && renderSidebarToolItem({
                 key: 'waiting',

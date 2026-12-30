@@ -5650,3 +5650,34 @@ summary.db-attachments__link:focus-visible {
 .dashboard-page .smart-tabs button {
   padding-inline: 7px;
 }
+
+.db-favorites {
+  padding-block-end: 6px;
+  margin-block-end: 6px;
+  border-block-end: 1px solid var(--c-border-1);
+}
+
+.db-favorites .db-folder-section__header,
+.db-folder-item--reading .db-folder-count,
+.db-favorites .db-folder-count {
+  color: var(--c-text-1);
+}
+
+.db-folder-item-content .db-folder-menu-btn {
+  width: 26px;
+  height: 26px;
+}
+
+.db-folder-item-main[role="button"] {
+  height: 100%;
+}
+
+.db-folder-item-main[role="button"]:focus-visible,
+.db-folder-item--reading .db-folder-item-content:focus-visible,
+.db-folder-menu-btn:focus-visible,
+.db-folder-menu button:focus-visible,
+.db-read-later:focus-visible,
+.db-mail-item-menu button:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: -2px;
+}
