@@ -1,4 +1,4 @@
-// Native system notifications for newly-arrived mail, plus the OS unread badge.
+// Native system notifications for newly-arrived mail and reminders.
 //
 // New mail can land while the app is hidden in the tray or sitting in the
 // background. When that happens we post a notification to the OS notification
@@ -11,15 +11,14 @@
 // regained focus while a notification was pending" as the click, opening the
 // most recently notified mail. Consumers subscribe via subscribeNotificationOpen.
 
-import { invoke } from '@tauri-apps/api/core'
-
 let initialized = false
 let permissionGranted = false
 const openSubscribers = new Set()
 
 // The most recent thing we posted a notification for, awaiting a click. Shape:
-// { kind: 'mail' | 'calendar' | 'todo', payload }. `payload` is the mail object
-// for mail, or a small { id } descriptor for calendar/todo reminders.
+// { kind: 'mail' | 'digest' | 'calendar' | 'todo', payload }. `payload` is the
+// mail object for mail, or a small { id } descriptor for calendar/todo
+// reminders. A digest stands for several messages and has no payload.
 let pendingOpen = null
 // True once a notification has been posted and is awaiting a focus-click.
 let armed = false
@@ -111,42 +110,71 @@ export async function initNotifications() {
   }
 }
 
+// Mail banners are skipped while the window is focused: the user is already here.
+async function canNotifyMail() {
+  if (!isTauri() || !permissionGranted) return false
+  try {
+    const { getCurrentWindow } = await import('@tauri-apps/api/window')
+    return !(await getCurrentWindow().isFocused())
+  } catch {
+    // If we can't determine focus, err on the side of notifying.
+    return true
+  }
+}
+
+// Title and body for a single message; generic when previews are off.
+export function mailNotificationText(mail, showPreview = true) {
+  if (!showPreview) return { title: 'guvercin', body: 'You have new mail' }
+  return {
+    title: `${mail.from_name || mail.name || mail.from || mail.address || ''}`.trim() || 'New message',
+    body: `${mail.subject || ''}`.trim() || '(no subject)',
+  }
+}
+
 // Posts a native notification for a newly-arrived mail. No-op when the window
-// is currently focused (the user is already here) or permission was denied.
+// is currently focused or permission was denied. Resolves to whether a
+// notification was posted.
 //
 // options: { showPreview?: boolean, sound?: boolean }
 //   showPreview (default true) — show the sender/subject; when false a generic
 //     message is shown so the content stays private on the lock screen.
 //   sound (default true) — play the OS notification sound.
 export async function notifyNewMail(mail, options = {}) {
-  if (!isTauri() || !mail || !permissionGranted) return
-
-  try {
-    const { getCurrentWindow } = await import('@tauri-apps/api/window')
-    if (await getCurrentWindow().isFocused()) return
-  } catch {
-    // If we can't determine focus, err on the side of notifying.
-  }
+  if (!mail || !(await canNotifyMail())) return false
 
   pendingOpen = { kind: 'mail', payload: mail }
   armed = true
 
-  const showPreview = options.showPreview !== false
-  const withSound = options.sound !== false
+  try {
+    const { sendNotification } = await import('@tauri-apps/plugin-notification')
+    const notification = mailNotificationText(mail, options.showPreview !== false)
+    if (options.sound !== false) notification.sound = notificationSoundName('mail')
+    if (mail.id != null) notification.id = notificationIdForMail(mail.id)
+    sendNotification(notification)
+    return true
+  } catch (error) {
+    console.error('Failed to send notification:', error)
+    return false
+  }
+}
+
+// Posts one notification standing for several messages, under the same focus
+// and permission rules as notifyNewMail. Clicking it opens no single message.
+export async function notifyMailDigest({ title, body, sound = true }) {
+  if (!(await canNotifyMail())) return false
+
+  pendingOpen = { kind: 'digest' }
+  armed = true
 
   try {
     const { sendNotification } = await import('@tauri-apps/plugin-notification')
-    const sender = (mail.from_name || mail.name || mail.from || mail.address || '')
-      .toString().trim() || 'New message'
-    const subject = (mail.subject || '').toString().trim() || '(no subject)'
-    const notification = showPreview
-      ? { title: sender, body: subject }
-      : { title: 'guvercin', body: 'You have new mail' }
-    if (withSound) notification.sound = notificationSoundName('mail')
-    if (mail.id != null) notification.id = notificationIdForMail(mail.id)
+    const notification = { title, body }
+    if (sound) notification.sound = notificationSoundName('mail')
     sendNotification(notification)
+    return true
   } catch (error) {
     console.error('Failed to send notification:', error)
+    return false
   }
 }
 
@@ -212,22 +240,9 @@ export async function notifyMailSync(message) {
   }
 }
 
-// Updates the OS unread badge and the tray tooltip. The badge is whatever the
-// platform offers: the dock badge on macOS, the launcher badge on Linux, and a
-// taskbar overlay icon on Windows (which has no numeric badge, so the count is
-// drawn into a small image — see `platform::shared::badge_rgba`).
-export async function setUnreadBadge(count) {
-  if (!isTauri()) return
-  try {
-    await invoke('set_unread_badge', { count: Math.max(0, Math.floor(count) || 0) })
-  } catch (error) {
-    console.error('Failed to set unread badge:', error)
-  }
-}
-
 // Subscribe to "user clicked a notification" events. The callback receives
-// { kind, payload }: kind 'mail' (payload = mail), 'calendar' or 'todo'
-// (payload = { id }). Returns an unsubscribe fn.
+// { kind, payload }: kind 'mail' (payload = mail), 'digest' (no payload),
+// 'calendar' or 'todo' (payload = { id }). Returns an unsubscribe fn.
 export function subscribeNotificationOpen(callback) {
   if (typeof callback !== 'function') return () => {}
   openSubscribers.add(callback)

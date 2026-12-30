@@ -4,10 +4,10 @@ import { Suspense, lazy, useCallback, useEffect, useId, useLayoutEffect, useMemo
 import { useTranslation } from 'react-i18next'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { useOfflineSync } from '../context/OfflineSyncContext.jsx'
-import { currentPlatform, dismissNotificationForMail, notifyMailSync, notifyNewMail, setUnreadBadge, subscribeNotificationOpen } from '../utils/notifications.js'
+import { currentPlatform, dismissNotificationForMail, notifyMailSync, subscribeNotificationOpen } from '../utils/notifications.js'
 import { getGeneralSettings } from '../utils/generalSettings.js'
 import { formatIsoLocalDate } from '../utils/calendarApi.js'
-import { getMailMuteUntil, getNotificationSettings, isWithinQuietHours, setMailMuteUntil, shouldNotifyForMail } from '../utils/notificationSettings.js'
+import { getMailMuteUntil, getNotificationSettings, isWithinQuietHours, setMailMuteUntil } from '../utils/notificationSettings.js'
 import { buildDraftSavePayload, closeLinkedDraftEditors, normalizeComposeDraft, rememberDraftMessageContext } from '../utils/compose.js'
 import { getUIPreferences } from '../utils/uiPreferences.js'
 import { copyTextToClipboard, getLinkClickBehavior, getUrlDomain, openExternalUrl, setDomainLinkBehavior, setLinkClickBehavior } from '../utils/externalLinks.js'
@@ -152,6 +152,8 @@ const DashboardPage = () => {
         transfer,
         refreshStatus,
         flushQueue,
+        subscribeNewMail,
+        reportMailboxCounts,
     } = useOfflineSync()
     const keyringHelp = keyringBlocked && t(currentPlatform() === 'linux'
         ? 'Start or unlock your system keyring (Secret Service) to open your encrypted mail.'
@@ -263,8 +265,10 @@ const DashboardPage = () => {
     const [tabContents, setTabContents] = useState({})
 
     const [accountMenuOpen, setAccountMenuOpen] = useState(false)
-    // Notification center: recent new-mail arrivals surfaced by the poller.
-    const [notifications, setNotifications] = useState([])
+    // Notification center: recent new-mail arrivals of every account. Only the
+    // active account's are shown.
+    const [allNotifications, setNotifications] = useState([])
+    const notifications = allNotifications.filter((entry) => entry.accountId === String(accountId ?? ''))
     const [notifOpen, setNotifOpen] = useState(false)
     const [settingsPageOpen, setSettingsPageOpen] = useState(false)
     const { threadViewEnabled, messageListDensity, markAsReadDelaySeconds } = getUIPreferences(accountId)
@@ -290,7 +294,6 @@ const DashboardPage = () => {
     useEffect(() => () => accountRequestRef.current?.abort(), [])
     const selectedFolderRef = useRef(selectedFolder)
     const listModeRef = useRef(listMode)
-    const backendReachableRef = useRef(false)
     const mailsRef = useRef(mails)
     const mailLoadRequestIdRef = useRef(0)
     const cacheListRequestIdRef = useRef(0)
@@ -314,10 +317,6 @@ const DashboardPage = () => {
     useEffect(() => {
         listModeRef.current = listMode
     }, [listMode])
-
-    useEffect(() => {
-        backendReachableRef.current = backendReachable
-    }, [backendReachable])
 
     useEffect(() => {
         mailsRef.current = mails
@@ -370,10 +369,6 @@ const DashboardPage = () => {
     // Queue flushes started by queueAction that have not settled yet. A move
     // or delete only reaches its destination folder's cache once they do.
     const pendingFlushesRef = useRef(new Set())
-    // New-mail notification tracking: the INBOX mail ids seen on the previous
-    // poll, and whether we've completed the first (baseline) poll yet.
-    const knownInboxIdsRef = useRef(null)
-    const notifPollInFlightRef = useRef(false)
     // Always points at the latest openMail so the notification-click subscriber
     // (registered once) doesn't call a stale closure.
     const openMailRef = useRef(null)
@@ -640,11 +635,12 @@ const DashboardPage = () => {
             if (accountIdRef.current !== accountId) return
             if (data.counts && typeof data.counts === 'object') {
                 setMailboxCounts(data.counts)
+                reportMailboxCounts?.(accountId, data.counts)
             }
         } catch {
             /* keep previous */
         }
-    }, [accountId, backendReachable])
+    }, [accountId, backendReachable, reportMailboxCounts])
 
     const mailboxCountDisplayMode = useMemo(() => {
         const m = (accountForm.mailbox_count_display || 'both').toString().toLowerCase()
@@ -1228,95 +1224,15 @@ const DashboardPage = () => {
         selectedFolder,
     ])
 
-    // Background new-mail notifications. Runs independently of the selected
-    // folder so mail arriving in INBOX is announced even when the user is in
-    // another section or the window is hidden in the tray. The first poll for
-    // each account establishes a silent baseline so pre-existing unread mail
-    // doesn't trigger a burst of notifications on launch.
-    useEffect(() => {
-        if (!accountId) return
-        knownInboxIdsRef.current = null
-
-        let cancelled = false
-        const NOTIF_POLL_INTERVAL_MS = 20_000
-
-        const tick = async () => {
-            if (cancelled || notifPollInFlightRef.current) return
-            if (!backendReachableRef.current) return
-            notifPollInFlightRef.current = true
-            try {
-                if (cancelled) return
-
-                const res = await apiFetch(
-                    `/api/offline/${accountId}/local-list?mailbox=INBOX&page=1&per_page=50`,
-                    { cache: 'no-store' },
-                )
-                if (!res.ok) return
-                const data = await res.json()
-                const mails = Array.isArray(data.mails) ? data.mails : []
-                if (cancelled) return
-
-                const currentIds = new Set(mails.map((m) => m.id))
-                const prevIds = knownInboxIdsRef.current
-
-                if (prevIds === null) {
-                    knownInboxIdsRef.current = currentIds
-                    return
-                }
-
-                const notifPrefs = getNotificationSettings(accountId)
-                const fresh = []
-                for (const m of mails) {
-                    if (m.seen === true) continue
-                    if (prevIds.has(m.id)) continue
-                    const entry = { ...m, mailbox: 'INBOX', receivedAt: Date.now() }
-                    fresh.push(entry)
-                    if (shouldNotifyForMail(notifPrefs, entry, undefined, accountId)) {
-                        notifyNewMail(entry, {
-                            showPreview: notifPrefs.showPreview,
-                            sound: notifPrefs.soundMode !== 'none',
-                        })
-                    }
-                }
-                if (fresh.length > 0) {
-                    // Newest first; keep a bounded history in the notification center.
-                    setNotifications((prev) => [...fresh.reverse(), ...prev].slice(0, 30))
-                }
-                knownInboxIdsRef.current = currentIds
-            } catch (err) {
-                console.error('New-mail notification poll failed:', err)
-            } finally {
-                notifPollInFlightRef.current = false
-            }
-        }
-
-        void tick()
-        const timer = window.setInterval(tick, NOTIF_POLL_INTERVAL_MS)
-        return () => {
-            cancelled = true
-            window.clearInterval(timer)
-        }
-    }, [accountId, backendReachable])
-
-    // Keep the OS unread badge (macOS dock / Linux launcher) and tray tooltip in
-    // sync with the INBOX unread count.
-    useEffect(() => {
-        const badgeMode = getNotificationSettings(accountId).badgeMode
-        if (badgeMode === 'off') {
-            setUnreadBadge(0)
-            return
-        }
-        const field = badgeMode === 'total' ? 'total' : 'unread'
-        const counts = mailboxCounts || {}
-        const inboxKey = Object.keys(counts).find((k) => k.toLowerCase() === 'inbox')
-        let count = 0
-        if (inboxKey) {
-            count = Number(counts[inboxKey]?.[field]) || 0
-        } else {
-            for (const v of Object.values(counts)) count += Number(v?.[field]) || 0
-        }
-        setUnreadBadge(count)
-    }, [mailboxCounts, accountId])
+    // New mail is observed in OfflineSyncContext, whichever section is open.
+    // Keep a bounded history per account, newest first.
+    useEffect(() => subscribeNewMail?.((entries) => {
+        const arrivedIn = entries[0].accountId
+        setNotifications((prev) => [
+            ...[...entries, ...prev.filter((entry) => entry.accountId === arrivedIn)].slice(0, 30),
+            ...prev.filter((entry) => entry.accountId !== arrivedIn),
+        ])
+    }), [subscribeNewMail])
 
     const exitSearchMode = useCallback(() => {
         searchRequestRef.current?.abort()
@@ -1428,7 +1344,7 @@ const DashboardPage = () => {
             const kind = event.kind || 'mail'
             if (kind === 'calendar') { setActiveSection('calendar'); return }
             if (kind === 'todo') { setActiveSection('todo'); return }
-            if (kind === 'snooze') { setActiveSection('mail'); return }
+            if (kind === 'snooze' || kind === 'digest') { setActiveSection('mail'); return }
             const mail = event.kind ? event.payload : event
             if (!mail) return
             setActiveSection('mail')
@@ -1951,7 +1867,7 @@ const DashboardPage = () => {
         setSelectedMail(update)
         setTabs((prev) => prev.map((tab) => tab.kind === 'mail' ? { ...tab, mail: update(tab.mail) } : tab))
         if (seen) {
-            setNotifications((prev) => prev.filter((mail) => !successful.has(mailKey(mail))))
+            setNotifications((prev) => prev.filter((mail) => mail.accountId !== String(accountId) || !successful.has(mailKey(mail))))
             for (const key of successful) {
                 const [mailbox, uid] = JSON.parse(key)
                 if (mailbox === 'INBOX') dismissNotificationForMail(uid)
@@ -2583,7 +2499,7 @@ const DashboardPage = () => {
                                         {notifications.length > 0 && (
                                             <button
                                                 type="button"
-                                                onClick={() => setNotifications([])}
+                                                onClick={() => setNotifications((prev) => prev.filter((x) => !notifications.includes(x)))}
                                                 style={{
                                                     background: 'none', border: 'none', cursor: 'pointer',
                                                     color: 'var(--c-text-2, #666)', fontSize: 12,
@@ -2614,7 +2530,7 @@ const DashboardPage = () => {
                                                     role="menuitem"
                                                     onClick={() => {
                                                         setNotifOpen(false)
-                                                        setNotifications((prev) => prev.filter((x) => x.id !== n.id))
+                                                        setNotifications((prev) => prev.filter((x) => x !== n))
                                                         setActiveSection('mail')
                                                         handleSelectFolder(n.mailbox || 'INBOX')
                                                         openMailRef.current?.({ ...n, mailbox: n.mailbox || 'INBOX' })
@@ -2638,7 +2554,7 @@ const DashboardPage = () => {
                                                     title={t('Dismiss')}
                                                     onClick={(e) => {
                                                         e.stopPropagation()
-                                                        setNotifications((prev) => prev.filter((x) => x.id !== n.id))
+                                                        setNotifications((prev) => prev.filter((x) => x !== n))
                                                     }}
                                                     style={{
                                                         flex: '0 0 auto', width: 24, height: 24, marginRight: 4,
