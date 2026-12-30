@@ -27,6 +27,8 @@ import {
     dragHasFiles,
     formatAttachmentSize,
     isComposeSendShortcut,
+    prepareComposeAttachments,
+    wasJpegCleaned,
 } from '../utils/composeAttachments.js'
 import './ComposeView.css'
 import '../pages/dashboard/ComposeWorkspace.css'
@@ -364,6 +366,9 @@ function ComposeAttachmentList({ attachments, totalBytes, onRemove }) {
                             <div className="cv-attachments__name">{attachment.name}</div>
                             <div className="cv-attachments__details">
                                 {attachment.mimeType} · {formatAttachmentSize(attachment.size, i18n.language)}
+                                {wasJpegCleaned(attachment) && (
+                                    <span className="cv-attachments__privacy">{t('Metadata removed')}</span>
+                                )}
                             </div>
                         </div>
                         {canPreviewAttachment(attachment) && (
@@ -385,6 +390,11 @@ function ComposeAttachmentList({ attachments, totalBytes, onRemove }) {
                         )}
                     </div>
                 ))}
+                {attachments.some(wasJpegCleaned) && (
+                    <span className="cv-attachments__details" role="status">
+                        {t('Removing EXIF can change photo orientation. Check the preview before sending.')}
+                    </span>
+                )}
             </div>
         </div>
     )
@@ -663,7 +673,16 @@ export default function ComposeView({ draft, onDraftChange, onSend, onDiscard, a
     const recipientCount = recipients.length
     const manualAttachments = (draft?.attachments || []).filter((attachment) => attachment.disposition !== 'inline')
     const totalAttachmentBytes = attachmentBytes(draft?.attachments)
-    const [attachmentReservations] = useState(createAttachmentReservations)
+    const attachmentSession = useRef(null)
+    const [readingAttachments, setReadingAttachments] = useState(false)
+    const [stripMetadata, setStripMetadata] = useState(true)
+    useLayoutEffect(() => {
+        // A pending read or an opt-out belongs only to the current draft.
+        attachmentSession.current = createAttachmentReservations()
+        setReadingAttachments(false)
+        setStripMetadata(true)
+        return () => { attachmentSession.current = null }
+    }, [accountId, draftKey])
     const fileInputRef = useRef(null)
     const inlineImageInputRef = useRef(null)
     const monacoRef = useRef(null)
@@ -969,17 +988,19 @@ export default function ComposeView({ draft, onDraftChange, onSend, onDiscard, a
 
     const handleFilesSelected = useCallback(async (fileList, disposition) => {
         const files = Array.from(fileList || [])
-        if (files.length === 0) return
+        const session = attachmentSession.current
+        if (!session || sending || files.length === 0) return
 
         const incoming = files.reduce((total, file) => total + (file.size || 0), 0)
-        const release = attachmentReservations.reserve(totalAttachmentBytes, incoming)
+        const release = session.reserve(totalAttachmentBytes, incoming)
         if (!release) {
             setError(t('Attachments may total up to 20 MiB.'))
             notifyWarning(t('Attachments may total up to 20 MiB.'))
             return
         }
         setError('')
-        const prepared = await Promise.all(files.map(async (file) => {
+        setReadingAttachments(true)
+        const read = await Promise.all(files.map(async (file) => {
             const base64 = await readFileAsBase64(file)
             const contentId = disposition === 'inline' ? createClientId('cid') : undefined
             return {
@@ -992,11 +1013,18 @@ export default function ComposeView({ draft, onDraftChange, onSend, onDiscard, a
                 contentId,
                 source: disposition === 'inline' ? 'html-inline' : 'manual',
             }
-        })).catch(() => {
+        })).catch(() => null).finally(release)
+        if (session !== attachmentSession.current) return
+        setReadingAttachments(session.pendingBytes > 0)
+        if (!read) {
             setError(t('Could not read the selected attachments.'))
-            return null
-        }).finally(release)
-        if (!prepared) return
+            return
+        }
+        const { attachments: prepared, skipped } = prepareComposeAttachments(read, stripMetadata)
+        if (skipped.length) {
+            setError(t('Skipped {{names}} because JPEG metadata could not be removed.', { names: skipped.join(', ') }))
+        }
+        if (!prepared.length) return
 
         if (disposition !== 'inline') {
             patchDraft((currentDraft) => ({
@@ -1031,7 +1059,7 @@ export default function ComposeView({ draft, onDraftChange, onSend, onDiscard, a
                 ? nextHtmlBody
                 : `${currentDraft?.htmlBody || ''}${currentDraft?.htmlBody ? '\n' : ''}${snippets}`,
         }))
-    }, [attachmentReservations, patchDraft, t, totalAttachmentBytes])
+    }, [patchDraft, sending, stripMetadata, t, totalAttachmentBytes])
 
     const handleAttachmentInput = useCallback(async (event, disposition) => {
         const input = event.target
@@ -1092,7 +1120,7 @@ export default function ComposeView({ draft, onDraftChange, onSend, onDiscard, a
         }
     }, [dragActive, resetDrag])
 
-    const sendDisabled = linkedEditor || sending || (!isBulkReplyMode && recipientCount === 0)
+    const sendDisabled = linkedEditor || sending || readingAttachments || (!isBulkReplyMode && recipientCount === 0)
     // The mail ribbon lives outside this component and normally queues
     // directly. Catch its Send activation (including keyboard clicks) before
     // the ribbon's React handler, so it uses the same draft and confirmations.
@@ -1394,6 +1422,11 @@ export default function ComposeView({ draft, onDraftChange, onSend, onDiscard, a
                     <ComposeIcon name="attachment" />
                     {t('Add attachment')}
                 </button>
+                <label className="cv-privacy-toggle" title={t('Applies to new JPEG attachments only.')}>
+                    <input type="checkbox" checked={stripMetadata}
+                        onChange={(event) => setStripMetadata(event.target.checked)} />
+                    {t('Strip photo metadata (EXIF/GPS)')}
+                </label>
                 {accountId && (
                     <button
                         type="button"
