@@ -1,0 +1,56 @@
+.travel-readiness {
+    display: grid;
+    gap: 14px;
+    margin-block-start: 24px;
+    padding: 16px;
+    border: 1px solid var(--c-border-1);
+    border-radius: 12px;
+    background: var(--c-surface-1);
+    color: var(--c-text-1);
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+}
+
+.travel-readiness :is(h3, p, dl, dd) {
+    margin: 0;
+    color: inherit;
+}
+
+.travel-readiness__bar,
+.travel-readiness dl > div {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 16px;
+}
+
+.travel-readiness__bar {
+    flex-wrap: wrap;
+}
+
+.travel-readiness__badge {
+    padding: 4px 10px;
+    border-radius: 12px;
+    background: var(--c-surface-2);
+    font-weight: 600;
+}
+
+.travel-readiness dl > div {
+    padding-block: 8px;
+    border-bottom: 1px solid var(--c-border-1);
+}
+
+.travel-readiness dd {
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    text-align: end;
+}
+
+.travel-readiness p {
+    font-size: 0.875rem;
+}
+
+.travel-readiness button:focus-visible {
+    outline: 2px solid var(--c-focus-ring);
+    outline-offset: 2px;
+}
