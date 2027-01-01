@@ -1,0 +1,127 @@
+.cache-budget {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  padding: 18px 20px;
+  border: 1px solid var(--c-border-1);
+  border-radius: var(--radius-xl);
+  background: var(--c-surface-1);
+  color: var(--c-text-1);
+  font-size: 13.5px;
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.cache-budget h2,
+.cache-budget h3 {
+  font: 600 16px/1.4 var(--font-display);
+}
+
+.cache-budget h3 {
+  font-size: 15px;
+}
+
+.cache-budget__row,
+.cache-budget label,
+.cache-budget dt {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+}
+
+.cache-budget__row {
+  justify-content: space-between;
+}
+
+.cache-budget__usage {
+  display: grid;
+  gap: 10px;
+  padding: 14px;
+  background: var(--c-surface-2);
+  border-radius: var(--radius-lg);
+}
+
+.cache-budget__bar {
+  display: flex;
+  overflow: hidden;
+  block-size: 12px;
+  border: 1px solid var(--c-text-1);
+  border-radius: var(--radius-pill);
+}
+
+/* A pattern distinguishes MIME parts without relying on accent contrast. */
+.cache-budget__messages {
+  background: var(--c-text-1);
+}
+
+.cache-budget__attachments {
+  background: repeating-linear-gradient(45deg,
+    var(--c-text-1) 0 3px, var(--c-surface-2) 3px 6px);
+}
+
+.cache-budget dl {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 20px;
+}
+
+.cache-budget dl > div {
+  flex: 1 1 9rem;
+}
+
+.cache-budget dt span {
+  inline-size: 12px;
+  block-size: 12px;
+  border: 1px solid var(--c-text-1);
+  border-radius: var(--radius-xs);
+}
+
+.cache-budget dd {
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.cache-budget li {
+  padding-block: 12px;
+  border-block-start: 1px solid var(--c-border-1);
+}
+
+.cache-budget__file {
+  flex: 1 1 15rem;
+  min-inline-size: 0;
+}
+
+.cache-budget button,
+.cache-budget select {
+  max-inline-size: 100%;
+  min-block-size: var(--ctrl-h-lg);
+  padding-inline: 12px;
+  color: var(--c-text-1);
+  background: var(--c-surface-2);
+  border: 1px solid var(--c-text-1);
+  border-radius: var(--radius-md);
+  cursor: pointer;
+}
+
+.cache-budget button:hover:enabled {
+  background: var(--c-text-1);
+  color: var(--c-surface-2);
+}
+
+.cache-budget button:disabled {
+  border-style: dashed;
+  cursor: not-allowed;
+}
+
+.cache-budget :is(button, select):focus-visible {
+  outline: 2px solid var(--c-text-1);
+  outline-offset: 3px;
+}
+
+.cache-budget [role='alert'] {
+  border-inline-start: 3px solid var(--c-danger);
+  padding-inline-start: 10px;
+  font-weight: 600;
+}
