@@ -1,0 +1,204 @@
+.workflow-tour {
+    inline-size: min(34rem, calc(100% - 2rem));
+    max-block-size: calc(100dvh - 2rem);
+    margin: auto;
+    padding: 0;
+    overflow: auto;
+    overscroll-behavior: contain;
+    overflow-wrap: anywhere;
+    border: 1px solid var(--c-border-2);
+    border-radius: var(--radius-xl);
+    box-shadow: var(--shadow-3);
+    background: var(--c-surface-2);
+    color: var(--c-text-1);
+    font: 0.9375rem/1.5 var(--font-sans);
+    text-align: start;
+}
+
+.workflow-tour::backdrop {
+    background: var(--overlay-1);
+}
+
+.workflow-tour :where(header, footer, button, .workflow-tour__controls, .workflow-tour__dots) {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+}
+
+.workflow-tour :is(header, footer) {
+    justify-content: space-between;
+    padding: 0.75rem 1.25rem;
+}
+
+.workflow-tour header {
+    border-block-end: 1px solid var(--c-border-1);
+}
+
+.workflow-tour h2 {
+    font: 600 1rem/1.4 var(--font-display);
+}
+
+.workflow-tour section {
+    padding: 1.25rem;
+}
+
+.workflow-tour h3 {
+    margin-block-end: 0.375rem;
+    font: 700 1.5rem/1.2 var(--font-display);
+    letter-spacing: -0.02em;
+}
+
+.workflow-tour button {
+    min-block-size: 2.5rem;
+    padding: 0.375rem 0.875rem;
+    border: 1px solid var(--c-border-strong);
+    border-radius: var(--radius-md);
+    background: var(--c-surface-2);
+    color: var(--c-text-1);
+    font-size: 0.875rem;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.workflow-tour header button {
+    border-color: var(--c-surface-2);
+}
+
+.workflow-tour button:enabled:hover {
+    background: var(--c-surface-3);
+    border-color: var(--c-text-1);
+}
+
+.workflow-tour button:disabled {
+    background: var(--c-disabled-bg);
+    color: var(--c-disabled-text);
+    cursor: default;
+}
+
+.workflow-tour button:focus-visible {
+    outline: 2px solid var(--c-text-1);
+    outline-offset: 2px;
+}
+
+.workflow-tour .workflow-tour__controls {
+    justify-content: flex-start;
+    margin-block: 1.125rem;
+}
+
+.workflow-tour kbd {
+    min-inline-size: 1.75rem;
+    padding: 0.25rem 0.375rem;
+    border: 1px solid var(--c-border-strong);
+    border-block-end-width: 3px;
+    border-radius: var(--radius-sm);
+    background: var(--c-surface-1);
+    color: var(--c-text-1);
+    font: 600 0.875rem/1.2 var(--font-mono);
+}
+
+.workflow-tour__preview {
+    display: grid;
+    align-items: center;
+    min-block-size: 11rem;
+    padding: 0.75rem;
+    border: 1px solid var(--c-border-1);
+    border-radius: var(--radius-lg);
+    background: var(--c-surface-1);
+}
+
+.workflow-tour__preview li {
+    display: grid;
+    grid-template-columns: 28% 1fr;
+    gap: 0.5rem;
+    padding: 0.75rem;
+    border-inline-start: 0.25rem solid var(--c-surface-1);
+    border-radius: var(--radius-sm);
+}
+
+.workflow-tour__preview li[aria-current],
+.workflow-tour button[aria-pressed="true"] {
+    background: var(--c-surface-2);
+    border-color: var(--c-text-1);
+    box-shadow: var(--shadow-1);
+    font-weight: 600;
+}
+
+.workflow-tour__reader {
+    display: flex;
+    align-items: stretch;
+}
+
+.workflow-tour__folders,
+.workflow-tour article,
+.workflow-tour__menu {
+    display: grid;
+    align-content: center;
+    justify-items: start;
+    gap: 0.5rem;
+    padding: 0.875rem;
+    border-radius: var(--radius-md);
+}
+
+.workflow-tour__folders {
+    font-size: 0.875rem;
+}
+
+.workflow-tour article,
+.workflow-tour__menu {
+    flex: 1;
+    background: var(--c-surface-2);
+    box-shadow: var(--shadow-1);
+}
+
+.workflow-tour footer {
+    border-block-start: 1px solid var(--c-border-1);
+}
+
+.workflow-tour .workflow-tour__dots {
+    gap: 0;
+}
+
+.workflow-tour__dots button {
+    inline-size: 1.75rem;
+    min-block-size: 2rem;
+    padding: 0;
+    border: 0;
+}
+
+.workflow-tour__dots button::before {
+    content: '';
+    inline-size: 0.5rem;
+    block-size: 0.5rem;
+    border: 1px solid var(--c-text-1);
+    border-radius: var(--radius-pill);
+}
+
+.workflow-tour__dots [aria-current]::before {
+    inline-size: 1.125rem;
+    background: var(--c-text-1);
+}
+
+.workflow-tour .workflow-tour__primary,
+.workflow-tour .workflow-tour__primary:enabled:hover,
+.workflow-tour button[aria-pressed="true"] kbd {
+    background: var(--c-primary);
+    color: var(--c-primary-contrast);
+}
+
+@media (max-width: 25rem) {
+    .workflow-tour .workflow-tour__dots {
+        order: -1;
+        flex-basis: 100%;
+    }
+
+    .workflow-tour__reader {
+        flex-direction: column;
+    }
+
+    .workflow-tour__folders {
+        display: flex;
+        flex-wrap: wrap;
+    }
+}
