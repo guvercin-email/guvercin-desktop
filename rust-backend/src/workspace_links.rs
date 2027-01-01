@@ -8,7 +8,7 @@ use std::collections::HashSet;
 use chrono::{NaiveDate, Utc};
 use rand::{rngs::OsRng, RngCore};
 use serde::{Deserialize, Serialize};
-use sqlx::{FromRow, Row, Sqlite, SqliteConnection, SqlitePool, Transaction};
+use sqlx::{Executor, FromRow, Row, Sqlite, SqliteConnection, SqlitePool, Transaction};
 
 #[derive(Debug, thiserror::Error)]
 pub enum WorkspaceError {
@@ -153,14 +153,15 @@ async fn ensure_v1(conn: &mut SqliteConnection) -> Result<()> {
         Some(v) => return Err(WorkspaceError::Schema(v)),
         None => {}
     }
-    sqlx::raw_sql(SCHEMA).execute(&mut *conn).await?;
+    // RawSql::execute on a borrowed connection is not Send, which route handlers need.
+    Executor::execute(&mut *conn, sqlx::raw_sql(SCHEMA)).await?;
     if sqlx::query_scalar::<_, bool>(
         "SELECT EXISTS(SELECT 1 FROM sqlite_schema WHERE type='table' AND name='local_mail_cache')",
     )
     .fetch_one(&mut *conn)
     .await?
     {
-        sqlx::raw_sql(MAIL_TRIGGERS).execute(&mut *conn).await?;
+        Executor::execute(&mut *conn, sqlx::raw_sql(MAIL_TRIGGERS)).await?;
     }
     sqlx::query("INSERT INTO feature_schema(feature,version) VALUES('links',1)")
         .execute(conn)
