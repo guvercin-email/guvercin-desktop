@@ -77,7 +77,7 @@ const renderSidebarToolItem = ({ key, className = '', icon, label, title, onActi
     </li>
 )
 
-export function MailToolsSidebarItems({ onImportMail, onOpenAttachments, onOpenWaiting, onOpenSubscriptions, waitingCounts, onOpenReadingList, readingCount, onOpenReceipts, onOpenScreener }) {
+export function MailToolsSidebarItems({ onImportMail, onOpenAttachments, onOpenWaiting, onOpenSubscriptions, waitingCounts, onOpenReadingList, readingCount, onOpenReceipts, onOpenScreener, onOpenSmartViews, onOpenHealth, onOpenAliases, onOpenFeeds }) {
     const { t } = useTranslation()
     const [, focusProps] = useHoldWhileFocused()
     const waitingOverdue = Number(waitingCounts?.overdue) || 0
@@ -96,6 +96,14 @@ export function MailToolsSidebarItems({ onImportMail, onOpenAttachments, onOpenW
                 icon: '/img/icons/note.svg',
                 label: t('Attachments'),
                 onActivate: onOpenAttachments,
+            })}
+            {onOpenSmartViews && renderSidebarToolItem({
+                key: 'smart-views',
+                className: 'db-folder-item--smart-views',
+                icon: '/img/icons/search.svg',
+                label: t('Smart views'),
+                dialog: true,
+                onActivate: onOpenSmartViews,
             })}
             {onOpenReadingList && renderSidebarToolItem({
                 key: 'reading-list',
@@ -145,6 +153,30 @@ export function MailToolsSidebarItems({ onImportMail, onOpenAttachments, onOpenW
                 label: t('Subscriptions'),
                 dialog: true,
                 onActivate: onOpenSubscriptions,
+            })}
+            {onOpenHealth && renderSidebarToolItem({
+                key: 'inbox-health',
+                className: 'db-folder-item--health',
+                icon: '/img/icons/inbox.svg',
+                label: t('Inbox health'),
+                dialog: true,
+                onActivate: onOpenHealth,
+            })}
+            {onOpenAliases && renderSidebarToolItem({
+                key: 'aliases',
+                className: 'db-folder-item--aliases',
+                icon: '/img/icons/contacts.svg',
+                label: t('Email aliases'),
+                dialog: true,
+                onActivate: onOpenAliases,
+            })}
+            {onOpenFeeds && renderSidebarToolItem({
+                key: 'feeds',
+                className: 'db-folder-item--feeds',
+                icon: '/img/icons/read.svg',
+                label: t('RSS reader'),
+                dialog: true,
+                onActivate: onOpenFeeds,
             })}
         </>
     )

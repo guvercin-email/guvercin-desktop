@@ -1,3 +1,5 @@
+import { clearAccountPrivateNotes } from './privateNotes.js'
+
 const DEFAULT_LANGUAGE = 'en'
 const DEFAULT_FONT = ''
 
@@ -120,9 +122,15 @@ export function clearAccountData(accountId) {
       'snoozed_mail_%',
       'spam_feedback_%',
       'ui_preferences_%',
+      'smart_views_%',
+      'cache_budget_%',
+      'task_kanban_in_progress_%',
+      'guvercin_email_aliases_v1_%',
+      'guvercin_rss_v1_%',
     ].map((pattern) => pattern.replace('%', id)),
   ]
   keys.forEach((key) => localStorage.removeItem(key))
+  clearAccountPrivateNotes(id)
 }
 
 export function getActiveAccountSessionId() {

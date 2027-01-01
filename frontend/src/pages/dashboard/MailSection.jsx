@@ -10,6 +10,15 @@ import ScreenerQueueModal from '../../components/ScreenerQueueModal.jsx'
 import SenderDossierCard from '../../components/SenderDossierCard.jsx'
 import { buildScreenerQueue } from '../../utils/quietBundles.js'
 import ReceiptRadarModal from '../../components/ReceiptRadarModal.jsx'
+import SmartViewsModal from '../../components/SmartViewsModal.jsx'
+import RssReaderModal from '../../components/RssReaderModal.jsx'
+import AliasManagerModal from '../../components/AliasManagerModal.jsx'
+import InboxHealthModal from '../../components/InboxHealthModal.jsx'
+import PrivateNoteCard from '../../components/PrivateNoteCard.jsx'
+import SenderTrustAlert from '../../components/SenderTrustAlert.jsx'
+import ArchiveProofModal from '../../components/ArchiveProofModal.jsx'
+import { evaluateSmartView, isStarterView } from '../../utils/smartViews.js'
+import { analyzeSenderTrust } from '../../utils/senderTrust.js'
 import { createTask } from '../../utils/todoApi.js'
 import { changeReadingFolder, readingIdentity, readingKey, readingMinutes, readingQueue, setReadLater } from '../../utils/readingQueue.js'
 import { changeFavoriteFolder, favoriteFolders, folderIsInside, mailboxDisplayKey, moveFavorite, readMailboxDisplay, renamedFolder, setFavorite, updateMailboxDisplay, validFolderPath } from '../../utils/favoriteFolders.js'
@@ -50,7 +59,7 @@ import OfficeAttachmentPreview from '../../components/OfficeAttachmentPreview.js
 import CalendarInvitation from '../../components/CalendarInvitation.jsx'
 import Avatar from '../../components/Avatar.jsx'
 import { ComposeEditorProvider } from '../../context/ComposeEditorContext.jsx'
-import { CollapsedTab, buildAdvancedSearchPayload, EMPTY_OBJECT, LABEL_NAMESPACE_ROOTS, LayoutFrame, MAIL_FILTER_OPTIONS, MAIL_IDS_DRAG_MIME, MAIL_SORT_OPTIONS, MailDynamicLayout, MarkOpenThreadMessageRead, ROLE_SIDEBAR_PRIORITY, ResizableHtmlIframe, SubmenuBar, applyMailboxNamespace, attachmentUrl, createComposeSessionId, downloadMailAttachment, fetchMessageContent, folderDisplayName, folderInfo, getMailCategory, getMailLabels, getMailType, getMailboxNamespacePrefix, getSortDirectionLabel, isCurrentLabelMailbox, isLabelMailbox, isMailboxSectionRoot, isMoveTargetMailbox, isValidImapLabelKeyword, mailHasAttachments, mailboxPathLabel, normalizeMailText, normalizeToolbarStyle, parseDraggedMailIds, requestWindowClose, ribbonPopoverPosition, stripLabelMailboxNamespace, systemHour12Preference, toggleMailLabelState } from './dashboardShared.jsx'
+import { CollapsedTab, buildAdvancedSearchPayload, EMPTY_OBJECT, LABEL_NAMESPACE_ROOTS, LayoutFrame, MAIL_FILTER_OPTIONS, MAIL_IDS_DRAG_MIME, MAIL_SORT_OPTIONS, MailDynamicLayout, MarkOpenThreadMessageRead, ROLE_SIDEBAR_PRIORITY, ResizableHtmlIframe, SubmenuBar, applyMailboxNamespace, attachmentUrl, createComposeSessionId, downloadMailAttachment, fetchMessageContent, folderDisplayName, folderInfo, getMailCategory, getMailLabels, getMailType, getMailboxNamespacePrefix, getSortDirectionLabel, isCurrentLabelMailbox, isLabelMailbox, loadArchiveProofMessage, isMailboxSectionRoot, isMoveTargetMailbox, isValidImapLabelKeyword, mailHasAttachments, mailboxPathLabel, normalizeMailText, normalizeToolbarStyle, parseDraggedMailIds, requestWindowClose, ribbonPopoverPosition, stripLabelMailboxNamespace, systemHour12Preference, toggleMailLabelState } from './dashboardShared.jsx'
 import { buildExportBaseName, buildFallbackEmlContent, buildMailHtmlDocument, buildMailPlainText, buildSimplePdfBytes, buildVisualPdfBytesFromHtml, htmlToPlainText, printMailHtml, saveBlobWithPicker } from '../../utils/mailExport.js'
 import { uiLocale } from '../../utils/uiLocale.js'
 import { mailListEmptyKind } from '../../utils/mailListEmptyState.js'
@@ -119,6 +128,15 @@ const attachmentBadge = (filename) => {
     const kind = ATTACHMENT_KINDS.find(([, pattern]) => pattern.test(ext))?.[0] || 'file'
     return { kind, label: ext ? ext.slice(0, 4).toUpperCase() : '' }
 }
+// Mounted per message, so the contact list is compared once and not on every render.
+function ReaderSenderTrust({ name, address, knownDomains }) {
+    const analysis = useMemo(
+        () => analyzeSenderTrust({ fromName: name, fromEmail: address, knownDomains }),
+        [address, knownDomains, name],
+    )
+    return <SenderTrustAlert analysis={analysis} />
+}
+
 const AttachmentTypeBadge = ({ filename }) => {
     const { kind, label } = attachmentBadge(filename)
     return <span className="db-attachments__type" data-kind={kind} aria-hidden="true">{label || '·'}</span>
@@ -243,6 +261,10 @@ export function MailSection({
         setActiveFilter(key)
     }, [])
     const filterStatusId = useId()
+    // A smart view filters the loaded list it was applied to, and nothing else.
+    const [smartViewFilter, setSmartViewFilter] = useState(null)
+    const smartViewContext = JSON.stringify([accountId, selectedFolder, listMode, activeSearch?.startedAt])
+    const activeSmartView = smartViewFilter?.context === smartViewContext ? smartViewFilter.view : null
     const [sortBy, setSortBy] = useState('date')
     const [sortDirection, setSortDirection] = useState('desc')
     const [attachmentsExpanded, setAttachmentsExpanded] = useState(true)
@@ -417,7 +439,9 @@ export function MailSection({
         const applyDirection = (value) => (sortDirection === 'asc' ? value : -value)
 
         const snoozedKeys = new Set(activeSnoozes.map(({ key }) => key))
+        const inSmartView = activeSmartView ? new Set(evaluateSmartView(activeSmartView, copy).items) : null
         const filtered = copy.filter((mail) => {
+            if (inSmartView && !inSmartView.has(mail)) return false
             if (listMode !== 'search' && snoozedKeys.has(mailKey(mail, selectedFolder))) return false
             if (activeFilter === 'suspectedSpam') return isLikelySpam(mail, mailKey(mail, selectedFolder), spamLabels, spamModel)
             if (activeFilter === 'unread') return mail.seen !== true
@@ -456,7 +480,7 @@ export function MailSection({
             return uidNum(b) - uidNum(a)
         })
         return filtered
-    }, [accountEmail, activeFilter, activeSnoozes, listMode, mails, selectedFolder, sortBy, sortDirection, spamLabels, spamModel])
+    }, [accountEmail, activeFilter, activeSmartView, activeSnoozes, listMode, mails, selectedFolder, sortBy, sortDirection, spamLabels, spamModel])
 
     const [smartCategory, setSmartCategory] = useState('all')
     const showSmartTabs = listMode !== 'search' && (selectedFolder || 'INBOX').toUpperCase() === 'INBOX'
@@ -2536,7 +2560,7 @@ export function MailSection({
 
     useEffect(() => {
         setCurrentPage(1)
-    }, [activeFilter, sortBy, sortDirection, setCurrentPage])
+    }, [activeFilter, activeSmartView, sortBy, sortDirection, setCurrentPage])
 
     useEffect(() => {
         if (currentPage > filteredMaxPage) {
@@ -2871,6 +2895,42 @@ export function MailSection({
         }
         setScreenerAccount(accountId)
     }
+    // One of the local tools: 'views', 'health', 'aliases' or 'feeds'.
+    const [localTool, setLocalTool] = useState(null)
+    const openTool = localTool && localTool.accountId === accountId ? localTool.name : null
+    const closeTool = () => setLocalTool(null)
+    const toolOpener = (name) => (accountId ? (event) => {
+        event.currentTarget.focus()
+        // Inbox health describes the inbox only.
+        if (name === 'health' && (listMode === 'search' || mailboxIdentity(selectedFolder || 'INBOX') !== 'INBOX')) {
+            if (onSelectFolder) onSelectFolder('INBOX')
+            else setSelectedFolder('INBOX')
+        }
+        setLocalTool({ accountId, name })
+    } : undefined)
+    const inboxMails = useMemo(() => locatedMails.filter((mail) => mailboxIdentity(mail.mailbox) === 'INBOX'), [locatedMails])
+
+    const [archiveProof, setArchiveProof] = useState(null)
+    const archiveProofRequest = useRef(null)
+    useEffect(() => () => {
+        archiveProofRequest.current?.abort()
+        setArchiveProof(null)
+    }, [accountId])
+    const openArchiveProof = async (mail, content, mailbox) => {
+        archiveProofRequest.current?.abort()
+        if (mail.isImported) {
+            setArchiveProof({ ...mail, ...content })
+            return
+        }
+        const controller = new AbortController()
+        archiveProofRequest.current = controller
+        try {
+            const message = await loadArchiveProofMessage(accountId, mail, mailbox, controller.signal)
+            if (!controller.signal.aborted) setArchiveProof(message)
+        } catch (error) {
+            if (!controller.signal.aborted) console.error('Could not prepare the archive proof:', error)
+        }
+    }
     const saveReadingEntry = (item, saved) => updateDisplayPreferences((current) => ({
         readingQueue: setReadLater(current.readingQueue, item, saved),
     }))
@@ -3008,6 +3068,7 @@ export function MailSection({
         setReadingListAccount(null)
         setReceiptRadarAccount(null)
         setScreenerAccount(null)
+        setLocalTool(null)
         closeMailItemMenu()
     }, [accountId, closeMailItemMenu])
     const canPin = (name) => !!accountId && visibleFolders.includes(name) && validFolderPath(name)
@@ -3141,6 +3202,10 @@ export function MailSection({
                 event.currentTarget.focus()
                 setReceiptRadarAccount(accountId)
             } : undefined}
+            onOpenSmartViews={toolOpener('views')}
+            onOpenHealth={toolOpener('health')}
+            onOpenAliases={toolOpener('aliases')}
+            onOpenFeeds={toolOpener('feeds')}
             onOpenWaiting={onOpenWaiting}
             onOpenSubscriptions={onOpenSubscriptions}
             waitingCounts={waitingCounts}
@@ -3806,7 +3871,7 @@ export function MailSection({
         htmlBody: content?.html_body,
         snippet: mail.snippet,
     })
-    const createItemActions = (mail, content) => [
+    const createItemActions = (mail, content, mailbox) => [
         {
             key: 'task',
             icon: 'todo',
@@ -3823,6 +3888,12 @@ export function MailSection({
                 delete prefill.calendarId
                 requestNewEvent(prefill)
             },
+        },
+        content && {
+            key: 'archive-proof',
+            icon: 'archive',
+            label: t('Archive proof'),
+            onSelect: () => { void openArchiveProof(mail, content, mailbox) },
         },
     ]
     // Lists can omit the Message-ID that the loaded message carries.
@@ -3858,6 +3929,18 @@ export function MailSection({
                     if (decision === 'blocked') setBlockSenderModal([selectedMail])
                     else refreshScreener()
                 }}
+            />
+        )
+    }
+
+    const renderSenderTrust = (mail, content) => {
+        const address = content?.from_address || mail?.address
+        if (!address || normalizeSenderAddress(address) === normalizeSenderAddress(accountEmail)) return null
+        return (
+            <ReaderSenderTrust
+                name={content?.from_name || mail?.name}
+                address={address}
+                knownDomains={contactEmails?.accountId === accountId ? contactEmails.emails : undefined}
             />
         )
     }
@@ -4866,19 +4949,26 @@ export function MailSection({
                                 toggleSlotRef={setReaderToggleSlot}
                                 actions={renderReadLater(activeTabMail, { mailbox: activeTab.mailbox, minutes })}
                                 menuGroups={[
-                                    activeTabMail && createItemActions(activeTabMail, activeTabContent),
+                                    activeTabMail && createItemActions(activeTabMail, activeTabContent, activeTab.mailbox || activeTabMail.mailbox || 'INBOX'),
                                     [{ key: 'reading', node: <MailReadingControls settings={readingSettings} /> }],
                                     [{ key: 'close', icon: 'close', label: t('Close tab'), onSelect: () => closeTab({ stopPropagation: () => { } }, activeTabId) }],
                                 ]}
                             >
                                 <ReaderNotices
                                     resetKey={activeTabContent?.id}
-                                    trust={<MailAuthBanner authStatus={activeTabContent?.auth_status} />}
+                                    trust={<>
+                                        <MailAuthBanner authStatus={activeTabContent?.auth_status} />
+                                        {renderSenderTrust(activeTabMail, activeTabContent)}
+                                    </>}
                                 >
                                     <ListUnsubscribeBanner key={activeTabContent?.id} unsubscribe={activeTabContent?.list_unsubscribe} />
                                     {activeTabContent && <AuthEvidenceCard authStatus={activeTabContent.auth_status} />}
                                 </ReaderNotices>
                             </ReaderHeader>
+                            {!activeTabMail?.isImported && (
+                                <PrivateNoteCard accountId={accountId} mailbox={activeTab.mailbox || activeTabMail?.mailbox}
+                                    uid={activeTabMail?.id} uidValidity={activeTabMail?.uid_validity} keyringBlocked={keyringBlocked} />
+                            )}
                             {renderHeadersPanelFor(activeTabMail, activeTabContent, activeTab?.mailbox || activeTabMail?.mailbox || selectedFolder || 'INBOX')}
                             {activeTabContent && (
                                 <PgpMessageBanner
@@ -5082,6 +5172,8 @@ export function MailSection({
     const selectedUnreadCount = selectedCount > 0
         ? actionableMails.reduce((count, mail) => count + Number(mail.seen !== true), 0)
         : 0
+    const activeSmartViewName = activeSmartView && (isStarterView(activeSmartView.id)
+        ? t(activeSmartView.name) : activeSmartView.name)
     const activeFilterLabel = MAIL_FILTER_OPTIONS.find((option) => option.key === activeFilter)?.label || 'All'
     // "Nothing matches": offer to undo what narrowed the list. After the quick
     // unread toggle that is the filter it replaced, not always "All".
@@ -5396,6 +5488,14 @@ export function MailSection({
                                         >
                                             {loadingMails ? t('Cancel search') : t('Clear search')}
                                         </button>
+                                    </div>
+                                )}
+                                {activeSmartView && (
+                                    <div className="db-smart-view-bar">
+                                        <span role="status">{t('Smart views')} · <bdi>{activeSmartViewName}</bdi></span>
+                                        <button type="button" className="db-advanced-search-btn db-advanced-search-btn--secondary"
+                                            aria-label={`${t('Clear')} · ${activeSmartViewName}`}
+                                            onClick={() => setSmartViewFilter(null)}>{t('Clear')}</button>
                                     </div>
                                 )}
                                 {showSmartTabs && (
@@ -5905,7 +6005,7 @@ export function MailSection({
                                                     { key: 'tab', icon: 'open-in-new-tab', label: t('Move to tab'), onSelect: () => openMailInTab(selectedMail, mailContent) },
                                                     { key: 'window', icon: 'open-in-new-window', label: t('Move to window'), onSelect: detachMailToWindow },
                                                 ],
-                                                createItemActions(selectedMail, mailContent),
+                                                createItemActions(selectedMail, mailContent, selectedMail?.mailbox || selectedFolder || 'INBOX'),
                                                 [
                                                     { key: 'remind', icon: 'clock', label: t('Remind me in 3 days'), onSelect: () => { void handleRemindInThreeDays(selectedMail, mailContent) } },
                                                     folderKind(selectedMail?.mailbox || selectedFolder || '', mailboxRoles) === 'sent' && {
@@ -5923,7 +6023,10 @@ export function MailSection({
                                         >
                                             <ReaderNotices
                                                 resetKey={mailContent?.id}
-                                                trust={<MailAuthBanner authStatus={mailContent?.auth_status} />}
+                                                trust={<>
+                                                    <MailAuthBanner authStatus={mailContent?.auth_status} />
+                                                    {renderSenderTrust(selectedMail, mailContent)}
+                                                </>}
                                             >
                                                 {renderScreenerBanner()}
                                                 <FollowUpBanner
@@ -5936,6 +6039,8 @@ export function MailSection({
                                                 {mailContent && <AuthEvidenceCard authStatus={mailContent.auth_status} />}
                                             </ReaderNotices>
                                         </ReaderHeader>
+                                            <PrivateNoteCard accountId={accountId} mailbox={selectedMail?.mailbox || selectedFolder || 'INBOX'}
+                                                uid={selectedMail?.id} uidValidity={selectedMail?.uid_validity} keyringBlocked={keyringBlocked} />
                                             {localAi.enabled && mailContent && (
                                                 <LocalAiPanel
                                                     key={JSON.stringify([accountId, selectedMessageKey, localAi.endpoint_url, localAi.provider, localAi.model])}
@@ -6226,6 +6331,27 @@ export function MailSection({
             <ScreenerQueueModal open={screenerOpen} accountId={accountId} queue={screenerQueue}
                 onClose={() => setScreenerAccount(null)}
                 onDecision={handleScreenerDecision} />
+            <SmartViewsModal open={openTool === 'views'} accountId={accountId} mails={locatedMails}
+                onClose={closeTool}
+                onApplyView={(view) => {
+                    closeTool()
+                    chooseFilter('all')
+                    selectSmartCategory('all')
+                    setSmartViewFilter({ context: smartViewContext, view })
+                }}
+                onViewsChange={(views) => setSmartViewFilter((current) => {
+                    const view = current && views.find((item) => item.id === current.view.id)
+                    return view ? { ...current, view } : null
+                })} />
+            <InboxHealthModal open={openTool === 'health'} mails={inboxMails}
+                onClose={closeTool}
+                onFilterSender={backendReachable && onSearchBySender ? (address) => {
+                    closeTool()
+                    searchSender(address)
+                } : undefined} />
+            <AliasManagerModal open={openTool === 'aliases'} accountId={accountId} accountEmail={accountEmail} onClose={closeTool} />
+            <RssReaderModal open={openTool === 'feeds'} accountId={accountId} onClose={closeTool} />
+            <ArchiveProofModal open={!!archiveProof} message={archiveProof} onClose={() => setArchiveProof(null)} />
             <ReceiptRadarModal open={receiptRadarOpen} accountId={accountId} mails={locatedMails}
                 onClose={() => setReceiptRadarAccount(null)}
                 onOpenMessage={(mail) => {

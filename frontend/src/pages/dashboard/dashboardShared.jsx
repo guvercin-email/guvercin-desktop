@@ -516,6 +516,35 @@ export async function fetchMessageContent(accountId, mail, mailbox, canUseRemote
     return response.ok ? response.json() : null
 }
 
+// The message an archive proof covers, read from this device only. The open
+// reader is not used: a remote copy rewrites inline image links differently,
+// which would change the hash of the same message. Without a local copy the
+// result has no body, and the dialog says that the message cannot be hashed.
+export async function loadArchiveProofMessage(accountId, mail, mailbox, signal) {
+    const { html_body: _html, plain_body: _plain, attachments: _files, ...headers } = mail
+    try {
+        const content = await fetchMessageContent(accountId, mail, mailbox, false, signal)
+        if (!content) return headers
+        const attachments = []
+        for (const file of content.attachments || []) {
+            if (file.data_base64) {
+                attachments.push(file)
+                continue
+            }
+            const response = await apiFetch(
+                attachmentPath(accountId, mail.id, file.id, mailbox, false, mail.uid_validity),
+                { cache: 'no-store', signal },
+            )
+            if (!response.ok) return headers
+            attachments.push({ ...file, bytes: await response.arrayBuffer() })
+        }
+        return { ...headers, ...content, attachments }
+    } catch (error) {
+        if (signal?.aborted) throw error
+        return headers
+    }
+}
+
 export const MAIL_IDS_DRAG_MIME = 'application/x-guvercin-mail-ids'
 
 export function parseDraggedMailIds(dataTransfer) {

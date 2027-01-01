@@ -7,15 +7,18 @@ import './CacheBudgetCard.css'
 
 // The caller supplies a full local snapshot and refreshes it after
 // onEvictLocal({ account_id, mailbox, uid_validity, uid }) completes.
-export default function CacheBudgetCard({ accountId, messages, attachments, onEvictLocal }) {
+// Without a snapshot it can pass totals { totalBytes, attachmentBytes } instead.
+// The card then leaves out what totals cannot tell: reclaimable space and the
+// largest attachments.
+export default function CacheBudgetCard({ accountId, messages, attachments, totals, onEvictLocal }) {
   if (accountId == null || accountId === '') return null
   return (
     <AccountBudget key={accountId} accountId={accountId} messages={messages}
-      attachments={attachments} onEvictLocal={onEvictLocal} />
+      attachments={attachments} totals={totals} onEvictLocal={onEvictLocal} />
   )
 }
 
-function AccountBudget({ accountId, messages, attachments, onEvictLocal }) {
+function AccountBudget({ accountId, messages, attachments, totals, onEvictLocal }) {
   const { t, i18n } = useTranslation()
   const id = useId()
   const size = value => formatCacheSize(value, i18n.resolvedLanguage || i18n.language)
@@ -23,7 +26,11 @@ function AccountBudget({ accountId, messages, attachments, onEvictLocal }) {
   const [saveFailed, setSaveFailed] = useState(false)
   const [busy, setBusy] = useState(false)
   const [evictionFailed, setEvictionFailed] = useState(false)
-  const usage = useMemo(() => summarizeCache(accountId, messages, attachments), [accountId, messages, attachments])
+  const usage = useMemo(() => {
+    if (!totals) return summarizeCache(accountId, messages, attachments)
+    const attachmentBytes = Math.min(totals.totalBytes, totals.attachmentBytes)
+    return { totalBytes: totals.totalBytes, attachmentBytes, messageBytes: totals.totalBytes - attachmentBytes, attachments: [] }
+  }, [accountId, messages, attachments, totals])
   const { limitBytes, overBytes } = cacheBudgetStatus(usage.totalBytes, budget)
   const used = limitBytes === null
     ? t('{{size}} used locally', { size: size(usage.totalBytes) })
@@ -90,16 +97,18 @@ function AccountBudget({ accountId, messages, attachments, onEvictLocal }) {
             <dt><span className="cache-budget__attachments" />{t('Attachments')}</dt>
             <dd><bdi>{size(usage.attachmentBytes)}</bdi></dd>
           </div>
-          <div>
-            <dt>{t('Reclaimable locally')}</dt>
-            <dd><bdi>{size(usage.reclaimableBytes)}</bdi></dd>
-          </div>
+          {!totals && (
+            <div>
+              <dt>{t('Reclaimable locally')}</dt>
+              <dd><bdi>{size(usage.reclaimableBytes)}</bdi></dd>
+            </div>
+          )}
         </dl>
       </div>
 
-      <h3>{t('Largest local attachments')}</h3>
-      <p id={`${id}-safety`}>{t('Clears local cache only — your messages stay safe on the mail server.')}</p>
-      {largest.length === 0 ? <p>{t('No cached attachments.')}</p> : (
+      {!totals && <h3>{t('Largest local attachments')}</h3>}
+      {!totals && <p id={`${id}-safety`}>{t('Clears local cache only — your messages stay safe on the mail server.')}</p>}
+      {totals ? null : largest.length === 0 ? <p>{t('No cached attachments.')}</p> : (
         <>
           <p id={`${id}-scope`}>{t('Evicting a copy removes the message body and all its attachments from offline access.')}</p>
           <ol aria-busy={busy}>

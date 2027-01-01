@@ -238,7 +238,7 @@ function textMatchesSearch(text, query) {
 // Headings inside a panel. They are matched in the interface language as well
 // as English, so a search in any language finds the card it can see.
 const PANEL_SEARCH_HEADINGS = {
-    encryption: ['Encryption', 'Encrypted Profile Backup (.guvercin-backup)', 'Automatic backups', 'Backup folder', 'Import MBOX / EML', 'Local Diagnostics', 'Sync & Health Doctor'],
+    encryption: ['Encryption', 'Encrypted Profile Backup (.guvercin-backup)', 'Automatic backups', 'Backup folder', 'Import MBOX / EML', 'Local Diagnostics', 'Sync & Health Doctor', 'Offline travel readiness', 'Local cache budget', 'Cold Vault'],
     local_ai: ['Local AI (Ollama — Offline Only)', 'Enable Local AI'],
     keyboard_shortcuts: ['Keyboard Shortcuts'],
     notifications: ['Group new mail notifications', 'Allow VIP senders during quiet hours'],

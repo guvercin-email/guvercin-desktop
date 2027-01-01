@@ -43,6 +43,9 @@ import MailImportModal from '../components/MailImportModal.jsx'
 import { createFocusTrap } from '../utils/focusTrap.js'
 import { groupWaiting, listWaiting } from '../utils/waitingApi.js'
 import ShortcutHelpModal from '../components/ShortcutHelpModal.jsx'
+import WorkspaceSwitcherModal from '../components/WorkspaceSwitcherModal.jsx'
+import WorkflowTourModal from '../components/WorkflowTourModal.jsx'
+import { clearAccountPrivateNotes } from '../utils/privateNotes.js'
 import { listOutboxItems, summarizeOutboxCounts } from '../utils/outboxApi.js'
 import { createFolder, deleteFolder, emptyFolder, renameFolder } from '../utils/foldersApi.js'
 import { createReminderScheduler } from '../utils/reminderScheduler.js'
@@ -219,6 +222,20 @@ const DashboardPage = () => {
     const [followUpRequest, setFollowUpRequest] = useState(null)
     const waitingDialogRef = useRef(null)
     const [shortcutHelpOpen, setShortcutHelpOpen] = useState(false)
+    const [workflowTourOpen, setWorkflowTourOpen] = useState(false)
+    const [workspacesOpen, setWorkspacesOpen] = useState(false)
+    const [workspaceAccounts, setWorkspaceAccounts] = useState([])
+    // Counts workspace changes, so that the unified inbox applies them at once.
+    const [workspaceRevision, setWorkspaceRevision] = useState(0)
+    useEffect(() => {
+        if (!workspacesOpen) return undefined
+        const controller = new AbortController()
+        apiFetch('/api/auth/accounts', { cache: 'no-store', signal: controller.signal })
+            .then((response) => (response.ok ? response.json() : Promise.reject(new Error(`HTTP ${response.status}`))))
+            .then((data) => { if (!controller.signal.aborted) setWorkspaceAccounts(Array.isArray(data?.accounts) ? data.accounts : []) })
+            .catch((error) => { if (!controller.signal.aborted) console.error('Failed to load accounts for workspaces:', error) })
+        return () => controller.abort()
+    }, [workspacesOpen])
     const [email, setEmail] = useState('')
 
     const [connected, setConnected] = useState(false)
@@ -752,8 +769,15 @@ const DashboardPage = () => {
 
     const handleAccountButtonClick = () => setAccountMenuOpen(!accountMenuOpen)
     const closeAccountMenu = () => setAccountMenuOpen(false)
+    // The menu item is gone once the menu closes, so focus returns to its button.
+    const openFromAccountMenu = (open) => {
+        accountButtonRef.current?.focus({ preventScroll: true })
+        closeAccountMenu()
+        open(true)
+    }
     const handleLogout = () => {
         closeAccountMenu()
+        clearAccountPrivateNotes(accountId)
         clearAccountSession()
         navigate('/account-select', { replace: true })
     }
@@ -2608,6 +2632,21 @@ const DashboardPage = () => {
                                             <img src="/img/icons/settings.svg" className="svg-icon-inline account-popover__action-icon" alt="" />
                                             <span>{t('Settings')}</span>
                                         </button>
+                                        <button type="button" className="account-popover__action-item" aria-haspopup="dialog" onClick={() => openFromAccountMenu(setWorkspacesOpen)}>
+                                            <img src="/img/icons/columns-2.svg" className="svg-icon-inline account-popover__action-icon" alt="" />
+                                            <span>{t('Workspaces')}</span>
+                                        </button>
+                                        <div className="account-popover__group" role="group" aria-labelledby="db-account-help">
+                                            <div id="db-account-help" className="account-popover__group-title">{t('Help')}</div>
+                                            <button type="button" className="account-popover__action-item" aria-haspopup="dialog" onClick={() => openFromAccountMenu(setWorkflowTourOpen)}>
+                                                <img src="/img/icons/clock.svg" className="svg-icon-inline account-popover__action-icon" alt="" />
+                                                <span>{t('guvercin in 60 seconds')}</span>
+                                            </button>
+                                            <button type="button" className="account-popover__action-item" aria-haspopup="dialog" onClick={() => openFromAccountMenu(setShortcutHelpOpen)}>
+                                                <img src="/img/icons/note.svg" className="svg-icon-inline account-popover__action-icon" alt="" />
+                                                <span>{t('Keyboard Shortcuts')}</span>
+                                            </button>
+                                        </div>
                                         <button type="button" className="account-popover__action-item" onClick={handleLogout}>
                                             <img src="/img/icons/logout.svg" className="svg-icon-inline account-popover__action-icon" alt="" />
                                             <span>{t('Logout')}</span>
@@ -2698,6 +2737,8 @@ const DashboardPage = () => {
             },
         }] : []),
         { id: 'theme', label: t('Toggle theme'), onSelect: toggleTheme },
+        { id: 'workspaces', label: t('Workspaces'), onSelect: () => setWorkspacesOpen(true) },
+        { id: 'tour', label: t('guvercin in 60 seconds'), keywords: [t('Help')], onSelect: () => setWorkflowTourOpen(true) },
         ...(activeSection === 'mail' ? [{
             id: 'refresh',
             label: t('Refresh / sync'),
@@ -2714,7 +2755,7 @@ const DashboardPage = () => {
                                 injectedAppsBar={appsBarNode}
                                 appLayout={appLayout}
                                 onExternalLink={handleExternalLink}
-                                shortcutsBlocked={commandPaletteOpen || settingsPageOpen || isAdvancedSearchOpen || !!externalLinkPromptUrl || shortcutHelpOpen || outboxOpen || attachmentsOpen || waitingOpen || subscriptionsOpen}
+                                shortcutsBlocked={commandPaletteOpen || settingsPageOpen || isAdvancedSearchOpen || !!externalLinkPromptUrl || shortcutHelpOpen || outboxOpen || attachmentsOpen || waitingOpen || subscriptionsOpen || workspacesOpen || workflowTourOpen}
                                 outboxCounts={activeOutboxCounts}
                                 onOpenOutbox={() => setOutboxOpen(true)}
                                 onImportMail={accountId && backendReachable ? () => setImportMailOpen(true) : undefined}
@@ -2824,6 +2865,7 @@ const DashboardPage = () => {
                             <Suspense fallback={null}>
                                 {activeSection === 'unified' && <UnifiedInbox onOpen={openUnifiedMessage}
                                     online={networkOnline && backendReachable} searchQuery={sectionSearch}
+                                    workspaceRevision={workspaceRevision} onOpenWorkspaces={() => setWorkspacesOpen(true)}
                                     onChanged={() => void fetchMailboxCounts()} />}
                                 {activeSection === 'calendar' && <CalendarSection key={accountId} accountId={accountId} toolbarStyle={toolbarStyle} searchQuery={sectionSearch} />}
                                 {activeSection === 'contacts' && <ContactsSection key={accountId} accountId={accountId} toolbarStyle={toolbarStyle} searchQuery={sectionSearch} />}
@@ -2951,6 +2993,10 @@ const DashboardPage = () => {
                     if (accountId) void refreshStatus(accountId)
                 }}
             />
+            <WorkspaceSwitcherModal open={workspacesOpen} accounts={workspaceAccounts}
+                onChange={() => setWorkspaceRevision((revision) => revision + 1)}
+                onClose={() => setWorkspacesOpen(false)} />
+            <WorkflowTourModal open={workflowTourOpen} replay onClose={() => setWorkflowTourOpen(false)} />
             {shortcutHelpOpen && <ShortcutHelpModal onClose={() => setShortcutHelpOpen(false)} />}
             {actionNotices.length > 0 && (
                 <div className="db-action-notices" aria-live="polite">

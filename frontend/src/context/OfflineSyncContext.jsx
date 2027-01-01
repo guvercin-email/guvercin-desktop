@@ -6,6 +6,7 @@ import { getActiveAccountSessionId, hydrateAccountSession } from '../utils/accou
 import { createCalmDigest, digestText } from '../utils/calmDigest.js'
 import { htmlToPlainText } from '../utils/mailExportHelpers.js'
 import { mailQuery } from '../utils/mailIdentity.js'
+import { gateNotification, readWorkspaceState, saveWorkspaceState, visibleWorkspaceAccounts } from '../utils/workspaces.js'
 import { mailNotificationText, notificationSoundName, notifyMailDigest, notifyNewMail } from '../utils/notifications.js'
 import { getMailMuteUntil, getNotificationSettings, setMailMuteUntil, shouldNotifyForMail } from '../utils/notificationSettings.js'
 import {
@@ -16,6 +17,26 @@ import {
 const OfflineSyncContext = createContext(null)
 const ACCOUNT_POLL_MS = 10_000
 const INBOX_PAGE_SIZE = 50
+
+// The arrivals that may notify right now. Choosing a workspace only narrows the
+// unified inbox; an account is silent outside its workspace hours, and while
+// the gatekeeper is on, everyone but VIP senders is counted for the digest.
+function admitArrivals(accountId, arrivals) {
+  if (!arrivals.length) return arrivals
+  const initial = readWorkspaceState()
+  if (!visibleWorkspaceAccounts({ ...initial, activeId: 'all' }, [accountId]).length) return []
+  const settings = getNotificationSettings(accountId)
+  let state = initial
+  const admitted = arrivals.filter(({ mail }) => {
+    // Mail that would not have notified anyway is not "held".
+    if (!shouldNotifyForMail(settings, mail, undefined, accountId)) return false
+    const gate = gateNotification(state, mail, settings.vipSenders)
+    state = gate.state
+    return !gate.hold
+  })
+  if (state !== initial) saveWorkspaceState(state)
+  return admitted
+}
 
 async function requestAccountData(path, signal) {
   const response = await apiFetch(path, {
@@ -177,7 +198,7 @@ export function OfflineSyncProvider({ children }) {
         const mails = inbox.mails ?? []
         const arrivals = engine.observe(id, 'INBOX', mails)
         digest.reconcile(id, mails, INBOX_PAGE_SIZE)
-        digest.add(id, arrivals)
+        digest.add(id, admitArrivals(id, arrivals))
         if (arrivals.length) {
           const entries = arrivals.map(({ mail, link }) => (
             { ...mail, accountId: id, mailbox: link.mailbox, receivedAt: Date.now() }

@@ -5,6 +5,7 @@ import { apiFetch } from '../utils/api.js'
 import { mailboxIdentity, mailKey } from '../utils/mailIdentity.js'
 import { loadSnoozedMail } from '../utils/snoozedMail.js'
 import { splitRecipientList } from '../utils/compose.js'
+import { readWorkspaceState, visibleWorkspaceAccounts } from '../utils/workspaces.js'
 
 const PAGE_SIZE = 50
 const roles = [
@@ -154,6 +155,14 @@ async function readAccountFallback(account, role, page, signal) {
     return { mails, hasMore }
 }
 
+// Only the accounts of the active workspace, without those outside their hours.
+// Bulk actions read through here too, so they never reach a hidden account.
+function inActiveWorkspace(rows) {
+    const ids = [...new Set(rows.map((mail) => mail.accountId))]
+    const visible = new Set(visibleWorkspaceAccounts(readWorkspaceState(), ids))
+    return visible.size === ids.length ? rows : rows.filter((mail) => visible.has(mail.accountId))
+}
+
 async function readUnified(role, query, page, signal) {
     const rows = []
     let cursor
@@ -170,7 +179,7 @@ async function readUnified(role, query, page, signal) {
         remaining -= limit
         cursor = data.nextCursor
     } while (cursor && remaining > 0)
-    return { rows, hasMore: Boolean(cursor), unavailable }
+    return { rows: inActiveWorkspace(rows), hasMore: Boolean(cursor), unavailable }
 }
 
 async function readFallback(role, query, page, signal) {
@@ -183,7 +192,7 @@ async function readFallback(role, query, page, signal) {
             .some((value) => fold(value).includes(needle)))
         .sort((left, right) => (Date.parse(right.date) || 0) - (Date.parse(left.date) || 0))
     return {
-        rows,
+        rows: inActiveWorkspace(rows),
         hasMore: fulfilled.some((result) => result.hasMore),
         unavailable: results.length - fulfilled.length,
         fallback: true,
@@ -191,8 +200,8 @@ async function readFallback(role, query, page, signal) {
 }
 
 // `onChanged` runs after actions were queued, so the host can refresh its
-// folder counts.
-export default function UnifiedInbox({ onOpen, onChanged, online, searchQuery = '' }) {
+// folder counts. `workspaceRevision` changes whenever the workspaces do.
+export default function UnifiedInbox({ onOpen, onChanged, online, searchQuery = '', workspaceRevision = 0, onOpenWorkspaces }) {
     const { t, i18n } = useTranslation()
     // The interface language picks the clock as well, like the main mail
     // list: Turkish shows 15:43, never "ÖS 3:43" from an English browser.
@@ -262,7 +271,7 @@ export default function UnifiedInbox({ onOpen, onChanged, online, searchQuery = 
             window.clearInterval(timer)
             document.removeEventListener('visibilitychange', poll)
         }
-    }, [cacheRevision, page, query, revision, role, viewKey])
+    }, [cacheRevision, page, query, revision, role, viewKey, workspaceRevision])
 
     useEffect(() => {
         if (!online) {
@@ -302,6 +311,9 @@ export default function UnifiedInbox({ onOpen, onChanged, online, searchQuery = 
         return () => controller.abort()
     }, [online, revision, role])
 
+    const workspaces = readWorkspaceState()
+    const activeWorkspace = workspaces.groups.find(({ id }) => id === workspaces.activeId)
+    const workspaceName = { work: t('Work'), personal: t('Personal') }[activeWorkspace?.id] ?? activeWorkspace?.name
     const currentSnapshot = snapshot?.viewKey === viewKey ? snapshot : null
     const rows = currentSnapshot?.rows || []
     const selectable = rows.filter((mail) => mail.uid_validity > 0 && Boolean(mail.mailbox))
@@ -421,6 +433,11 @@ export default function UnifiedInbox({ onOpen, onChanged, online, searchQuery = 
                         )}
                     </div>
                     <div className="db-unified-controls">
+                        {onOpenWorkspaces && (
+                            <button type="button" className="db-unified-btn" aria-haspopup="dialog" onClick={onOpenWorkspaces}>
+                                {t('Workspaces')}{workspaceName && <> · <bdi>{workspaceName}</bdi></>}
+                            </button>
+                        )}
                         <div className="db-unified-role-tabs" role="tablist" aria-label={t('Mailbox role')} onKeyDown={handleRoleTabKeyDown}>
                             {roles.map(([value, label]) => (
                                 <button
