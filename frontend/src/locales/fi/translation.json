@@ -2278,5 +2278,22 @@
   "Review large messages from {{sender}} and remove unneeded copies.": "Käy läpi lähettäjän {{sender}} suuret viestit ja poista tarpeettomat kopiot.",
   "Check the Attachments view for duplicate files.": "Etsi kaksoiskappaleita Liitteet-näkymästä.",
   "Try silencing notifications during {{hours}}.": "Kokeile hiljentää ilmoitukset aikavälillä {{hours}}.",
-  "Choose a daily focus period in notification settings.": "Valitse ilmoitusasetuksista päivittäinen keskittymisaika."
+  "Choose a daily focus period in notification settings.": "Valitse ilmoitusasetuksista päivittäinen keskittymisaika.",
+  "Variable templates": "Muuttujia sisältävät mallit",
+  "Recipient first name": "Vastaanottajan etunimi",
+  "Recipient email address": "Vastaanottajan sähköpostiosoite",
+  "Sender name": "Lähettäjän nimi",
+  "All fields are required.": "Kaikki kentät ovat pakollisia.",
+  "Insert into draft": "Lisää luonnokseen",
+  "Reading options": "Lukuasetukset",
+  "Small": "Pieni",
+  "Default": "Oletus",
+  "Large": "Suuri",
+  "XL": "Erittäin suuri",
+  "Relaxed": "Harva",
+  "Reading width": "Lukuleveys",
+  "Narrow": "Kapea",
+  "Standard": "Vakio",
+  "Wide": "Leveä",
+  "Dark-mode contrast rescue": "Paranna kontrastia tummassa tilassa"
 }

@@ -2278,5 +2278,22 @@
   "Review large messages from {{sender}} and remove unneeded copies.": "Shqyrtoni mesazhet e mëdha nga {{sender}} dhe hiqni kopjet e panevojshme.",
   "Check the Attachments view for duplicate files.": "Kontrolloni pamjen Shtojcat për skedarë të dyfishtë.",
   "Try silencing notifications during {{hours}}.": "Provoni t’i heshtni njoftimet gjatë orarit {{hours}}.",
-  "Choose a daily focus period in notification settings.": "Zgjidhni një periudhë të përditshme fokusi te cilësimet e njoftimeve."
+  "Choose a daily focus period in notification settings.": "Zgjidhni një periudhë të përditshme fokusi te cilësimet e njoftimeve.",
+  "Variable templates": "Modele me variabla",
+  "Recipient first name": "Emri i marrësit",
+  "Recipient email address": "Adresa e emailit të marrësit",
+  "Sender name": "Emri i dërguesit",
+  "All fields are required.": "Të gjitha fushat janë të detyrueshme.",
+  "Insert into draft": "Fut në draft",
+  "Reading options": "Opsionet e leximit",
+  "Small": "I vogël",
+  "Default": "I parazgjedhur",
+  "Large": "I madh",
+  "XL": "Shumë i madh",
+  "Relaxed": "I hapur",
+  "Reading width": "Gjerësia e leximit",
+  "Narrow": "E ngushtë",
+  "Standard": "Standarde",
+  "Wide": "E gjerë",
+  "Dark-mode contrast rescue": "Përmirëso kontrastin në modalitetin e errët"
 }

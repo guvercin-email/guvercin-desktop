@@ -2278,5 +2278,22 @@
   "Review large messages from {{sender}} and remove unneeded copies.": "Pregledajte velike poruke pošiljaoca {{sender}} i uklonite nepotrebne kopije.",
   "Check the Attachments view for duplicate files.": "U prikazu Prilozi provjerite ima li dupliranih datoteka.",
   "Try silencing notifications during {{hours}}.": "Pokušajte utišati obavještenja u periodu {{hours}}.",
-  "Choose a daily focus period in notification settings.": "U postavkama obavještenja odaberite dnevni period fokusa."
+  "Choose a daily focus period in notification settings.": "U postavkama obavještenja odaberite dnevni period fokusa.",
+  "Variable templates": "Predlošci s varijablama",
+  "Recipient first name": "Ime primaoca",
+  "Recipient email address": "E-mail adresa primaoca",
+  "Sender name": "Ime pošiljaoca",
+  "All fields are required.": "Sva polja su obavezna.",
+  "Insert into draft": "Umetni u nacrt",
+  "Reading options": "Opcije čitanja",
+  "Small": "Malo",
+  "Default": "Zadano",
+  "Large": "Veliko",
+  "XL": "Vrlo veliko",
+  "Relaxed": "Razmaknuto",
+  "Reading width": "Širina za čitanje",
+  "Narrow": "Usko",
+  "Standard": "Standardno",
+  "Wide": "Široko",
+  "Dark-mode contrast rescue": "Poboljšaj kontrast u tamnom načinu"
 }

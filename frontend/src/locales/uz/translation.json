@@ -2278,5 +2278,22 @@
   "Review large messages from {{sender}} and remove unneeded copies.": "{{sender}} yuborgan katta xatlarni koʻrib chiqing va keraksiz nusxalarni olib tashlang.",
   "Check the Attachments view for duplicate files.": "Qoʻshimchalar koʻrinishida takroriy fayllarni tekshiring.",
   "Try silencing notifications during {{hours}}.": "Bildirishnomalarni shu vaqtda ovozsiz qilib koʻring: {{hours}}.",
-  "Choose a daily focus period in notification settings.": "Bildirishnoma sozlamalarida kundalik diqqat vaqtini tanlang."
+  "Choose a daily focus period in notification settings.": "Bildirishnoma sozlamalarida kundalik diqqat vaqtini tanlang.",
+  "Variable templates": "O‘zgaruvchili shablonlar",
+  "Recipient first name": "Qabul qiluvchining ismi",
+  "Recipient email address": "Qabul qiluvchining elektron pochta manzili",
+  "Sender name": "Yuboruvchining ismi",
+  "All fields are required.": "Barcha maydonlar majburiy.",
+  "Insert into draft": "Qoralamaga kiritish",
+  "Reading options": "O‘qish parametrlari",
+  "Small": "Kichik",
+  "Default": "Standart",
+  "Large": "Katta",
+  "XL": "Juda katta",
+  "Relaxed": "Siyrak",
+  "Reading width": "O‘qish kengligi",
+  "Narrow": "Tor",
+  "Standard": "Odatiy",
+  "Wide": "Keng",
+  "Dark-mode contrast rescue": "Qorong‘i rejimda kontrastni yaxshilash"
 }

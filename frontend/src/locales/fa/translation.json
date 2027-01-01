@@ -2278,5 +2278,22 @@
   "Review large messages from {{sender}} and remove unneeded copies.": "پیام‌های بزرگ {{sender}} را بررسی کنید و نسخه‌های غیرضروری را بردارید.",
   "Check the Attachments view for duplicate files.": "نمای «پیوست ها» را برای فایل‌های تکراری بررسی کنید.",
   "Try silencing notifications during {{hours}}.": "اعلان‌ها را در بازهٔ {{hours}} بی‌صدا کنید.",
-  "Choose a daily focus period in notification settings.": "در تنظیمات اعلان، یک بازهٔ تمرکز روزانه انتخاب کنید."
+  "Choose a daily focus period in notification settings.": "در تنظیمات اعلان، یک بازهٔ تمرکز روزانه انتخاب کنید.",
+  "Variable templates": "قالب‌های دارای متغیر",
+  "Recipient first name": "نام کوچک گیرنده",
+  "Recipient email address": "آدرس ایمیل گیرنده",
+  "Sender name": "نام فرستنده",
+  "All fields are required.": "همه فیلدها الزامی هستند.",
+  "Insert into draft": "درج در پیش‌نویس",
+  "Reading options": "گزینه‌های خواندن",
+  "Small": "کوچک",
+  "Default": "پیش‌فرض",
+  "Large": "بزرگ",
+  "XL": "خیلی بزرگ",
+  "Relaxed": "باز",
+  "Reading width": "عرض خواندن",
+  "Narrow": "باریک",
+  "Standard": "استاندارد",
+  "Wide": "پهن",
+  "Dark-mode contrast rescue": "بهبود کنتراست در حالت تاریک"
 }

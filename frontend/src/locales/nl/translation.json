@@ -2278,5 +2278,22 @@
   "Review large messages from {{sender}} and remove unneeded copies.": "Bekijk grote berichten van {{sender}} en verwijder overbodige kopieën.",
   "Check the Attachments view for duplicate files.": "Controleer de weergave Bijlagen op dubbele bestanden.",
   "Try silencing notifications during {{hours}}.": "Probeer meldingen te dempen tijdens {{hours}}.",
-  "Choose a daily focus period in notification settings.": "Kies een dagelijkse focusperiode in de meldingsinstellingen."
+  "Choose a daily focus period in notification settings.": "Kies een dagelijkse focusperiode in de meldingsinstellingen.",
+  "Variable templates": "Sjablonen met variabelen",
+  "Recipient first name": "Voornaam van ontvanger",
+  "Recipient email address": "E-mailadres van ontvanger",
+  "Sender name": "Naam van afzender",
+  "All fields are required.": "Alle velden zijn verplicht.",
+  "Insert into draft": "Invoegen in concept",
+  "Reading options": "Leesopties",
+  "Small": "Klein",
+  "Default": "Standaard",
+  "Large": "Groot",
+  "XL": "Extra groot",
+  "Relaxed": "Extra ruim",
+  "Reading width": "Leesbreedte",
+  "Narrow": "Smal",
+  "Standard": "Standaard",
+  "Wide": "Breed",
+  "Dark-mode contrast rescue": "Contrast in donkere modus verbeteren"
 }

@@ -2278,5 +2278,22 @@
   "Review large messages from {{sender}} and remove unneeded copies.": "Review large messages from {{sender}} and remove unneeded copies.",
   "Check the Attachments view for duplicate files.": "Check the Attachments view for duplicate files.",
   "Try silencing notifications during {{hours}}.": "Try silencing notifications during {{hours}}.",
-  "Choose a daily focus period in notification settings.": "Choose a daily focus period in notification settings."
+  "Choose a daily focus period in notification settings.": "Choose a daily focus period in notification settings.",
+  "Variable templates": "Variable templates",
+  "Recipient first name": "Recipient first name",
+  "Recipient email address": "Recipient email address",
+  "Sender name": "Sender name",
+  "All fields are required.": "All fields are required.",
+  "Insert into draft": "Insert into draft",
+  "Reading options": "Reading options",
+  "Small": "Small",
+  "Default": "Default",
+  "Large": "Large",
+  "XL": "XL",
+  "Relaxed": "Relaxed",
+  "Reading width": "Reading width",
+  "Narrow": "Narrow",
+  "Standard": "Standard",
+  "Wide": "Wide",
+  "Dark-mode contrast rescue": "Dark-mode contrast rescue"
 }

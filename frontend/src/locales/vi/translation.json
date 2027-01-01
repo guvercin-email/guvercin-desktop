@@ -2278,5 +2278,22 @@
   "Review large messages from {{sender}} and remove unneeded copies.": "Xem lại các thư lớn từ {{sender}} và xóa những bản sao không cần thiết.",
   "Check the Attachments view for duplicate files.": "Kiểm tra tệp trùng lặp trong chế độ xem Tệp đính kèm.",
   "Try silencing notifications during {{hours}}.": "Thử tắt tiếng thông báo trong khoảng {{hours}}.",
-  "Choose a daily focus period in notification settings.": "Chọn khoảng thời gian tập trung hằng ngày trong cài đặt thông báo."
+  "Choose a daily focus period in notification settings.": "Chọn khoảng thời gian tập trung hằng ngày trong cài đặt thông báo.",
+  "Variable templates": "Mẫu có biến",
+  "Recipient first name": "Tên người nhận",
+  "Recipient email address": "Địa chỉ email người nhận",
+  "Sender name": "Tên người gửi",
+  "All fields are required.": "Tất cả các trường đều bắt buộc.",
+  "Insert into draft": "Chèn vào thư nháp",
+  "Reading options": "Tùy chọn đọc",
+  "Small": "Nhỏ",
+  "Default": "Mặc định",
+  "Large": "Lớn",
+  "XL": "Rất lớn",
+  "Relaxed": "Rất thoáng",
+  "Reading width": "Chiều rộng đọc",
+  "Narrow": "Hẹp",
+  "Standard": "Tiêu chuẩn",
+  "Wide": "Rộng",
+  "Dark-mode contrast rescue": "Cải thiện độ tương phản ở chế độ tối"
 }

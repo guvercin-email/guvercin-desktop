@@ -2278,5 +2278,22 @@
   "Review large messages from {{sender}} and remove unneeded copies.": "Revisa los mensajes grandes de {{sender}} y elimina las copias innecesarias.",
   "Check the Attachments view for duplicate files.": "Busca archivos duplicados en la vista Adjuntos.",
   "Try silencing notifications during {{hours}}.": "Prueba a silenciar las notificaciones en este horario: {{hours}}.",
-  "Choose a daily focus period in notification settings.": "Elige un periodo diario de concentración en los ajustes de notificaciones."
+  "Choose a daily focus period in notification settings.": "Elige un periodo diario de concentración en los ajustes de notificaciones.",
+  "Variable templates": "Plantillas con variables",
+  "Recipient first name": "Nombre de pila del destinatario",
+  "Recipient email address": "Dirección de correo del destinatario",
+  "Sender name": "Nombre del remitente",
+  "All fields are required.": "Todos los campos son obligatorios.",
+  "Insert into draft": "Insertar en el borrador",
+  "Reading options": "Opciones de lectura",
+  "Small": "Pequeño",
+  "Default": "Predeterminado",
+  "Large": "Grande",
+  "XL": "Muy grande",
+  "Relaxed": "Espaciado",
+  "Reading width": "Ancho de lectura",
+  "Narrow": "Estrecho",
+  "Standard": "Estándar",
+  "Wide": "Ancho",
+  "Dark-mode contrast rescue": "Mejorar el contraste en modo oscuro"
 }

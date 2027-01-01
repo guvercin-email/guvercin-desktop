@@ -2278,5 +2278,22 @@
   "Review large messages from {{sender}} and remove unneeded copies.": "Перегляньте великі листи від {{sender}} і вилучіть непотрібні копії.",
   "Check the Attachments view for duplicate files.": "Перевірте розділ «Додатки» на наявність однакових файлів.",
   "Try silencing notifications during {{hours}}.": "Спробуйте вимикати сповіщення в період {{hours}}.",
-  "Choose a daily focus period in notification settings.": "Виберіть щоденний час фокуса в налаштуваннях сповіщень."
+  "Choose a daily focus period in notification settings.": "Виберіть щоденний час фокуса в налаштуваннях сповіщень.",
+  "Variable templates": "Шаблони зі змінними",
+  "Recipient first name": "Ім’я одержувача",
+  "Recipient email address": "Електронна адреса одержувача",
+  "Sender name": "Ім’я відправника",
+  "All fields are required.": "Усі поля обов’язкові.",
+  "Insert into draft": "Вставити в чернетку",
+  "Reading options": "Параметри читання",
+  "Small": "Малий",
+  "Default": "За замовчуванням",
+  "Large": "Великий",
+  "XL": "Дуже великий",
+  "Relaxed": "Вільний",
+  "Reading width": "Ширина тексту",
+  "Narrow": "Вузька",
+  "Standard": "Стандартна",
+  "Wide": "Широка",
+  "Dark-mode contrast rescue": "Покращити контраст у темному режимі"
 }

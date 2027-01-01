@@ -2278,5 +2278,22 @@
   "Review large messages from {{sender}} and remove unneeded copies.": "{{sender}} کے بڑے پیغامات دیکھیں اور غیر ضروری کاپیاں ہٹائیں۔",
   "Check the Attachments view for duplicate files.": "“منسلکات” کے منظر میں دہری فائلیں دیکھیں۔",
   "Try silencing notifications during {{hours}}.": "{{hours}} کے دوران اطلاعات خاموش کر کے دیکھیں۔",
-  "Choose a daily focus period in notification settings.": "اطلاعات کی ترتیبات میں روزانہ فوکس کا وقت منتخب کریں۔"
+  "Choose a daily focus period in notification settings.": "اطلاعات کی ترتیبات میں روزانہ فوکس کا وقت منتخب کریں۔",
+  "Variable templates": "متغیرات والے ٹیمپلیٹس",
+  "Recipient first name": "وصول کنندہ کا پہلا نام",
+  "Recipient email address": "وصول کنندہ کا ای میل پتہ",
+  "Sender name": "بھیجنے والے کا نام",
+  "All fields are required.": "تمام خانے لازمی ہیں۔",
+  "Insert into draft": "مسودے میں داخل کریں",
+  "Reading options": "پڑھنے کے اختیارات",
+  "Small": "چھوٹا",
+  "Default": "ڈیفالٹ",
+  "Large": "بڑا",
+  "XL": "بہت بڑا",
+  "Relaxed": "زیادہ کشادہ",
+  "Reading width": "پڑھنے کی چوڑائی",
+  "Narrow": "تنگ",
+  "Standard": "معیاری",
+  "Wide": "چوڑی",
+  "Dark-mode contrast rescue": "ڈارک موڈ میں کنٹراسٹ بہتر کریں"
 }

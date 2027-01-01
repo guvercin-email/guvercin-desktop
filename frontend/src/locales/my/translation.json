@@ -2278,5 +2278,22 @@
   "Review large messages from {{sender}} and remove unneeded copies.": "{{sender}} ထံမှ စာကြီးများကို ပြန်ကြည့်ပြီး မလိုသော မိတ္တူများကို ဖယ်ရှားပါ။",
   "Check the Attachments view for duplicate files.": "“တွယ်တာမှု” မြင်ကွင်းတွင် ထပ်နေသော ဖိုင်များကို စစ်ဆေးပါ။",
   "Try silencing notifications during {{hours}}.": "{{hours}} အတွင်း အကြောင်းကြားချက်များကို အသံပိတ်ကြည့်ပါ။",
-  "Choose a daily focus period in notification settings.": "အကြောင်းကြားချက် ဆက်တင်တွင် နေ့စဉ် အာရုံစိုက်ချိန်ကို ရွေးပါ။"
+  "Choose a daily focus period in notification settings.": "အကြောင်းကြားချက် ဆက်တင်တွင် နေ့စဉ် အာရုံစိုက်ချိန်ကို ရွေးပါ။",
+  "Variable templates": "ကိန်းရှင်ပါသော ပုံစံများ",
+  "Recipient first name": "လက်ခံသူ၏ အမည်",
+  "Recipient email address": "လက်ခံသူ၏ အီးမေးလ်လိပ်စာ",
+  "Sender name": "ပေးပို့သူအမည်",
+  "All fields are required.": "အကွက်အားလုံး ဖြည့်ရန် လိုအပ်သည်။",
+  "Insert into draft": "မူကြမ်းထဲသို့ ထည့်ပါ",
+  "Reading options": "ဖတ်ရှုမှု ရွေးချယ်စရာများ",
+  "Small": "သေး",
+  "Default": "မူရင်း",
+  "Large": "ကြီး",
+  "XL": "အလွန်ကြီး",
+  "Relaxed": "ပိုကျယ်သော",
+  "Reading width": "ဖတ်ရှုမှု အကျယ်",
+  "Narrow": "ကျဉ်း",
+  "Standard": "ပုံမှန်",
+  "Wide": "ကျယ်",
+  "Dark-mode contrast rescue": "အမှောင်မုဒ်တွင် အရောင်ခြားနားမှုကို မြှင့်တင်ပါ"
 }

@@ -2278,5 +2278,22 @@
   "Review large messages from {{sender}} and remove unneeded copies.": "Pārskatiet lielos ziņojumus no {{sender}} un noņemiet nevajadzīgās kopijas.",
   "Check the Attachments view for duplicate files.": "Skatā “Pielikumi” pārbaudiet, vai nav failu dublikātu.",
   "Try silencing notifications during {{hours}}.": "Mēģiniet izslēgt paziņojumu skaņu laikā {{hours}}.",
-  "Choose a daily focus period in notification settings.": "Paziņojumu iestatījumos izvēlieties ikdienas koncentrēšanās laiku."
+  "Choose a daily focus period in notification settings.": "Paziņojumu iestatījumos izvēlieties ikdienas koncentrēšanās laiku.",
+  "Variable templates": "Veidnes ar mainīgajiem",
+  "Recipient first name": "Saņēmēja vārds",
+  "Recipient email address": "Saņēmēja e-pasta adrese",
+  "Sender name": "Sūtītāja vārds",
+  "All fields are required.": "Visi lauki ir obligāti.",
+  "Insert into draft": "Ievietot melnrakstā",
+  "Reading options": "Lasīšanas opcijas",
+  "Small": "Mazs",
+  "Default": "Noklusējums",
+  "Large": "Liels",
+  "XL": "Ļoti liels",
+  "Relaxed": "Rets",
+  "Reading width": "Lasīšanas platums",
+  "Narrow": "Šaurs",
+  "Standard": "Standarta",
+  "Wide": "Plats",
+  "Dark-mode contrast rescue": "Uzlabot kontrastu tumšajā režīmā"
 }

@@ -2278,5 +2278,22 @@
   "Review large messages from {{sender}} and remove unneeded copies.": "Suriin ang malalaking mensahe mula kay {{sender}} at alisin ang mga kopyang hindi kailangan.",
   "Check the Attachments view for duplicate files.": "Tingnan ang view na Mga kalakip para sa mga duplicate na file.",
   "Try silencing notifications during {{hours}}.": "Subukang i-silent ang mga notification tuwing {{hours}}.",
-  "Choose a daily focus period in notification settings.": "Pumili ng oras ng pagtutok araw-araw sa mga setting ng notification."
+  "Choose a daily focus period in notification settings.": "Pumili ng oras ng pagtutok araw-araw sa mga setting ng notification.",
+  "Variable templates": "Mga template na may variable",
+  "Recipient first name": "Unang pangalan ng tatanggap",
+  "Recipient email address": "Email address ng tatanggap",
+  "Sender name": "Pangalan ng nagpadala",
+  "All fields are required.": "Kinakailangan ang lahat ng field.",
+  "Insert into draft": "Ilagay sa draft",
+  "Reading options": "Mga opsyon sa pagbabasa",
+  "Small": "Maliit",
+  "Default": "Default",
+  "Large": "Malaki",
+  "XL": "Napakalaki",
+  "Relaxed": "Mas maluwag",
+  "Reading width": "Lapad ng pagbabasa",
+  "Narrow": "Makitid",
+  "Standard": "Karaniwan",
+  "Wide": "Malapad",
+  "Dark-mode contrast rescue": "Ayusin ang contrast sa dark mode"
 }

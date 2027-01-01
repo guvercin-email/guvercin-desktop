@@ -10,6 +10,8 @@ import { fetchContacts, displayNameOf } from '../utils/contactsApi.js'
 import { apiFetch } from '../utils/api.js'
 import { buildNewMailFields, getComposeSettings } from '../utils/composeSettings.js'
 import { formatFreeSlots } from '../utils/freeSlotsFormat.js'
+import { extractTemplateVariables, STARTER_TEMPLATES } from '../utils/templateVariables.js'
+import TemplateFillModal from './TemplateFillModal.jsx'
 import { expandSnippetVariables, listIdentities, listSnippets } from '../utils/identitiesApi.js'
 import {
     checkEmptySubject,
@@ -49,6 +51,18 @@ function expandSnippet(snippet, variables) {
         plainBody,
         htmlBody: html || (plainBody ? seedHtmlFromPlainText(plainBody) : ''),
     }
+}
+
+// Saved templates with {{fields}} join the starters. The form fills plain text,
+// and only the HTML body of a saved template is sure to be current.
+function variableTemplates(saved) {
+    const own = saved.map((entry) => ({
+        id: `saved:${entry.name}`,
+        name: entry.name,
+        subject: entry.subject,
+        body: entry.htmlBody ? htmlToPlainText(entry.htmlBody) : entry.plainBody,
+    }))
+    return [...own.filter((entry) => extractTemplateVariables(entry).length), ...STARTER_TEMPLATES]
 }
 
 function stripSignature(body, signature) {
@@ -676,11 +690,13 @@ export default function ComposeView({ draft, onDraftChange, onSend, onDiscard, a
     const attachmentSession = useRef(null)
     const [readingAttachments, setReadingAttachments] = useState(false)
     const [stripMetadata, setStripMetadata] = useState(true)
+    const [fillingTemplate, setFillingTemplate] = useState(false)
     useLayoutEffect(() => {
         // A pending read or an opt-out belongs only to the current draft.
         attachmentSession.current = createAttachmentReservations()
         setReadingAttachments(false)
         setStripMetadata(true)
+        setFillingTemplate(false)
         return () => { attachmentSession.current = null }
     }, [accountId, draftKey])
     const fileInputRef = useRef(null)
@@ -736,18 +752,22 @@ export default function ComposeView({ draft, onDraftChange, onSend, onDiscard, a
         })
     }
 
+    const firstRecipient = draft?.toRecipients?.[0]
+    const contact = firstRecipient && addressSuggestions.find((item) => item.email.toLowerCase() === firstRecipient.toLowerCase())
+    const templateContext = {
+        recipient: contact || firstRecipient,
+        sender: { name: identities.find((item) => item.id === activeIdentity?.id)?.display_name, email: from },
+    }
+
     const expandForRecipient = (snippet) => {
-        const email = draft?.toRecipients?.[0]
-        const contact = email && addressSuggestions.find((item) => item.email.toLowerCase() === email.toLowerCase())
         return expandSnippet(snippet, {
             name: contact?.name || undefined,
-            email,
+            email: firstRecipient,
             date: new Date().toLocaleDateString(i18n.language),
         })
     }
 
-    const insertSnippet = (snippet) => {
-        const entry = expandForRecipient(snippet)
+    const insertEntry = (entry) => {
         const signature = activeIdentity?.signature
         patchDraft((current) => {
             const html = current.htmlBody || (current.plainBody ? seedHtmlFromPlainText(current.plainBody) : '')
@@ -1151,7 +1171,18 @@ export default function ComposeView({ draft, onDraftChange, onSend, onDiscard, a
         void handleSend()
     }, [handleSend, sendDisabled])
 
-    return (
+    return (<>
+        {/* Outside the composer, so its send shortcut cannot fire from the form. */}
+        {fillingTemplate && (
+            <TemplateFillModal
+                templates={variableTemplates(banks.templates)}
+                context={templateContext}
+                onInsert={({ subject, body }) => insertEntry({
+                    subject, plainBody: body, htmlBody: seedHtmlFromPlainText(body),
+                })}
+                onClose={() => setFillingTemplate(false)}
+            />
+        )}
         <div className={`compose-view${dragActive ? ' compose-view--dragging' : ''}`}
             onKeyDownCapture={handleComposeKeyDown}
             onDragEnter={handleDragEnter}
@@ -1438,6 +1469,15 @@ export default function ComposeView({ draft, onDraftChange, onSend, onDiscard, a
                         {t('Insert free slots')}
                     </button>
                 )}
+                <button
+                    type="button"
+                    className="cv-toolbar-btn"
+                    aria-haspopup="dialog"
+                    disabled={sending}
+                    onClick={() => setFillingTemplate(true)}
+                >
+                    {t('Variable templates')}
+                </button>
                 {bodyView === 'html' && isSourceView && (
                     <button
                         type="button"
@@ -1495,7 +1535,7 @@ export default function ComposeView({ draft, onDraftChange, onSend, onDiscard, a
                             <div className="cv-snippets">
                                 <select value="" aria-label={t('Insert snippet')} onChange={(event) => {
                                     const snippet = snippets.find((item) => String(item.id) === event.target.value)
-                                    if (snippet) insertSnippet(snippet)
+                                    if (snippet) insertEntry(expandForRecipient(snippet))
                                 }}>
                                     <option value="" disabled>{t('Insert snippet')}</option>
                                     {snippets.map((snippet) => <option key={snippet.id} value={snippet.id}>{snippet.name}</option>)}
@@ -1552,5 +1592,5 @@ export default function ComposeView({ draft, onDraftChange, onSend, onDiscard, a
                 <span className="cv-free-slots-status" role="status">{slotsStatus && t(slotsStatus)}</span>
             </div>
         </div>
-    )
+    </>)
 }

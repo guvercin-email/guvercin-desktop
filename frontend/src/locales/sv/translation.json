@@ -2278,5 +2278,22 @@
   "Review large messages from {{sender}} and remove unneeded copies.": "Gå igenom stora meddelanden från {{sender}} och ta bort onödiga kopior.",
   "Check the Attachments view for duplicate files.": "Leta efter dubbletter i vyn Bilagor.",
   "Try silencing notifications during {{hours}}.": "Prova att tysta aviseringar under {{hours}}.",
-  "Choose a daily focus period in notification settings.": "Välj en daglig fokusperiod i aviseringsinställningarna."
+  "Choose a daily focus period in notification settings.": "Välj en daglig fokusperiod i aviseringsinställningarna.",
+  "Variable templates": "Mallar med variabler",
+  "Recipient first name": "Mottagarens förnamn",
+  "Recipient email address": "Mottagarens e-postadress",
+  "Sender name": "Avsändarens namn",
+  "All fields are required.": "Alla fält är obligatoriska.",
+  "Insert into draft": "Infoga i utkast",
+  "Reading options": "Läsalternativ",
+  "Small": "Liten",
+  "Default": "Standard",
+  "Large": "Stor",
+  "XL": "Extra stor",
+  "Relaxed": "Extra luftig",
+  "Reading width": "Läsbredd",
+  "Narrow": "Smal",
+  "Standard": "Standard",
+  "Wide": "Bred",
+  "Dark-mode contrast rescue": "Förbättra kontrasten i mörkt läge"
 }

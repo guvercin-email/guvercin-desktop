@@ -2278,5 +2278,22 @@
   "Review large messages from {{sender}} and remove unneeded copies.": "Verificați mesajele mari de la {{sender}} și eliminați copiile inutile.",
   "Check the Attachments view for duplicate files.": "Căutați fișiere duplicate în vizualizarea Atașamente.",
   "Try silencing notifications during {{hours}}.": "Încercați să dezactivați sunetul notificărilor în intervalul {{hours}}.",
-  "Choose a daily focus period in notification settings.": "Alegeți o perioadă zilnică de concentrare în setările de notificare."
+  "Choose a daily focus period in notification settings.": "Alegeți o perioadă zilnică de concentrare în setările de notificare.",
+  "Variable templates": "Șabloane cu variabile",
+  "Recipient first name": "Prenumele destinatarului",
+  "Recipient email address": "Adresa de e-mail a destinatarului",
+  "Sender name": "Numele expeditorului",
+  "All fields are required.": "Toate câmpurile sunt obligatorii.",
+  "Insert into draft": "Inserați în ciornă",
+  "Reading options": "Opțiuni de citire",
+  "Small": "Mic",
+  "Default": "Implicit",
+  "Large": "Mare",
+  "XL": "Foarte mare",
+  "Relaxed": "Foarte aerisit",
+  "Reading width": "Lățimea de citire",
+  "Narrow": "Îngustă",
+  "Standard": "Standard",
+  "Wide": "Lată",
+  "Dark-mode contrast rescue": "Îmbunătățiți contrastul în modul întunecat"
 }

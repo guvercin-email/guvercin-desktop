@@ -2278,5 +2278,22 @@
   "Review large messages from {{sender}} and remove unneeded copies.": "Ελέγξτε τα μεγάλα μηνύματα από {{sender}} και καταργήστε τα περιττά αντίγραφα.",
   "Check the Attachments view for duplicate files.": "Ελέγξτε την προβολή «Συνημμένα» για διπλότυπα αρχεία.",
   "Try silencing notifications during {{hours}}.": "Δοκιμάστε να κάνετε σίγαση των ειδοποιήσεων κατά το διάστημα {{hours}}.",
-  "Choose a daily focus period in notification settings.": "Επιλέξτε μια καθημερινή περίοδο εστίασης στις ρυθμίσεις ειδοποιήσεων."
+  "Choose a daily focus period in notification settings.": "Επιλέξτε μια καθημερινή περίοδο εστίασης στις ρυθμίσεις ειδοποιήσεων.",
+  "Variable templates": "Πρότυπα με μεταβλητές",
+  "Recipient first name": "Μικρό όνομα παραλήπτη",
+  "Recipient email address": "Διεύθυνση email παραλήπτη",
+  "Sender name": "Όνομα αποστολέα",
+  "All fields are required.": "Όλα τα πεδία είναι υποχρεωτικά.",
+  "Insert into draft": "Εισαγωγή στο πρόχειρο",
+  "Reading options": "Επιλογές ανάγνωσης",
+  "Small": "Μικρό",
+  "Default": "Προεπιλογή",
+  "Large": "Μεγάλο",
+  "XL": "Πολύ μεγάλο",
+  "Relaxed": "Αραιή",
+  "Reading width": "Πλάτος ανάγνωσης",
+  "Narrow": "Στενό",
+  "Standard": "Τυπικό",
+  "Wide": "Φαρδύ",
+  "Dark-mode contrast rescue": "Βελτίωση αντίθεσης σε σκούρα λειτουργία"
 }

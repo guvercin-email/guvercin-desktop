@@ -2278,5 +2278,22 @@
   "Review large messages from {{sender}} and remove unneeded copies.": "Nézze át {{sender}} nagy üzeneteit, és távolítsa el a felesleges másolatokat.",
   "Check the Attachments view for duplicate files.": "Keressen ismétlődő fájlokat a Mellékletek nézetben.",
   "Try silencing notifications during {{hours}}.": "Próbálja elnémítani az értesítéseket ebben az időszakban: {{hours}}.",
-  "Choose a daily focus period in notification settings.": "Válasszon napi fókuszidőszakot az értesítési beállításokban."
+  "Choose a daily focus period in notification settings.": "Válasszon napi fókuszidőszakot az értesítési beállításokban.",
+  "Variable templates": "Változókat tartalmazó sablonok",
+  "Recipient first name": "Címzett keresztneve",
+  "Recipient email address": "Címzett e-mail-címe",
+  "Sender name": "Feladó neve",
+  "All fields are required.": "Minden mező kitöltése kötelező.",
+  "Insert into draft": "Beszúrás a piszkozatba",
+  "Reading options": "Olvasási beállítások",
+  "Small": "Kicsi",
+  "Default": "Alapértelmezett",
+  "Large": "Nagy",
+  "XL": "Nagyon nagy",
+  "Relaxed": "Laza",
+  "Reading width": "Olvasási szélesség",
+  "Narrow": "Keskeny",
+  "Standard": "Normál",
+  "Wide": "Széles",
+  "Dark-mode contrast rescue": "Kontraszt javítása sötét módban"
 }

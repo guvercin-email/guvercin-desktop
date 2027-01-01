@@ -2278,5 +2278,22 @@
   "Review large messages from {{sender}} and remove unneeded copies.": "Semak mesej besar daripada {{sender}} dan buang salinan yang tidak diperlukan.",
   "Check the Attachments view for duplicate files.": "Semak fail pendua dalam paparan Lampiran.",
   "Try silencing notifications during {{hours}}.": "Cuba senyapkan pemberitahuan semasa {{hours}}.",
-  "Choose a daily focus period in notification settings.": "Pilih tempoh fokus harian dalam tetapan pemberitahuan."
+  "Choose a daily focus period in notification settings.": "Pilih tempoh fokus harian dalam tetapan pemberitahuan.",
+  "Variable templates": "Templat dengan pemboleh ubah",
+  "Recipient first name": "Nama pertama penerima",
+  "Recipient email address": "Alamat e-mel penerima",
+  "Sender name": "Nama penghantar",
+  "All fields are required.": "Semua medan wajib diisi.",
+  "Insert into draft": "Sisipkan ke dalam draf",
+  "Reading options": "Pilihan bacaan",
+  "Small": "Kecil",
+  "Default": "Lalai",
+  "Large": "Besar",
+  "XL": "Sangat besar",
+  "Relaxed": "Renggang",
+  "Reading width": "Lebar bacaan",
+  "Narrow": "Sempit",
+  "Standard": "Standard",
+  "Wide": "Lebar",
+  "Dark-mode contrast rescue": "Baiki kontras dalam mod gelap"
 }

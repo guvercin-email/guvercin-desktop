@@ -2278,5 +2278,22 @@
   "Review large messages from {{sender}} and remove unneeded copies.": "{{sender}} göndereninden gelen büyük e-postaları gözden geçirin ve gereksiz kopyaları kaldırın.",
   "Check the Attachments view for duplicate files.": "Yinelenen dosyalar için Ekler görünümüne bakın.",
   "Try silencing notifications during {{hours}}.": "Bildirimleri {{hours}} arasında susturmayı deneyin.",
-  "Choose a daily focus period in notification settings.": "Bildirim ayarlarında günlük bir odak süresi seçin."
+  "Choose a daily focus period in notification settings.": "Bildirim ayarlarında günlük bir odak süresi seçin.",
+  "Variable templates": "Değişkenli şablonlar",
+  "Recipient first name": "Alıcının adı",
+  "Recipient email address": "Alıcının e-posta adresi",
+  "Sender name": "Gönderen adı",
+  "All fields are required.": "Tüm alanlar zorunludur.",
+  "Insert into draft": "Taslağa ekle",
+  "Reading options": "Okuma seçenekleri",
+  "Small": "Küçük",
+  "Default": "Varsayılan",
+  "Large": "Büyük",
+  "XL": "Çok büyük",
+  "Relaxed": "Çok ferah",
+  "Reading width": "Okuma genişliği",
+  "Narrow": "Dar",
+  "Standard": "Standart",
+  "Wide": "Geniş",
+  "Dark-mode contrast rescue": "Koyu modda kontrastı düzelt"
 }

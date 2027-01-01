@@ -2278,5 +2278,22 @@
   "Review large messages from {{sender}} and remove unneeded copies.": "Dib u eeg farriimaha waaweyn ee ka yimid {{sender}} oo saar nuqullada aan loo baahnayn.",
   "Check the Attachments view for duplicate files.": "Ka hubi muuqaalka Lifaaqa faylal soo noqnoqday.",
   "Try silencing notifications during {{hours}}.": "Isku day inaad aamusiiso ogeysiisyada inta lagu jiro {{hours}}.",
-  "Choose a daily focus period in notification settings.": "Dooro waqti diirad saarid maalinle ah dejinta ogeysiisyada."
+  "Choose a daily focus period in notification settings.": "Dooro waqti diirad saarid maalinle ah dejinta ogeysiisyada.",
+  "Variable templates": "Qaababka leh doorsoomayaal",
+  "Recipient first name": "Magaca hore ee qaataha",
+  "Recipient email address": "Ciwaanka iimaylka qaataha",
+  "Sender name": "Magaca soo diraha",
+  "All fields are required.": "Dhammaan goobaha waa loo baahan yahay.",
+  "Insert into draft": "Geli qabyo-qoraalka",
+  "Reading options": "Xulashooyinka akhriska",
+  "Small": "Yar",
+  "Default": "Caadi ahaan",
+  "Large": "Weyn",
+  "XL": "Aad u weyn",
+  "Relaxed": "Aad u kala fog",
+  "Reading width": "Ballaca akhriska",
+  "Narrow": "Cidhiidhi",
+  "Standard": "Caadi",
+  "Wide": "Ballaaran",
+  "Dark-mode contrast rescue": "Hagaaji kala-soocnaanta qaabka mugdiga"
 }

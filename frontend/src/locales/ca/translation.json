@@ -2278,5 +2278,22 @@
   "Review large messages from {{sender}} and remove unneeded copies.": "Reviseu els missatges grans de {{sender}} i elimineu les còpies innecessàries.",
   "Check the Attachments view for duplicate files.": "Busqueu fitxers duplicats a la vista Adjunts.",
   "Try silencing notifications during {{hours}}.": "Proveu de silenciar les notificacions durant {{hours}}.",
-  "Choose a daily focus period in notification settings.": "Trieu un període diari de concentració a la configuració de notificacions."
+  "Choose a daily focus period in notification settings.": "Trieu un període diari de concentració a la configuració de notificacions.",
+  "Variable templates": "Plantilles amb variables",
+  "Recipient first name": "Nom de pila del destinatari",
+  "Recipient email address": "Adreça electrònica del destinatari",
+  "Sender name": "Nom del remitent",
+  "All fields are required.": "Tots els camps són obligatoris.",
+  "Insert into draft": "Insereix a l’esborrany",
+  "Reading options": "Opcions de lectura",
+  "Small": "Petita",
+  "Default": "Per defecte",
+  "Large": "Gran",
+  "XL": "Molt gran",
+  "Relaxed": "Espaiat",
+  "Reading width": "Amplada de lectura",
+  "Narrow": "Estreta",
+  "Standard": "Estàndard",
+  "Wide": "Ampla",
+  "Dark-mode contrast rescue": "Millora el contrast en mode fosc"
 }

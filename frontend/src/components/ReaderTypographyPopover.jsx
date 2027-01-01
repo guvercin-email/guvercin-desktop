@@ -83,6 +83,9 @@ export default function ReaderTypographyPopover({ value, onChange }) {
             if (!dialog.contains(event.target) && !button.contains(event.target)) setOpen(false)
         }
 
+        // A click inside the mail frame reaches this document only as a blur.
+        const dismiss = () => setOpen(false)
+
         position()
         const firstChoice = dialog.querySelector('input:checked') ?? dialog.querySelector('input')
         firstChoice.focus()
@@ -90,11 +93,13 @@ export default function ReaderTypographyPopover({ value, onChange }) {
         doc.addEventListener('focusin', dismissOutside)
         doc.addEventListener('scroll', position, true)
         view.addEventListener('resize', position)
+        view.addEventListener('blur', dismiss)
         return () => {
             doc.removeEventListener('pointerdown', dismissOutside, true)
             doc.removeEventListener('focusin', dismissOutside)
             doc.removeEventListener('scroll', position, true)
             view.removeEventListener('resize', position)
+            view.removeEventListener('blur', dismiss)
         }
     }, [open])
 

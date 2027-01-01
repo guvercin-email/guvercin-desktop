@@ -2278,5 +2278,22 @@
   "Review large messages from {{sender}} and remove unneeded copies.": "{{sender}} ਦੇ ਵੱਡੇ ਸੁਨੇਹੇ ਦੇਖੋ ਅਤੇ ਬੇਲੋੜੀਆਂ ਕਾਪੀਆਂ ਹਟਾਓ।",
   "Check the Attachments view for duplicate files.": "“ਅਟੈਚਮੈਂਟਸ” ਦ੍ਰਿਸ਼ ਵਿੱਚ ਦੁਹਰਾਈਆਂ ਫ਼ਾਈਲਾਂ ਜਾਂਚੋ।",
   "Try silencing notifications during {{hours}}.": "{{hours}} ਦੌਰਾਨ ਸੂਚਨਾਵਾਂ ਚੁੱਪ ਕਰ ਕੇ ਦੇਖੋ।",
-  "Choose a daily focus period in notification settings.": "ਸੂਚਨਾ ਸੈਟਿੰਗਾਂ ਵਿੱਚ ਰੋਜ਼ਾਨਾ ਫੋਕਸ ਦਾ ਸਮਾਂ ਚੁਣੋ।"
+  "Choose a daily focus period in notification settings.": "ਸੂਚਨਾ ਸੈਟਿੰਗਾਂ ਵਿੱਚ ਰੋਜ਼ਾਨਾ ਫੋਕਸ ਦਾ ਸਮਾਂ ਚੁਣੋ।",
+  "Variable templates": "ਵੇਰੀਏਬਲਾਂ ਵਾਲੇ ਟੈਂਪਲੇਟ",
+  "Recipient first name": "ਪ੍ਰਾਪਤਕਰਤਾ ਦਾ ਪਹਿਲਾ ਨਾਮ",
+  "Recipient email address": "ਪ੍ਰਾਪਤਕਰਤਾ ਦਾ ਈਮੇਲ ਪਤਾ",
+  "Sender name": "ਭੇਜਣ ਵਾਲੇ ਦਾ ਨਾਮ",
+  "All fields are required.": "ਸਾਰੇ ਖੇਤਰ ਲੋੜੀਂਦੇ ਹਨ।",
+  "Insert into draft": "ਡਰਾਫਟ ਵਿੱਚ ਸ਼ਾਮਲ ਕਰੋ",
+  "Reading options": "ਪੜ੍ਹਨ ਦੇ ਵਿਕਲਪ",
+  "Small": "ਛੋਟਾ",
+  "Default": "ਡਿਫੌਲਟ",
+  "Large": "ਵੱਡਾ",
+  "XL": "ਬਹੁਤ ਵੱਡਾ",
+  "Relaxed": "ਹੋਰ ਖੁੱਲ੍ਹਾ",
+  "Reading width": "ਪੜ੍ਹਨ ਦੀ ਚੌੜਾਈ",
+  "Narrow": "ਤੰਗ",
+  "Standard": "ਮਿਆਰੀ",
+  "Wide": "ਚੌੜੀ",
+  "Dark-mode contrast rescue": "ਡਾਰਕ ਮੋਡ ਵਿੱਚ ਕੰਟ੍ਰਾਸਟ ਸੁਧਾਰੋ"
 }

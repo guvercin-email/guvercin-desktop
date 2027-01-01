@@ -2278,5 +2278,22 @@
   "Review large messages from {{sender}} and remove unneeded copies.": "{{sender}} からの大きなメッセージを確認し、不要なコピーを削除しましょう。",
   "Check the Attachments view for duplicate files.": "「添付ファイル」画面で重複ファイルを確認しましょう。",
   "Try silencing notifications during {{hours}}.": "{{hours}} の間、通知をオフにしてみましょう。",
-  "Choose a daily focus period in notification settings.": "通知設定で毎日の集中時間を選びましょう。"
+  "Choose a daily focus period in notification settings.": "通知設定で毎日の集中時間を選びましょう。",
+  "Variable templates": "変数付きテンプレート",
+  "Recipient first name": "受信者の名",
+  "Recipient email address": "受信者のメールアドレス",
+  "Sender name": "送信者名",
+  "All fields are required.": "すべての項目が必須です。",
+  "Insert into draft": "下書きに挿入",
+  "Reading options": "表示オプション",
+  "Small": "小",
+  "Default": "既定",
+  "Large": "大",
+  "XL": "特大",
+  "Relaxed": "広め",
+  "Reading width": "本文の幅",
+  "Narrow": "狭い",
+  "Standard": "標準",
+  "Wide": "広い",
+  "Dark-mode contrast rescue": "ダークモードのコントラストを補正"
 }

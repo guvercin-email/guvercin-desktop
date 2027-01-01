@@ -2278,5 +2278,22 @@
   "Review large messages from {{sender}} and remove unneeded copies.": "Peržiūrėkite didelius laiškus iš {{sender}} ir pašalinkite nereikalingas kopijas.",
   "Check the Attachments view for duplicate files.": "Rodinyje „Priedai“ patikrinkite, ar nėra pasikartojančių failų.",
   "Try silencing notifications during {{hours}}.": "Pabandykite nutildyti pranešimus {{hours}}.",
-  "Choose a daily focus period in notification settings.": "Pranešimų nustatymuose pasirinkite kasdienį susikaupimo laiką."
+  "Choose a daily focus period in notification settings.": "Pranešimų nustatymuose pasirinkite kasdienį susikaupimo laiką.",
+  "Variable templates": "Šablonai su kintamaisiais",
+  "Recipient first name": "Gavėjo vardas",
+  "Recipient email address": "Gavėjo elektroninio pašto adresas",
+  "Sender name": "Siuntėjo vardas",
+  "All fields are required.": "Visi laukai privalomi.",
+  "Insert into draft": "Įterpti į juodraštį",
+  "Reading options": "Skaitymo parinktys",
+  "Small": "Mažas",
+  "Default": "Numatytasis",
+  "Large": "Didelis",
+  "XL": "Labai didelis",
+  "Relaxed": "Retas",
+  "Reading width": "Skaitymo plotis",
+  "Narrow": "Siauras",
+  "Standard": "Standartinis",
+  "Wide": "Platus",
+  "Dark-mode contrast rescue": "Pagerinti kontrastą tamsiuoju režimu"
 }

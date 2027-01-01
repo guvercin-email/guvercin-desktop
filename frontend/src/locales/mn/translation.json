@@ -2278,5 +2278,22 @@
   "Review large messages from {{sender}} and remove unneeded copies.": "{{sender}}-аас ирсэн том зурвасуудыг шалгаж, шаардлагагүй хуулбарыг хасна уу.",
   "Check the Attachments view for duplicate files.": "“Хавсралтууд” харагдацаас давхардсан файлыг шалгана уу.",
   "Try silencing notifications during {{hours}}.": "{{hours}} хооронд мэдэгдлийг дуугүй болгож үзнэ үү.",
-  "Choose a daily focus period in notification settings.": "Мэдэгдлийн тохиргооноос өдөр тутмын төвлөрөх цагаа сонгоно уу."
+  "Choose a daily focus period in notification settings.": "Мэдэгдлийн тохиргооноос өдөр тутмын төвлөрөх цагаа сонгоно уу.",
+  "Variable templates": "Хувьсагчтай загварууд",
+  "Recipient first name": "Хүлээн авагчийн нэр",
+  "Recipient email address": "Хүлээн авагчийн имэйл хаяг",
+  "Sender name": "Илгээгчийн нэр",
+  "All fields are required.": "Бүх талбарыг бөглөх шаардлагатай.",
+  "Insert into draft": "Ноорогт оруулах",
+  "Reading options": "Унших сонголтууд",
+  "Small": "Жижиг",
+  "Default": "Өгөгдмөл",
+  "Large": "Том",
+  "XL": "Маш том",
+  "Relaxed": "Сийрэг",
+  "Reading width": "Унших өргөн",
+  "Narrow": "Нарийн",
+  "Standard": "Стандарт",
+  "Wide": "Өргөн",
+  "Dark-mode contrast rescue": "Харанхуй горимд ялгаралыг сайжруулах"
 }

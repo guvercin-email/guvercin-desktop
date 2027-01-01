@@ -2278,5 +2278,22 @@
   "Review large messages from {{sender}} and remove unneeded copies.": "Kagua ujumbe mkubwa kutoka kwa {{sender}} na uondoe nakala zisizohitajika.",
   "Check the Attachments view for duplicate files.": "Angalia mwonekano wa Viambatisho kwa faili zinazojirudia.",
   "Try silencing notifications during {{hours}}.": "Jaribu kunyamazisha arifa wakati wa {{hours}}.",
-  "Choose a daily focus period in notification settings.": "Chagua muda wa umakini wa kila siku katika mipangilio ya arifa."
+  "Choose a daily focus period in notification settings.": "Chagua muda wa umakini wa kila siku katika mipangilio ya arifa.",
+  "Variable templates": "Violezo vyenye vigeu",
+  "Recipient first name": "Jina la kwanza la mpokeaji",
+  "Recipient email address": "Anwani ya barua pepe ya mpokeaji",
+  "Sender name": "Jina la mtumaji",
+  "All fields are required.": "Sehemu zote zinahitajika.",
+  "Insert into draft": "Weka kwenye rasimu",
+  "Reading options": "Chaguo za kusoma",
+  "Small": "Ndogo",
+  "Default": "Chaguomsingi",
+  "Large": "Kubwa",
+  "XL": "Kubwa sana",
+  "Relaxed": "Pana zaidi",
+  "Reading width": "Upana wa kusoma",
+  "Narrow": "Nyembamba",
+  "Standard": "Kawaida",
+  "Wide": "Pana",
+  "Dark-mode contrast rescue": "Boresha utofautishaji katika hali ya giza"
 }

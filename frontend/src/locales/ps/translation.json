@@ -2278,5 +2278,22 @@
   "Review large messages from {{sender}} and remove unneeded copies.": "د {{sender}} لوی پیغامونه وګورئ او ناغوښتې کاپۍ لرې کړئ.",
   "Check the Attachments view for duplicate files.": "د «ملحقات» په لید کې تکراري فایلونه وګورئ.",
   "Try silencing notifications during {{hours}}.": "د {{hours}} پر مهال خبرتیاوې بې غږه کړئ او وګورئ.",
-  "Choose a daily focus period in notification settings.": "د خبرتیاوو په ترتیباتو کې د ورځني تمرکز وخت وټاکئ."
+  "Choose a daily focus period in notification settings.": "د خبرتیاوو په ترتیباتو کې د ورځني تمرکز وخت وټاکئ.",
+  "Variable templates": "د متغیرونو لرونکې کينډۍ",
+  "Recipient first name": "د ترلاسه کوونکي لومړی نوم",
+  "Recipient email address": "د ترلاسه کوونکي بریښنالیک پته",
+  "Sender name": "د لیږونکي نوم",
+  "All fields are required.": "ټولې برخې اړینې دي.",
+  "Insert into draft": "په مسوده کې داخل کړئ",
+  "Reading options": "د لوستلو انتخابونه",
+  "Small": "کوچنی",
+  "Default": "تلواله",
+  "Large": "لوی",
+  "XL": "ډېر لوی",
+  "Relaxed": "ډېر پراخ",
+  "Reading width": "د لوستلو پلنوالی",
+  "Narrow": "نری",
+  "Standard": "معیاري",
+  "Wide": "پلن",
+  "Dark-mode contrast rescue": "په تیاره حالت کې کنټراسټ ښه کړئ"
 }

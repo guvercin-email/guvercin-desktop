@@ -2278,5 +2278,22 @@
   "Review large messages from {{sender}} and remove unneeded copies.": "Прегледайте големите съобщения от {{sender}} и премахнете ненужните копия.",
   "Check the Attachments view for duplicate files.": "Проверете изгледа „Прикачени файлове“ за дублирани файлове.",
   "Try silencing notifications during {{hours}}.": "Опитайте да заглушите известията в периода {{hours}}.",
-  "Choose a daily focus period in notification settings.": "Изберете ежедневен период за фокус в настройките за известия."
+  "Choose a daily focus period in notification settings.": "Изберете ежедневен период за фокус в настройките за известия.",
+  "Variable templates": "Шаблони с променливи",
+  "Recipient first name": "Собствено име на получателя",
+  "Recipient email address": "Имейл адрес на получателя",
+  "Sender name": "Име на подателя",
+  "All fields are required.": "Всички полета са задължителни.",
+  "Insert into draft": "Вмъкване в черновата",
+  "Reading options": "Опции за четене",
+  "Small": "Малък",
+  "Default": "По подразбиране",
+  "Large": "Голям",
+  "XL": "Много голям",
+  "Relaxed": "Разредено",
+  "Reading width": "Ширина за четене",
+  "Narrow": "Тясна",
+  "Standard": "Стандартна",
+  "Wide": "Широка",
+  "Dark-mode contrast rescue": "Подобряване на контраста в тъмен режим"
 }

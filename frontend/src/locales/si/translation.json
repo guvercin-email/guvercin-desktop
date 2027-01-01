@@ -2278,5 +2278,22 @@
   "Review large messages from {{sender}} and remove unneeded copies.": "{{sender}} ගෙන් ලැබුණු විශාල පණිවිඩ බලා අනවශ්‍ය පිටපත් ඉවත් කරන්න.",
   "Check the Attachments view for duplicate files.": "“ඇමුණුම්” දසුනේ අනුපිටපත් ගොනු තිබේදැයි බලන්න.",
   "Try silencing notifications during {{hours}}.": "{{hours}} අතර දැනුම්දීම් නිහඬ කර බලන්න.",
-  "Choose a daily focus period in notification settings.": "දැනුම්දීම් සිටුවම්වල දිනපතා අවධාන කාලයක් තෝරන්න."
+  "Choose a daily focus period in notification settings.": "දැනුම්දීම් සිටුවම්වල දිනපතා අවධාන කාලයක් තෝරන්න.",
+  "Variable templates": "විචල්‍ය සහිත සැකිලි",
+  "Recipient first name": "ලබන්නාගේ මුල් නම",
+  "Recipient email address": "ලබන්නාගේ ඊමේල් ලිපිනය",
+  "Sender name": "යවන්නාගේ නම",
+  "All fields are required.": "සියලු ක්ෂේත්‍ර පිරවීම අවශ්‍යයි.",
+  "Insert into draft": "කෙටුම්පතට ඇතුළු කරන්න",
+  "Reading options": "කියවීමේ විකල්ප",
+  "Small": "කුඩා",
+  "Default": "පෙරනිමි",
+  "Large": "විශාල",
+  "XL": "ඉතා විශාල",
+  "Relaxed": "වඩා ඉඩකඩ සහිත",
+  "Reading width": "කියවීමේ පළල",
+  "Narrow": "පටු",
+  "Standard": "සම්මත",
+  "Wide": "පළල්",
+  "Dark-mode contrast rescue": "අඳුරු මාදිලියේ වෙනස්කම වැඩි දියුණු කරන්න"
 }

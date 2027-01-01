@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next'
 import LocalAiPanel from '../../components/LocalAiPanel.jsx'
 import { useLocalAiPreferences } from '../../utils/localAiApi.js'
 import MailReadingControls, { useMailReadingSettings } from '../../components/MailReadingControls.jsx'
+import ReaderTypographyPopover from '../../components/ReaderTypographyPopover.jsx'
 import React, { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import ReadingQueueModal, { BookmarkIcon } from '../../components/ReadingQueueModal.jsx'
 import ScreenerQueueModal from '../../components/ScreenerQueueModal.jsx'
@@ -3914,6 +3915,7 @@ export function MailSection({
         setMailContent(null)
     }
     const [readerToggleSlot, setReaderToggleSlot] = useState(null)
+    const readingOptions = <ReaderTypographyPopover value={readingSettings.typography} onChange={readingSettings.changeTypography} />
     const renderScreenerBanner = () => {
         if ((selectedFolder || 'INBOX').toUpperCase() !== 'INBOX') return null
         if (contactEmails?.accountId !== accountId) return null
@@ -4947,7 +4949,7 @@ export function MailSection({
                                 onReply={activeTabMail?.isImported ? null : () => { void handleActiveTabReplyAction() }}
                                 onForward={activeTabMail?.isImported ? null : () => { void handleActiveTabForwardAction() }}
                                 toggleSlotRef={setReaderToggleSlot}
-                                actions={renderReadLater(activeTabMail, { mailbox: activeTab.mailbox, minutes })}
+                                actions={<>{renderReadLater(activeTabMail, { mailbox: activeTab.mailbox, minutes })}{readingOptions}</>}
                                 menuGroups={[
                                     activeTabMail && createItemActions(activeTabMail, activeTabContent, activeTab.mailbox || activeTabMail.mailbox || 'INBOX'),
                                     [{ key: 'reading', node: <MailReadingControls settings={readingSettings} /> }],
@@ -5001,6 +5003,7 @@ export function MailSection({
                                     uidValidity={activeTabMail?.uid_validity}
                                     attachments={activeTabContent.attachments}
                                     dark={darkReader}
+                                    typography={readingSettings.typography}
                                     toggleHost={readerToggleSlot}
                                     suppressPgpBanner
                                 />
@@ -5989,6 +5992,7 @@ export function MailSection({
                                             }}
                                             actions={<>
                                                 {renderReadLater(selectedMail, { minutes })}
+                                                {readingOptions}
                                                 <button
                                                     type="button"
                                                     className={`db-mail-action-btn ${conversationOpen ? 'is-active' : ''}`}
@@ -6153,6 +6157,7 @@ export function MailSection({
                                                                                 uidValidity={m.uid_validity}
                                                                                 attachments={content.attachments}
                                                                                 dark={darkReader}
+                                                                                typography={readingSettings.typography}
                                                                                 suppressPgpBanner
                                                                             />
                                                                         </>
@@ -6205,6 +6210,7 @@ export function MailSection({
                                                         uidValidity={selectedMail?.uid_validity}
                                                         attachments={mailContent.attachments}
                                                         dark={darkReader}
+                                                        typography={readingSettings.typography}
                                                         foldQuotes
                                                         toggleHost={readerToggleSlot}
                                                         suppressPgpBanner

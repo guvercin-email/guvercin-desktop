@@ -2278,5 +2278,22 @@
   "Review large messages from {{sender}} and remove unneeded copies.": "Просмотрите большие письма от {{sender}} и удалите ненужные копии.",
   "Check the Attachments view for duplicate files.": "Проверьте раздел «Вложения» на наличие одинаковых файлов.",
   "Try silencing notifications during {{hours}}.": "Попробуйте отключать уведомления в период {{hours}}.",
-  "Choose a daily focus period in notification settings.": "Выберите ежедневное время фокуса в настройках уведомлений."
+  "Choose a daily focus period in notification settings.": "Выберите ежедневное время фокуса в настройках уведомлений.",
+  "Variable templates": "Шаблоны с переменными",
+  "Recipient first name": "Имя получателя",
+  "Recipient email address": "Адрес электронной почты получателя",
+  "Sender name": "Имя отправителя",
+  "All fields are required.": "Все поля обязательны для заполнения.",
+  "Insert into draft": "Вставить в черновик",
+  "Reading options": "Параметры чтения",
+  "Small": "Мелкий",
+  "Default": "По умолчанию",
+  "Large": "Крупный",
+  "XL": "Очень крупный",
+  "Relaxed": "Свободный",
+  "Reading width": "Ширина текста",
+  "Narrow": "Узкая",
+  "Standard": "Стандартная",
+  "Wide": "Широкая",
+  "Dark-mode contrast rescue": "Улучшить контраст в тёмном режиме"
 }

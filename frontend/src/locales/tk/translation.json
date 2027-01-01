@@ -2278,5 +2278,22 @@
   "Review large messages from {{sender}} and remove unneeded copies.": "{{sender}} iberen uly hatlary gözden geçiriň we gereksiz nusgalary aýryň.",
   "Check the Attachments view for duplicate files.": "Goşundylar görnüşinde gaýtalanýan faýllary barlaň.",
   "Try silencing notifications during {{hours}}.": "Bildirişleri şu wagtda sessiz edip görüň: {{hours}}.",
-  "Choose a daily focus period in notification settings.": "Bildiriş sazlamalarynda gündelik üns jemleme wagtyny saýlaň."
+  "Choose a daily focus period in notification settings.": "Bildiriş sazlamalarynda gündelik üns jemleme wagtyny saýlaň.",
+  "Variable templates": "Üýtgeýänli şablonlar",
+  "Recipient first name": "Alyjynyň ady",
+  "Recipient email address": "Alyjynyň e-poçta salgysy",
+  "Sender name": "Iberijiniň ady",
+  "All fields are required.": "Ähli meýdanlar hökmanydyr.",
+  "Insert into draft": "Garalama goş",
+  "Reading options": "Okamak opsiýalary",
+  "Small": "Kiçi",
+  "Default": "Deslapky",
+  "Large": "Uly",
+  "XL": "Örän uly",
+  "Relaxed": "Seýrek",
+  "Reading width": "Okamak ini",
+  "Narrow": "Dar",
+  "Standard": "Standart",
+  "Wide": "Giň",
+  "Dark-mode contrast rescue": "Garaňky režimde kontrasty gowulandyr"
 }

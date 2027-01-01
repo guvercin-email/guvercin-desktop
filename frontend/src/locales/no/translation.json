@@ -2278,5 +2278,22 @@
   "Review large messages from {{sender}} and remove unneeded copies.": "Gå gjennom store meldinger fra {{sender}}, og fjern unødvendige kopier.",
   "Check the Attachments view for duplicate files.": "Se etter duplikater i visningen Vedlegg.",
   "Try silencing notifications during {{hours}}.": "Prøv å dempe varsler i tidsrommet {{hours}}.",
-  "Choose a daily focus period in notification settings.": "Velg en daglig fokusperiode i varselinnstillingene."
+  "Choose a daily focus period in notification settings.": "Velg en daglig fokusperiode i varselinnstillingene.",
+  "Variable templates": "Maler med variabler",
+  "Recipient first name": "Mottakerens fornavn",
+  "Recipient email address": "Mottakerens e-postadresse",
+  "Sender name": "Avsenderens navn",
+  "All fields are required.": "Alle felt må fylles ut.",
+  "Insert into draft": "Sett inn i utkast",
+  "Reading options": "Lesealternativer",
+  "Small": "Liten",
+  "Default": "Standard",
+  "Large": "Stor",
+  "XL": "Ekstra stor",
+  "Relaxed": "Ekstra luftig",
+  "Reading width": "Lesebredde",
+  "Narrow": "Smal",
+  "Standard": "Standard",
+  "Wide": "Bred",
+  "Dark-mode contrast rescue": "Forbedre kontrasten i mørk modus"
 }

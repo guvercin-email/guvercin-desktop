@@ -2278,5 +2278,22 @@
   "Review large messages from {{sender}} and remove unneeded copies.": "ตรวจดูข้อความขนาดใหญ่จาก {{sender}} และลบสำเนาที่ไม่จำเป็น",
   "Check the Attachments view for duplicate files.": "ตรวจหาไฟล์ซ้ำในมุมมอง “ไฟล์แนบ”",
   "Try silencing notifications during {{hours}}.": "ลองปิดเสียงการแจ้งเตือนในช่วง {{hours}}",
-  "Choose a daily focus period in notification settings.": "เลือกช่วงเวลาโฟกัสประจำวันในการตั้งค่าการแจ้งเตือน"
+  "Choose a daily focus period in notification settings.": "เลือกช่วงเวลาโฟกัสประจำวันในการตั้งค่าการแจ้งเตือน",
+  "Variable templates": "เทมเพลตแบบมีตัวแปร",
+  "Recipient first name": "ชื่อผู้รับ",
+  "Recipient email address": "ที่อยู่อีเมลของผู้รับ",
+  "Sender name": "ชื่อผู้ส่ง",
+  "All fields are required.": "ต้องกรอกทุกช่อง",
+  "Insert into draft": "แทรกลงในฉบับร่าง",
+  "Reading options": "ตัวเลือกการอ่าน",
+  "Small": "เล็ก",
+  "Default": "ค่าเริ่มต้น",
+  "Large": "ใหญ่",
+  "XL": "ใหญ่มาก",
+  "Relaxed": "ห่าง",
+  "Reading width": "ความกว้างในการอ่าน",
+  "Narrow": "แคบ",
+  "Standard": "มาตรฐาน",
+  "Wide": "กว้าง",
+  "Dark-mode contrast rescue": "ปรับคอนทราสต์ในโหมดมืด"
 }

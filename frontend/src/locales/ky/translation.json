@@ -2278,5 +2278,22 @@
   "Review large messages from {{sender}} and remove unneeded copies.": "{{sender}} жөнөткөн чоң каттарды карап чыгып, керексиз көчүрмөлөрдү өчүрүңүз.",
   "Check the Attachments view for duplicate files.": "«Тиркемелер» көрүнүшүнөн кайталанган файлдарды текшериңиз.",
   "Try silencing notifications during {{hours}}.": "Бул убакытта билдирмелердин үнүн өчүрүп көрүңүз: {{hours}}.",
-  "Choose a daily focus period in notification settings.": "Билдирме жөндөөлөрүнөн күнүмдүк көңүл топтоо убактысын тандаңыз."
+  "Choose a daily focus period in notification settings.": "Билдирме жөндөөлөрүнөн күнүмдүк көңүл топтоо убактысын тандаңыз.",
+  "Variable templates": "Өзгөрмөлүү шаблондор",
+  "Recipient first name": "Алуучунун аты",
+  "Recipient email address": "Алуучунун электрондук почта дареги",
+  "Sender name": "Жөнөтүүчүнүн аты",
+  "All fields are required.": "Бардык талааларды толтуруу милдеттүү.",
+  "Insert into draft": "Долбоорго киргизүү",
+  "Reading options": "Окуу параметрлери",
+  "Small": "Кичине",
+  "Default": "Демейки",
+  "Large": "Чоң",
+  "XL": "Өтө чоң",
+  "Relaxed": "Сейрек",
+  "Reading width": "Окуу туурасы",
+  "Narrow": "Тар",
+  "Standard": "Стандарттуу",
+  "Wide": "Кенен",
+  "Dark-mode contrast rescue": "Караңгы режимде контрастты жакшыртуу"
 }

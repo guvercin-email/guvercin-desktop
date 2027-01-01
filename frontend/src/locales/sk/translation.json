@@ -2278,5 +2278,22 @@
   "Review large messages from {{sender}} and remove unneeded copies.": "Prejdite veľké správy od {{sender}} a odstráňte nepotrebné kópie.",
   "Check the Attachments view for duplicate files.": "Skontrolujte v zobrazení Prílohy duplicitné súbory.",
   "Try silencing notifications during {{hours}}.": "Skúste stlmiť upozornenia v čase {{hours}}.",
-  "Choose a daily focus period in notification settings.": "Zvoľte si v nastaveniach upozornení každodenný čas sústredenia."
+  "Choose a daily focus period in notification settings.": "Zvoľte si v nastaveniach upozornení každodenný čas sústredenia.",
+  "Variable templates": "Šablóny s premennými",
+  "Recipient first name": "Krstné meno príjemcu",
+  "Recipient email address": "E-mailová adresa príjemcu",
+  "Sender name": "Meno odosielateľa",
+  "All fields are required.": "Všetky polia sú povinné.",
+  "Insert into draft": "Vložiť do konceptu",
+  "Reading options": "Možnosti čítania",
+  "Small": "Malé",
+  "Default": "Predvolené",
+  "Large": "Veľké",
+  "XL": "Veľmi veľké",
+  "Relaxed": "Voľné",
+  "Reading width": "Šírka na čítanie",
+  "Narrow": "Úzka",
+  "Standard": "Štandardná",
+  "Wide": "Široká",
+  "Dark-mode contrast rescue": "Zlepšiť kontrast v tmavom režime"
 }

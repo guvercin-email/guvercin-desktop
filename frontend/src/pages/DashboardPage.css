@@ -3422,7 +3422,11 @@ body.resizing * {
 .db-mail-body-html {
   zoom: var(--mail-reading-zoom, 1);
   width: 100%;
-  max-width: 820px;
+  max-width: var(--mail-reading-width, 820px);
+}
+
+.db-mail-body-html {
+  max-width: var(--mail-reading-html-width, 820px);
 }
 
 .db-mail-reading-controls {
@@ -3490,7 +3494,7 @@ body.resizing * {
 .db-mail-body {
   font-size: var(--mail-reading-font-size, 15px);
   color: var(--c-text-1);
-  line-height: 1.65;
+  line-height: var(--mail-reading-line-height, 1.65);
   white-space: pre-wrap;
   word-break: break-word;
   flex: 1;

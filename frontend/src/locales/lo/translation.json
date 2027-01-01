@@ -2278,5 +2278,22 @@
   "Review large messages from {{sender}} and remove unneeded copies.": "ກວດເບິ່ງຂໍ້ຄວາມຂະໜາດໃຫຍ່ຈາກ {{sender}} ແລະ ເອົາສຳເນົາທີ່ບໍ່ຈຳເປັນອອກ.",
   "Check the Attachments view for duplicate files.": "ກວດຫາໄຟລ໌ຊ້ຳກັນໃນມຸມມອງ “ໄຟລ໌ແນບ”.",
   "Try silencing notifications during {{hours}}.": "ລອງປິດສຽງການແຈ້ງເຕືອນໃນຊ່ວງ {{hours}}.",
-  "Choose a daily focus period in notification settings.": "ເລືອກຊ່ວງເວລາຕັ້ງໃຈປະຈຳວັນໃນການຕັ້ງຄ່າການແຈ້ງເຕືອນ."
+  "Choose a daily focus period in notification settings.": "ເລືອກຊ່ວງເວລາຕັ້ງໃຈປະຈຳວັນໃນການຕັ້ງຄ່າການແຈ້ງເຕືອນ.",
+  "Variable templates": "ແມ່ແບບທີ່ມີຕົວແປ",
+  "Recipient first name": "ຊື່ຜູ້ຮັບ",
+  "Recipient email address": "ທີ່ຢູ່ອີເມວຂອງຜູ້ຮັບ",
+  "Sender name": "ຊື່ຜູ້ສົ່ງ",
+  "All fields are required.": "ຕ້ອງຕື່ມທຸກຊ່ອງ.",
+  "Insert into draft": "ໃສ່ໃນສະບັບຮ່າງ",
+  "Reading options": "ຕົວເລືອກການອ່ານ",
+  "Small": "ນ້ອຍ",
+  "Default": "ຄ່າເລີ່ມຕົ້ນ",
+  "Large": "ໃຫຍ່",
+  "XL": "ໃຫຍ່ຫຼາຍ",
+  "Relaxed": "ຫ່າງ",
+  "Reading width": "ຄວາມກວ້າງໃນການອ່ານ",
+  "Narrow": "ແຄບ",
+  "Standard": "ມາດຕະຖານ",
+  "Wide": "ກວ້າງ",
+  "Dark-mode contrast rescue": "ປັບປຸງຄວາມຄົມຊັດໃນໂໝດມືດ"
 }

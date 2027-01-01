@@ -854,6 +854,7 @@ export default function DetachedMailWindow({ initialLabel = '' } = {}) {
                   uidValidity={uidValidity}
                   attachments={mailContent?.attachments}
                   dark={darkReader}
+                  typography={readingSettings.typography}
                   toggleHost={readerToggleSlot}
                 />
               ) : (

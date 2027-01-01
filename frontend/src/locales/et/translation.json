@@ -2278,5 +2278,22 @@
   "Review large messages from {{sender}} and remove unneeded copies.": "Vaadake üle saatja {{sender}} suured kirjad ja eemaldage ebavajalikud koopiad.",
   "Check the Attachments view for duplicate files.": "Otsige vaatest Manused topeltfaile.",
   "Try silencing notifications during {{hours}}.": "Proovige teated vaigistada ajavahemikus {{hours}}.",
-  "Choose a daily focus period in notification settings.": "Valige teadete seadetes igapäevane keskendumisaeg."
+  "Choose a daily focus period in notification settings.": "Valige teadete seadetes igapäevane keskendumisaeg.",
+  "Variable templates": "Muutujatega mallid",
+  "Recipient first name": "Saaja eesnimi",
+  "Recipient email address": "Saaja meiliaadress",
+  "Sender name": "Saatja nimi",
+  "All fields are required.": "Kõik väljad on kohustuslikud.",
+  "Insert into draft": "Lisa mustandisse",
+  "Reading options": "Lugemisvalikud",
+  "Small": "Väike",
+  "Default": "Vaikimisi",
+  "Large": "Suur",
+  "XL": "Väga suur",
+  "Relaxed": "Hõre",
+  "Reading width": "Lugemislaius",
+  "Narrow": "Kitsas",
+  "Standard": "Tavaline",
+  "Wide": "Lai",
+  "Dark-mode contrast rescue": "Paranda kontrasti tumedas režiimis"
 }

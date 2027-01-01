@@ -2278,5 +2278,22 @@
   "Review large messages from {{sender}} and remove unneeded copies.": "查看来自 {{sender}} 的大邮件，并移除不需要的副本。",
   "Check the Attachments view for duplicate files.": "在“附件”视图中检查重复文件。",
   "Try silencing notifications during {{hours}}.": "尝试在 {{hours}} 期间将通知静音。",
-  "Choose a daily focus period in notification settings.": "在通知设置中选择每天的专注时段。"
+  "Choose a daily focus period in notification settings.": "在通知设置中选择每天的专注时段。",
+  "Variable templates": "变量模板",
+  "Recipient first name": "收件人名字",
+  "Recipient email address": "收件人邮箱地址",
+  "Sender name": "发件人姓名",
+  "All fields are required.": "所有字段均为必填项。",
+  "Insert into draft": "插入草稿",
+  "Reading options": "阅读选项",
+  "Small": "小",
+  "Default": "默认",
+  "Large": "大",
+  "XL": "特大",
+  "Relaxed": "特宽松",
+  "Reading width": "阅读宽度",
+  "Narrow": "窄",
+  "Standard": "标准",
+  "Wide": "宽",
+  "Dark-mode contrast rescue": "改善深色模式对比度"
 }

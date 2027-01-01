@@ -2278,5 +2278,22 @@
   "Review large messages from {{sender}} and remove unneeded copies.": "Վերանայեք {{sender}}-ի մեծ նամակները և հեռացրեք ավելորդ պատճենները։",
   "Check the Attachments view for duplicate files.": "«Կցորդներ» դիտումում ստուգեք կրկնվող ֆայլերը։",
   "Try silencing notifications during {{hours}}.": "Փորձեք լռեցնել ծանուցումները {{hours}} ընթացքում։",
-  "Choose a daily focus period in notification settings.": "Ծանուցումների կարգավորումներում ընտրեք կենտրոնացման ամենօրյա ժամ։"
+  "Choose a daily focus period in notification settings.": "Ծանուցումների կարգավորումներում ընտրեք կենտրոնացման ամենօրյա ժամ։",
+  "Variable templates": "Փոփոխականներով կաղապարներ",
+  "Recipient first name": "Ստացողի անունը",
+  "Recipient email address": "Ստացողի էլփոստի հասցեն",
+  "Sender name": "Ուղարկողի անունը",
+  "All fields are required.": "Բոլոր դաշտերը պարտադիր են։",
+  "Insert into draft": "Տեղադրել սևագրում",
+  "Reading options": "Ընթերցման ընտրանքներ",
+  "Small": "Փոքր",
+  "Default": "Կանխադրված",
+  "Large": "Մեծ",
+  "XL": "Շատ մեծ",
+  "Relaxed": "Նոսր",
+  "Reading width": "Ընթերցման լայնությունը",
+  "Narrow": "Նեղ",
+  "Standard": "Ստանդարտ",
+  "Wide": "Լայն",
+  "Dark-mode contrast rescue": "Բարելավել կոնտրաստը մութ ռեժիմում"
 }

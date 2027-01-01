@@ -2278,5 +2278,22 @@
   "Review large messages from {{sender}} and remove unneeded copies.": "راجع الرسائل الكبيرة من {{sender}} وأزل النسخ غير الضرورية.",
   "Check the Attachments view for duplicate files.": "تحقق من وجود ملفات مكررة في عرض «المرفقات».",
   "Try silencing notifications during {{hours}}.": "جرّب كتم الإشعارات خلال {{hours}}.",
-  "Choose a daily focus period in notification settings.": "اختر فترة تركيز يومية في إعدادات الإشعارات."
+  "Choose a daily focus period in notification settings.": "اختر فترة تركيز يومية في إعدادات الإشعارات.",
+  "Variable templates": "قوالب بمتغيرات",
+  "Recipient first name": "الاسم الأول للمستلم",
+  "Recipient email address": "عنوان بريد المستلم",
+  "Sender name": "اسم المرسِل",
+  "All fields are required.": "جميع الحقول مطلوبة.",
+  "Insert into draft": "إدراج في المسودة",
+  "Reading options": "خيارات القراءة",
+  "Small": "صغير",
+  "Default": "افتراضي",
+  "Large": "كبير",
+  "XL": "كبير جدًا",
+  "Relaxed": "متباعد",
+  "Reading width": "عرض القراءة",
+  "Narrow": "ضيق",
+  "Standard": "قياسي",
+  "Wide": "عريض",
+  "Dark-mode contrast rescue": "تحسين التباين في الوضع الداكن"
 }

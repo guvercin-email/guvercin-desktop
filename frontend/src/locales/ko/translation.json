@@ -2278,5 +2278,22 @@
   "Review large messages from {{sender}} and remove unneeded copies.": "{{sender}}의 큰 메시지를 검토하고 필요 없는 사본을 제거하세요.",
   "Check the Attachments view for duplicate files.": "첨부파일 보기에서 중복 파일을 확인하세요.",
   "Try silencing notifications during {{hours}}.": "{{hours}} 동안 알림을 꺼 보세요.",
-  "Choose a daily focus period in notification settings.": "알림 설정에서 매일 집중할 시간을 선택하세요."
+  "Choose a daily focus period in notification settings.": "알림 설정에서 매일 집중할 시간을 선택하세요.",
+  "Variable templates": "변수 템플릿",
+  "Recipient first name": "받는 사람 이름",
+  "Recipient email address": "받는 사람 이메일 주소",
+  "Sender name": "보낸 사람 이름",
+  "All fields are required.": "모든 항목은 필수입니다.",
+  "Insert into draft": "초안에 삽입",
+  "Reading options": "읽기 옵션",
+  "Small": "작게",
+  "Default": "기본값",
+  "Large": "크게",
+  "XL": "아주 크게",
+  "Relaxed": "더 넓게",
+  "Reading width": "읽기 너비",
+  "Narrow": "좁게",
+  "Standard": "표준",
+  "Wide": "넓게",
+  "Dark-mode contrast rescue": "다크 모드 대비 보정"
 }

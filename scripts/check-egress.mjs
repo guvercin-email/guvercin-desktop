@@ -30,6 +30,7 @@ export const ALLOWED_PROVIDERS = {
   // Microsoft OAuth2 and Outlook delegated mail scopes
   'login.microsoftonline.com': 'Microsoft Entra OAuth2 authorization and token endpoints',
   'outlook.office.com': 'Outlook OAuth2 IMAP/SMTP scope URIs',
+  'graph.microsoft.com': 'Microsoft Graph v1.0 mail API (rust-backend/src/ms_graph_client.rs, not called by any route yet)',
 
   // Optional sender avatar & brand icon resolution (rust-backend/src/avatar.rs)
   'dns.google': 'BIMI TXT record lookup via DNS-over-HTTPS',
@@ -47,6 +48,7 @@ export const ALLOWED_PROVIDERS = {
   'apple.com': 'CalDAV Apple XML namespace URI (non-network)',
   'www.apple.com': 'Apple PropertyList DTD URI (non-network)',
   'calendarserver.org': 'CalDAV CalendarServer XML namespace URI (non-network)',
+  'www.w3.org': 'SVG and XLink XML namespace URIs in the BIMI validator (non-network)',
 }
 
 const PLACEHOLDER_HOST_PATTERNS = [

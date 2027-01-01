@@ -2278,5 +2278,22 @@
   "Review large messages from {{sender}} and remove unneeded copies.": "Farðu yfir stór skilaboð frá {{sender}} og fjarlægðu óþörf afrit.",
   "Check the Attachments view for duplicate files.": "Leitaðu að tvíteknum skrám í viðhengjayfirlitinu.",
   "Try silencing notifications during {{hours}}.": "Prófaðu að þagga tilkynningar á tímabilinu {{hours}}.",
-  "Choose a daily focus period in notification settings.": "Veldu daglegan einbeitingartíma í tilkynningastillingunum."
+  "Choose a daily focus period in notification settings.": "Veldu daglegan einbeitingartíma í tilkynningastillingunum.",
+  "Variable templates": "Sniðmát með breytum",
+  "Recipient first name": "Fornafn viðtakanda",
+  "Recipient email address": "Netfang viðtakanda",
+  "Sender name": "Nafn sendanda",
+  "All fields are required.": "Fylla þarf út alla reiti.",
+  "Insert into draft": "Setja inn í drög",
+  "Reading options": "Lestrarvalkostir",
+  "Small": "Lítið",
+  "Default": "Sjálfgefið",
+  "Large": "Stórt",
+  "XL": "Mjög stórt",
+  "Relaxed": "Gisið",
+  "Reading width": "Lestrarbreidd",
+  "Narrow": "Mjó",
+  "Standard": "Stöðluð",
+  "Wide": "Breið",
+  "Dark-mode contrast rescue": "Bæta birtuskil í dökkri stillingu"
 }

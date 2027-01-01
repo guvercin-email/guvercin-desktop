@@ -2278,5 +2278,22 @@
   "Review large messages from {{sender}} and remove unneeded copies.": "გადახედეთ {{sender}}-ის დიდ წერილებს და მოაცილეთ ზედმეტი ასლები.",
   "Check the Attachments view for duplicate files.": "„დანართების“ ხედში შეამოწმეთ დუბლირებული ფაილები.",
   "Try silencing notifications during {{hours}}.": "სცადეთ შეტყობინებების დადუმება {{hours}} პერიოდში.",
-  "Choose a daily focus period in notification settings.": "შეტყობინებების პარამეტრებში აირჩიეთ ყოველდღიური ფოკუსის დრო."
+  "Choose a daily focus period in notification settings.": "შეტყობინებების პარამეტრებში აირჩიეთ ყოველდღიური ფოკუსის დრო.",
+  "Variable templates": "შაბლონები ცვლადებით",
+  "Recipient first name": "მიმღების სახელი",
+  "Recipient email address": "მიმღების ელფოსტის მისამართი",
+  "Sender name": "გამგზავნის სახელი",
+  "All fields are required.": "ყველა ველი სავალდებულოა.",
+  "Insert into draft": "მონახაზში ჩასმა",
+  "Reading options": "კითხვის პარამეტრები",
+  "Small": "პატარა",
+  "Default": "ნაგულისხმევი",
+  "Large": "დიდი",
+  "XL": "ძალიან დიდი",
+  "Relaxed": "თავისუფალი",
+  "Reading width": "კითხვის სიგანე",
+  "Narrow": "ვიწრო",
+  "Standard": "სტანდარტული",
+  "Wide": "ფართო",
+  "Dark-mode contrast rescue": "კონტრასტის გაუმჯობესება ბნელ რეჟიმში"
 }
