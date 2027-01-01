@@ -355,7 +355,11 @@ impl Plan {
             }
         }
         low <= high
-            && high - low >= excluded.iter().filter(|&&n| n >= low && n <= high).count() as u64
+            && high - low
+                >= excluded
+                    .iter()
+                    .filter(|&n| (low..=high).contains(n))
+                    .count() as u64
     }
 }
 

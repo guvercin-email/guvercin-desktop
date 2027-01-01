@@ -1,4 +1,5 @@
 pub mod alias_routes;
+pub mod attachment_hub_routes;
 mod attachments_routes;
 pub mod autoconfig;
 mod avatar;
@@ -9,12 +10,14 @@ mod backup;
 pub mod backup_extras;
 mod backup_routes;
 pub mod cache_budget_routes;
+pub mod caldav_slots_routes;
 mod caldav_sync;
 mod caldav_tasks;
 mod calendar_routes;
 mod carddav_sync;
 pub mod cold_vault;
 pub mod cold_vault_routes;
+pub mod contact_dedupe_routes;
 mod contacts_routes;
 mod crypto;
 mod dav;
@@ -34,6 +37,7 @@ mod imap_utf7;
 mod import_routes;
 pub mod inbox_health_routes;
 pub mod jmap_client;
+pub mod jmap_routes;
 mod keystore;
 mod list_routes;
 mod list_unsubscribe;
@@ -46,6 +50,7 @@ pub mod mbox;
 mod mbox_routes;
 mod models;
 pub mod ms_graph_client;
+pub mod ms_graph_routes;
 mod oauth;
 mod oauth_routes;
 mod offline_drafts;
@@ -61,6 +66,7 @@ pub mod private_note_routes;
 pub mod reading_queue_routes;
 mod routes;
 pub mod rss_routes;
+pub mod rule_engine_v2_routes;
 mod rules_engine;
 pub mod safe_fetch;
 mod saved_search_routes;
@@ -512,6 +518,7 @@ fn api_router(db_state: Arc<AppState>, mail_state: Arc<MailAppState>, token: Arc
         .merge(workspace_routes::routes())
         .merge(workspace_focus_routes::routes())
         .merge(theme_studio_routes::routes())
+        .merge(caldav_slots_routes::routes())
         .with_state(db_state);
 
     let mail_router = Router::new()
@@ -688,6 +695,11 @@ fn api_router(db_state: Arc<AppState>, mail_state: Arc<MailAppState>, token: Arc
         .merge(smart_views_routes::routes())
         .merge(cache_budget_routes::routes())
         .merge(inbox_health_routes::routes())
+        .merge(jmap_routes::routes())
+        .merge(ms_graph_routes::routes())
+        .merge(contact_dedupe_routes::routes())
+        .merge(rule_engine_v2_routes::routes())
+        .merge(attachment_hub_routes::routes())
         .with_state(mail_state);
 
     auth_router
@@ -1172,6 +1184,12 @@ mod api_access_tests {
             (Method::GET, "/api/security/diagnostics"),
             (Method::GET, "/api/offline/invalid/threads/by-message"),
             (Method::GET, "/api/offline/invalid/attachments"),
+            (Method::POST, "/api/jmap/validate-url"),
+            (Method::POST, "/api/ms-graph/validate"),
+            (Method::POST, "/api/calendar/slots/find"),
+            (Method::POST, "/api/contacts/dedupe/scan"),
+            (Method::POST, "/api/rules/v2/validate"),
+            (Method::POST, "/api/attachments/index/summarize"),
             (Method::GET, "/api/waiting/invalid"),
             (Method::POST, "/api/waiting/invalid"),
             (Method::PATCH, "/api/waiting/invalid/1"),
