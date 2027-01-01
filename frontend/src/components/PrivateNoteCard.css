@@ -1,0 +1,124 @@
+.private-note {
+  flex-shrink: 0;
+  min-inline-size: 0;
+  margin-block: 0.5rem;
+  border: 1px solid var(--c-border-strong);
+  border-inline-start: 3px solid var(--c-primary);
+  border-radius: 0.5rem;
+  background: var(--c-surface-1);
+  color: var(--c-text-2);
+  font-size: 0.8125rem;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.private-note button,
+.private-note textarea {
+  box-sizing: border-box;
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  font: inherit;
+  color: var(--c-text-1);
+  background: var(--c-surface-2);
+  border: 1px solid var(--c-text-2);
+  border-radius: 0.375rem;
+  padding: 0.375rem 0.625rem;
+}
+
+.private-note button {
+  cursor: pointer;
+  min-block-size: 2rem;
+  white-space: normal;
+}
+
+.private-note button:enabled:hover {
+  text-decoration: underline;
+}
+
+.private-note button:disabled {
+  color: var(--c-text-2);
+  border-style: dashed;
+  cursor: not-allowed;
+}
+
+.private-note :is(button, textarea):focus-visible {
+  outline: 2px solid var(--c-text-1);
+  outline-offset: 2px;
+}
+
+.private-note .private-note__toggle,
+.private-note__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.5rem;
+}
+
+.private-note .private-note__toggle {
+  inline-size: 100%;
+  border: 0;
+  text-align: start;
+  background: var(--c-surface-1);
+  color: var(--c-text-2);
+}
+
+.private-note__badge {
+  padding: 0.125rem 0.5rem;
+  border-radius: 1rem;
+  background: var(--c-surface-3);
+  color: var(--c-text-1);
+  font-weight: 650;
+}
+
+.private-note__indicator {
+  margin-inline-start: auto;
+  font-size: 1.125rem;
+}
+
+.private-note__preview {
+  flex-basis: 100%;
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  user-select: none;
+}
+
+.private-note__editor {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.5rem;
+  padding: 0.375rem 0.625rem 0.625rem;
+}
+
+.private-note textarea {
+  inline-size: 100%;
+  resize: vertical;
+  font-size: 1rem;
+}
+
+.private-note__editor p {
+  white-space: pre-wrap;
+}
+
+.private-note__actions span {
+  margin-inline-end: auto;
+  font-variant-numeric: tabular-nums;
+}
+
+.private-note .private-note__save:enabled {
+  background: var(--c-primary);
+  color: var(--c-primary-contrast);
+  font-weight: 650;
+}
+
+.private-note__status:not(:empty) {
+  display: block;
+  padding: 0 0.625rem 0.375rem;
+}
+
+@media print {
+  .private-note {
+    display: none !important;
+  }
+}
