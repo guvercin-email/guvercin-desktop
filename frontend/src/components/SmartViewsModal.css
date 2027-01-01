@@ -1,0 +1,157 @@
+.smart-views {
+  box-sizing: border-box;
+  inline-size: min(38rem, calc(100vw - 2rem));
+  max-block-size: calc(100dvh - 2rem);
+  margin: auto;
+  padding: 1.25rem;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  border: 1px solid var(--c-border-2);
+  border-radius: 1rem;
+  background: var(--c-surface-2);
+  color: var(--c-text-1);
+  box-shadow: var(--shadow-3);
+  font: 0.875rem/1.5 var(--font-sans);
+}
+
+.smart-views::backdrop {
+  background: var(--overlay-1);
+}
+
+.smart-views header,
+.smart-views li,
+.smart-views__actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.smart-views header {
+  justify-content: space-between;
+  margin-block-end: 1rem;
+}
+
+.smart-views h2 {
+  margin: 0;
+  font: 650 1.25rem/1.3 var(--font-display);
+}
+
+.smart-views ul {
+  list-style: none;
+  padding: 0;
+  margin: 1rem 0 0;
+}
+
+.smart-views li {
+  padding-block: 0.625rem;
+  border-block-start: 1px solid var(--c-border-2);
+}
+
+.smart-views :is(input, textarea, button) {
+  box-sizing: border-box;
+  min-block-size: 2.25rem;
+  padding: 0.375rem 0.75rem;
+  border: 1px solid var(--c-text-2);
+  border-radius: 0.5rem;
+  background: var(--c-surface-2);
+  color: var(--c-text-1);
+  font: inherit;
+  overflow-wrap: anywhere;
+}
+
+.smart-views button {
+  cursor: pointer;
+  font-weight: 500;
+}
+
+.smart-views button:enabled:hover {
+  background: var(--c-surface-3);
+}
+
+.smart-views button.smart-views__primary:enabled {
+  font-weight: 650;
+  background: var(--c-primary);
+  border-color: var(--c-primary);
+  color: var(--c-primary-contrast);
+}
+
+.smart-views button.smart-views__primary:enabled:hover {
+  background: var(--c-primary-hover);
+  border-color: var(--c-primary-hover);
+}
+
+.smart-views button:disabled {
+  cursor: not-allowed;
+  background: var(--c-disabled-bg);
+  color: var(--c-text-2);
+  border-color: var(--c-border-2);
+}
+
+.smart-views button.smart-views__apply {
+  flex: 1 1 15rem;
+  display: grid;
+  min-inline-size: 0;
+  gap: 0.125rem;
+  text-align: start;
+  border: 0;
+  padding: 0.5rem;
+}
+
+.smart-views__apply code {
+  color: var(--c-text-2);
+  font-size: 0.8125rem;
+}
+
+.smart-views__apply span,
+.smart-views [role='status'] {
+  font-variant-numeric: tabular-nums;
+}
+
+.smart-views__actions {
+  justify-content: flex-end;
+  margin-inline-start: auto;
+}
+
+.smart-views form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.5rem;
+}
+
+.smart-views label {
+  font-weight: 600;
+}
+
+.smart-views textarea {
+  resize: vertical;
+}
+
+.smart-views [role='alert'],
+.smart-views [aria-invalid='true'] + [role='status'] {
+  color: var(--c-danger-text);
+  background: var(--c-danger-bg);
+  padding: 0.5rem;
+  border-radius: 0.5rem;
+}
+
+.smart-views :is(button, input, textarea, summary):focus-visible {
+  outline: 2px solid var(--c-focus-ring);
+  outline-offset: 2px;
+}
+
+.smart-views textarea::placeholder {
+  color: var(--c-text-2);
+  opacity: 1;
+}
+
+.smart-views summary {
+  cursor: pointer;
+  padding-block: 0.375rem;
+}
+
+.smart-views details code {
+  display: block;
+  padding-block: 0.25rem;
+  color: var(--c-text-2);
+}
