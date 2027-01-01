@@ -3,7 +3,7 @@ import { defineConfig } from 'vitest/config'
 
 const desktopStub = fileURLToPath(new URL('./src/demo/desktop.js', import.meta.url))
 
-// Component tests under src/__tests__ only. Kept apart from vite.config.js so the
+// Component tests under __tests__ directories. Kept apart from vite.config.js so the
 // demo aliases and manual chunks never leak into tests. The plain Node suites in
 // src/utils and src/components run through `node --test` (npm run test:node).
 export default defineConfig({
@@ -16,8 +16,8 @@ export default defineConfig({
     ],
   },
   test: {
-    include: ['src/__tests__/**/*.test.{js,jsx}'],
-    exclude: ['e2e/**', 'node_modules/**', 'src/utils/**', 'src/components/**'],
+    include: ['src/__tests__/**/*.test.{js,jsx}', 'src/components/__tests__/**/*.test.jsx'],
+    exclude: ['e2e/**', 'node_modules/**', 'src/utils/**'],
     environment: 'node', // each file keeps its own `// @vitest-environment jsdom` directive
   },
 })
