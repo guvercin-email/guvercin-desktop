@@ -83,8 +83,8 @@ struct Participant {
 
 // Fraction of nonblank plain-text lines prefixed by one or more quote markers.
 fn quoted_text_ratio(body: &str) -> f64 {
-    let mut total = 0;
-    let mut quoted = 0;
+    let mut total = 0_u32;
+    let mut quoted = 0_u32;
     for line in body.lines().map(str::trim_start).filter(|s| !s.is_empty()) {
         total += 1;
         if line.starts_with('>') {

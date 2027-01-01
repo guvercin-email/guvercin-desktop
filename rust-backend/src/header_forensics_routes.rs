@@ -256,12 +256,12 @@ fn auth(value: &str, arc: bool) -> Option<AuthRecord> {
             }
             let mut signing_domain = None;
             if method == "dkim" {
-                for prop in properties.chunks_exact(3) {
-                    if prop[1] != "=" {
+                for [key, eq, val] in properties.as_chunks::<3>().0 {
+                    if eq != "=" {
                         continue;
                     }
-                    let val = prop[2].trim_matches('"');
-                    match prop[0].as_str() {
+                    let val = val.trim_matches('"');
+                    match key.as_str() {
                         "header.d" => {
                             signing_domain = normalize(val);
                             break;

@@ -141,7 +141,9 @@ fn fingerprint(input: &str) -> Result<String, &'static str> {
         .collect();
     let bytes = digest(&compact).ok_or("Invalid recovery fingerprint")?;
     Ok(bytes
-        .chunks_exact(2)
+        .as_chunks::<2>()
+        .0
+        .iter()
         .map(hex::encode_upper)
         .collect::<Vec<_>>()
         .join("-"))

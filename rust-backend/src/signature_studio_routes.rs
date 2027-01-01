@@ -341,7 +341,7 @@ fn choose(request: &SelectRequest) -> Option<&str> {
             if let Some(&index) = lookup.get(&host) {
                 let rank = (scoped, !wildcard, Reverse(index));
                 // Strict comparison retains the first signature on equal rank.
-                if best.as_ref().map_or(true, |(prev, _)| rank > *prev) {
+                if best.as_ref().is_none_or(|(prev, _)| rank > *prev) {
                     best = Some((rank, sig));
                 }
             }

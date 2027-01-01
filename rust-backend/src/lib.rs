@@ -9,12 +9,14 @@ mod backup;
 #[allow(dead_code)]
 pub mod backup_extras;
 mod backup_routes;
+pub mod backup_verify_routes;
 pub mod cache_budget_routes;
 pub mod caldav_slots_routes;
 mod caldav_sync;
 mod caldav_tasks;
 mod calendar_routes;
 mod carddav_sync;
+pub mod chord_shortcuts_routes;
 pub mod cold_vault;
 pub mod cold_vault_routes;
 pub mod contact_dedupe_routes;
@@ -26,8 +28,10 @@ pub mod error;
 mod folders_routes;
 mod followup_routes;
 mod google_sync;
+pub mod header_forensics_routes;
 mod http_headers;
 pub mod i18n;
+pub mod ics_invite_routes;
 mod identity_routes;
 mod imap_client;
 pub mod imap_condstore;
@@ -45,9 +49,11 @@ mod local_ai_routes;
 pub mod local_ai_v2;
 pub mod mail_auth;
 mod mail_models;
+pub mod mail_print_routes;
 mod mail_routes;
 pub mod mbox;
 mod mbox_routes;
+pub mod migration_planner_routes;
 mod models;
 pub mod ms_graph_client;
 pub mod ms_graph_routes;
@@ -61,7 +67,9 @@ mod offline_send;
 mod offline_send_helpers;
 mod offline_submissions;
 mod pgp;
+pub mod pgp_health_routes;
 mod pgp_routes;
+pub mod privacy_report_routes;
 pub mod private_note_routes;
 pub mod reading_queue_routes;
 mod routes;
@@ -70,14 +78,17 @@ pub mod rule_engine_v2_routes;
 mod rules_engine;
 pub mod safe_fetch;
 mod saved_search_routes;
+pub mod scheduled_send_routes;
 pub mod search_analyze;
 pub mod search_analyze_routes;
 mod search_expression;
 mod security_routes;
 pub mod sender_trust;
+pub mod signature_studio_routes;
 pub mod smart_views_routes;
 pub mod smime;
 pub mod smtp_send;
+pub mod snippet_expander_routes;
 mod snooze_routes;
 mod spam_filter;
 mod storage_routes;
@@ -85,6 +96,7 @@ mod subscriptions_routes;
 mod sync_reconcile;
 pub mod theme_studio_routes;
 mod thread_routes;
+pub mod thread_timeline_routes;
 mod todo_routes;
 pub mod travel_routes;
 pub mod triage_routes;
@@ -700,6 +712,18 @@ fn api_router(db_state: Arc<AppState>, mail_state: Arc<MailAppState>, token: Arc
         .merge(contact_dedupe_routes::routes())
         .merge(rule_engine_v2_routes::routes())
         .merge(attachment_hub_routes::routes())
+        .merge(backup_verify_routes::routes())
+        .merge(chord_shortcuts_routes::routes())
+        .merge(header_forensics_routes::routes())
+        .merge(ics_invite_routes::routes())
+        .merge(mail_print_routes::routes())
+        .merge(migration_planner_routes::routes())
+        .merge(pgp_health_routes::routes())
+        .merge(privacy_report_routes::routes())
+        .merge(scheduled_send_routes::routes())
+        .merge(signature_studio_routes::routes())
+        .merge(snippet_expander_routes::routes())
+        .merge(thread_timeline_routes::routes())
         .with_state(mail_state);
 
     auth_router
@@ -1190,6 +1214,23 @@ mod api_access_tests {
             (Method::POST, "/api/contacts/dedupe/scan"),
             (Method::POST, "/api/rules/v2/validate"),
             (Method::POST, "/api/attachments/index/summarize"),
+            (Method::POST, "/api/backup/verify-manifest"),
+            (Method::POST, "/api/shortcuts/validate"),
+            (Method::POST, "/api/security/headers/analyze"),
+            (Method::POST, "/api/calendar/ics/parse"),
+            (Method::POST, "/api/calendar/ics/reply"),
+            (Method::POST, "/api/mail/print/build"),
+            (Method::POST, "/api/import/migration/plan"),
+            (Method::POST, "/api/pgp/health/evaluate"),
+            (Method::POST, "/api/pgp/health/keyring-summary"),
+            (Method::POST, "/api/privacy/report/summarize"),
+            (Method::POST, "/api/compose/schedule/validate"),
+            (Method::POST, "/api/compose/schedule/group"),
+            (Method::POST, "/api/signatures/render"),
+            (Method::POST, "/api/signatures/select"),
+            (Method::POST, "/api/snippets/expand"),
+            (Method::POST, "/api/snippets/match"),
+            (Method::POST, "/api/mail/thread/timeline"),
             (Method::GET, "/api/waiting/invalid"),
             (Method::POST, "/api/waiting/invalid"),
             (Method::PATCH, "/api/waiting/invalid/1"),
