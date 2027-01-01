@@ -1,8 +1,14 @@
+pub mod alias_routes;
 mod attachments_routes;
+pub mod autoconfig;
 mod avatar;
 mod avatar_routes;
 mod backup;
+// Its crate-private API has no caller until the backup routes store extras.
+#[allow(dead_code)]
+pub mod backup_extras;
 mod backup_routes;
+pub mod cache_budget_routes;
 mod caldav_sync;
 mod caldav_tasks;
 mod calendar_routes;
@@ -26,11 +32,13 @@ mod imap_idle;
 mod imap_session;
 mod imap_utf7;
 mod import_routes;
+pub mod inbox_health_routes;
 pub mod jmap_client;
 mod keystore;
 mod list_routes;
 mod list_unsubscribe;
 mod local_ai_routes;
+pub mod local_ai_v2;
 pub mod mail_auth;
 mod mail_models;
 mod mail_routes;
@@ -49,7 +57,10 @@ mod offline_send_helpers;
 mod offline_submissions;
 mod pgp;
 mod pgp_routes;
+pub mod private_note_routes;
+pub mod reading_queue_routes;
 mod routes;
+pub mod rss_routes;
 mod rules_engine;
 pub mod safe_fetch;
 mod saved_search_routes;
@@ -58,6 +69,7 @@ pub mod search_analyze_routes;
 mod search_expression;
 mod security_routes;
 pub mod sender_trust;
+pub mod smart_views_routes;
 pub mod smime;
 pub mod smtp_send;
 mod snooze_routes;
@@ -65,10 +77,14 @@ mod spam_filter;
 mod storage_routes;
 mod subscriptions_routes;
 mod sync_reconcile;
+pub mod theme_studio_routes;
 mod thread_routes;
 mod todo_routes;
+pub mod travel_routes;
+pub mod triage_routes;
 mod unified_routes;
 mod waiting_routes;
+pub mod workspace_focus_routes;
 pub mod workspace_links;
 pub mod workspace_routes;
 
@@ -494,6 +510,8 @@ fn api_router(db_state: Arc<AppState>, mail_state: Arc<MailAppState>, token: Arc
         .merge(pgp_routes::routes())
         .merge(local_ai_routes::routes())
         .merge(workspace_routes::routes())
+        .merge(workspace_focus_routes::routes())
+        .merge(theme_studio_routes::routes())
         .with_state(db_state);
 
     let mail_router = Router::new()
@@ -661,6 +679,15 @@ fn api_router(db_state: Arc<AppState>, mail_state: Arc<MailAppState>, token: Arc
         .merge(subscriptions_routes::routes())
         .merge(cold_vault_routes::routes())
         .merge(search_analyze_routes::routes())
+        .merge(rss_routes::routes())
+        .merge(alias_routes::routes())
+        .merge(private_note_routes::routes())
+        .merge(reading_queue_routes::routes())
+        .merge(travel_routes::routes())
+        .merge(triage_routes::routes())
+        .merge(smart_views_routes::routes())
+        .merge(cache_budget_routes::routes())
+        .merge(inbox_health_routes::routes())
         .with_state(mail_state);
 
     auth_router

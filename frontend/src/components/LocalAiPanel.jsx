@@ -1,8 +1,9 @@
-import React, { useCallback, useEffect, useId, useRef, useState } from 'react'
+import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { getActiveAccountSessionId } from '../utils/accountStorage.js'
 import { apiFetch, apiReady, apiUrl } from '../utils/api.js'
 import { assistWithLocalAi, getLocalAiPreferences } from '../utils/localAiApi.js'
+import LocalAiV2Actions from './LocalAiV2Actions.jsx'
 import './LocalAiPanel.css'
 
 export function LocalAiError({ code }) {
@@ -93,7 +94,7 @@ async function summarizeSelectedMessage(payload, identity, signal) {
     return data
 }
 
-export default function LocalAiPanel({ preferences, mail, content, onInsertReply }) {
+export default function LocalAiPanel({ preferences, mail, content, onInsertReply, onCreateTask, onCreateEvent }) {
     const { t, i18n } = useTranslation()
     const panelId = useId()
     const toneId = useId()
@@ -179,6 +180,9 @@ export default function LocalAiPanel({ preferences, mail, content, onInsertReply
     }
 
     const actionsDisabled = pending || inserting || !preferences.model
+    // The cited actions need Ollama. They replace the plain action item list.
+    const citedActions = preferences.provider === 'ollama' && Boolean(preferences.model)
+    const messageText = useMemo(() => open && citedActions ? emailText(content) : '', [open, citedActions, content])
     return (
         <div className="local-ai-reader">
             <button
@@ -195,7 +199,9 @@ export default function LocalAiPanel({ preferences, mail, content, onInsertReply
                 <section className="local-ai-panel" id={panelId} aria-label={t('Local AI')}>
                     <div className="local-ai-controls">
                         <button type="button" disabled={actionsDisabled} onClick={() => void runTask('summarize')}>{t('Summarize')}</button>
-                        <button type="button" disabled={actionsDisabled} onClick={() => void runTask('action_items')}>{t('Action Items')}</button>
+                        {!citedActions && (
+                            <button type="button" disabled={actionsDisabled} onClick={() => void runTask('action_items')}>{t('Action Items')}</button>
+                        )}
                         <label htmlFor={toneId}>{t('Reply tone')}</label>
                         <select id={toneId} value={tone} disabled={actionsDisabled} onChange={(event) => setTone(event.target.value)}>
                             <option value="concise">{t('Concise')}</option>
@@ -220,6 +226,16 @@ export default function LocalAiPanel({ preferences, mail, content, onInsertReply
                                 </button>
                             )}
                         </>
+                    )}
+                    {citedActions && (
+                        <LocalAiV2Actions
+                            messageId={content.id}
+                            text={messageText}
+                            draft={result?.task === 'draft_reply' ? result.result : ''}
+                            onCreateTask={onCreateTask}
+                            onCreateEvent={onCreateEvent}
+                            onApplyRewrite={onInsertReply}
+                        />
                     )}
                 </section>
             )}

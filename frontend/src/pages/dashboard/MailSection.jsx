@@ -74,7 +74,7 @@ import { saveFollowUp } from '../../utils/followupsApi.js'
 import SmartInboxTabs from '../../components/SmartInboxTabs.jsx'
 import SavedSearchesList from '../../components/SavedSearchesList.jsx'
 import { classifyMail } from '../../utils/smartInbox.js'
-import { mailToEvent, mailToTask } from '../../utils/mailToItem.js'
+import { mailToEvent, mailToTask, suggestionToEvent, suggestionToTask } from '../../utils/mailToItem.js'
 import { getSenderDecision, normalizeSenderAddress, readScreenerState, setSenderDecision } from '../../utils/senderScreener.js'
 import { fetchContacts } from '../../utils/contactsApi.js'
 import QuoteFold from '../../components/reader/QuoteFold.jsx'
@@ -6052,6 +6052,13 @@ export function MailSection({
                                                     mail={selectedMail}
                                                     content={mailContent}
                                                     onInsertReply={(text) => handleQuickReplyPopOut(selectedMail, { mode: 'reply', text })}
+                                                    onCreateTask={(task) => createTask(accountId, suggestionToTask(mailForItem(selectedMail, mailContent), task, { t }))}
+                                                    onCreateEvent={(event) => {
+                                                        const prefill = suggestionToEvent(mailForItem(selectedMail, mailContent), event, { t })
+                                                        delete prefill.calendarId
+                                                        requestNewEvent(prefill)
+                                                        return false
+                                                    }}
                                                 />
                                             )}
                                             {renderHeadersPanelFor(selectedMail, mailContent, selectedMail?.mailbox || selectedFolder || 'INBOX')}

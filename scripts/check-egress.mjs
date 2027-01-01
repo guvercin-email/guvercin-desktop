@@ -38,6 +38,9 @@ export const ALLOWED_PROVIDERS = {
   'www.gravatar.com': 'Gravatar sender avatar lookup',
   'www.google.com': 'Domain favicon lookup (/s2/favicons)',
 
+  // Prefix of https://autoconfig.{domain}: the host is always the mail domain the user enters
+  autoconfig: 'Mail autoconfiguration on the user\'s own domain (rust-backend/src/autoconfig.rs, not called by any route yet)',
+
   // Optional OpenPGP public key discovery fallback (rust-backend/src/pgp_routes.rs)
   'keys.openpgp.org': 'OpenPGP VKS public key discovery fallback (opt-in)',
 

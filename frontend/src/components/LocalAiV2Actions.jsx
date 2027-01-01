@@ -15,8 +15,10 @@ function ActionButton({ label, success, description, onApply, value }) {
         locked.current = true
         setState('saving')
         try {
-            await onApply(value)
-            setState('done')
+            // false means the suggestion was only handed to an editor, not saved.
+            const saved = await onApply(value)
+            locked.current = saved !== false
+            setState(locked.current ? 'done' : 'idle')
         } catch {
             locked.current = false
             setState('error')

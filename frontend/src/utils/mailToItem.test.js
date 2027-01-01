@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { JSDOM } from 'jsdom'
-import { mailToEvent, mailToTask } from './mailToItem.js'
+import { mailToEvent, mailToTask, suggestionToEvent, suggestionToTask } from './mailToItem.js'
 
 const email = {
   subject: ' Plan the release ',
@@ -54,4 +54,31 @@ test('uses inert HTML as a text fallback and omits scripts and styles', (t) => {
     snippet: 'Preview',
   })
   assert.equal(task.notes, 'First & second\nNext line')
+})
+
+const source = 'From: Jane <jane@example.test>\nDate: 2026-12-12T11:15:00+03:00\nMessage ID: <release@example.test>\n\n'
+
+test('keeps the hints and quote of a suggested task without inferring a due date', () => {
+  const task = suggestionToTask(email, {
+    title: 'Send the update', assignee_hint: 'Jane', due_hint: 'by Friday', quote_snippet: 'Send the update.',
+  })
+  assert.equal(task.title, 'Send the update')
+  assert.equal(task.notes, `${source}Assignee: Jane\nDue date: by Friday\nSend the update.`)
+  assert.equal(task.due, '')
+  const bare = suggestionToTask(email, { title: 'A', assignee_hint: null, due_hint: null, quote_snippet: 'Q' })
+  assert.equal(bare.notes, `${source}Q`)
+})
+
+test('uses only the stated duration of a suggested meeting and keeps its time as text', () => {
+  const now = new Date(2026, 11, 31, 22, 42)
+  const meeting = { title: 'Review', date_hint: 'Thursday at 10:00 CET', duration_minutes: 90, participants: ['Ada', 'Jin'] }
+  const event = suggestionToEvent(email, meeting, { now })
+  assert.equal(event.title, 'Review')
+  assert.equal(event.description, `${source}Thursday at 10:00 CET\nAttendees: Ada, Jin`)
+  assert.equal(event.start, '2026-12-31T23:00')
+  assert.equal(event.end, '2027-01-01T00:30')
+  assert.deepEqual(event.attendees, [])
+  const open = suggestionToEvent(email, { ...meeting, date_hint: null, duration_minutes: null, participants: [] }, { now })
+  assert.equal(open.description, `${source}Time not specified`)
+  assert.equal(open.end, '2027-01-01T00:00')
 })
