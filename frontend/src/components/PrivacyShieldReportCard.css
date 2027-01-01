@@ -1,0 +1,390 @@
+.privacy-shield-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  padding: 20px;
+  border: 1px solid var(--c-border-2);
+  border-radius: var(--radius-xl);
+  background: var(--c-surface-1);
+  color: var(--c-text-1);
+  font-family: var(--font-sans);
+  font-size: 13.5px;
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.privacy-shield-card__header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px 16px;
+}
+
+.privacy-shield-card__heading {
+  display: grid;
+  gap: 4px;
+  min-inline-size: 0;
+  flex: 1 1 16rem;
+}
+
+.privacy-shield-card__title-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+}
+
+.privacy-shield-card h2 {
+  font: 600 16px/1.35 var(--font-display);
+  color: var(--c-text-1);
+}
+
+.privacy-shield-card h3 {
+  font: 600 14px/1.4 var(--font-display);
+  color: var(--c-text-1);
+}
+
+.privacy-shield-card__subtitle {
+  color: var(--c-text-2);
+  font-size: 12.5px;
+}
+
+.privacy-shield-card__proof-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 10px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--c-success);
+  background: var(--c-success-bg);
+  color: var(--c-success-text);
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1.3;
+  white-space: nowrap;
+}
+
+.privacy-shield-card__proof-icon {
+  flex-shrink: 0;
+}
+
+.privacy-shield-card__windows {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px;
+  border: 1px solid var(--c-border-2);
+  border-radius: var(--radius-md);
+  background: var(--c-surface-2);
+}
+
+.privacy-shield-card__window-btn {
+  min-block-size: var(--ctrl-h-sm);
+  min-inline-size: 40px;
+  padding-inline: 10px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--c-text-2);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease, border-color 120ms ease;
+}
+
+.privacy-shield-card__window-btn:hover {
+  background: var(--overlay-hover-1);
+  color: var(--c-text-1);
+}
+
+.privacy-shield-card__window-btn--active {
+  background: var(--c-primary);
+  color: var(--c-primary-contrast);
+  border-color: var(--c-primary);
+}
+
+.privacy-shield-card__window-btn--active:hover {
+  background: var(--c-primary-hover);
+  color: var(--c-primary-contrast);
+}
+
+.privacy-shield-card__overview {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 16px 20px;
+  padding: 16px;
+  border: 1px solid var(--c-border-1);
+  border-radius: var(--radius-lg);
+  background: var(--c-surface-2);
+}
+
+.privacy-shield-card__score-ring-wrap {
+  position: relative;
+  display: grid;
+  place-items: center;
+  inline-size: 84px;
+  block-size: 84px;
+  flex-shrink: 0;
+}
+
+.privacy-shield-card__ring {
+  display: block;
+}
+
+.privacy-shield-card__ring-track {
+  stroke: var(--c-border-2);
+}
+
+.privacy-shield-card__ring-fill {
+  stroke: var(--c-status-neutral);
+  transition: stroke-dashoffset 200ms ease;
+}
+
+.privacy-shield-card__overview[data-level='strong'] .privacy-shield-card__ring-fill {
+  stroke: var(--c-success);
+}
+
+.privacy-shield-card__overview[data-level='moderate'] .privacy-shield-card__ring-fill {
+  stroke: var(--c-status-warning);
+}
+
+.privacy-shield-card__overview[data-level='low'] .privacy-shield-card__ring-fill {
+  stroke: var(--c-danger);
+}
+
+.privacy-shield-card__score-value {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  line-height: 1.1;
+}
+
+.privacy-shield-card__score-value strong {
+  font-family: var(--font-display);
+  font-size: 22px;
+  font-weight: 700;
+  color: var(--c-text-1);
+}
+
+.privacy-shield-card__score-value span {
+  font-size: 11px;
+  color: var(--c-text-3);
+}
+
+.privacy-shield-card__score-meta {
+  display: grid;
+  gap: 4px;
+  flex: 1 1 14rem;
+  min-inline-size: 0;
+}
+
+.privacy-shield-card__score-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.privacy-shield-card__score-label {
+  font-weight: 600;
+  color: var(--c-text-1);
+}
+
+.privacy-shield-card__score-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 9px;
+  border-radius: var(--radius-pill);
+  font-size: 11.5px;
+  font-weight: 600;
+  background: var(--c-surface-3);
+  color: var(--c-text-2);
+}
+
+.privacy-shield-card__score-badge[data-level='strong'] {
+  background: var(--c-success-bg);
+  color: var(--c-success-text);
+}
+
+.privacy-shield-card__score-badge[data-level='moderate'] {
+  background: var(--c-warning-bg);
+  color: var(--c-warning-text);
+}
+
+.privacy-shield-card__score-badge[data-level='low'] {
+  background: var(--c-danger-bg);
+  color: var(--c-danger-text);
+}
+
+.privacy-shield-card__delivery-note {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--c-text-1);
+}
+
+.privacy-shield-card__window-note {
+  font-size: 12.5px;
+  color: var(--c-text-2);
+}
+
+.privacy-shield-card__metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 9.5rem), 1fr));
+  gap: 10px;
+}
+
+.privacy-shield-card__tile {
+  display: grid;
+  gap: 4px;
+  padding: 12px 14px;
+  border: 1px solid var(--c-border-1);
+  border-radius: var(--radius-lg);
+  background: var(--c-surface-2);
+}
+
+.privacy-shield-card__tile[data-tone='accent'] {
+  border-inline-start: 3px solid var(--c-primary);
+}
+
+.privacy-shield-card__tile[data-tone='success'] {
+  border-inline-start: 3px solid var(--c-success);
+}
+
+.privacy-shield-card__tile[data-tone='warning'] {
+  border-inline-start: 3px solid var(--c-status-warning);
+}
+
+.privacy-shield-card__tile dt {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--c-text-2);
+}
+
+.privacy-shield-card__tile dd {
+  font-family: var(--font-display);
+  font-size: 22px;
+  font-weight: 700;
+  color: var(--c-text-1);
+  line-height: 1.2;
+}
+
+.privacy-shield-card__domains-section {
+  display: grid;
+  gap: 10px;
+  padding: 14px 16px;
+  border: 1px solid var(--c-border-1);
+  border-radius: var(--radius-lg);
+  background: var(--c-surface-2);
+}
+
+.privacy-shield-card__empty {
+  color: var(--c-text-2);
+  font-size: 13px;
+}
+
+.privacy-shield-card__domains {
+  display: grid;
+  gap: 10px;
+  list-style: none;
+}
+
+.privacy-shield-card__domain-row {
+  display: grid;
+  gap: 5px;
+}
+
+.privacy-shield-card__domain-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 12px;
+}
+
+.privacy-shield-card__domain-name {
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--c-text-1);
+}
+
+.privacy-shield-card__domain-count {
+  font-size: 12px;
+  color: var(--c-text-2);
+}
+
+.privacy-shield-card__domain-bar {
+  block-size: 6px;
+  border-radius: var(--radius-pill);
+  background: var(--c-surface-3);
+  overflow: hidden;
+}
+
+.privacy-shield-card__domain-fill {
+  display: block;
+  block-size: 100%;
+  border-radius: var(--radius-pill);
+  background: var(--c-accent-2);
+}
+
+.privacy-shield-card__footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+  padding-block-start: 4px;
+  border-block-start: 1px solid var(--c-border-1);
+}
+
+.privacy-shield-card__privacy-note {
+  color: var(--c-text-2);
+  font-size: 12px;
+  flex: 1 1 14rem;
+}
+
+.privacy-shield-card__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.privacy-shield-card__copy-btn {
+  min-block-size: var(--ctrl-h-md);
+  padding: 6px 14px;
+  border: 1px solid var(--c-border-strong);
+  border-radius: var(--radius-md);
+  background: var(--c-surface-2);
+  color: var(--c-text-1);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 120ms ease, border-color 120ms ease;
+}
+
+.privacy-shield-card__copy-btn:hover {
+  background: var(--c-primary-soft-hover);
+  border-color: var(--c-accent-2);
+}
+
+.privacy-shield-card :is(button):focus-visible {
+  outline: 2px solid var(--c-focus-ring);
+  outline-offset: 2px;
+}
+
+.privacy-shield-card__status {
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--c-success-text);
+}
+
+.privacy-shield-card__status--error {
+  color: var(--c-danger-text);
+}
