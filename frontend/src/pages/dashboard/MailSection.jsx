@@ -6,6 +6,9 @@ import { useLocalAiPreferences } from '../../utils/localAiApi.js'
 import MailReadingControls, { useMailReadingSettings } from '../../components/MailReadingControls.jsx'
 import React, { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import ReadingQueueModal, { BookmarkIcon } from '../../components/ReadingQueueModal.jsx'
+import ScreenerQueueModal from '../../components/ScreenerQueueModal.jsx'
+import SenderDossierCard from '../../components/SenderDossierCard.jsx'
+import { buildScreenerQueue } from '../../utils/quietBundles.js'
 import ReceiptRadarModal from '../../components/ReceiptRadarModal.jsx'
 import { createTask } from '../../utils/todoApi.js'
 import { changeReadingFolder, readingIdentity, readingKey, readingMinutes, readingQueue, setReadLater } from '../../utils/readingQueue.js'
@@ -62,7 +65,7 @@ import SmartInboxTabs from '../../components/SmartInboxTabs.jsx'
 import SavedSearchesList from '../../components/SavedSearchesList.jsx'
 import { classifyMail } from '../../utils/smartInbox.js'
 import { mailToEvent, mailToTask } from '../../utils/mailToItem.js'
-import { normalizeSenderAddress, setSenderDecision } from '../../utils/senderScreener.js'
+import { getSenderDecision, normalizeSenderAddress, readScreenerState, setSenderDecision } from '../../utils/senderScreener.js'
 import { fetchContacts } from '../../utils/contactsApi.js'
 import QuoteFold from '../../components/reader/QuoteFold.jsx'
 import ComposeInline from '../../components/ComposeInline.jsx'
@@ -458,11 +461,19 @@ export function MailSection({
     const [smartCategory, setSmartCategory] = useState('all')
     const showSmartTabs = listMode !== 'search' && (selectedFolder || 'INBOX').toUpperCase() === 'INBOX'
     const activeCategory = showSmartTabs ? smartCategory : 'all'
+    const [screenerSnapshot, setScreenerSnapshot] = useState(null)
+    const screenerState = useMemo(() => (screenerSnapshot && screenerSnapshot.accountId === accountId
+        ? screenerSnapshot.value : readScreenerState(accountId)), [screenerSnapshot, accountId])
+    const refreshScreener = () => setScreenerSnapshot({ accountId, value: readScreenerState(accountId) })
+    // The category chosen for a sender while reviewing wins over the guess.
+    const categoryOf = useCallback((mail) => (
+        screenerState.addresses[normalizeSenderAddress(mail?.address)]?.splitKey || classifyMail(mail)
+    ), [screenerState])
     const visibleMails = useMemo(
         () => (activeCategory === 'all'
             ? filteredMails
-            : filteredMails.filter((mail) => classifyMail(mail) === activeCategory)),
-        [activeCategory, filteredMails],
+            : filteredMails.filter((mail) => categoryOf(mail) === activeCategory)),
+        [activeCategory, categoryOf, filteredMails],
     )
     const selectSmartCategory = (category) => {
         setSmartCategory(category)
@@ -473,6 +484,7 @@ export function MailSection({
 
     // Known contacts skip the new-sender prompt, which waits until they load.
     const [contactEmails, setContactEmails] = useState(null)
+    const [contactsAttempt, setContactsAttempt] = useState(0)
     useEffect(() => {
         if (!accountId) return undefined
         let cancelled = false
@@ -484,7 +496,7 @@ export function MailSection({
             })
             .catch((error) => console.warn('Could not load contacts for sender screening:', error))
         return () => { cancelled = true }
-    }, [accountId])
+    }, [accountId, contactsAttempt])
 
     const threadedEnabled = threadViewEnabled && listMode !== 'search'
     useEffect(() => {
@@ -2831,11 +2843,34 @@ export function MailSection({
     const queue = useMemo(() => readingQueue(displayPreferences.readingQueue), [displayPreferences.readingQueue])
     const [receiptRadarAccount, setReceiptRadarAccount] = useState(null)
     const receiptRadarOpen = !!accountId && receiptRadarAccount === accountId
-    // Folder rows carry no mailbox of their own. Name it, so a dismissed row is
-    // the same one in search results and the same UID elsewhere is not.
-    const receiptRadarMails = useMemo(() => (receiptRadarOpen && Array.isArray(mails)
+    // Folder rows may carry no mailbox of their own. Name it, so a row is the
+    // same one in search results and the same UID elsewhere is not.
+    const locatedMails = useMemo(() => (Array.isArray(mails)
         ? mails.map((mail) => (mail?.mailbox ? mail : { ...mail, mailbox: selectedFolder || 'INBOX' }))
-        : []), [receiptRadarOpen, mails, selectedFolder])
+        : []), [mails, selectedFolder])
+    const [screenerAccount, setScreenerAccount] = useState(null)
+    const screenerOpen = !!accountId && screenerAccount === accountId
+    // null (still loading) until the inbox itself is listed, so that an empty
+    // queue always means that every sender was reviewed.
+    const screenerQueue = useMemo(() => {
+        if (!screenerOpen || contactEmails?.accountId !== accountId) return null
+        if (listMode === 'search' || mailboxIdentity(selectedFolder || 'INBOX') !== 'INBOX') return null
+        if (locatedMails.length ? locatedMails.some((mail) => mailboxIdentity(mail.mailbox) !== 'INBOX') : loadingMails) return null
+        const snoozed = new Set(activeSnoozes.map(({ key }) => key))
+        return buildScreenerQueue(locatedMails.filter((mail) => !snoozed.has(mailKey(mail))), {
+            accountId, knownContacts: contactEmails.emails, ownAddresses: [accountEmail], screenerState,
+        })
+    }, [accountEmail, accountId, activeSnoozes, contactEmails, listMode, loadingMails, locatedMails, screenerOpen, screenerState, selectedFolder])
+    const openScreener = () => {
+        refreshScreener()
+        if (contactEmails?.accountId !== accountId) setContactsAttempt((attempt) => attempt + 1)
+        // First-time senders are reviewed in the inbox only.
+        if (listMode === 'search' || mailboxIdentity(selectedFolder || 'INBOX') !== 'INBOX') {
+            if (onSelectFolder) onSelectFolder('INBOX')
+            else setSelectedFolder('INBOX')
+        }
+        setScreenerAccount(accountId)
+    }
     const saveReadingEntry = (item, saved) => updateDisplayPreferences((current) => ({
         readingQueue: setReadLater(current.readingQueue, item, saved),
     }))
@@ -2972,6 +3007,7 @@ export function MailSection({
         setFolderMenu(null)
         setReadingListAccount(null)
         setReceiptRadarAccount(null)
+        setScreenerAccount(null)
         closeMailItemMenu()
     }, [accountId, closeMailItemMenu])
     const canPin = (name) => !!accountId && visibleFolders.includes(name) && validFolderPath(name)
@@ -3097,6 +3133,10 @@ export function MailSection({
                 setReadingListAccount(accountId)
             } : undefined}
             readingCount={queue.length}
+            onOpenScreener={accountId ? (event) => {
+                event.currentTarget.focus()
+                openScreener()
+            } : undefined}
             onOpenReceipts={accountId ? (event) => {
                 event.currentTarget.focus()
                 setReceiptRadarAccount(accountId)
@@ -3363,6 +3403,42 @@ export function MailSection({
         await handleMoveAction(resolveFolderDestination('Archive'))
     }
 
+    // Saves the rule that keeps the sender's future mail out, then the decision.
+    const blockSender = async (sender, { action, targetFolder, applyToExisting }) => {
+        const res = await apiFetch(`/api/offline/${accountId}/blocked-senders`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                sender,
+                action_type: action,
+                target_folder: targetFolder,
+                apply_to_existing: applyToExisting
+            })
+        })
+
+        if (!res.ok) throw new Error('Failed to block sender')
+        setSenderDecision(accountId, sender, 'blocked')
+        refreshScreener()
+    }
+
+    // The review queue keeps a sender for another try when this returns false
+    // or rejects. Blocking sends the sender's inbox mail to Spam.
+    const handleScreenerDecision = async ({ value: address, decision, splitKey }) => {
+        if (decision !== 'blocked') {
+            setSenderDecision(accountId, address, decision, undefined, splitKey)
+            refreshScreener()
+            // A full or unavailable storage is only logged by the writer, so read back.
+            return getSenderDecision(accountId, address) === decision
+        }
+        const targetFolder = resolveFolderDestination('Spam')
+        await blockSender(address, { action: 'move', targetFolder, applyToExisting: false })
+        const keys = locatedMails
+            .filter((mail) => mailboxIdentity(mail.mailbox) === 'INBOX' && normalizeSenderAddress(mail.address) === address)
+            .map((mail) => mailKey(mail))
+        if (keys.length) moveMailsOptimistic(keys, targetFolder)
+        return true
+    }
+
     const handleBlockSenderAction = async (mail, actionType) => {
         if (!mail) return
         const mailsToProcess = Array.isArray(mail) ? mail : [mail]
@@ -3385,19 +3461,7 @@ export function MailSection({
         const action = actionType === 'Delete' ? 'delete' : 'move'
 
         try {
-            const res = await apiFetch(`/api/offline/${accountId}/blocked-senders`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    sender,
-                    action_type: action,
-                    target_folder: targetFolder,
-                    apply_to_existing: blockSenderApplyExisting
-                })
-            })
-
-            if (!res.ok) throw new Error('Failed to block sender')
-            setSenderDecision(accountId, sender, 'blocked')
+            await blockSender(sender, { action, targetFolder, applyToExisting: blockSenderApplyExisting })
 
             if (blockSenderApplyExisting) {
                 setMails((prev) => prev.filter((item) => !belongsToSender(item)))
@@ -3792,10 +3856,29 @@ export function MailSection({
                 deferBlock
                 onDecision={(decision) => {
                     if (decision === 'blocked') setBlockSenderModal([selectedMail])
+                    else refreshScreener()
                 }}
             />
         )
     }
+
+    const searchSender = (address) => {
+        chooseFilter('all')
+        resetBulkSelection()
+        onSearchBySender(address)
+    }
+    const renderSenderDetails = (address, name) => (
+        <SenderDossierCard
+            senderEmail={address}
+            senderName={name}
+            mails={locatedMails}
+            onOpenMail={(preview) => {
+                if (sameMail(preview, selectedMail, selectedFolder)) return
+                void openMailOrDraft(locatedMails.find((mail) => sameMail(mail, preview)) || preview)
+            }}
+            onFilterBySender={backendReachable && onSearchBySender ? searchSender : undefined}
+        />
+    )
 
     const handleMailItemMenuDelete = async () => {
         if (!mailItemMenu?.mail) return
@@ -5316,7 +5399,7 @@ export function MailSection({
                                     </div>
                                 )}
                                 {showSmartTabs && (
-                                    <SmartInboxTabs mails={filteredMails} active={activeCategory} onSelect={selectSmartCategory} />
+                                    <SmartInboxTabs mails={filteredMails} active={activeCategory} onSelect={selectSmartCategory} classify={categoryOf} />
                                 )}
                                 {keyringBlocked ? null : !hasMailSource ? (
                                     <div className="db-empty-state">
@@ -5623,10 +5706,8 @@ export function MailSection({
                                                             className="db-submenu-popover__item"
                                                             disabled={!backendReachable}
                                                             onClick={() => {
-                                                                chooseFilter('all')
-                                                                resetBulkSelection()
                                                                 closeMailItemMenu()
-                                                                onSearchBySender(mailItemMenuMail.address)
+                                                                searchSender(mailItemMenuMail.address)
                                                             }}
                                                         >
                                                             <img src="/img/icons/search.svg" alt="" className="svg-icon-inline" /> {t('Find emails from this sender')}
@@ -5793,6 +5874,7 @@ export function MailSection({
                                             onReply={() => { void composeReplyDraft([selectedMail], 'reply') }}
                                             onForward={() => { void composeForwardDraft([selectedMail]) }}
                                             toggleSlotRef={setReaderToggleSlot}
+                                            renderSenderDetails={renderSenderDetails}
                                             focusMode={{
                                                 id: readerFocusButtonId,
                                                 active: readerFocusActive,
@@ -6141,7 +6223,10 @@ export function MailSection({
                         onOpenMessageAt?.(target)
                     }} />
             )}
-            <ReceiptRadarModal open={receiptRadarOpen} accountId={accountId} mails={receiptRadarMails}
+            <ScreenerQueueModal open={screenerOpen} accountId={accountId} queue={screenerQueue}
+                onClose={() => setScreenerAccount(null)}
+                onDecision={handleScreenerDecision} />
+            <ReceiptRadarModal open={receiptRadarOpen} accountId={accountId} mails={locatedMails}
                 onClose={() => setReceiptRadarAccount(null)}
                 onOpenMessage={(mail) => {
                     setReceiptRadarAccount(null)

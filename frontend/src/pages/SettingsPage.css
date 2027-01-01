@@ -1471,6 +1471,10 @@ button.settings-secondary-button:disabled {
   color: var(--c-accent-text, var(--c-primary));
 }
 
+.sp-rule-packs-btn {
+  margin-block-end: 16px;
+}
+
 /* ─── Ordering list ────────────────────────────────────────────── */
 .sp-order-list {
   display: flex;

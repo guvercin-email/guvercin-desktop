@@ -9,6 +9,8 @@ import React, {
 import { useLocation, useNavigate } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import RulesEditor from '../components/RulesEditor.jsx'
+import RulePacksModal from '../components/RulePacksModal.jsx'
+import { importPack, loadPackRecords } from '../utils/rulePacksApi.js'
 import UpdateCard from '../components/UpdateCard.jsx'
 import StorageCleanupCard from '../components/StorageCleanupCard.jsx'
 import { MicrosoftReconnect } from '../components/MicrosoftOAuth.jsx'
@@ -182,7 +184,7 @@ const PANEL_SEARCH_INDEX = {
     thread_view: 'conversation thread view grouped messages discussion mail conversation grouped',
     compose: 'compose send signature signatures html font size plain rich text format undo send delay autosave draft interval reply quote top bottom position cc myself self writing attachment attachments',
     identities_snippets: 'sender identity identities alias aliases from address snippets templates canned responses signature signatures reply-to default address imza',
-    rules: 'rule rules filter filters inbox condition conditions action actions preview dry run dry-run apply existing activity log automation automatic labels move kural',
+    rules: 'rule rules filter filters inbox condition conditions action actions preview dry run dry-run apply existing activity log automation automatic labels move pack packs snippets starter import export share json kural paket',
     notifications: 'notifications notify native desktop alert sound mute silent preview show hide privacy do not disturb dnd quiet hours vip senders badge count unread total dock tray',
     remote_images: 'remote images load block auto prompt privacy safety external tracking',
     read_behavior: 'mark read delay auto open email messages read unread',
@@ -4182,11 +4184,59 @@ function SettingsPanel({ id, registerDraft, unregisterDraft, children }) {
     return <SettingsDraftContext.Provider value={context}>{children}</SettingsDraftContext.Provider>
 }
 
+function AccountRulesSettings({ accountId }) {
+    const { t } = useTranslation()
+    const [records, setRecords] = useState(null)
+    const [loading, setLoading] = useState(false)
+    const [error, setError] = useState('')
+    const [revision, setRevision] = useState(0)
+
+    // The dialog checks names against these records and exports them, so it
+    // only opens once they are loaded.
+    const openPacks = async () => {
+        if (loading) return
+        setLoading(true)
+        setError('')
+        try {
+            setRecords(await loadPackRecords(accountId))
+        } catch (failure) {
+            setError(failure.message)
+        } finally {
+            setLoading(false)
+        }
+    }
+
+    const installPack = async (pack) => {
+        try {
+            await importPack(accountId, pack)
+        } finally {
+            setRevision((value) => value + 1)
+            // The import itself is settled; stale records only affect this dialog,
+            // which stays closed if it was closed in the meantime.
+            await loadPackRecords(accountId).then((fresh) => setRecords((open) => open && fresh))
+                .catch((failure) => console.warn('Could not reload rules and snippets:', failure))
+        }
+    }
+
+    return (
+        <>
+            <button type="button" className="sp-ghost-btn sp-rule-packs-btn" aria-haspopup="dialog"
+                aria-busy={loading} onClick={() => void openPacks()}>
+                {t('Rule & snippet packs')}
+            </button>
+            {error && <div className="sp-form-message sp-form-message--error" role="alert">{error}</div>}
+            <RulesEditor accountId={accountId} revision={revision} />
+            <RulePacksModal open={!!records} accountId={accountId} rules={records?.rules} snippets={records?.snippets}
+                onImport={installPack} onClose={() => setRecords(null)} />
+        </>
+    )
+}
+
 function RulesSettings({ accountId }) {
     const { t } = useTranslation()
     return (
         <section className="sp-section">
-            {accountId ? <RulesEditor accountId={accountId} /> : (
+            {accountId ? <AccountRulesSettings key={accountId} accountId={accountId} /> : (
                 <>
                     <h2 className="sp-section__title">{t('Rules')}</h2>
                     <p>{t('Select an account to manage its rules.')}</p>

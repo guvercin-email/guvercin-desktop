@@ -19,8 +19,8 @@ const countGroup = (rows) => ({ total: rows.length, unread: rows.filter((mail) =
  * are loaded and pass the list's filters, never the whole mailbox on the
  * server, and the labels say so.
  */
-export function smartTabCounts(mails = []) {
-  const groups = groupMailsByCategory(mails)
+export function smartTabCounts(mails = [], classify) {
+  const groups = groupMailsByCategory(mails, classify)
   const entries = SMART_INBOX_CATEGORIES.map((category) => [category, countGroup(groups[category])])
   const all = entries.reduce(
     (sum, [, count]) => ({ total: sum.total + count.total, unread: sum.unread + count.unread }),
@@ -32,11 +32,12 @@ export function smartTabCounts(mails = []) {
 /**
  * Category filter for a message list. Controlled: `active` is 'all' or a smart
  * inbox category, and `onSelect` receives the chosen one. Each tab shows how
- * many of the loaded `mails` in it are unread.
+ * many of the loaded `mails` in it are unread. `classify` must be the function
+ * that the caller filters the list with.
  */
-export default function SmartInboxTabs({ mails = [], active = 'all', onSelect }) {
+export default function SmartInboxTabs({ mails = [], active = 'all', onSelect, classify }) {
   const { t } = useTranslation()
-  const counts = useMemo(() => smartTabCounts(mails), [mails])
+  const counts = useMemo(() => smartTabCounts(mails, classify), [mails, classify])
 
   const onKeyDown = (event) => {
     const rtl = event.currentTarget.ownerDocument.documentElement.dir === 'rtl'

@@ -16,7 +16,7 @@ async function request(path, { method = 'GET', body } = {}) {
     return response.json()
 }
 
-function resource(name) {
+export function resource(name) {
     const path = (accountId, id) => `/api/${name}/${accountId}${id === undefined ? '' : `/${encodeURIComponent(id)}`}`
     return {
         list: (accountId) => request(path(accountId)),

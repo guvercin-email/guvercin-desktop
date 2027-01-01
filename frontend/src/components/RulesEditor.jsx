@@ -48,11 +48,12 @@ async function request(path, method = 'GET', body) {
 }
 
 // Keyed by account so that nothing loaded for one is ever shown for another.
-export default function RulesEditor({ accountId }) {
-  return accountId ? <AccountRules key={accountId} accountId={accountId} /> : null
+// A new `revision` reads the rules again and keeps an unfinished draft.
+export default function RulesEditor({ accountId, revision = 0 }) {
+  return accountId ? <AccountRules key={accountId} accountId={accountId} revision={revision} /> : null
 }
 
-function AccountRules({ accountId }) {
+function AccountRules({ accountId, revision }) {
   const { t, i18n } = useTranslation()
   const locale = i18n.resolvedLanguage || i18n.language
   const base = `/api/rules/${accountId}`
@@ -77,7 +78,7 @@ function AccountRules({ accountId }) {
       .then((data) => { if (!cancelled) setActivity(data) })
       .catch(() => { if (!cancelled) setActivity([]) })
     return () => { cancelled = true }
-  }, [base, offlineBase])
+  }, [base, offlineBase, revision])
 
   const reloadActivity = async () => {
     try {

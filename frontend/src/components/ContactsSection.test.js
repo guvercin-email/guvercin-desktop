@@ -101,7 +101,10 @@ test('ContactsSection keeps lists and counts when switching to a CardDAV address
 
   await act(async () => {
     book.click()
-    await new Promise((r) => setTimeout(r, 30))
+    // A fixed delay is too short on a busy machine.
+    const deadline = Date.now() + 5000
+    do await new Promise((r) => setTimeout(r, 30))
+    while (!/address_?[bB]ook=/.test(contactFetches.at(-1)) && Date.now() < deadline)
   })
   assert.ok(book.classList.contains('active'))
   assert.match(contactFetches.at(-1), /address_?[bB]ook=/)

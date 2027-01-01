@@ -83,3 +83,17 @@ test('invalid decisions throw and clearScreenerState resets account state', () =
     clearScreenerState('acc-1', storage)
     assert.deepEqual(readScreenerState('acc-1', storage), { addresses: {}, domains: {} })
 })
+
+test('an approval keeps its inbox category until the sender is decided on again', () => {
+    const storage = createMemoryStorage()
+    const entry = () => readScreenerState('acc-1', storage).addresses['news@shop.org']
+
+    setSenderDecision('acc-1', 'News <news@shop.org>', 'approved', storage, 'newsletters')
+    autoApproveKnownContacts('acc-1', ['friend@example.com'], storage)
+    assert.equal(entry().splitKey, 'newsletters')
+
+    setSenderDecision('acc-1', 'news@shop.org', 'approved', storage, 'made-up')
+    assert.equal('splitKey' in entry(), false)
+    setSenderDecision('acc-1', 'news@shop.org', 'blocked', storage, 'newsletters')
+    assert.equal('splitKey' in entry(), false)
+})

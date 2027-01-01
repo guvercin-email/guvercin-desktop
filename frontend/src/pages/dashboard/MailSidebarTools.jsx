@@ -77,7 +77,7 @@ const renderSidebarToolItem = ({ key, className = '', icon, label, title, onActi
     </li>
 )
 
-export function MailToolsSidebarItems({ onImportMail, onOpenAttachments, onOpenWaiting, onOpenSubscriptions, waitingCounts, onOpenReadingList, readingCount, onOpenReceipts }) {
+export function MailToolsSidebarItems({ onImportMail, onOpenAttachments, onOpenWaiting, onOpenSubscriptions, waitingCounts, onOpenReadingList, readingCount, onOpenReceipts, onOpenScreener }) {
     const { t } = useTranslation()
     const [, focusProps] = useHoldWhileFocused()
     const waitingOverdue = Number(waitingCounts?.overdue) || 0
@@ -105,6 +105,14 @@ export function MailToolsSidebarItems({ onImportMail, onOpenAttachments, onOpenW
                 dialog: true,
                 onActivate: onOpenReadingList,
                 badge: readingCount > 0 && <span className="db-folder-count">{readingCount}</span>,
+            })}
+            {onOpenScreener && renderSidebarToolItem({
+                key: 'screener',
+                className: 'db-folder-item--screener',
+                icon: '/img/icons/contacts.svg',
+                label: t('First-time senders'),
+                dialog: true,
+                onActivate: onOpenScreener,
             })}
             {onOpenReceipts && renderSidebarToolItem({
                 key: 'receipts',
