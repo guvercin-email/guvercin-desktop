@@ -185,8 +185,8 @@ fn summarize(request: Request, now: i64) -> Option<Report> {
 
         // Round the share of protected detections, weighting each detection
         // equally. No detections means no missed protections.
-        let mut detected = 0;
-        let mut protected = 0;
+        let mut detected = 0_u64;
+        let mut protected = 0_u64;
         for total in [
             &window.trackers,
             &window.remote_images,
@@ -196,11 +196,9 @@ fn summarize(request: Request, now: i64) -> Option<Report> {
             detected += total.detected;
             protected += total.protected;
         }
-        window.protection_score = if detected == 0 {
-            100
-        } else {
-            ((100 * protected + detected / 2) / detected) as u8
-        };
+        window.protection_score = (100 * protected + detected / 2)
+            .checked_div(detected)
+            .map_or(100, |score| score as u8);
     }
     Some(Report { windows })
 }
