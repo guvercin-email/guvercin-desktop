@@ -1,0 +1,118 @@
+/* Floating two-key chord HUD. Theme tokens only: no literal colours. */
+
+.chord-hud {
+  position: fixed;
+  inset-inline: 0;
+  inset-block-end: 24px;
+  z-index: 1200;
+  display: flex;
+  justify-content: center;
+  padding-inline: 16px;
+  pointer-events: none;
+}
+
+.chord-hud__pill {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 6px 14px;
+  max-inline-size: min(880px, 100%);
+  padding: 8px 14px;
+  border: 1px solid var(--c-border-2);
+  border-radius: var(--radius-pill);
+  background: var(--c-surface-1);
+  box-shadow: var(--shadow-2);
+  color: var(--c-text-1);
+  font: 500 12.5px/1.4 var(--font-sans);
+  animation: chord-hud-in 140ms ease-out;
+}
+
+.chord-hud__title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding-inline-end: 12px;
+  border-inline-end: 1px solid var(--c-border-1);
+  color: var(--c-text-2);
+  font-weight: 600;
+}
+
+.chord-hud__list {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 6px 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.chord-hud__item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.chord-hud__label {
+  color: var(--c-text-1);
+}
+
+.chord-hud__hint {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding-inline-start: 12px;
+  border-inline-start: 1px solid var(--c-border-1);
+  color: var(--c-text-3);
+}
+
+.chord-hud__kbd {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-inline-size: 22px;
+  min-block-size: 22px;
+  padding: 2px 6px;
+  border: 1px solid var(--c-border-2);
+  border-block-end-width: 2px;
+  border-radius: var(--radius-sm);
+  background: var(--c-surface-2);
+  color: var(--c-text-1);
+  font: 600 11.5px/1 var(--font-mono);
+  letter-spacing: 0.02em;
+  user-select: none;
+}
+
+.chord-hud__kbd--prefix {
+  border-color: var(--c-primary);
+  background: var(--c-primary-soft);
+  color: var(--c-accent-text);
+}
+
+@keyframes chord-hud-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chord-hud__pill {
+    animation: none;
+  }
+}
+
+@media (forced-colors: active) {
+  .chord-hud__pill,
+  .chord-hud__kbd {
+    border-color: CanvasText;
+  }
+}
