@@ -4,7 +4,7 @@
   position: fixed;
   inset-inline: 0;
   inset-block-end: 24px;
-  z-index: 1200;
+  z-index: 7600;
   display: flex;
   justify-content: center;
   padding-inline: 16px;

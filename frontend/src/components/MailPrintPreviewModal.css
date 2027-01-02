@@ -1,7 +1,7 @@
 .mail-print {
   box-sizing: border-box;
   width: min(64rem, 95vw);
-  height: 92dvh;
+  height: min(92dvh, calc(100dvh - 2rem));
   padding: 1.25rem;
   margin: auto;
   border: 1px solid var(--c-border-2);
@@ -27,9 +27,9 @@
   gap: .5rem 1rem;
 }
 
-.mail-print h2 { margin: 0 auto 0 0; font-size: 1.25rem; }
+.mail-print h2 { margin: 0; margin-inline-end: auto; font-size: 1.25rem; }
 .mail-print footer { justify-content: flex-end; }
-.mail-print label { gap: .35rem; cursor: pointer; }
+.mail-print label { min-block-size: 24px; gap: .35rem; cursor: pointer; }
 .mail-print input { margin: 0; }
 .mail-print :is(output, small, button) {
   background: var(--c-surface-2);
@@ -39,8 +39,9 @@
 }
 
 .mail-print small { font-weight: 600; }
-.mail-print button { color: inherit; font: inherit; cursor: pointer; }
+.mail-print button { min-block-size: var(--ctrl-h-sm); color: inherit; font: inherit; cursor: pointer; }
 .mail-print button:hover { border-color: currentColor; }
+.mail-print :is(button, input):focus-visible { outline: 2px solid var(--c-focus-ring); outline-offset: 2px; }
 .mail-print footer button:last-child { background: var(--c-text-1); color: var(--c-surface-1); }
 .mail-print iframe {
   flex: 1;
