@@ -14,11 +14,19 @@ import { copyTextToClipboard, getLinkClickBehavior, getUrlDomain, openExternalUr
 import { dedupeMailboxes, mailKey, mailQuery, mailboxIdentity, queueMailActions, sameMail } from '../utils/mailIdentity.js'
 import { refreshAfterMailMutation } from '../utils/mailMutationRefresh.js'
 import { markAuthenticationComplete, saveWindowPreferences, shouldUseFullscreen } from '../utils/windowPreferences.js'
-import { formatCombo, getActiveComboMap, isMac, matchShortcut } from '../utils/keyboardShortcuts.js'
-import { createShortcutMatcher } from '../utils/shortcuts.js'
+import { SHORTCUT_DEFINITIONS, comboFromEvent, formatCombo, getActiveComboMap, isMac, matchShortcut } from '../utils/keyboardShortcuts.js'
+import { createShortcutMatcher, isEditingEvent } from '../utils/shortcuts.js'
 import { subscribeNavigate } from '../utils/crossLinks.js'
 import { apiFetch } from '../utils/api'
-import CommandPalette from '../components/CommandPalette.jsx'
+import CommandPaletteV2 from '../components/CommandPaletteV2.jsx'
+import AttachmentHubDrawer from '../components/AttachmentHubDrawer.jsx'
+import AttachmentPreviewModal from '../components/AttachmentPreviewModal.jsx'
+import ScheduledSendDrawer from '../components/ScheduledSendDrawer.jsx'
+import ShortcutChordHud from '../components/ShortcutChordHud.jsx'
+import ColdVaultModal from '../components/ColdVaultModal.jsx'
+import { buildAttachmentIndex } from '../utils/attachmentHub.js'
+import { downloadAttachment, listAttachments } from '../utils/attachmentsApi.js'
+import { DEFAULT_CHORDS } from '../utils/chordShortcuts.js'
 import { setStoredThemePreference } from '../theme/themeManager.js'
 import { normalizeMailboxResponse } from '../utils/mailboxes'
 import { requestNewCompose } from '../utils/mailtoInbox.js'
@@ -55,6 +63,54 @@ import { clearAccountSession, hydrateAccountSession } from '../utils/accountStor
 // Hand focus back to the control that opened a dialog. That control may be gone
 // (the sidebar hides an empty Outbox) or hidden (the sync popover only shows
 // while it has focus), so fall back to its owner or to the folder list.
+function AccountAttachmentHub({ accountId, onClose, onOpenMessage }) {
+    const { t } = useTranslation()
+    const [attachments, setAttachments] = useState([])
+    const [preview, setPreview] = useState(null)
+    const container = useRef(null)
+
+    useLayoutEffect(() => createFocusTrap(container.current), [])
+    useEffect(() => {
+        const controller = new AbortController()
+        const { signal } = controller
+        async function load() {
+            let offset = 0
+            const rows = []
+            do {
+                const page = await listAttachments(accountId, { offset, limit: 100, signal })
+                if (signal.aborted) return
+                for (const file of page.attachments) {
+                    const [item] = buildAttachmentIndex([{ ...file, messageId: rows.length, attachments: [file] }])
+                    if (item) rows.push({ ...item, file: { ...file, account_id: accountId } })
+                }
+                if (!(page.next_offset > offset)) break
+                offset = page.next_offset
+            } while (!signal.aborted)
+            setAttachments(rows)
+        }
+        load().catch(() => {
+            if (!signal.aborted) notify.error(t('Could not load attachments'))
+        })
+        return () => controller.abort()
+    }, [accountId, t])
+
+    return (
+        <div ref={container}>
+            <AttachmentHubDrawer open attachments={attachments} onClose={preview ? undefined : onClose}
+                onPreview={({ file }) => setPreview(file)}
+                onOpenMessage={({ file }) => onOpenMessage(file)}
+                onDownload={async ({ file }) => {
+                    try {
+                        await downloadAttachment(file)
+                    } catch (error) {
+                        notify.error(error.message)
+                    }
+                }} />
+            {preview && <AttachmentPreviewModal attachment={preview} onClose={() => setPreview(null)} onOpenMessage={onOpenMessage} />}
+        </div>
+    )
+}
+
 function restoreDialogFocus(previousFocus) {
     const candidates = [
         previousFocus?.isConnected ? previousFocus : null,
@@ -176,6 +232,9 @@ const DashboardPage = () => {
                             : t('Messages are up to date.'))
 
     const [activeSection, setActiveSection] = useState('mail')
+    const [commandTool, setCommandTool] = useState(null)
+    const closeCommandTool = useCallback(() => setCommandTool(null), [])
+    const [chordPrefix, setChordPrefix] = useState(null)
     const [commandPaletteOpen, setCommandPaletteOpen] = useState(false)
     const mailRefreshRef = useRef(null)
     const [quickReplyRequested, setQuickReplyRequested] = useState(false)
@@ -528,6 +587,17 @@ const DashboardPage = () => {
     /* ─── Global (navigation/search/app) keyboard shortcuts ────────── */
     // Mail- and compose-scoped shortcuts are dispatched inside MailSection; the
     // navigation, search and app-level ones live here where their state exists.
+    // Reuse MailSection's account-scoped tools after its sidebar has mounted.
+    const openMailTool = (name) => {
+        setActiveSection('mail')
+        setCommandTool(name)
+    }
+    useEffect(() => {
+        if (!['smart-views', 'health', 'reading'].includes(commandTool)) return
+        document.querySelector(`.db-folder-item--${commandTool} [role="button"]`)?.click()
+        closeCommandTool()
+    }, [commandTool, closeCommandTool])
+
     const globalShortcutActionsRef = useRef({})
     globalShortcutActionsRef.current = {
         search: () => {
@@ -547,6 +617,9 @@ const DashboardPage = () => {
         go_contacts: () => setActiveSection('contacts'),
         go_todo: () => setActiveSection('todo'),
         open_settings: () => navigate('/settings'),
+        cold_vault: () => setCommandTool('vault'),
+        inbox_health: () => openMailTool('health'),
+        reading_list: () => openMailTool('reading'),
     }
 
     const [globalShortcutComboMap, setGlobalShortcutComboMap] = useState(() => getActiveComboMap())
@@ -582,16 +655,16 @@ const DashboardPage = () => {
             const primary = isMac ? event.metaKey : event.ctrlKey
             if (!primary || (isMac ? event.ctrlKey : event.metaKey) || event.isComposing || event.keyCode === 229
                 || event.repeat || event.altKey || event.shiftKey || event.key.toLowerCase() !== 'k') return
-            if (event.defaultPrevented || settingsPageOpen || isAdvancedSearchOpen || externalLinkPromptUrl) return
+            if (event.defaultPrevented || commandTool || settingsPageOpen || isAdvancedSearchOpen || externalLinkPromptUrl) return
             // A modal dialog would cover the palette.
-            if (document.querySelector('dialog[open]') || matchShortcut(event, globalShortcutComboMap)) return
+            if (document.querySelector('dialog[open], [aria-modal="true"]:not(.cp-v2):not(dialog)') || matchShortcut(event, globalShortcutComboMap)) return
             event.preventDefault()
             if (!commandPaletteOpen) commandPaletteReturnFocusRef.current = document.activeElement
             setCommandPaletteOpen((open) => !open)
         }
         window.addEventListener('keydown', onKeyDown)
         return () => window.removeEventListener('keydown', onKeyDown)
-    }, [commandPaletteOpen, settingsPageOpen, isAdvancedSearchOpen, externalLinkPromptUrl, globalShortcutComboMap])
+    }, [commandTool, commandPaletteOpen, settingsPageOpen, isAdvancedSearchOpen, externalLinkPromptUrl, globalShortcutComboMap])
 
     // '?' opens the keyboard shortcut reference and '/' goes to the mail search
     // (both ignored while typing).
@@ -600,40 +673,89 @@ const DashboardPage = () => {
             const isSearchKey = event.key === '/' && activeSection === 'mail' && !shortcutHelpOpen
             if ((event.key !== '?' && !isSearchKey) || event.defaultPrevented || event.isComposing || event.repeat
                 || event.ctrlKey || event.metaKey || event.altKey) return
-            if (commandPaletteOpen || settingsPageOpen || isAdvancedSearchOpen || externalLinkPromptUrl) return
+            if (commandTool || commandPaletteOpen || settingsPageOpen || isAdvancedSearchOpen || externalLinkPromptUrl) return
             const path = event.composedPath?.() || [event.target]
             if (path.some((node) => node?.isContentEditable || node?.closest?.('input, textarea, select, [contenteditable]:not([contenteditable="false"])'))) return
-            if (document.querySelector('dialog[open]') || matchShortcut(event, globalShortcutComboMap)) return
+            if (document.querySelector('dialog[open], [aria-modal="true"]:not(.cp-v2):not(dialog)') || matchShortcut(event, globalShortcutComboMap)) return
             event.preventDefault()
             if (isSearchKey) globalShortcutActionsRef.current.search()
             else setShortcutHelpOpen((open) => !open)
         }
         window.addEventListener('keydown', onKeyDown)
         return () => window.removeEventListener('keydown', onKeyDown)
-    }, [activeSection, shortcutHelpOpen, commandPaletteOpen, settingsPageOpen, isAdvancedSearchOpen, externalLinkPromptUrl, globalShortcutComboMap])
+    }, [activeSection, commandTool, shortcutHelpOpen, commandPaletteOpen, settingsPageOpen, isAdvancedSearchOpen, externalLinkPromptUrl, globalShortcutComboMap])
 
-    // Same keymap and matcher as MailSection, so a two-step sequence bound to
-    // an app-level action works here too.
-    const globalShortcutMatcherRef = useRef(null)
-    if (!globalShortcutMatcherRef.current) globalShortcutMatcherRef.current = createShortcutMatcher()
+    const shortcutsBlocked = !!(commandTool || commandPaletteOpen || settingsPageOpen || isAdvancedSearchOpen
+        || externalLinkPromptUrl || shortcutHelpOpen || outboxOpen || attachmentsOpen || waitingOpen
+        || subscriptionsOpen || workspacesOpen || workflowTourOpen)
+    const navigationChords = useMemo(() => {
+        const configured = Object.entries(globalShortcutComboMap)
+            .filter(([keys]) => keys.startsWith('G '))
+            .map(([keys, action]) => ({
+                keys, action, label: SHORTCUT_DEFINITIONS.find((entry) => entry.id === action)?.label ?? action,
+            }))
+        // Respect disabled character shortcuts, remaps and MailSection's G T (Trash).
+        if (!configured.length || globalShortcutComboMap.G) return []
+        const destinations = {
+            calendar: 'go_calendar', contacts: 'go_contacts', tasks: 'go_todo', settings: 'open_settings',
+            ...(accountId && { cold_vault: 'cold_vault', inbox_health: 'inbox_health', reading_list: 'reading_list' }),
+        }
+        const extra = DEFAULT_CHORDS.filter(({ keys, action }) => destinations[action] && !globalShortcutComboMap[keys.toUpperCase()])
+            .map((chord) => ({ ...chord, action: destinations[chord.action], supplemental: true }))
+        return [...configured, ...extra]
+    }, [accountId, globalShortcutComboMap])
+
     useEffect(() => {
-        const matcher = globalShortcutMatcherRef.current
+        const matcher = createShortcutMatcher()
+        let timer
+        let armed = false
+        const clearPrefix = () => {
+            clearTimeout(timer)
+            armed = false
+            setChordPrefix(null)
+        }
+        const reset = () => {
+            matcher.reset()
+            clearPrefix()
+        }
+        const blocked = (event) => shortcutsBlocked || event.defaultPrevented || event.isComposing
+            || document.querySelector('dialog[open], [aria-modal="true"]:not(dialog)')
+        // Consume only missing sequences before MailSection can run a bare C or K.
+        const capture = (event) => {
+            if (!armed || event.repeat || blocked(event) || isEditingEvent(event)) return
+            const keys = 'G ' + comboFromEvent(event)
+            const match = navigationChords.find((entry) => entry.supplemental && entry.keys.toUpperCase() === keys)
+            if (!match) return
+            event.preventDefault()
+            reset()
+            globalShortcutActionsRef.current[match.action]()
+        }
         const onKeyDown = (event) => {
-            if (event.defaultPrevented || commandPaletteOpen || settingsPageOpen || isAdvancedSearchOpen || externalLinkPromptUrl || shortcutHelpOpen || outboxOpen || attachmentsOpen || waitingOpen || subscriptionsOpen
-                || document.querySelector('dialog[open]')) {
-                matcher.reset()
-                return
-            }
+            if (blocked(event)) return reset()
             const actionId = matcher.match(event, globalShortcutComboMap)
-            if (!actionId) return
+            if (!matcher.isPending()) clearPrefix()
+            else if (!event.repeat && comboFromEvent(event) === 'G' && navigationChords.length) {
+                clearTimeout(timer)
+                armed = true
+                setChordPrefix('g')
+                timer = setTimeout(reset, 1000)
+            }
             const action = globalShortcutActionsRef.current[actionId]
             if (!action) return
             event.preventDefault()
             action()
         }
+        window.addEventListener('keydown', capture, true)
         window.addEventListener('keydown', onKeyDown)
-        return () => window.removeEventListener('keydown', onKeyDown)
-    }, [globalShortcutComboMap, commandPaletteOpen, settingsPageOpen, isAdvancedSearchOpen, externalLinkPromptUrl, shortcutHelpOpen, outboxOpen, attachmentsOpen, waitingOpen, subscriptionsOpen])
+        window.addEventListener('blur', reset)
+        return () => {
+            reset()
+            window.removeEventListener('keydown', capture, true)
+            window.removeEventListener('keydown', onKeyDown)
+            window.removeEventListener('blur', reset)
+        }
+    }, [globalShortcutComboMap, navigationChords, shortcutsBlocked])
+
 
     useEffect(() => {
         const syncToolbarStyle = () => {
@@ -893,7 +1015,7 @@ const DashboardPage = () => {
         try {
             const items = await listOutboxItems(accountId, { signal })
             if (signal.aborted || accountIdRef.current !== accountId) return
-            setOutboxCounts({ accountId, ...summarizeOutboxCounts(items) })
+            setOutboxCounts({ accountId, scheduledItems: items.filter((item) => item.scheduled_at || item.scheduled_send_at), ...summarizeOutboxCounts(items) })
         } catch (error) {
             if (!signal.aborted) console.warn('[Outbox] Failed to load outbox counts:', error)
         } finally {
@@ -1476,6 +1598,7 @@ const DashboardPage = () => {
                 setNoselectMailboxes([])
                 setInlineComposeSession(null)
                 setImportMailOpen(false)
+                closeCommandTool()
                 setOutboxOpen(false)
                 setAttachmentsOpen(false)
                 setSubscriptionsOpen(false)
@@ -1498,7 +1621,7 @@ const DashboardPage = () => {
             if (mailDeepLinkHandlerRef.current === listener) mailDeepLinkHandlerRef.current = null
             window.removeEventListener(OPEN_MAIL_DEEPLINK, listener)
         }
-    }, [refreshStatus])
+    }, [refreshStatus, closeCommandTool])
 
     useEffect(() => {
         if (!pendingDeepLink || String(accountId) !== pendingDeepLink.accountId) return
@@ -2714,8 +2837,19 @@ const DashboardPage = () => {
             shortcut: comboLabel('search'),
             onSelect: () => globalShortcutActionsRef.current.search(),
         },
-        ...[['mail', t('Mail')], ['calendar', t('Calendar')], ['contacts', t('Contacts')], ['todo', t('Todo')]]
+        ...[['mail', t('Mail')], ['calendar', t('Calendar')], ['contacts', t('Contacts')], ['todo', t('Tasks')]]
             .map(([key, label]) => ({ id: `section-${key}`, label, onSelect: () => setActiveSection(key) })),
+        { id: 'settings', label: t('Settings'), quickJump: true, onSelect: () => navigate('/settings') },
+        ...(accountId ? [
+            { id: 'attachment-hub', label: t('Attachment Hub'), onSelect: () => setCommandTool('attachments') },
+            { id: 'scheduled-send', label: t('Scheduled Send Queue'), onSelect: () => {
+                void refreshOutboxCounts()
+                setCommandTool('scheduled')
+            } },
+            { id: 'smart-views', label: t('Smart Views'), onSelect: () => openMailTool('smart-views') },
+            { id: 'cold-vault', label: t('Cold Vault'), onSelect: () => setCommandTool('vault') },
+            { id: 'inbox-health', label: t('Inbox Health'), onSelect: () => openMailTool('health') },
+        ].map((action) => ({ ...action, quickJump: true })) : []),
         ...folders.filter((folder) => !noselectMailboxes.includes(folder)).map((folder, index) => ({
             id: `folder-${index}`,
             label: folderDisplayName(t, folder, Object.keys(mailboxRoles).find((role) => mailboxRoles[role] === folder)),
@@ -2755,7 +2889,7 @@ const DashboardPage = () => {
                                 injectedAppsBar={appsBarNode}
                                 appLayout={appLayout}
                                 onExternalLink={handleExternalLink}
-                                shortcutsBlocked={commandPaletteOpen || settingsPageOpen || isAdvancedSearchOpen || !!externalLinkPromptUrl || shortcutHelpOpen || outboxOpen || attachmentsOpen || waitingOpen || subscriptionsOpen || workspacesOpen || workflowTourOpen}
+                                shortcutsBlocked={shortcutsBlocked}
                                 outboxCounts={activeOutboxCounts}
                                 onOpenOutbox={() => setOutboxOpen(true)}
                                 onImportMail={accountId && backendReachable ? () => setImportMailOpen(true) : undefined}
@@ -2890,13 +3024,37 @@ const DashboardPage = () => {
                 <div className="db-keyring-alert" role="alert">{keyringHelp}</div>
             )}
             <UpdateBanner />
-            <CommandPalette
-                key={accountId ?? 'no-account'}
+            <ShortcutChordHud prefix={chordPrefix} chords={navigationChords} />
+            <CommandPaletteV2
+                accountId={accountId}
+                limit={10}
                 isOpen={commandPaletteOpen}
                 onClose={() => setCommandPaletteOpen(false)}
                 actions={commandActions}
             />
             {dashboardContent}
+            {accountId && commandTool === 'attachments' && (
+                <AccountAttachmentHub key={accountId} accountId={accountId} onClose={closeCommandTool}
+                    onOpenMessage={(file) => {
+                        closeCommandTool()
+                        setActiveSection('mail')
+                        openMessageAt({ mailbox: file.mailbox, uid: file.uid, uidValidity: file.uid_validity })
+                    }} />
+            )}
+            {accountId && commandTool === 'scheduled' && (
+                <ScheduledSendDrawer open items={activeOutboxCounts?.scheduledItems}
+                    isOnline={networkOnline && backendReachable} onClose={closeCommandTool}
+                    onAction={() => {
+                        // Outbox cancellation deletes the send and cannot restore a draft.
+                        closeCommandTool()
+                        notify.error(t('This action is unavailable. No changes were made.'))
+                        setOutboxOpen(true)
+                    }} />
+            )}
+            {accountId && commandTool === 'vault' && (
+                <ColdVaultModal open accountId={accountId} accountLabel={accountEmailLabel}
+                    messages={mails} onClose={closeCommandTool} />
+            )}
             {outboxOpen && (
                 <dialog ref={outboxDialogRef} className="db-outbox-dialog" aria-label={t('Outbox')}
                     onCancel={(event) => { event.preventDefault(); closeOutbox() }}>
