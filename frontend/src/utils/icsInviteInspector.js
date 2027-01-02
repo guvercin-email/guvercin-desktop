@@ -8,8 +8,12 @@
 import { instantForWallTime, supportedTimeZone } from './calendarTimeZone.js'
 
 const MAX_ICS_LENGTH = 512 * 1024
+const MAX_COMPONENT_DEPTH = 64
 const DEFAULT_ADJACENT_WINDOW_MS = 15 * 60 * 1000
-const EMAIL_RE = /^[^\s<>,;:"()@]+@[^\s<>,;:"()@]+$/u
+const EMAIL_RE = /^[^\s\u0000-\u001f\u007f\u0085\u2028-\u202e\u2066-\u2069\u061c<>,;:"()@]+@[^\s\u0000-\u001f\u007f\u0085\u2028-\u202e\u2066-\u2069\u061c<>,;:"()@]+$/u
+const ICS_DISALLOWED_CTL_RE = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f\u0085\u2028-\u202e\u2066-\u2069\u061c]/g
+const TRAILING_URL_PUNCT = new Set(['.', ',', ';', ':', '!', '?', ')', ']', '>', "'", '"'])
+const SAFE_VTIMEZONE_LINE_RE = /^(?:BEGIN:(?:VTIMEZONE|STANDARD|DAYLIGHT)|END:(?:VTIMEZONE|STANDARD|DAYLIGHT)|(?:TZID|TZOFFSETFROM|TZOFFSETTO|DTSTART|RRULE|RDATE|TZNAME|LAST-MODIFIED|TZURL)(?:;[^:\r\n]*)?:.*)$/i
 const VALID_PARTSTATS = new Set(['ACCEPTED', 'TENTATIVE', 'DECLINED'])
 const VALID_FREQS = new Set([
   'SECONDLY',
@@ -131,6 +135,7 @@ export function unescapeIcsText(value) {
  */
 export function escapeIcsText(value) {
   return String(value ?? '')
+    .replace(ICS_DISALLOWED_CTL_RE, '')
     .replace(/\r\n/g, '\n')
     .replace(/\r/g, '\n')
     .replace(/\\/g, '\\\\')
@@ -144,12 +149,13 @@ export function escapeIcsText(value) {
  * never splitting multi-byte UTF-8 characters or surrogate pairs.
  */
 export function foldIcsLine(line, maxOctets = 75) {
-  const encoder = new TextEncoder()
+  const sanitized = String(line ?? '').replace(/[\r\n]/g, '')
   const chunks = []
   let current = ''
   let octets = 0
-  for (const ch of String(line)) {
-    const size = encoder.encode(ch).length
+  for (const ch of sanitized) {
+    const cp = ch.codePointAt(0)
+    const size = cp <= 0x7f ? 1 : cp <= 0x7ff ? 2 : cp <= 0xffff ? 3 : 4
     if (octets > 0 && octets + size > maxOctets) {
       chunks.push(current)
       current = ` ${ch}`
@@ -197,7 +203,7 @@ function parsePropertyLine(line) {
   const name = segments[0].trim().toUpperCase()
   if (!/^[A-Z0-9-]+$/.test(name)) return null
 
-  const params = {}
+  const params = Object.create(null)
   const rawParams = segments.length > 1 ? `;${segments.slice(1).join(';')}` : ''
   for (let i = 1; i < segments.length; i += 1) {
     const seg = segments[i]
@@ -378,7 +384,9 @@ export function extractMeetingLinks(...sources) {
     if (!matches) continue
 
     for (const candidate of matches) {
-      const cleaned = candidate.replace(/[.,;:!?)\]>'"]+$/, '')
+      let end = candidate.length
+      while (end > 0 && TRAILING_URL_PUNCT.has(candidate[end - 1])) end -= 1
+      const cleaned = candidate.slice(0, end)
       let parsed
       try {
         parsed = new URL(cleaned)
@@ -437,7 +445,7 @@ function formatByDayToken(token) {
 export function summarizeRecurrence(rrule) {
   if (typeof rrule !== 'string' || !rrule.trim()) return null
   const raw = rrule.trim().replace(/^RRULE:/i, '')
-  const parts = {}
+  const parts = Object.create(null)
 
   for (const segment of raw.split(';')) {
     const trimmed = segment.trim()
@@ -521,7 +529,7 @@ export function parseIcsInvite(icsText) {
   let currentTimezoneLines = null
   let currentTimezoneId = ''
   const timezones = []
-  const vtimezoneOffsets = {}
+  const vtimezoneOffsets = Object.create(null)
 
   for (const line of lines) {
     const prop = parsePropertyLine(line)
@@ -529,6 +537,7 @@ export function parseIcsInvite(icsText) {
     const upperVal = prop.value.trim().toUpperCase()
 
     if (prop.name === 'BEGIN') {
+      if (stack.length >= MAX_COMPONENT_DEPTH) return null
       if (stack.length === 0 && upperVal === 'VCALENDAR') {
         sawCalendar = true
       } else if (stack.length === 1 && stack[0] === 'VCALENDAR') {
@@ -910,11 +919,28 @@ export function detectCalendarConflicts(invite, existingEvents = [], options = {
 }
 
 function sanitizeParamValue(value) {
-  return String(value ?? '').replace(/[\r\n"]/g, '').trim()
+  return String(value ?? '').replace(/[\r\n"]/g, '').replace(ICS_DISALLOWED_CTL_RE, '').trim()
+}
+
+function sanitizeTzidParam(value) {
+  return sanitizeParamValue(value).replace(/[;:]/g, '')
 }
 
 function sanitizeSingleLine(value) {
-  return String(value ?? '').replace(/[\r\n]/g, '').trim()
+  return String(value ?? '').replace(/[\r\n]/g, '').replace(ICS_DISALLOWED_CTL_RE, '').trim()
+}
+
+function sanitizeDateParams(rawParams) {
+  const cleaned = sanitizeSingleLine(rawParams)
+  if (!cleaned || !cleaned.startsWith(';')) return ''
+  // Reject any colon outside double quotes to prevent property-value delimiter injection.
+  let inQuotes = false
+  for (let i = 0; i < cleaned.length; i += 1) {
+    const ch = cleaned[i]
+    if (ch === '"') inQuotes = !inQuotes
+    else if (ch === ':' && !inQuotes) return ''
+  }
+  return inQuotes ? '' : cleaned
 }
 
 function formatUtcTimestamp(date) {
@@ -924,16 +950,18 @@ function formatUtcTimestamp(date) {
 
 function formatDatePropertyLine(name, parsedDate, rawParams = '') {
   if (!parsedDate || !parsedDate.raw) return null
-  const value = sanitizeSingleLine(parsedDate.raw)
+  const value = sanitizeSingleLine(parsedDate.raw).replace(/[;:]/g, '')
   if (!value) return null
-  if (rawParams) {
-    return `${name}${sanitizeSingleLine(rawParams)}:${value}`
+  const safeRawParams = rawParams ? sanitizeDateParams(rawParams) : ''
+  if (safeRawParams) {
+    return `${name}${safeRawParams}:${value}`
   }
   if (parsedDate.allDay) {
     return `${name};VALUE=DATE:${value}`
   }
   if (parsedDate.kind === 'tzid' && parsedDate.timeZone) {
-    return `${name};TZID=${sanitizeParamValue(parsedDate.rawTimeZone || parsedDate.timeZone)}:${value}`
+    const safeTzid = sanitizeTzidParam(parsedDate.rawTimeZone || parsedDate.timeZone)
+    if (safeTzid) return `${name};TZID=${safeTzid}:${value}`
   }
   return `${name}:${value}`
 }
@@ -989,7 +1017,21 @@ export function buildItipReplyIcs(
   if (Array.isArray(invite.timezones) && referencedTzids.size > 0) {
     for (const tz of invite.timezones) {
       if (tz && referencedTzids.has(tz.tzid) && Array.isArray(tz.lines)) {
-        lines.push(...tz.lines)
+        const safeTzLines = []
+        for (const rawTzLine of tz.lines) {
+          if (typeof rawTzLine !== 'string' || /[\r\n]/.test(rawTzLine)) continue
+          const cleanTzLine = sanitizeSingleLine(rawTzLine)
+          if (cleanTzLine && SAFE_VTIMEZONE_LINE_RE.test(cleanTzLine)) {
+            safeTzLines.push(cleanTzLine)
+          }
+        }
+        if (
+          safeTzLines.length >= 2
+          && safeTzLines[0].toUpperCase() === 'BEGIN:VTIMEZONE'
+          && safeTzLines[safeTzLines.length - 1].toUpperCase() === 'END:VTIMEZONE'
+        ) {
+          lines.push(...safeTzLines)
+        }
       }
     }
   }
@@ -1006,8 +1048,9 @@ export function buildItipReplyIcs(
   if (dtendLine) lines.push(dtendLine)
 
   if (invite.recurrenceId?.raw) {
-    const recParams = invite.recurrenceId.params ? sanitizeSingleLine(invite.recurrenceId.params) : ''
-    lines.push(`RECURRENCE-ID${recParams}:${sanitizeSingleLine(invite.recurrenceId.raw)}`)
+    const recParams = invite.recurrenceId.params ? sanitizeDateParams(invite.recurrenceId.params) : ''
+    const recVal = sanitizeSingleLine(invite.recurrenceId.raw).replace(/[;:]/g, '')
+    if (recVal) lines.push(`RECURRENCE-ID${recParams}:${recVal}`)
   }
 
   if (invite.summary) {

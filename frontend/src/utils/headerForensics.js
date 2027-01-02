@@ -8,6 +8,9 @@ export const DELAYED_HOP_THRESHOLD_MS = 60_000
 
 const FIELD_NAME_RE = /^[!-9;-~]+$/
 const HIDDEN_CHARS_RE = /[\u0000-\u001f\u007f-\u009f\u00ad\u061c\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff]/gu
+const BIDI_OVERRIDE_RE = /[\u202a-\u202e\u2066-\u2069]/
+const PRIVATE_HEADER_NAMES = new Set(['bcc', 'resent-bcc'])
+const RECEIVED_STOP_WORDS = [' by ', ' with ', ' via ', ' id ', ' for ']
 
 const TLS_PROTOCOLS = new Set([
     'ESMTPS',
@@ -182,28 +185,27 @@ export function parseRawHeaders(rawHeadersText) {
 
     const normalized = rawHeadersText.replace(/\r\n/g, '\n').replace(/\r/g, '\n')
     const lines = normalized.split('\n')
-    const headers = []
+    const entries = []
 
     for (let i = 0; i < lines.length; i += 1) {
         const line = lines[i]
 
         if (line.trim() === '') {
-            if (headers.length === 0) continue
+            if (entries.length === 0) continue
             break
         }
 
         // Skip leading mbox "From " envelope separator if present before headers.
-        if (headers.length === 0 && /^From\s+\S+/.test(line) && !line.slice(0, line.indexOf(' ')).includes(':')) {
+        if (entries.length === 0 && /^From\s+\S+/.test(line) && !line.slice(0, line.indexOf(' ')).includes(':')) {
             continue
         }
 
         // RFC 5322 §2.2.3 header unfolding: leading space or horizontal tab continues previous header.
-        if (/^[ \t]+/.test(line)) {
-            if (headers.length > 0) {
+        if (line[0] === ' ' || line[0] === '\t') {
+            if (entries.length > 0) {
                 const continuation = line.trim()
                 if (continuation) {
-                    const current = headers[headers.length - 1]
-                    current.value = current.value ? `${current.value} ${continuation}` : continuation
+                    entries[entries.length - 1].parts.push(continuation)
                 }
             }
             continue
@@ -216,9 +218,14 @@ export function parseRawHeaders(rawHeadersText) {
         if (!FIELD_NAME_RE.test(name)) continue
 
         const value = line.slice(colonIndex + 1).trim()
-        headers.push({ name, value })
+        entries.push({ name, parts: value ? [value] : [] })
     }
 
+    const headers = []
+    for (const entry of entries) {
+        if (PRIVATE_HEADER_NAMES.has(entry.name.toLowerCase())) continue
+        headers.push({ name: entry.name, value: entry.parts.join(' ') })
+    }
     return headers
 }
 
@@ -255,18 +262,47 @@ function parseRfcDate(rawDate) {
     return { iso: new Date(ms).toISOString(), ms }
 }
 
+function trimCharsEnd(str, chars) {
+    let end = str.length
+    while (end > 0 && chars.includes(str[end - 1])) end -= 1
+    return str.slice(0, end)
+}
+
+function trimCharsBoth(str, chars) {
+    let start = 0
+    let end = str.length
+    while (start < end && chars.includes(str[start])) start += 1
+    while (end > start && chars.includes(str[end - 1])) end -= 1
+    return str.slice(start, end)
+}
+
 function cleanHostToken(raw) {
     if (!raw) return null
-    const cleaned = sanitizeText(raw).replace(/[;,]+$/, '')
+    const cleaned = trimCharsEnd(sanitizeText(raw), ';,')
     if (!cleaned) return null
     return cleaned
 }
 
 function extractFromIp(receivedBody) {
-    // Look for an IPv4 or IPv6 literal inside the `from ...` segment before `by`.
-    const fromSegmentMatch = receivedBody.match(/(?:^|\s)from\s+(.+?)(?=\s+by\s+|\s+with\s+|\s+via\s+|\s+id\s+|\s+for\s+|$)/i)
-    if (!fromSegmentMatch) return null
-    const bracketMatch = fromSegmentMatch[1].match(/\[((?:IPv6:)?[0-9a-fA-F:.]+)\]/)
+    // Collapse whitespace so stop-word scanning is strictly linear O(n).
+    const collapsed = receivedBody.replace(/\s+/g, ' ').trim()
+    const lower = collapsed.toLowerCase()
+    let fromStart = -1
+    if (lower.startsWith('from ')) {
+        fromStart = 5
+    } else {
+        const idx = lower.indexOf(' from ')
+        if (idx !== -1) fromStart = idx + 6
+    }
+    if (fromStart === -1) return null
+
+    let segmentEnd = collapsed.length
+    for (const stop of RECEIVED_STOP_WORDS) {
+        const pos = lower.indexOf(stop, fromStart)
+        if (pos !== -1 && pos < segmentEnd) segmentEnd = pos
+    }
+    const segment = collapsed.slice(fromStart, segmentEnd)
+    const bracketMatch = segment.match(/\[((?:IPv6:)?[0-9a-fA-F:.]+)\]/)
     if (!bracketMatch) return null
     return bracketMatch[1].replace(/^IPv6:/i, '')
 }
@@ -319,8 +355,8 @@ function parseSingleReceived(rawValue) {
         tlsVersion,
         timestamp: parsedDate?.iso ?? null,
         timestampMs: parsedDate?.ms ?? null,
-        rawTimestamp,
-        raw: rawValue,
+        rawTimestamp: rawTimestamp ? sanitizeText(rawTimestamp) : null,
+        raw: sanitizeText(rawValue),
     }
 }
 
@@ -423,15 +459,35 @@ function extractDomainFromValue(raw) {
     if (!cleaned || cleaned === '<>') return null
 
     // Prefer address inside angle brackets `<user@domain>` when present.
-    const angleMatch = cleaned.match(/<([^<>@\s]+@([^<>@\s]+))>/)
-    let candidate = angleMatch ? angleMatch[2] : null
+    let candidate = null
+    const lt = cleaned.indexOf('<')
+    if (lt !== -1) {
+        const gt = cleaned.indexOf('>', lt + 1)
+        if (gt > lt + 1) {
+            const inner = cleaned.slice(lt + 1, gt)
+            const at = inner.indexOf('@')
+            if (at > 0 && !/[\s<>]/.test(inner)) {
+                candidate = inner.slice(at + 1)
+            }
+        }
+    }
 
     if (!candidate) {
-        const addrMatch = cleaned.match(/[^\s@<>,;"']+@([^\s@<>,;"']+)/)
-        if (addrMatch) {
-            candidate = addrMatch[1]
+        const at = cleaned.indexOf('@')
+        if (at > 0) {
+            // Linear scan backward/forward around '@' to avoid polynomial regex backtracking.
+            const stopChars = ' \t\r\n@<>,;"\''
+            if (!stopChars.includes(cleaned[at - 1])) {
+                let domEnd = at + 1
+                while (domEnd < cleaned.length && !stopChars.includes(cleaned[domEnd])) {
+                    domEnd += 1
+                }
+                if (domEnd > at + 1) {
+                    candidate = cleaned.slice(at + 1, domEnd)
+                }
+            }
         } else {
-            const unquoted = cleaned.replace(/^["']+|["']+$/g, '')
+            const unquoted = trimCharsBoth(cleaned, '"\'')
             if (unquoted.includes('.') && !/\s/.test(unquoted)) {
                 candidate = unquoted.replace(/^@+/, '')
             }
@@ -439,13 +495,26 @@ function extractDomainFromValue(raw) {
     }
 
     if (!candidate) return null
-    const domain = candidate
-        .replace(/^["'@]+/, '')
-        .replace(/\.$/, '')
-        .replace(/[>;,"']+$/, '')
-        .toLowerCase()
+    let domain = candidate.replace(/^["'@]+/, '')
+    domain = trimCharsEnd(domain, '>;,"\'')
+    if (domain.endsWith('.')) domain = domain.slice(0, -1)
+    domain = domain.toLowerCase()
     if (!domain || !domain.includes('.') || /[^a-z0-9.-]/.test(domain)) return null
     return domain
+}
+
+function hasSenderHomographOrBidi(raw) {
+    if (typeof raw !== 'string' || !raw) return false
+    if (BIDI_OVERRIDE_RE.test(raw)) return true
+    const stripped = stripRfcComments(raw)
+    const at = stripped.indexOf('@')
+    if (at === -1) return false
+    let domEnd = at + 1
+    while (domEnd < stripped.length && !' \t\r\n<>,;"\''.includes(stripped[domEnd])) {
+        domEnd += 1
+    }
+    const domainPart = stripped.slice(at + 1, domEnd)
+    return /[^\x00-\x7f]/.test(domainPart)
 }
 
 /**
@@ -804,9 +873,31 @@ export function buildForensicsReport(rawHeadersText) {
     const firstHeader = (target) =>
         headers.find((h) => h.name.toLowerCase() === target)?.value ?? null
 
+    const rawFrom = firstHeader('from')
+    const rawReplyTo = firstHeader('reply-to')
+    const rawReturnPath = firstHeader('return-path')
+    if (
+        hasSenderHomographOrBidi(rawFrom)
+        || hasSenderHomographOrBidi(rawReplyTo)
+        || hasSenderHomographOrBidi(rawReturnPath)
+    ) {
+        addAnomaly(
+            'sender_homograph_or_bidi',
+            'warning',
+            'Suspicious non-ASCII domain or bidirectional override character detected in sender headers',
+        )
+    }
+
+    const safeHeader = (target) => {
+        const val = firstHeader(target)
+        return val === null ? null : sanitizeText(val)
+    }
+
+    const safeHeaders = headers.map((h) => ({ name: h.name, value: sanitizeText(h.value) }))
+
     return {
-        headerCount: headers.length,
-        headers,
+        headerCount: safeHeaders.length,
+        headers: safeHeaders,
         hops,
         totalDeliveryMs,
         unencryptedHopCount,
@@ -816,11 +907,11 @@ export function buildForensicsReport(rawHeadersText) {
         anomalies: anomalyDetails.map((item) => item.message),
         anomalyDetails,
         metadata: {
-            subject: firstHeader('subject'),
-            from: firstHeader('from'),
-            to: firstHeader('to'),
-            date: firstHeader('date'),
-            messageId: firstHeader('message-id'),
+            subject: safeHeader('subject'),
+            from: safeHeader('from'),
+            to: safeHeader('to'),
+            date: safeHeader('date'),
+            messageId: safeHeader('message-id'),
         },
     }
 }

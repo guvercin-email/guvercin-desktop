@@ -9,8 +9,15 @@ export const TOP_TRACKER_LIMIT = 5
 export const AUDIT_EXPORT_SCHEMA = 'guvercin-privacy-shield-audit-v1'
 
 const MS_PER_DAY = 86_400_000
-const CONTROL_CHARS = /[\u0000-\u001f\u007f]/
+const CONTROL_CHARS = /[\u0000-\u001f\u007f\u061c\u202a-\u202e\u2066-\u2069]/
 const DOMAIN_LABEL = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/
+const MAX_SAFE_COUNTER = Number.MAX_SAFE_INTEGER
+
+function addSafeCount(current, increment) {
+  const sum = current + increment
+  if (!Number.isSafeInteger(sum)) return MAX_SAFE_COUNTER
+  return sum
+}
 
 const TRACKER_TYPES = new Set(['tracker_blocked', 'tracker-blocked', 'tracker'])
 const REMOTE_IMAGE_TYPES = new Set([
@@ -87,7 +94,8 @@ function parseCount(value, fallback = 1) {
   if (value == null) return fallback
   if (typeof value !== 'number' || !Number.isFinite(value)) return fallback
   const integer = Math.floor(value)
-  return integer > 0 ? integer : 0
+  if (integer <= 0) return 0
+  return Math.min(integer, MAX_SAFE_COUNTER)
 }
 
 /**
@@ -104,14 +112,17 @@ export function sanitizeTrackerDomain(raw) {
   if (/^[a-z][a-z0-9+.-]*:\/\//i.test(candidate) || candidate.startsWith('//')) {
     try {
       const parsed = new URL(candidate.startsWith('//') ? `https:${candidate}` : candidate)
-      if (parsed.username || parsed.password) return null
+      if ((parsed.protocol !== 'https:' && parsed.protocol !== 'http:') || parsed.username || parsed.password) {
+        return null
+      }
       candidate = parsed.hostname
     } catch {
       return null
     }
   } else {
-    // Reject email-like values or strings with whitespace
+    // Reject email-like values or strings with whitespace or schemes like javascript:
     if (candidate.includes('@') || /\s/.test(candidate)) return null
+    if (/^[a-z][a-z0-9+.-]*:/i.test(candidate)) return null
     // Strip path/query/hash and optional port if present
     candidate = candidate.split(/[/?#]/)[0].split(':')[0]
   }
@@ -215,14 +226,14 @@ export function computePrivacyShieldSummary(events = [], windowDays = DEFAULT_WI
       const increment = explicitCount !== null ? explicitCount : Math.max(1, domains.length)
       if (increment <= 0) continue
 
-      totalEvents += 1
-      trackersBlocked += increment
+      totalEvents = addSafeCount(totalEvents, 1)
+      trackersBlocked = addSafeCount(trackersBlocked, increment)
 
       if (domains.length === 1) {
-        domainCounts.set(domains[0], (domainCounts.get(domains[0]) ?? 0) + increment)
+        domainCounts.set(domains[0], addSafeCount(domainCounts.get(domains[0]) ?? 0, increment))
       } else if (domains.length > 1) {
         for (const domain of domains) {
-          domainCounts.set(domain, (domainCounts.get(domain) ?? 0) + 1)
+          domainCounts.set(domain, addSafeCount(domainCounts.get(domain) ?? 0, 1))
         }
       }
       continue
@@ -231,41 +242,41 @@ export function computePrivacyShieldSummary(events = [], windowDays = DEFAULT_WI
     if (REMOTE_IMAGE_TYPES.has(type)) {
       const increment = parseCount(event.count, 1)
       if (increment <= 0) continue
-      totalEvents += 1
-      remoteImagesBlocked += increment
+      totalEvents = addSafeCount(totalEvents, 1)
+      remoteImagesBlocked = addSafeCount(remoteImagesBlocked, increment)
       continue
     }
 
     if (EXIF_TYPES.has(type)) {
       const increment = parseCount(event.count, 1)
       if (increment <= 0) continue
-      totalEvents += 1
-      exifStrippedCount += increment
+      totalEvents = addSafeCount(totalEvents, 1)
+      exifStrippedCount = addSafeCount(exifStrippedCount, increment)
       continue
     }
 
     if (IMPERSONATION_TYPES.has(type)) {
       const increment = parseCount(event.count, 1)
       if (increment <= 0) continue
-      totalEvents += 1
-      impersonationWarnings += increment
+      totalEvents = addSafeCount(totalEvents, 1)
+      impersonationWarnings = addSafeCount(impersonationWarnings, increment)
       continue
     }
 
     if (ENCRYPTED_DELIVERY_TYPES.has(type)) {
       const increment = parseCount(event.count, 1)
       if (increment <= 0) continue
-      totalEvents += 1
-      encryptedDeliveries += increment
-      totalDeliveries += increment
+      totalEvents = addSafeCount(totalEvents, 1)
+      encryptedDeliveries = addSafeCount(encryptedDeliveries, increment)
+      totalDeliveries = addSafeCount(totalDeliveries, increment)
       continue
     }
 
     if (UNENCRYPTED_DELIVERY_TYPES.has(type)) {
       const increment = parseCount(event.count, 1)
       if (increment <= 0) continue
-      totalEvents += 1
-      totalDeliveries += increment
+      totalEvents = addSafeCount(totalEvents, 1)
+      totalDeliveries = addSafeCount(totalDeliveries, increment)
       continue
     }
 
@@ -275,9 +286,9 @@ export function computePrivacyShieldSummary(events = [], windowDays = DEFAULT_WI
       if (!isEncrypted && !isExplicitUnencrypted) continue
       const increment = parseCount(event.count, 1)
       if (increment <= 0) continue
-      totalEvents += 1
-      totalDeliveries += increment
-      if (isEncrypted) encryptedDeliveries += increment
+      totalEvents = addSafeCount(totalEvents, 1)
+      totalDeliveries = addSafeCount(totalDeliveries, increment)
+      if (isEncrypted) encryptedDeliveries = addSafeCount(encryptedDeliveries, increment)
     }
   }
 
