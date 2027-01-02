@@ -823,6 +823,7 @@ button.sp-tree__parent-label {
   display: flex;
   align-items: center;
   gap: 7px;
+  min-height: 24px;
   font-size: 13px;
   font-weight: 500;
   color: var(--c-text-1);
@@ -830,10 +831,12 @@ button.sp-tree__parent-label {
   user-select: none;
 }
 
-.sp-radio-label input[type="radio"] {
+.sp-radio-label input[type="radio"],
+.sp-radio-label input[type="checkbox"] {
   accent-color: var(--c-accent-2);
-  width: 15px;
-  height: 15px;
+  width: 16px;
+  height: 16px;
+  margin: 4px;
   cursor: pointer;
 }
 
