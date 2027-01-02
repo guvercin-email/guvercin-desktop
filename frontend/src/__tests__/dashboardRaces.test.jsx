@@ -29,7 +29,7 @@ vi.mock('../context/OfflineSyncContext.jsx', () => {
     const status = { backendReachable: true, networkOnline: false, refreshStatus: vi.fn(), flushQueue: vi.fn() }
     return { useOfflineSync: () => status }
 })
-vi.mock('../components/CommandPalette.jsx', () => ({
+vi.mock('../components/CommandPaletteV2.jsx', () => ({
     default: ({ isOpen }) => isOpen && <div data-test-palette />,
 }))
 vi.mock('../components/OutboxPanel.jsx', () => ({

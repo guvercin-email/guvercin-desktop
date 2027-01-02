@@ -1,9 +1,5 @@
 //! Read-only archive planning and access to standalone guvercin cold vaults.
 
-#[path = "cold_vault_store.rs"]
-mod cold_vault_store;
-use cold_vault_store::ColdVaultStore;
-
 use std::{
     path::{Component, Path as FilePath, PathBuf},
     sync::Arc,
@@ -22,6 +18,7 @@ use zeroize::Zeroizing;
 
 use crate::{
     cold_vault::{self, VaultIntegrityReport, VaultSearchHit, VaultSearchQuery},
+    cold_vault_store::ColdVaultStore,
     db,
     error::AppError,
     mail_models::mailbox_identity,

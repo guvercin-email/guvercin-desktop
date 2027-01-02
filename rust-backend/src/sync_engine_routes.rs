@@ -1,7 +1,5 @@
 //! Stateless planning and replay. The caller commits each page's changes and
 //! returned checkpoint together, scoped to the same account and mailbox.
-#[path = "protocol_sync_adapter.rs"]
-mod protocol_sync_adapter;
 
 use crate::{
     error::AppError,
@@ -9,11 +7,11 @@ use crate::{
     jmap_client::{build_email_changes, JmapEmailChanges},
     mail_routes::MailAppState,
     ms_graph_client::{GraphCursor, GraphDeltaPage, GraphLink, GraphMessageSummary},
+    protocol_sync_adapter::{
+        DeltaPage, DeltaSyncResult, ImapRound, ProtocolSyncPlan, SyncCheckpoint,
+    },
 };
 use axum::{http::header, response::Response, routing::post, Json, Router};
-use protocol_sync_adapter::{
-    DeltaPage, DeltaSyncResult, ImapRound, ProtocolSyncPlan, SyncCheckpoint,
-};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::{num::NonZeroU32, sync::Arc};

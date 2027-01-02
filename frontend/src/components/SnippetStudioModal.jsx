@@ -798,7 +798,7 @@ function SnippetStudioDialog({
                     dir="auto"
                     rows={6}
                     maxLength={MAX_BODY_LENGTH}
-                    placeholder={t('Hi {{recipientFirstName}},\n\n{{cursor}}\n\nBest,\n{{senderName}}')}
+                    placeholder={t('Hi {{recipientFirstName}},\n\n{{cursor}}\n\nBest,\n{{senderName}}', { skipInterpolation: true })}
                     value={draft.body}
                     onChange={(event) => setDraft((prev) => ({ ...prev, body: event.target.value }))}
                   />

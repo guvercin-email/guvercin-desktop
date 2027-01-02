@@ -19,6 +19,7 @@ mod carddav_sync;
 pub mod chord_shortcuts_routes;
 pub mod cold_vault;
 pub mod cold_vault_routes;
+pub mod cold_vault_store;
 pub mod contact_dedupe_routes;
 mod contacts_routes;
 mod crypto;
@@ -71,6 +72,7 @@ pub mod pgp_health_routes;
 mod pgp_routes;
 pub mod privacy_report_routes;
 pub mod private_note_routes;
+pub mod protocol_sync_adapter;
 pub mod reading_queue_routes;
 mod routes;
 pub mod rss_routes;
@@ -93,6 +95,7 @@ mod snooze_routes;
 mod spam_filter;
 mod storage_routes;
 mod subscriptions_routes;
+pub mod sync_engine_routes;
 mod sync_reconcile;
 pub mod theme_studio_routes;
 mod thread_routes;
@@ -724,6 +727,7 @@ fn api_router(db_state: Arc<AppState>, mail_state: Arc<MailAppState>, token: Arc
         .merge(signature_studio_routes::routes())
         .merge(snippet_expander_routes::routes())
         .merge(thread_timeline_routes::routes())
+        .merge(sync_engine_routes::routes())
         .with_state(mail_state);
 
     auth_router
