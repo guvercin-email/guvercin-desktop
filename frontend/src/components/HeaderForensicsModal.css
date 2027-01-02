@@ -483,8 +483,6 @@
 }
 
 .header-forensics__raw-pre {
-    max-block-size: 16rem;
-    overflow: auto;
     padding: 0.75rem;
     border: 1px solid var(--c-border-2);
     border-radius: var(--radius-md);

@@ -3,7 +3,7 @@
 .scheduled-send-drawer__backdrop {
     position: fixed;
     inset: 0;
-    z-index: 60;
+    z-index: 8050;
     display: flex;
     justify-content: flex-end;
     background: var(--overlay-1);

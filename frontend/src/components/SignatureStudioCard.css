@@ -1,4 +1,5 @@
 .sig-studio {
+  container-type: inline-size;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 16px;
@@ -381,6 +382,12 @@
 .sig-studio :is(button, a):focus-visible {
   outline: 2px solid var(--c-focus-ring);
   outline-offset: 2px;
+}
+
+@container (max-width: 44rem) {
+  .sig-studio__grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 @media (max-width: 52rem) {
