@@ -1,3 +1,5 @@
+import ContactMergeModal from './ContactMergeModal.jsx'
+import { detectDuplicateGroups } from '../utils/contactDedupe.js'
 import { loadGoogleSyncAccess } from './accountProvider.js'
 import { copyTextToClipboard } from '../utils/externalLinks.js'
 import { useToasts } from '../utils/useToasts.js'
@@ -276,6 +278,8 @@ export default function ContactsSection({ accountId, toolbarStyle = 'icon_text_s
     readStorage('contacts_sort_order') === 'desc' ? 'desc' : 'asc',
   )
   const [contacts, setContacts] = useState([])
+  const [mergeOpen, setMergeOpen] = useState(false)
+  const duplicateCount = useMemo(() => detectDuplicateGroups(contacts).length, [contacts])
   const [lists, setLists] = useState([])
   const [counts, setCounts] = useState({ total: 0, favorites: 0 })
   const [loading, setLoading] = useState(false)
@@ -323,6 +327,7 @@ export default function ContactsSection({ accountId, toolbarStyle = 'icon_text_s
       clearTimeout(syncTimerRef.current)
       syncTimerRef.current = null
     }
+    setMergeOpen(false)
     setContacts([])
     setLists([])
     setCounts({ total: 0, favorites: 0 })
@@ -424,6 +429,22 @@ export default function ContactsSection({ accountId, toolbarStyle = 'icon_text_s
   const refreshAll = useCallback(async (opts) => {
     await Promise.all([reload(opts), reloadLists(), reloadBooks()])
   }, [reload, reloadLists, reloadBooks])
+
+  async function mergeContacts(primary, duplicates) {
+    // Save the complete card first. Refresh even after a partial delete so
+    // a retry only includes records that still exist.
+    await updateContact(accountId, primary.id, primary.card)
+    try {
+      for (const duplicate of duplicates) {
+        await deleteContact(accountId, duplicate.id)
+        if (accountIdRef.current === accountId) {
+          setSelectedId((id) => id === duplicate.id ? primary.id : id)
+        }
+      }
+    } finally {
+      if (accountIdRef.current === accountId) await refreshAll({ silent: true })
+    }
+  }
 
   // Keep the list fresh with no manual "refresh": re-fetch quietly every 5s.
   const refreshAllRef = useRef(refreshAll)
@@ -764,11 +785,20 @@ export default function ContactsSection({ accountId, toolbarStyle = 'icon_text_s
     <div className="cs-root">
       <input ref={fileInputRef} type="file" accept=".vcf,text/vcard,text/x-vcard" style={{ display: 'none' }} onChange={handleImportFile} />
 
+      <ContactMergeModal open={mergeOpen} contacts={contacts} onMerge={mergeContacts} onClose={() => setMergeOpen(false)} />
+
       {/* ── Toolbar (matches the mail ribbon) ── */}
       <div className={`db-submenu db-submenu--${tb} cs-toolbar-bar`}>
         <ul>
           <li><button ref={newContactRef} className="db-submenu-main-btn cs-toolbar-primary" aria-label={t('New contact')} onClick={() => startCreate()}>{btn(icon('plus'), t('New contact'))}</button></li>
           <li><button className="db-submenu-main-btn" aria-label={t('New list')} onClick={() => { setActiveList(null); setShowFavorites(false); setCreatingList(true) }}>{btn(icon('label'), t('New list'))}</button></li>
+          <li>
+            <button type="button" className="db-submenu-main-btn" aria-label={t('Find duplicates')}
+              disabled={loading || mode !== 'view'} onClick={() => setMergeOpen(true)}>
+              {btn(icon('all-mails'), t('Find duplicates'))}
+              {duplicateCount > 0 && <span className="cs-tl-count">{duplicateCount}</span>}
+            </button>
+          </li>
           {selected && (
             <>
               <li className="cs-toolbar-sep" aria-hidden="true" />

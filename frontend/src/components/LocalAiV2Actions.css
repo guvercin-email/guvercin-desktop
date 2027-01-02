@@ -1,0 +1,136 @@
+.lai-v2 {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  padding: 14px;
+  border: 1px solid var(--c-border-1);
+  border-radius: var(--radius-xl);
+  background: var(--c-surface-1);
+  color: var(--c-text-1);
+  font-size: 0.875rem;
+  line-height: 1.5;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+
+.lai-v2 :is(p, ul, blockquote) {
+  margin: 0;
+}
+
+.lai-v2 :is(.lai-v2__bar, .lai-v2__progress, label, footer) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.lai-v2 :is(button, select) {
+  max-inline-size: 100%;
+  min-block-size: var(--ctrl-h-lg);
+  padding-block: 5px;
+  padding-inline: 12px;
+  border: 1px solid var(--c-text-2);
+  border-radius: var(--radius-pill);
+  background: var(--c-surface-2);
+  color: var(--c-text-1);
+  font: inherit;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.lai-v2 :is(button, select):enabled:hover {
+  background: var(--c-surface-3);
+  border-color: var(--c-text-1);
+}
+
+.lai-v2 :is(button, select):focus-visible {
+  outline: 2px solid var(--c-text-1);
+  outline-offset: 2px;
+}
+
+.lai-v2 :is(button, select):disabled {
+  border-color: var(--c-border-2);
+  color: var(--c-text-2);
+  cursor: not-allowed;
+}
+
+.lai-v2__progress {
+  justify-content: space-between;
+}
+
+.lai-v2__results:empty {
+  display: none;
+}
+
+.lai-v2__results > ul {
+  display: grid;
+  gap: 10px;
+  padding: 0;
+}
+
+.lai-v2__cards {
+  list-style: none;
+}
+
+.lai-v2__results > .lai-v2__bullets {
+  padding-inline-start: 1.4em;
+  list-style: disc;
+}
+
+.lai-v2__results li,
+.lai-v2__rewrite {
+  padding: 12px;
+  border: 1px solid var(--c-border-1);
+  border-radius: var(--radius-lg);
+  background: var(--c-surface-2);
+}
+
+.lai-v2__results :is(li, .lai-v2__rewrite) > * + *,
+.lai-v2__bullets + p {
+  margin-block-start: 6px;
+}
+
+.lai-v2__results blockquote {
+  padding-inline-start: 10px;
+  border-inline-start: 3px solid var(--c-text-2);
+  color: var(--c-text-2);
+}
+
+.lai-v2__results :is(blockquote, p) {
+  white-space: pre-wrap;
+}
+
+.lai-v2__results button {
+  background: var(--c-text-1);
+  color: var(--c-surface-2);
+}
+
+.lai-v2__results button:enabled:hover {
+  color: var(--c-text-1);
+}
+
+.lai-v2__results button:disabled {
+  background: var(--c-surface-1);
+}
+
+.lai-v2 [role='alert'] {
+  padding-inline-start: 10px;
+  border-inline-start: 3px solid var(--c-danger);
+  font-weight: 600;
+}
+
+.lai-v2 footer {
+  padding-block-start: 10px;
+  border-block-start: 1px solid var(--c-border-1);
+  color: var(--c-text-2);
+  font-size: 0.8125rem;
+}
+
+.lai-v2 footer strong {
+  padding-block: 2px;
+  padding-inline: 8px;
+  border: 1px solid var(--c-border-2);
+  border-radius: var(--radius-pill);
+  color: var(--c-text-1);
+  background: var(--c-surface-2);
+}

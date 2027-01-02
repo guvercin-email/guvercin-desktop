@@ -5,6 +5,8 @@ import { confirmDialog } from '../utils/dialog.js'
 import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import CalendarSharing from './CalendarSharing.jsx'
+import MeetingNotesPanel from './MeetingNotesPanel.jsx'
+import { createTask } from '../utils/todoApi.js'
 import { copyTextToClipboard } from '../utils/externalLinks.js'
 import { requestNewCompose } from '../utils/mailtoInbox.js'
 import { requestNewTask, subscribeNewEvent } from '../utils/crossLinks.js'
@@ -943,7 +945,8 @@ export default function CalendarSection({ accountId, toolbarStyle = 'icon_text_s
           onEditOccurrence={selected.isRecurring ? () => startEdit(selected, true) : null}
           onDeleteOccurrence={selected.isRecurring ? () => handleDelete(selected, true) : null}
           onDelete={() => handleDelete(selected)} onEmail={() => emailAttendees(selected)}
-          onNewTask={() => { makeTaskFromEvent(selected); setSelected(null) }} />
+          onNewTask={() => { makeTaskFromEvent(selected); setSelected(null) }}
+          accountId={accountId} onCreateTask={(card) => createTask(accountId, card)} />
       )}
 
       {/* ── Editor modal ── */}
@@ -1599,7 +1602,7 @@ function EventSummary({ card, when, t }) {
   )
 }
 
-export function EventDetail({ inst, locale, t, onClose, onEdit, onDelete, onEmail, onNewTask, onEditOccurrence, onDeleteOccurrence }) {
+export function EventDetail({ inst, locale, t, onClose, onEdit, onDelete, onEmail, onNewTask, onEditOccurrence, onDeleteOccurrence, accountId, onCreateTask }) {
   const dialogRef = useRef(null)
   const card = inst.card
   const s = eventStart(inst); const e = eventEnd(inst)
@@ -1647,6 +1650,7 @@ export function EventDetail({ inst, locale, t, onClose, onEdit, onDelete, onEmai
               <span>{card.reminders.map((m) => reminderLabel(m, t)).join(', ')}</span>
             </div>
           )}
+          {accountId && <MeetingNotesPanel accountId={accountId} event={inst} onCreateTask={onCreateTask} />}
         </div>
         <div className="cal-detail-actions">
           {onEditOccurrence && <button className="cal-btn" onClick={onEditOccurrence}>{t('Edit this occurrence')}</button>}

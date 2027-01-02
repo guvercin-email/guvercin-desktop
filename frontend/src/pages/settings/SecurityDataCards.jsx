@@ -9,6 +9,11 @@ import MailImportModal, { FilePicker } from '../../components/MailImportModal.js
 import PgpKeyManager from '../../components/PgpKeyManager.jsx'
 import { LocalAiError } from '../../components/LocalAiPanel.jsx'
 import SyncDoctorCard from '../../components/SyncDoctorCard.jsx'
+import TravelReadinessCard from '../../components/TravelReadinessCard.jsx'
+import ColdVaultModal from '../../components/ColdVaultModal.jsx'
+import CacheBudgetCard from '../../components/CacheBudgetCard.jsx'
+import { loadLocalMailHeaders } from '../../utils/localMailSnapshot.js'
+import { getStorageSummary } from '../../utils/storageApi.js'
 import { getLocalAiPreferences, loadLocalAiModels, saveLocalAiPreferences, useLocalAiPreferences } from '../../utils/localAiApi.js'
 import { notify } from '../../utils/notify.js'
 import { HighlightMatch } from './settingsShared.jsx'
@@ -510,6 +515,87 @@ function MailImportCard({ accountId, searchQuery }) {
     )
 }
 
+// Plans a local archive from cached headers. Writing and opening encrypted vault
+// files needs a native handler, which does not exist yet, so the dialog gets
+// none and says that creating an archive is unavailable.
+function ColdVaultCard({ accountId, searchQuery }) {
+    const { t } = useTranslation()
+    const id = useId()
+    const request = useRef(null)
+    const [busy, setBusy] = useState(false)
+    const [failed, setFailed] = useState(false)
+    const [messages, setMessages] = useState(null)
+
+    useEffect(() => () => request.current?.abort(), [])
+
+    const open = async () => {
+        if (busy) return
+        const controller = new AbortController()
+        request.current = controller
+        setBusy(true)
+        setFailed(false)
+        try {
+            const rows = await loadLocalMailHeaders(accountId, controller.signal)
+            if (!controller.signal.aborted) setMessages(rows)
+        } catch {
+            if (!controller.signal.aborted) setFailed(true)
+        } finally {
+            if (!controller.signal.aborted) setBusy(false)
+        }
+    }
+
+    return (
+        <section aria-labelledby={`${id}-title`} style={{
+            marginTop: 24, padding: 16, border: '1px solid var(--c-border-1)', borderRadius: 12,
+        }}>
+            <h3 id={`${id}-title`} style={{ margin: 0 }}>
+                <HighlightMatch text={t('Cold Vault')} query={searchQuery} />
+            </h3>
+            <p className="sp-section__desc">
+                <HighlightMatch text={t('See how much old mail a local archive would hold.')} query={searchQuery} />
+            </p>
+            {/* aria-disabled keeps focus here, where the dialog returns it. */}
+            <button type="button" className="settings-secondary-button" aria-haspopup="dialog"
+                disabled={!accountId} aria-disabled={busy} onClick={open}>
+                {t('Open Cold Vault')}
+            </button>
+            {busy && <p className="sp-section__desc" role="status">{t('Checking local data…')}</p>}
+            {failed && <p className="sp-section__desc" role="alert">{t('Could not check all local data.')}</p>}
+            <ColdVaultModal open={messages !== null} accountId={accountId} messages={messages ?? undefined}
+                onClose={() => setMessages(null)} />
+        </section>
+    )
+}
+
+// The storage summary measures the cached bytes, but lists no single messages.
+function CacheBudget({ accountId }) {
+    const { t } = useTranslation()
+    const [totals, setTotals] = useState(null)
+    const [failed, setFailed] = useState(false)
+
+    useEffect(() => {
+        const controller = new AbortController()
+        getStorageSummary(accountId, controller).then((summary) => {
+            if (!Number.isSafeInteger(summary?.cached_body_bytes) || !Number.isSafeInteger(summary.attachment_bytes)) {
+                throw new TypeError('Invalid storage summary')
+            }
+            if (!controller.signal.aborted) {
+                setTotals({ totalBytes: summary.cached_body_bytes, attachmentBytes: summary.attachment_bytes })
+            }
+        }).catch(() => { if (!controller.signal.aborted) setFailed(true) })
+        return () => controller.abort()
+    }, [accountId])
+
+    return (
+        <div style={{ marginTop: 24 }}>
+            {totals ? <CacheBudgetCard accountId={accountId} totals={totals} />
+                : <p className="sp-section__desc" role={failed ? 'alert' : 'status'}>
+                    {failed ? t('Could not load mail storage usage.') : t('Analyzing mail storage…')}
+                </p>}
+        </div>
+    )
+}
+
 /* ─── Encryption settings panel ─────────────────────────────────── */
 export function EncryptionSettings({ accountId, searchQuery = '' }) {
     const { t } = useTranslation()
@@ -558,6 +644,9 @@ export function EncryptionSettings({ accountId, searchQuery = '' }) {
             <EncryptedBackupCard searchQuery={searchQuery} />
             <MailImportCard accountId={accountId} searchQuery={searchQuery} />
             <LocalDiagnosticsCard searchQuery={searchQuery} />
+            <TravelReadinessCard accountId={accountId} highlight={text => <HighlightMatch text={text} query={searchQuery} />} />
+            {accountId && <CacheBudget key={`budget-${accountId}`} accountId={accountId} />}
+            <ColdVaultCard key={`vault-${accountId}`} accountId={accountId} searchQuery={searchQuery} />
         </div>
     )
 }

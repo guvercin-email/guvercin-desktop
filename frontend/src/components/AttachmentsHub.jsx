@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { apiFetch } from '../utils/api.js'
+import { canPreviewAttachment, loadAttachmentPreview } from '../utils/attachmentPreview.js'
+import AttachmentPreviewModal, { AttachmentDownloadButton, usePreviewContrast } from './AttachmentPreviewModal.jsx'
 import {
-  attachmentPath, downloadAttachment, formatAttachmentSize, listAttachments,
+  attachmentPath, formatAttachmentSize, listAttachments,
 } from '../utils/attachmentsApi.js'
 import EmptyState from './common/EmptyState.jsx'
 import './AttachmentsHub.css'
@@ -16,17 +17,13 @@ const CATEGORIES = {
 }
 const PAGE_SIZE = 50
 const EMPTY_FILTERS = { search: '', sender: '', size: '' }
-const PREVIEW_TYPES = new Set(['image/avif', 'image/gif', 'image/jpeg', 'image/png', 'image/webp'])
 
-function AttachmentPreview({ attachment }) {
+function AttachmentThumbnail({ attachment }) {
   const { t } = useTranslation()
   const box = useRef(null)
   const [preview, setPreview] = useState(null)
-  const path = attachmentPath(attachment)
-  const canPreview = PREVIEW_TYPES.has(attachment.content_type?.split(';', 1)[0].trim().toLowerCase())
-    && attachment.size_bytes <= 2 * 1024 * 1024
-
-  const url = canPreview && preview?.path === path ? preview.url : null
+  const canPreview = canPreviewAttachment(attachment, true)
+  const url = preview?.attachment === attachment ? preview.url : null
 
   useEffect(() => {
     if (!canPreview || !box.current || typeof IntersectionObserver === 'undefined') return
@@ -38,12 +35,10 @@ function AttachmentPreview({ attachment }) {
       started = true
       observer.disconnect()
       try {
-        const response = await apiFetch(path, { signal: controller.signal })
-        if (!response.ok) return
-        const blob = await response.blob()
-        if (controller.signal.aborted || blob.size > 2 * 1024 * 1024 || !PREVIEW_TYPES.has(blob.type)) return
+        const { blob } = await loadAttachmentPreview(attachment, { signal: controller.signal, thumbnail: true })
+        if (controller.signal.aborted || !blob) return
         objectUrl = URL.createObjectURL(blob)
-        setPreview({ url: objectUrl, path })
+        setPreview({ url: objectUrl, attachment })
       } catch {
         // Keep the file label if the cached preview is unavailable.
       }
@@ -54,7 +49,7 @@ function AttachmentPreview({ attachment }) {
       controller.abort()
       if (objectUrl) URL.revokeObjectURL(objectUrl)
     }
-  }, [canPreview, path])
+  }, [attachment, canPreview])
 
   const extension = attachment.filename.split('.').pop()
   const label = extension !== attachment.filename && /^[a-z0-9]{1,5}$/i.test(extension)
@@ -63,31 +58,16 @@ function AttachmentPreview({ attachment }) {
 
   return (
     <div className="attachments-hub__preview" ref={box} aria-hidden="true">
-      {url ? <img src={url} alt="" onError={() => { URL.revokeObjectURL(url); setPreview(null) }} /> : <span>{label}</span>}
+      {url ? <img src={url} alt="" onError={() => setPreview(null)} /> : <span>{label}</span>}
     </div>
   )
 }
 
-function AttachmentCard({ attachment, gallery, onOpenMessage }) {
+function AttachmentCard({ attachment, gallery, onOpenMessage, onPreview }) {
   const { t } = useTranslation()
-  const [downloading, setDownloading] = useState(false)
-  const [error, setError] = useState(null)
-
-  async function download() {
-    setDownloading(true)
-    setError(null)
-    try {
-      await downloadAttachment(attachment)
-    } catch (error) {
-      setError(error?.message || t('Download failed'))
-    } finally {
-      setDownloading(false)
-    }
-  }
-
   return (
     <li className="attachments-hub__card">
-      {gallery && <AttachmentPreview attachment={attachment} />}
+      {gallery && <AttachmentThumbnail attachment={attachment} />}
       <div className="attachments-hub__detail">
         <strong><bdi>{attachment.filename}</bdi></strong>
         <span>{formatAttachmentSize(attachment.size_bytes)} · {t(CATEGORIES[attachment.category] || CATEGORIES.other)}</span>
@@ -95,20 +75,25 @@ function AttachmentCard({ attachment, gallery, onOpenMessage }) {
         <span><bdi>{attachment.sender_name || attachment.sender_address}</bdi></span>
       </div>
       <div className="attachments-hub__actions">
-        <button type="button" disabled={downloading} onClick={download}>
-          {downloading ? t('Downloading…') : t('Download')}
-        </button>
+        {canPreviewAttachment(attachment) && (
+          <button type="button" className="attachments-hub__preview-button" aria-haspopup="dialog"
+            onClick={(event) => {
+              event.currentTarget.focus({ preventScroll: true })
+              onPreview(attachment)
+            }}>{t('Preview')}</button>
+        )}
+        <AttachmentDownloadButton attachment={attachment} />
         {onOpenMessage && (
           <button type="button" onClick={() => onOpenMessage(attachment)}>{t('Open message')}</button>
         )}
       </div>
-      {error && <span className="attachments-hub__error" role="alert">{error}</span>}
     </li>
   )
 }
 
 function AttachmentBrowser({ accountId, onOpenMessage }) {
   const { t } = useTranslation()
+  const contrast = usePreviewContrast()
   const [category, setCategory] = useState('all')
   const [draft, setDraft] = useState(EMPTY_FILTERS)
   const [filters, setFilters] = useState(EMPTY_FILTERS)
@@ -116,6 +101,7 @@ function AttachmentBrowser({ accountId, onOpenMessage }) {
   const [offset, setOffset] = useState(0)
   const [retry, setRetry] = useState(0)
   const [result, setResult] = useState(null)
+  const [preview, setPreview] = useState(null)
   const request = useMemo(() => ({
     category, offset, retry,
     search: filters.search,
@@ -123,6 +109,8 @@ function AttachmentBrowser({ accountId, onOpenMessage }) {
     minSize: filters.size ? Number(filters.size) * 1_048_576 : undefined,
   }), [category, filters, offset, retry])
   const current = result?.request === request ? result : null
+  const previewable = preview ? current?.page?.attachments.filter((row) => canPreviewAttachment(row)) ?? [] : []
+  const index = previewable.indexOf(preview)
 
   useEffect(() => {
     const controller = new AbortController()
@@ -138,7 +126,7 @@ function AttachmentBrowser({ accountId, onOpenMessage }) {
   }, [accountId, request, t])
 
   return (
-    <section className="attachments-hub" aria-label={t('Attachments')}>
+    <section className="attachments-hub" data-contrast={contrast} aria-label={t('Attachments')}>
       <div className="attachments-hub__toolbar">
         <form role="search" onSubmit={(event) => {
           event.preventDefault()
@@ -194,7 +182,7 @@ function AttachmentBrowser({ accountId, onOpenMessage }) {
             <ul className={`attachments-hub__items attachments-hub__items--${view}`}>
               {current.page.attachments.map((attachment) => (
                 <AttachmentCard key={attachmentPath(attachment)} attachment={attachment}
-                  gallery={view === 'gallery'} onOpenMessage={onOpenMessage} />
+                  gallery={view === 'gallery'} onOpenMessage={onOpenMessage} onPreview={setPreview} />
               ))}
             </ul>
           ) : (
@@ -210,6 +198,11 @@ function AttachmentBrowser({ accountId, onOpenMessage }) {
           <button type="button" disabled={current?.page?.next_offset == null}
             onClick={() => setOffset(current.page.next_offset)}>{t('Next')}</button>
         </div>
+      )}
+      {index >= 0 && (
+        <AttachmentPreviewModal attachment={preview} onClose={() => setPreview(null)} onOpenMessage={onOpenMessage}
+          onPrevious={index > 0 ? () => setPreview(previewable[index - 1]) : null}
+          onNext={index + 1 < previewable.length ? () => setPreview(previewable[index + 1]) : null} />
       )}
     </section>
   )

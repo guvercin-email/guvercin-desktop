@@ -59,6 +59,34 @@
   min-width: 0;
 }
 
+.db-reader-sender__toggles {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+/* A long recipient list gives way before the sender toggle does. */
+.db-reader-sender__toggles > .db-reader-recipients {
+  flex: 0 999 auto;
+  min-width: 0;
+}
+
+.db-reader-sender__toggles > .db-reader-sender-toggle {
+  flex-shrink: 1;
+  min-height: 24px;
+}
+
+.db-reader-sender-toggle[aria-expanded='true'] .svg-icon-inline {
+  transform: rotate(-90deg);
+}
+
+.db-reader-sender-panel {
+  max-width: 560px;
+  margin-top: 8px;
+  font-size: 13px;
+}
+
 .db-reader-focus-toggle.is-active {
   background: var(--c-primary-soft);
   color: var(--c-text-1);

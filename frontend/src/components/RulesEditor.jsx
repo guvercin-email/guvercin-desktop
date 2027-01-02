@@ -2,7 +2,10 @@ import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { apiFetch } from '../utils/api.js'
 import { confirmDialog } from '../utils/dialog.js'
+import { fetchMessagePage, MAX_PAGE_SIZE } from '../utils/listApi.js'
 import { formatServerTimestamp } from '../utils/serverTime.js'
+import { folderKind } from '../utils/threadApi.js'
+import RuleBuilderModal from './RuleBuilderModal.jsx'
 import './RulesEditor.css'
 
 const ACTIONS = [
@@ -30,6 +33,37 @@ export function parseActionSummary(summary) {
   })
 }
 
+const BUILDER_TEXT_FIELDS = ['from', 'to', 'subject']
+const quoted = (value) => `"${value.replace(/["\\]/g, '\\$&')}"`
+
+// Turns a rule from the visual builder into one the rule engine can store. The
+// engine only tests whether a field contains some text, so a condition it
+// cannot express is refused: a looser one would act on the wrong messages.
+// Returns either `rule` or the `error` to show.
+export function ruleFromBuilder({ name, logic, conditions, actions }, archiveFolder) {
+  const terms = []
+  for (const { field, operator, value } of conditions) {
+    if (field === 'has_attachment') {
+      terms.push(value ? 'has:attachment' : 'NOT has:attachment')
+    } else if (BUILDER_TEXT_FIELDS.includes(field) && ['contains', 'not_contains'].includes(operator)) {
+      terms.push(`${operator === 'contains' ? '' : 'NOT '}${field}:${quoted(value)}`)
+    } else {
+      return { error: 'Inbox rules can only check whether From, To or Subject contains a text, and whether there is an attachment. Change the other conditions to save this rule.' }
+    }
+  }
+
+  const stored = actions.filter(({ type }) => type !== 'archive' && type !== 'skip_inbox')
+  const moves = stored.some(({ type }) => type === 'move_to_folder')
+  const archives = actions.some(({ type }) => type === 'archive')
+  if (moves && archives) return { error: 'A rule can move a message to one place only. Choose either “Archive” or “Move to folder”.' }
+  // Skipping the inbox without another destination means archiving.
+  if (!moves && stored.length < actions.length) {
+    if (!archiveFolder) return { error: 'This account has no archive folder. Use “Move to folder” instead.' }
+    stored.push({ type: 'move_to_folder', folder: archiveFolder })
+  }
+  return { rule: { name, expression: terms.join(` ${logic} `), actions: stored, stop_processing: false } }
+}
+
 const emptyDraft = () => ({ name: '', expression: '', actions: [{ type: 'mark_read' }], stop_processing: false })
 
 // The fields the backend accepts when a rule is created or replaced.
@@ -48,11 +82,12 @@ async function request(path, method = 'GET', body) {
 }
 
 // Keyed by account so that nothing loaded for one is ever shown for another.
-export default function RulesEditor({ accountId }) {
-  return accountId ? <AccountRules key={accountId} accountId={accountId} /> : null
+// A new `revision` reads the rules again and keeps an unfinished draft.
+export default function RulesEditor({ accountId, revision = 0 }) {
+  return accountId ? <AccountRules key={accountId} accountId={accountId} revision={revision} /> : null
 }
 
-function AccountRules({ accountId }) {
+function AccountRules({ accountId, revision }) {
   const { t, i18n } = useTranslation()
   const locale = i18n.resolvedLanguage || i18n.language
   const base = `/api/rules/${accountId}`
@@ -66,6 +101,7 @@ function AccountRules({ accountId }) {
   const [activity, setActivity] = useState(null)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const [builder, setBuilder] = useState(null)
 
   useEffect(() => {
     let cancelled = false
@@ -77,7 +113,7 @@ function AccountRules({ accountId }) {
       .then((data) => { if (!cancelled) setActivity(data) })
       .catch(() => { if (!cancelled) setActivity([]) })
     return () => { cancelled = true }
-  }, [base, offlineBase])
+  }, [base, offlineBase, revision])
 
   const reloadActivity = async () => {
     try {
@@ -88,16 +124,19 @@ function AccountRules({ accountId }) {
   }
 
   // One change at a time. The list is re-read afterwards, also on failure,
-  // because a reorder can be applied only partly.
+  // because a reorder can be applied only partly. Resolves to why the change
+  // itself failed, or to ''.
   async function change(work) {
     setBusy(true)
     setError('')
     setPreview(null)
     setApplied('')
+    let failed = ''
     try {
       await work()
     } catch (failure) {
-      setError(failure.message)
+      failed = failure.message
+      setError(failed)
     }
     try {
       setRules(await request(base))
@@ -105,6 +144,7 @@ function AccountRules({ accountId }) {
       setError(failure.message)
     }
     setBusy(false)
+    return failed
   }
 
   const resetDraft = () => {
@@ -122,17 +162,47 @@ function AccountRules({ accountId }) {
     ruleNameRef.current?.focus()
   }
 
+  const saveRule = (rule, id, onSaved) => change(async () => {
+    if (id) {
+      await request(`${base}/${id}`, 'PUT', ruleBody(rule))
+    } else {
+      await request(base, 'POST', ruleBody(rule))
+    }
+    onSaved()
+  })
+
   const save = (event) => {
     event.preventDefault()
     if (busy || !complete) return
-    void change(async () => {
-      if (editingRule) {
-        await request(`${base}/${editingRule.id}`, 'PUT', ruleBody(draft))
-      } else {
-        await request(base, 'POST', ruleBody(draft))
-      }
-      resetDraft()
-    })
+    void saveRule(draft, editingRule?.id, resetDraft)
+  }
+
+  // The builder previews against the newest inbox headers and needs to know
+  // where this account archives, so it opens once both are loaded. Its button
+  // stays focusable meanwhile, for the dialog to return the focus to.
+  const openBuilder = async () => {
+    if (busy) return
+    setBusy(true)
+    setError('')
+    try {
+      const [{ rows }, { mailboxes = [], roles }] = await Promise.all([
+        fetchMessagePage(accountId, { mailbox: 'INBOX', limit: MAX_PAGE_SIZE, includeTotal: false }),
+        request(`/api/offline/${accountId}/local-mailboxes`),
+      ])
+      setBuilder({ mails: rows, archive: mailboxes.find((mailbox) => folderKind(mailbox, roles) === 'archive') })
+    } catch (failure) {
+      setError(failure.message)
+    }
+    setBusy(false)
+  }
+
+  // A rule that cannot be saved keeps the builder open, so that it can be
+  // corrected there. The unfinished form below is never touched.
+  const saveBuilt = async (built) => {
+    if (busy) return
+    const { rule, error: unsupported } = ruleFromBuilder(built, builder.archive)
+    const problem = unsupported ? t(unsupported) : await saveRule(rule, null, () => setBuilder(null))
+    if (problem && !await confirmDialog(`${problem}\n\n${t('Keep editing this rule?')}`)) setBuilder(null)
   }
 
   const toggle = (rule) => change(() =>
@@ -219,6 +289,7 @@ function AccountRules({ accountId }) {
     })
 
   return (
+    <>
     <section className="rules-editor">
       <h3>{t('Inbox rules')}</h3>
       <p className="rules-hint">{t('Rules run automatically on new inbox mail as it is downloaded. Use “Apply to existing” for mail that is already here.')}</p>
@@ -249,6 +320,11 @@ function AccountRules({ accountId }) {
           </li>
         ))}
       </ol>
+
+      <div className="rules-buttons">
+        <button type="button" data-do="builder" aria-haspopup="dialog"
+          disabled={Boolean(editingRule)} aria-disabled={busy} onClick={() => void openBuilder()}>{t('Visual rule builder')}</button>
+      </div>
 
       <form className="rules-form" onSubmit={save}>
         <h4>{editingRule ? t('Edit') : t('New rule')}</h4>
@@ -325,5 +401,8 @@ function AccountRules({ accountId }) {
         )}
       </div>
     </section>
+    <RuleBuilderModal open={Boolean(builder)} cachedMails={builder?.mails}
+      onSave={(built) => void saveBuilt(built)} onClose={() => setBuilder(null)} />
+    </>
   )
 }

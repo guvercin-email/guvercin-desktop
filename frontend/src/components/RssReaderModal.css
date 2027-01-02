@@ -1,0 +1,224 @@
+.rss-reader {
+    inline-size: min(64rem, 94vw);
+    block-size: min(44rem, 92vh);
+    margin: auto;
+    padding: 0;
+    border: 1px solid var(--c-border-2);
+    border-radius: var(--radius-xl);
+    background: var(--c-surface-2);
+    color: var(--c-text-1);
+    box-shadow: var(--shadow-3);
+    font: 0.875rem/1.5 var(--font-sans);
+    overflow-wrap: anywhere;
+}
+
+.rss-reader[open] {
+    display: grid;
+    grid-template-rows: auto auto minmax(0, 1fr);
+}
+
+.rss-reader::backdrop {
+    background: var(--overlay-1);
+}
+
+.rss-reader__header,
+.rss-reader__actions,
+.rss-reader__meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem 0.85rem;
+}
+
+.rss-reader__header {
+    justify-content: space-between;
+    border-block-end: 1px solid var(--c-border-2);
+    padding: 0.75rem 1.25rem;
+}
+
+.rss-reader h2,
+.rss-reader h3 {
+    font: 650 1.3rem/1.35 var(--font-display);
+}
+
+.rss-reader [role="alert"]:not(:empty) {
+    padding: 0.75rem 1.25rem;
+    color: var(--c-danger-text);
+    background: var(--c-danger-bg);
+}
+
+.rss-reader__columns {
+    display: grid;
+    grid-template-columns: clamp(12rem, 26%, 17rem) minmax(0, 1fr);
+    min-block-size: 0;
+}
+
+.rss-reader nav,
+.rss-reader section {
+    overflow: auto;
+    overscroll-behavior: contain;
+    padding: 1.35rem;
+    min-inline-size: 0;
+}
+
+.rss-reader nav {
+    background: var(--c-surface-1);
+    border-inline-end: 1px solid var(--c-border-1);
+    padding: 0.8rem;
+}
+
+.rss-reader button,
+.rss-reader input {
+    color: var(--c-text-1);
+    background: var(--c-surface-2);
+    font: inherit;
+    border: 1px solid var(--c-border-2);
+    border-radius: var(--radius-md);
+    padding: 0.55rem 0.8rem;
+    max-inline-size: 100%;
+    text-align: start;
+}
+
+.rss-reader button {
+    cursor: pointer;
+    font-weight: 500;
+}
+
+.rss-reader nav > button {
+    border: 0;
+    background: var(--c-surface-1);
+    display: flex;
+    gap: 0.5rem;
+    justify-content: space-between;
+    inline-size: 100%;
+    align-items: center;
+}
+
+.rss-reader nav > button span {
+    font-variant-numeric: tabular-nums;
+    font-size: 0.8rem;
+}
+
+.rss-reader .rss-reader__primary {
+    background: var(--c-primary);
+    color: var(--c-primary-contrast);
+    font-weight: 650;
+}
+
+.rss-reader button:hover:enabled {
+    color: var(--c-text-1);
+    background: var(--c-surface-3);
+}
+
+.rss-reader nav button[aria-current="true"] {
+    background: var(--c-primary-soft);
+    border-inline-start: 3px solid var(--c-accent-text);
+    font-weight: 700;
+}
+
+.rss-reader button:disabled {
+    color: var(--c-text-2);
+    background: var(--c-disabled-bg);
+    cursor: default;
+}
+
+.rss-reader :focus-visible {
+    outline: 2px solid var(--c-text-1);
+    outline-offset: -2px;
+}
+
+.rss-reader nav h3,
+.rss-reader__meta,
+.rss-reader__row > span {
+    font: 400 0.825rem/1.5 var(--font-sans);
+    color: var(--c-text-2);
+}
+
+.rss-reader nav h3 {
+    padding: 1.4rem 0.8rem 0.4rem;
+    font-weight: 650;
+}
+
+.rss-reader__tools {
+    display: grid;
+    gap: 0.5rem;
+    margin-block-start: 1.5rem;
+    padding-block-start: 1rem;
+    border-block-start: 1px solid var(--c-border-2);
+}
+
+.rss-reader section > * + *,
+.rss-reader form > * + *,
+.rss-reader article > * + * {
+    margin-block-start: 1rem;
+}
+
+.rss-reader form label {
+    display: grid;
+    gap: 0.4rem;
+}
+
+.rss-reader form input {
+    border-color: var(--c-text-2);
+    min-inline-size: 0;
+}
+
+.rss-reader ul {
+    list-style: none;
+}
+
+.rss-reader li + li {
+    border-block-start: 1px solid var(--c-border-1);
+}
+
+.rss-reader .rss-reader__row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.3rem;
+    inline-size: 100%;
+    padding-block: 1rem;
+    border: 0;
+    font-size: 1rem;
+    font-weight: 650;
+}
+
+.rss-reader__meta strong {
+    color: var(--c-accent-text);
+}
+
+.rss-reader__row > span[dir] {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.rss-reader article {
+    max-inline-size: 68ch;
+    margin-inline: auto;
+}
+
+.rss-reader article h3 {
+    font-size: 1.65rem;
+}
+
+.rss-reader__text {
+    white-space: pre-line;
+    font-size: 1.025rem;
+    line-height: 1.75;
+}
+
+@media (max-width: 40rem) {
+    .rss-reader__columns {
+        grid-template-columns: minmax(0, 1fr);
+        grid-template-rows: minmax(0, 32%) minmax(0, 1fr);
+    }
+
+    .rss-reader nav {
+        border-inline-end: 0;
+        border-block-end: 1px solid var(--c-border-2);
+    }
+
+    .rss-reader section {
+        padding: 0.85rem;
+    }
+}

@@ -4,21 +4,29 @@ import { Suspense, lazy, useCallback, useEffect, useId, useLayoutEffect, useMemo
 import { useTranslation } from 'react-i18next'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { useOfflineSync } from '../context/OfflineSyncContext.jsx'
-import { currentPlatform, dismissNotificationForMail, notifyMailSync, notifyNewMail, setUnreadBadge, subscribeNotificationOpen } from '../utils/notifications.js'
+import { currentPlatform, dismissNotificationForMail, notifyMailSync, subscribeNotificationOpen } from '../utils/notifications.js'
 import { getGeneralSettings } from '../utils/generalSettings.js'
 import { formatIsoLocalDate } from '../utils/calendarApi.js'
-import { getMailMuteUntil, getNotificationSettings, isWithinQuietHours, setMailMuteUntil, shouldNotifyForMail } from '../utils/notificationSettings.js'
+import { getMailMuteUntil, getNotificationSettings, isWithinQuietHours, setMailMuteUntil } from '../utils/notificationSettings.js'
 import { buildDraftSavePayload, closeLinkedDraftEditors, normalizeComposeDraft, rememberDraftMessageContext } from '../utils/compose.js'
 import { getUIPreferences } from '../utils/uiPreferences.js'
 import { copyTextToClipboard, getLinkClickBehavior, getUrlDomain, openExternalUrl, setDomainLinkBehavior, setLinkClickBehavior } from '../utils/externalLinks.js'
 import { dedupeMailboxes, mailKey, mailQuery, mailboxIdentity, queueMailActions, sameMail } from '../utils/mailIdentity.js'
 import { refreshAfterMailMutation } from '../utils/mailMutationRefresh.js'
 import { markAuthenticationComplete, saveWindowPreferences, shouldUseFullscreen } from '../utils/windowPreferences.js'
-import { formatCombo, getActiveComboMap, isMac, matchShortcut } from '../utils/keyboardShortcuts.js'
-import { createShortcutMatcher } from '../utils/shortcuts.js'
+import { SHORTCUT_DEFINITIONS, comboFromEvent, formatCombo, getActiveComboMap, isMac, matchShortcut } from '../utils/keyboardShortcuts.js'
+import { createShortcutMatcher, isEditingEvent } from '../utils/shortcuts.js'
 import { subscribeNavigate } from '../utils/crossLinks.js'
 import { apiFetch } from '../utils/api'
-import CommandPalette from '../components/CommandPalette.jsx'
+import CommandPaletteV2 from '../components/CommandPaletteV2.jsx'
+import AttachmentHubDrawer from '../components/AttachmentHubDrawer.jsx'
+import AttachmentPreviewModal from '../components/AttachmentPreviewModal.jsx'
+import ScheduledSendDrawer from '../components/ScheduledSendDrawer.jsx'
+import ShortcutChordHud from '../components/ShortcutChordHud.jsx'
+import ColdVaultModal from '../components/ColdVaultModal.jsx'
+import { buildAttachmentIndex } from '../utils/attachmentHub.js'
+import { downloadAttachment, listAttachments } from '../utils/attachmentsApi.js'
+import { DEFAULT_CHORDS } from '../utils/chordShortcuts.js'
 import { setStoredThemePreference } from '../theme/themeManager.js'
 import { normalizeMailboxResponse } from '../utils/mailboxes'
 import { requestNewCompose } from '../utils/mailtoInbox.js'
@@ -43,6 +51,9 @@ import MailImportModal from '../components/MailImportModal.jsx'
 import { createFocusTrap } from '../utils/focusTrap.js'
 import { groupWaiting, listWaiting } from '../utils/waitingApi.js'
 import ShortcutHelpModal from '../components/ShortcutHelpModal.jsx'
+import WorkspaceSwitcherModal from '../components/WorkspaceSwitcherModal.jsx'
+import WorkflowTourModal from '../components/WorkflowTourModal.jsx'
+import { clearAccountPrivateNotes } from '../utils/privateNotes.js'
 import { listOutboxItems, summarizeOutboxCounts } from '../utils/outboxApi.js'
 import { createFolder, deleteFolder, emptyFolder, renameFolder } from '../utils/foldersApi.js'
 import { createReminderScheduler } from '../utils/reminderScheduler.js'
@@ -52,6 +63,54 @@ import { clearAccountSession, hydrateAccountSession } from '../utils/accountStor
 // Hand focus back to the control that opened a dialog. That control may be gone
 // (the sidebar hides an empty Outbox) or hidden (the sync popover only shows
 // while it has focus), so fall back to its owner or to the folder list.
+function AccountAttachmentHub({ accountId, onClose, onOpenMessage }) {
+    const { t } = useTranslation()
+    const [attachments, setAttachments] = useState([])
+    const [preview, setPreview] = useState(null)
+    const container = useRef(null)
+
+    useLayoutEffect(() => createFocusTrap(container.current), [])
+    useEffect(() => {
+        const controller = new AbortController()
+        const { signal } = controller
+        async function load() {
+            let offset = 0
+            const rows = []
+            do {
+                const page = await listAttachments(accountId, { offset, limit: 100, signal })
+                if (signal.aborted) return
+                for (const file of page.attachments) {
+                    const [item] = buildAttachmentIndex([{ ...file, messageId: rows.length, attachments: [file] }])
+                    if (item) rows.push({ ...item, file: { ...file, account_id: accountId } })
+                }
+                if (!(page.next_offset > offset)) break
+                offset = page.next_offset
+            } while (!signal.aborted)
+            setAttachments(rows)
+        }
+        load().catch(() => {
+            if (!signal.aborted) notify.error(t('Could not load attachments'))
+        })
+        return () => controller.abort()
+    }, [accountId, t])
+
+    return (
+        <div ref={container}>
+            <AttachmentHubDrawer open attachments={attachments} onClose={preview ? undefined : onClose}
+                onPreview={({ file }) => setPreview(file)}
+                onOpenMessage={({ file }) => onOpenMessage(file)}
+                onDownload={async ({ file }) => {
+                    try {
+                        await downloadAttachment(file)
+                    } catch (error) {
+                        notify.error(error.message)
+                    }
+                }} />
+            {preview && <AttachmentPreviewModal attachment={preview} onClose={() => setPreview(null)} onOpenMessage={onOpenMessage} />}
+        </div>
+    )
+}
+
 function restoreDialogFocus(previousFocus) {
     const candidates = [
         previousFocus?.isConnected ? previousFocus : null,
@@ -152,6 +211,8 @@ const DashboardPage = () => {
         transfer,
         refreshStatus,
         flushQueue,
+        subscribeNewMail,
+        reportMailboxCounts,
     } = useOfflineSync()
     const keyringHelp = keyringBlocked && t(currentPlatform() === 'linux'
         ? 'Start or unlock your system keyring (Secret Service) to open your encrypted mail.'
@@ -171,6 +232,9 @@ const DashboardPage = () => {
                             : t('Messages are up to date.'))
 
     const [activeSection, setActiveSection] = useState('mail')
+    const [commandTool, setCommandTool] = useState(null)
+    const closeCommandTool = useCallback(() => setCommandTool(null), [])
+    const [chordPrefix, setChordPrefix] = useState(null)
     const [commandPaletteOpen, setCommandPaletteOpen] = useState(false)
     const mailRefreshRef = useRef(null)
     const [quickReplyRequested, setQuickReplyRequested] = useState(false)
@@ -217,6 +281,20 @@ const DashboardPage = () => {
     const [followUpRequest, setFollowUpRequest] = useState(null)
     const waitingDialogRef = useRef(null)
     const [shortcutHelpOpen, setShortcutHelpOpen] = useState(false)
+    const [workflowTourOpen, setWorkflowTourOpen] = useState(false)
+    const [workspacesOpen, setWorkspacesOpen] = useState(false)
+    const [workspaceAccounts, setWorkspaceAccounts] = useState([])
+    // Counts workspace changes, so that the unified inbox applies them at once.
+    const [workspaceRevision, setWorkspaceRevision] = useState(0)
+    useEffect(() => {
+        if (!workspacesOpen) return undefined
+        const controller = new AbortController()
+        apiFetch('/api/auth/accounts', { cache: 'no-store', signal: controller.signal })
+            .then((response) => (response.ok ? response.json() : Promise.reject(new Error(`HTTP ${response.status}`))))
+            .then((data) => { if (!controller.signal.aborted) setWorkspaceAccounts(Array.isArray(data?.accounts) ? data.accounts : []) })
+            .catch((error) => { if (!controller.signal.aborted) console.error('Failed to load accounts for workspaces:', error) })
+        return () => controller.abort()
+    }, [workspacesOpen])
     const [email, setEmail] = useState('')
 
     const [connected, setConnected] = useState(false)
@@ -263,8 +341,10 @@ const DashboardPage = () => {
     const [tabContents, setTabContents] = useState({})
 
     const [accountMenuOpen, setAccountMenuOpen] = useState(false)
-    // Notification center: recent new-mail arrivals surfaced by the poller.
-    const [notifications, setNotifications] = useState([])
+    // Notification center: recent new-mail arrivals of every account. Only the
+    // active account's are shown.
+    const [allNotifications, setNotifications] = useState([])
+    const notifications = allNotifications.filter((entry) => entry.accountId === String(accountId ?? ''))
     const [notifOpen, setNotifOpen] = useState(false)
     const [settingsPageOpen, setSettingsPageOpen] = useState(false)
     const { threadViewEnabled, messageListDensity, markAsReadDelaySeconds } = getUIPreferences(accountId)
@@ -290,7 +370,6 @@ const DashboardPage = () => {
     useEffect(() => () => accountRequestRef.current?.abort(), [])
     const selectedFolderRef = useRef(selectedFolder)
     const listModeRef = useRef(listMode)
-    const backendReachableRef = useRef(false)
     const mailsRef = useRef(mails)
     const mailLoadRequestIdRef = useRef(0)
     const cacheListRequestIdRef = useRef(0)
@@ -314,10 +393,6 @@ const DashboardPage = () => {
     useEffect(() => {
         listModeRef.current = listMode
     }, [listMode])
-
-    useEffect(() => {
-        backendReachableRef.current = backendReachable
-    }, [backendReachable])
 
     useEffect(() => {
         mailsRef.current = mails
@@ -370,10 +445,6 @@ const DashboardPage = () => {
     // Queue flushes started by queueAction that have not settled yet. A move
     // or delete only reaches its destination folder's cache once they do.
     const pendingFlushesRef = useRef(new Set())
-    // New-mail notification tracking: the INBOX mail ids seen on the previous
-    // poll, and whether we've completed the first (baseline) poll yet.
-    const knownInboxIdsRef = useRef(null)
-    const notifPollInFlightRef = useRef(false)
     // Always points at the latest openMail so the notification-click subscriber
     // (registered once) doesn't call a stale closure.
     const openMailRef = useRef(null)
@@ -516,6 +587,17 @@ const DashboardPage = () => {
     /* ─── Global (navigation/search/app) keyboard shortcuts ────────── */
     // Mail- and compose-scoped shortcuts are dispatched inside MailSection; the
     // navigation, search and app-level ones live here where their state exists.
+    // Reuse MailSection's account-scoped tools after its sidebar has mounted.
+    const openMailTool = (name) => {
+        setActiveSection('mail')
+        setCommandTool(name)
+    }
+    useEffect(() => {
+        if (!['smart-views', 'health', 'reading'].includes(commandTool)) return
+        document.querySelector(`.db-folder-item--${commandTool} [role="button"]`)?.click()
+        closeCommandTool()
+    }, [commandTool, closeCommandTool])
+
     const globalShortcutActionsRef = useRef({})
     globalShortcutActionsRef.current = {
         search: () => {
@@ -535,6 +617,9 @@ const DashboardPage = () => {
         go_contacts: () => setActiveSection('contacts'),
         go_todo: () => setActiveSection('todo'),
         open_settings: () => navigate('/settings'),
+        cold_vault: () => setCommandTool('vault'),
+        inbox_health: () => openMailTool('health'),
+        reading_list: () => openMailTool('reading'),
     }
 
     const [globalShortcutComboMap, setGlobalShortcutComboMap] = useState(() => getActiveComboMap())
@@ -570,16 +655,16 @@ const DashboardPage = () => {
             const primary = isMac ? event.metaKey : event.ctrlKey
             if (!primary || (isMac ? event.ctrlKey : event.metaKey) || event.isComposing || event.keyCode === 229
                 || event.repeat || event.altKey || event.shiftKey || event.key.toLowerCase() !== 'k') return
-            if (event.defaultPrevented || settingsPageOpen || isAdvancedSearchOpen || externalLinkPromptUrl) return
+            if (event.defaultPrevented || commandTool || settingsPageOpen || isAdvancedSearchOpen || externalLinkPromptUrl) return
             // A modal dialog would cover the palette.
-            if (document.querySelector('dialog[open]') || matchShortcut(event, globalShortcutComboMap)) return
+            if (document.querySelector('dialog[open], [aria-modal="true"]:not(.cp-v2):not(dialog)') || matchShortcut(event, globalShortcutComboMap)) return
             event.preventDefault()
             if (!commandPaletteOpen) commandPaletteReturnFocusRef.current = document.activeElement
             setCommandPaletteOpen((open) => !open)
         }
         window.addEventListener('keydown', onKeyDown)
         return () => window.removeEventListener('keydown', onKeyDown)
-    }, [commandPaletteOpen, settingsPageOpen, isAdvancedSearchOpen, externalLinkPromptUrl, globalShortcutComboMap])
+    }, [commandTool, commandPaletteOpen, settingsPageOpen, isAdvancedSearchOpen, externalLinkPromptUrl, globalShortcutComboMap])
 
     // '?' opens the keyboard shortcut reference and '/' goes to the mail search
     // (both ignored while typing).
@@ -588,40 +673,89 @@ const DashboardPage = () => {
             const isSearchKey = event.key === '/' && activeSection === 'mail' && !shortcutHelpOpen
             if ((event.key !== '?' && !isSearchKey) || event.defaultPrevented || event.isComposing || event.repeat
                 || event.ctrlKey || event.metaKey || event.altKey) return
-            if (commandPaletteOpen || settingsPageOpen || isAdvancedSearchOpen || externalLinkPromptUrl) return
+            if (commandTool || commandPaletteOpen || settingsPageOpen || isAdvancedSearchOpen || externalLinkPromptUrl) return
             const path = event.composedPath?.() || [event.target]
             if (path.some((node) => node?.isContentEditable || node?.closest?.('input, textarea, select, [contenteditable]:not([contenteditable="false"])'))) return
-            if (document.querySelector('dialog[open]') || matchShortcut(event, globalShortcutComboMap)) return
+            if (document.querySelector('dialog[open], [aria-modal="true"]:not(.cp-v2):not(dialog)') || matchShortcut(event, globalShortcutComboMap)) return
             event.preventDefault()
             if (isSearchKey) globalShortcutActionsRef.current.search()
             else setShortcutHelpOpen((open) => !open)
         }
         window.addEventListener('keydown', onKeyDown)
         return () => window.removeEventListener('keydown', onKeyDown)
-    }, [activeSection, shortcutHelpOpen, commandPaletteOpen, settingsPageOpen, isAdvancedSearchOpen, externalLinkPromptUrl, globalShortcutComboMap])
+    }, [activeSection, commandTool, shortcutHelpOpen, commandPaletteOpen, settingsPageOpen, isAdvancedSearchOpen, externalLinkPromptUrl, globalShortcutComboMap])
 
-    // Same keymap and matcher as MailSection, so a two-step sequence bound to
-    // an app-level action works here too.
-    const globalShortcutMatcherRef = useRef(null)
-    if (!globalShortcutMatcherRef.current) globalShortcutMatcherRef.current = createShortcutMatcher()
+    const shortcutsBlocked = !!(commandTool || commandPaletteOpen || settingsPageOpen || isAdvancedSearchOpen
+        || externalLinkPromptUrl || shortcutHelpOpen || outboxOpen || attachmentsOpen || waitingOpen
+        || subscriptionsOpen || workspacesOpen || workflowTourOpen)
+    const navigationChords = useMemo(() => {
+        const configured = Object.entries(globalShortcutComboMap)
+            .filter(([keys]) => keys.startsWith('G '))
+            .map(([keys, action]) => ({
+                keys, action, label: SHORTCUT_DEFINITIONS.find((entry) => entry.id === action)?.label ?? action,
+            }))
+        // Respect disabled character shortcuts, remaps and MailSection's G T (Trash).
+        if (!configured.length || globalShortcutComboMap.G) return []
+        const destinations = {
+            calendar: 'go_calendar', contacts: 'go_contacts', tasks: 'go_todo', settings: 'open_settings',
+            ...(accountId && { cold_vault: 'cold_vault', inbox_health: 'inbox_health', reading_list: 'reading_list' }),
+        }
+        const extra = DEFAULT_CHORDS.filter(({ keys, action }) => destinations[action] && !globalShortcutComboMap[keys.toUpperCase()])
+            .map((chord) => ({ ...chord, action: destinations[chord.action], supplemental: true }))
+        return [...configured, ...extra]
+    }, [accountId, globalShortcutComboMap])
+
     useEffect(() => {
-        const matcher = globalShortcutMatcherRef.current
+        const matcher = createShortcutMatcher()
+        let timer
+        let armed = false
+        const clearPrefix = () => {
+            clearTimeout(timer)
+            armed = false
+            setChordPrefix(null)
+        }
+        const reset = () => {
+            matcher.reset()
+            clearPrefix()
+        }
+        const blocked = (event) => shortcutsBlocked || event.defaultPrevented || event.isComposing
+            || document.querySelector('dialog[open], [aria-modal="true"]:not(dialog)')
+        // Consume only missing sequences before MailSection can run a bare C or K.
+        const capture = (event) => {
+            if (!armed || event.repeat || blocked(event) || isEditingEvent(event)) return
+            const keys = 'G ' + comboFromEvent(event)
+            const match = navigationChords.find((entry) => entry.supplemental && entry.keys.toUpperCase() === keys)
+            if (!match) return
+            event.preventDefault()
+            reset()
+            globalShortcutActionsRef.current[match.action]()
+        }
         const onKeyDown = (event) => {
-            if (event.defaultPrevented || commandPaletteOpen || settingsPageOpen || isAdvancedSearchOpen || externalLinkPromptUrl || shortcutHelpOpen || outboxOpen || attachmentsOpen || waitingOpen || subscriptionsOpen
-                || document.querySelector('dialog[open]')) {
-                matcher.reset()
-                return
-            }
+            if (blocked(event)) return reset()
             const actionId = matcher.match(event, globalShortcutComboMap)
-            if (!actionId) return
+            if (!matcher.isPending()) clearPrefix()
+            else if (!event.repeat && comboFromEvent(event) === 'G' && navigationChords.length) {
+                clearTimeout(timer)
+                armed = true
+                setChordPrefix('g')
+                timer = setTimeout(reset, 1000)
+            }
             const action = globalShortcutActionsRef.current[actionId]
             if (!action) return
             event.preventDefault()
             action()
         }
+        window.addEventListener('keydown', capture, true)
         window.addEventListener('keydown', onKeyDown)
-        return () => window.removeEventListener('keydown', onKeyDown)
-    }, [globalShortcutComboMap, commandPaletteOpen, settingsPageOpen, isAdvancedSearchOpen, externalLinkPromptUrl, shortcutHelpOpen, outboxOpen, attachmentsOpen, waitingOpen, subscriptionsOpen])
+        window.addEventListener('blur', reset)
+        return () => {
+            reset()
+            window.removeEventListener('keydown', capture, true)
+            window.removeEventListener('keydown', onKeyDown)
+            window.removeEventListener('blur', reset)
+        }
+    }, [globalShortcutComboMap, navigationChords, shortcutsBlocked])
+
 
     useEffect(() => {
         const syncToolbarStyle = () => {
@@ -640,11 +774,12 @@ const DashboardPage = () => {
             if (accountIdRef.current !== accountId) return
             if (data.counts && typeof data.counts === 'object') {
                 setMailboxCounts(data.counts)
+                reportMailboxCounts?.(accountId, data.counts)
             }
         } catch {
             /* keep previous */
         }
-    }, [accountId, backendReachable])
+    }, [accountId, backendReachable, reportMailboxCounts])
 
     const mailboxCountDisplayMode = useMemo(() => {
         const m = (accountForm.mailbox_count_display || 'both').toString().toLowerCase()
@@ -756,8 +891,15 @@ const DashboardPage = () => {
 
     const handleAccountButtonClick = () => setAccountMenuOpen(!accountMenuOpen)
     const closeAccountMenu = () => setAccountMenuOpen(false)
+    // The menu item is gone once the menu closes, so focus returns to its button.
+    const openFromAccountMenu = (open) => {
+        accountButtonRef.current?.focus({ preventScroll: true })
+        closeAccountMenu()
+        open(true)
+    }
     const handleLogout = () => {
         closeAccountMenu()
+        clearAccountPrivateNotes(accountId)
         clearAccountSession()
         navigate('/account-select', { replace: true })
     }
@@ -873,7 +1015,7 @@ const DashboardPage = () => {
         try {
             const items = await listOutboxItems(accountId, { signal })
             if (signal.aborted || accountIdRef.current !== accountId) return
-            setOutboxCounts({ accountId, ...summarizeOutboxCounts(items) })
+            setOutboxCounts({ accountId, scheduledItems: items.filter((item) => item.scheduled_at || item.scheduled_send_at), ...summarizeOutboxCounts(items) })
         } catch (error) {
             if (!signal.aborted) console.warn('[Outbox] Failed to load outbox counts:', error)
         } finally {
@@ -1228,95 +1370,15 @@ const DashboardPage = () => {
         selectedFolder,
     ])
 
-    // Background new-mail notifications. Runs independently of the selected
-    // folder so mail arriving in INBOX is announced even when the user is in
-    // another section or the window is hidden in the tray. The first poll for
-    // each account establishes a silent baseline so pre-existing unread mail
-    // doesn't trigger a burst of notifications on launch.
-    useEffect(() => {
-        if (!accountId) return
-        knownInboxIdsRef.current = null
-
-        let cancelled = false
-        const NOTIF_POLL_INTERVAL_MS = 20_000
-
-        const tick = async () => {
-            if (cancelled || notifPollInFlightRef.current) return
-            if (!backendReachableRef.current) return
-            notifPollInFlightRef.current = true
-            try {
-                if (cancelled) return
-
-                const res = await apiFetch(
-                    `/api/offline/${accountId}/local-list?mailbox=INBOX&page=1&per_page=50`,
-                    { cache: 'no-store' },
-                )
-                if (!res.ok) return
-                const data = await res.json()
-                const mails = Array.isArray(data.mails) ? data.mails : []
-                if (cancelled) return
-
-                const currentIds = new Set(mails.map((m) => m.id))
-                const prevIds = knownInboxIdsRef.current
-
-                if (prevIds === null) {
-                    knownInboxIdsRef.current = currentIds
-                    return
-                }
-
-                const notifPrefs = getNotificationSettings(accountId)
-                const fresh = []
-                for (const m of mails) {
-                    if (m.seen === true) continue
-                    if (prevIds.has(m.id)) continue
-                    const entry = { ...m, mailbox: 'INBOX', receivedAt: Date.now() }
-                    fresh.push(entry)
-                    if (shouldNotifyForMail(notifPrefs, entry, undefined, accountId)) {
-                        notifyNewMail(entry, {
-                            showPreview: notifPrefs.showPreview,
-                            sound: notifPrefs.soundMode !== 'none',
-                        })
-                    }
-                }
-                if (fresh.length > 0) {
-                    // Newest first; keep a bounded history in the notification center.
-                    setNotifications((prev) => [...fresh.reverse(), ...prev].slice(0, 30))
-                }
-                knownInboxIdsRef.current = currentIds
-            } catch (err) {
-                console.error('New-mail notification poll failed:', err)
-            } finally {
-                notifPollInFlightRef.current = false
-            }
-        }
-
-        void tick()
-        const timer = window.setInterval(tick, NOTIF_POLL_INTERVAL_MS)
-        return () => {
-            cancelled = true
-            window.clearInterval(timer)
-        }
-    }, [accountId, backendReachable])
-
-    // Keep the OS unread badge (macOS dock / Linux launcher) and tray tooltip in
-    // sync with the INBOX unread count.
-    useEffect(() => {
-        const badgeMode = getNotificationSettings(accountId).badgeMode
-        if (badgeMode === 'off') {
-            setUnreadBadge(0)
-            return
-        }
-        const field = badgeMode === 'total' ? 'total' : 'unread'
-        const counts = mailboxCounts || {}
-        const inboxKey = Object.keys(counts).find((k) => k.toLowerCase() === 'inbox')
-        let count = 0
-        if (inboxKey) {
-            count = Number(counts[inboxKey]?.[field]) || 0
-        } else {
-            for (const v of Object.values(counts)) count += Number(v?.[field]) || 0
-        }
-        setUnreadBadge(count)
-    }, [mailboxCounts, accountId])
+    // New mail is observed in OfflineSyncContext, whichever section is open.
+    // Keep a bounded history per account, newest first.
+    useEffect(() => subscribeNewMail?.((entries) => {
+        const arrivedIn = entries[0].accountId
+        setNotifications((prev) => [
+            ...[...entries, ...prev.filter((entry) => entry.accountId === arrivedIn)].slice(0, 30),
+            ...prev.filter((entry) => entry.accountId !== arrivedIn),
+        ])
+    }), [subscribeNewMail])
 
     const exitSearchMode = useCallback(() => {
         searchRequestRef.current?.abort()
@@ -1428,7 +1490,7 @@ const DashboardPage = () => {
             const kind = event.kind || 'mail'
             if (kind === 'calendar') { setActiveSection('calendar'); return }
             if (kind === 'todo') { setActiveSection('todo'); return }
-            if (kind === 'snooze') { setActiveSection('mail'); return }
+            if (kind === 'snooze' || kind === 'digest') { setActiveSection('mail'); return }
             const mail = event.kind ? event.payload : event
             if (!mail) return
             setActiveSection('mail')
@@ -1536,6 +1598,7 @@ const DashboardPage = () => {
                 setNoselectMailboxes([])
                 setInlineComposeSession(null)
                 setImportMailOpen(false)
+                closeCommandTool()
                 setOutboxOpen(false)
                 setAttachmentsOpen(false)
                 setSubscriptionsOpen(false)
@@ -1558,7 +1621,7 @@ const DashboardPage = () => {
             if (mailDeepLinkHandlerRef.current === listener) mailDeepLinkHandlerRef.current = null
             window.removeEventListener(OPEN_MAIL_DEEPLINK, listener)
         }
-    }, [refreshStatus])
+    }, [refreshStatus, closeCommandTool])
 
     useEffect(() => {
         if (!pendingDeepLink || String(accountId) !== pendingDeepLink.accountId) return
@@ -1951,7 +2014,7 @@ const DashboardPage = () => {
         setSelectedMail(update)
         setTabs((prev) => prev.map((tab) => tab.kind === 'mail' ? { ...tab, mail: update(tab.mail) } : tab))
         if (seen) {
-            setNotifications((prev) => prev.filter((mail) => !successful.has(mailKey(mail))))
+            setNotifications((prev) => prev.filter((mail) => mail.accountId !== String(accountId) || !successful.has(mailKey(mail))))
             for (const key of successful) {
                 const [mailbox, uid] = JSON.parse(key)
                 if (mailbox === 'INBOX') dismissNotificationForMail(uid)
@@ -2583,7 +2646,7 @@ const DashboardPage = () => {
                                         {notifications.length > 0 && (
                                             <button
                                                 type="button"
-                                                onClick={() => setNotifications([])}
+                                                onClick={() => setNotifications((prev) => prev.filter((x) => !notifications.includes(x)))}
                                                 style={{
                                                     background: 'none', border: 'none', cursor: 'pointer',
                                                     color: 'var(--c-text-2, #666)', fontSize: 12,
@@ -2614,7 +2677,7 @@ const DashboardPage = () => {
                                                     role="menuitem"
                                                     onClick={() => {
                                                         setNotifOpen(false)
-                                                        setNotifications((prev) => prev.filter((x) => x.id !== n.id))
+                                                        setNotifications((prev) => prev.filter((x) => x !== n))
                                                         setActiveSection('mail')
                                                         handleSelectFolder(n.mailbox || 'INBOX')
                                                         openMailRef.current?.({ ...n, mailbox: n.mailbox || 'INBOX' })
@@ -2638,7 +2701,7 @@ const DashboardPage = () => {
                                                     title={t('Dismiss')}
                                                     onClick={(e) => {
                                                         e.stopPropagation()
-                                                        setNotifications((prev) => prev.filter((x) => x.id !== n.id))
+                                                        setNotifications((prev) => prev.filter((x) => x !== n))
                                                     }}
                                                     style={{
                                                         flex: '0 0 auto', width: 24, height: 24, marginRight: 4,
@@ -2692,6 +2755,21 @@ const DashboardPage = () => {
                                             <img src="/img/icons/settings.svg" className="svg-icon-inline account-popover__action-icon" alt="" />
                                             <span>{t('Settings')}</span>
                                         </button>
+                                        <button type="button" className="account-popover__action-item" aria-haspopup="dialog" onClick={() => openFromAccountMenu(setWorkspacesOpen)}>
+                                            <img src="/img/icons/columns-2.svg" className="svg-icon-inline account-popover__action-icon" alt="" />
+                                            <span>{t('Workspaces')}</span>
+                                        </button>
+                                        <div className="account-popover__group" role="group" aria-labelledby="db-account-help">
+                                            <div id="db-account-help" className="account-popover__group-title">{t('Help')}</div>
+                                            <button type="button" className="account-popover__action-item" aria-haspopup="dialog" onClick={() => openFromAccountMenu(setWorkflowTourOpen)}>
+                                                <img src="/img/icons/clock.svg" className="svg-icon-inline account-popover__action-icon" alt="" />
+                                                <span>{t('guvercin in 60 seconds')}</span>
+                                            </button>
+                                            <button type="button" className="account-popover__action-item" aria-haspopup="dialog" onClick={() => openFromAccountMenu(setShortcutHelpOpen)}>
+                                                <img src="/img/icons/note.svg" className="svg-icon-inline account-popover__action-icon" alt="" />
+                                                <span>{t('Keyboard Shortcuts')}</span>
+                                            </button>
+                                        </div>
                                         <button type="button" className="account-popover__action-item" onClick={handleLogout}>
                                             <img src="/img/icons/logout.svg" className="svg-icon-inline account-popover__action-icon" alt="" />
                                             <span>{t('Logout')}</span>
@@ -2759,8 +2837,19 @@ const DashboardPage = () => {
             shortcut: comboLabel('search'),
             onSelect: () => globalShortcutActionsRef.current.search(),
         },
-        ...[['mail', t('Mail')], ['calendar', t('Calendar')], ['contacts', t('Contacts')], ['todo', t('Todo')]]
+        ...[['mail', t('Mail')], ['calendar', t('Calendar')], ['contacts', t('Contacts')], ['todo', t('Tasks')]]
             .map(([key, label]) => ({ id: `section-${key}`, label, onSelect: () => setActiveSection(key) })),
+        { id: 'settings', label: t('Settings'), quickJump: true, onSelect: () => navigate('/settings') },
+        ...(accountId ? [
+            { id: 'attachment-hub', label: t('Attachment Hub'), onSelect: () => setCommandTool('attachments') },
+            { id: 'scheduled-send', label: t('Scheduled Send Queue'), onSelect: () => {
+                void refreshOutboxCounts()
+                setCommandTool('scheduled')
+            } },
+            { id: 'smart-views', label: t('Smart Views'), onSelect: () => openMailTool('smart-views') },
+            { id: 'cold-vault', label: t('Cold Vault'), onSelect: () => setCommandTool('vault') },
+            { id: 'inbox-health', label: t('Inbox Health'), onSelect: () => openMailTool('health') },
+        ].map((action) => ({ ...action, quickJump: true })) : []),
         ...folders.filter((folder) => !noselectMailboxes.includes(folder)).map((folder, index) => ({
             id: `folder-${index}`,
             label: folderDisplayName(t, folder, Object.keys(mailboxRoles).find((role) => mailboxRoles[role] === folder)),
@@ -2782,6 +2871,8 @@ const DashboardPage = () => {
             },
         }] : []),
         { id: 'theme', label: t('Toggle theme'), onSelect: toggleTheme },
+        { id: 'workspaces', label: t('Workspaces'), onSelect: () => setWorkspacesOpen(true) },
+        { id: 'tour', label: t('guvercin in 60 seconds'), keywords: [t('Help')], onSelect: () => setWorkflowTourOpen(true) },
         ...(activeSection === 'mail' ? [{
             id: 'refresh',
             label: t('Refresh / sync'),
@@ -2798,7 +2889,7 @@ const DashboardPage = () => {
                                 injectedAppsBar={appsBarNode}
                                 appLayout={appLayout}
                                 onExternalLink={handleExternalLink}
-                                shortcutsBlocked={commandPaletteOpen || settingsPageOpen || isAdvancedSearchOpen || !!externalLinkPromptUrl || shortcutHelpOpen || outboxOpen || attachmentsOpen || waitingOpen || subscriptionsOpen}
+                                shortcutsBlocked={shortcutsBlocked}
                                 outboxCounts={activeOutboxCounts}
                                 onOpenOutbox={() => setOutboxOpen(true)}
                                 onImportMail={accountId && backendReachable ? () => setImportMailOpen(true) : undefined}
@@ -2908,6 +2999,7 @@ const DashboardPage = () => {
                             <Suspense fallback={null}>
                                 {activeSection === 'unified' && <UnifiedInbox onOpen={openUnifiedMessage}
                                     online={networkOnline && backendReachable} searchQuery={sectionSearch}
+                                    workspaceRevision={workspaceRevision} onOpenWorkspaces={() => setWorkspacesOpen(true)}
                                     onChanged={() => void fetchMailboxCounts()} />}
                                 {activeSection === 'calendar' && <CalendarSection key={accountId} accountId={accountId} toolbarStyle={toolbarStyle} searchQuery={sectionSearch} />}
                                 {activeSection === 'contacts' && <ContactsSection key={accountId} accountId={accountId} toolbarStyle={toolbarStyle} searchQuery={sectionSearch} />}
@@ -2932,13 +3024,37 @@ const DashboardPage = () => {
                 <div className="db-keyring-alert" role="alert">{keyringHelp}</div>
             )}
             <UpdateBanner />
-            <CommandPalette
-                key={accountId ?? 'no-account'}
+            <ShortcutChordHud prefix={chordPrefix} chords={navigationChords} />
+            <CommandPaletteV2
+                accountId={accountId}
+                limit={10}
                 isOpen={commandPaletteOpen}
                 onClose={() => setCommandPaletteOpen(false)}
                 actions={commandActions}
             />
             {dashboardContent}
+            {accountId && commandTool === 'attachments' && (
+                <AccountAttachmentHub key={accountId} accountId={accountId} onClose={closeCommandTool}
+                    onOpenMessage={(file) => {
+                        closeCommandTool()
+                        setActiveSection('mail')
+                        openMessageAt({ mailbox: file.mailbox, uid: file.uid, uidValidity: file.uid_validity })
+                    }} />
+            )}
+            {accountId && commandTool === 'scheduled' && (
+                <ScheduledSendDrawer open items={activeOutboxCounts?.scheduledItems}
+                    isOnline={networkOnline && backendReachable} onClose={closeCommandTool}
+                    onAction={() => {
+                        // Outbox cancellation deletes the send and cannot restore a draft.
+                        closeCommandTool()
+                        notify.error(t('This action is unavailable. No changes were made.'))
+                        setOutboxOpen(true)
+                    }} />
+            )}
+            {accountId && commandTool === 'vault' && (
+                <ColdVaultModal open accountId={accountId} accountLabel={accountEmailLabel}
+                    messages={mails} onClose={closeCommandTool} />
+            )}
             {outboxOpen && (
                 <dialog ref={outboxDialogRef} className="db-outbox-dialog" aria-label={t('Outbox')}
                     onCancel={(event) => { event.preventDefault(); closeOutbox() }}>
@@ -3035,6 +3151,10 @@ const DashboardPage = () => {
                     if (accountId) void refreshStatus(accountId)
                 }}
             />
+            <WorkspaceSwitcherModal open={workspacesOpen} accounts={workspaceAccounts}
+                onChange={() => setWorkspaceRevision((revision) => revision + 1)}
+                onClose={() => setWorkspacesOpen(false)} />
+            <WorkflowTourModal open={workflowTourOpen} replay onClose={() => setWorkflowTourOpen(false)} />
             {shortcutHelpOpen && <ShortcutHelpModal onClose={() => setShortcutHelpOpen(false)} />}
             {actionNotices.length > 0 && (
                 <div className="db-action-notices" aria-live="polite">

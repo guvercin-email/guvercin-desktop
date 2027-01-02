@@ -1,3 +1,5 @@
+import { SMART_INBOX_CATEGORIES } from './smartInbox.js'
+
 const STORAGE_PREFIX = 'sender_screener_v1_'
 export const SCREENING_DECISIONS = Object.freeze(['approved', 'blocked', 'pending'])
 const VALID_DECISIONS = new Set(SCREENING_DECISIONS)
@@ -44,6 +46,11 @@ function emptyState() {
     return { addresses: {}, domains: {} }
 }
 
+// Only an approved sender has an inbox category of its own.
+function splitOf(decision, splitKey) {
+    return decision === 'approved' && SMART_INBOX_CATEGORIES.includes(splitKey) ? { splitKey } : {}
+}
+
 /**
  * Reads the persisted per-account screening state.
  */
@@ -63,6 +70,7 @@ export function readScreenerState(accountId, storage) {
                     addresses[norm] = {
                         decision: entry.decision,
                         updatedAt: Number(entry.updatedAt) || 0,
+                        ...splitOf(entry.decision, entry.splitKey),
                     }
                 }
             }
@@ -105,15 +113,16 @@ export function writeScreenerState(accountId, state, storage) {
 
 /**
  * Sets a screening decision ('approved' | 'blocked' | 'pending') for a sender address.
+ * An approval may name the smart inbox category that the sender's mail belongs in.
  */
-export function setSenderDecision(accountId, rawAddress, decision, storage) {
+export function setSenderDecision(accountId, rawAddress, decision, storage, splitKey = null) {
     if (!VALID_DECISIONS.has(decision)) {
         throw new Error(`Invalid screening decision: ${decision}`)
     }
     const address = normalizeSenderAddress(rawAddress)
     if (!address) return null
     const state = readScreenerState(accountId, storage)
-    state.addresses[address] = { decision, updatedAt: Date.now() }
+    state.addresses[address] = { decision, updatedAt: Date.now(), ...splitOf(decision, splitKey) }
     writeScreenerState(accountId, state, storage)
     return state.addresses[address]
 }

@@ -1,5 +1,8 @@
 import { useCallback, useEffect, useId, useMemo, useState } from 'react'
+import ThreadTimelineBar from './ThreadTimelineBar.jsx'
 import { useTranslation } from 'react-i18next'
+import { buildThreadFile, prepareThreadExport } from '../utils/threadExport.js'
+import { saveBlobWithPicker } from '../utils/mailExport.js'
 import {
     fetchThreadByMessage,
     folderBadges,
@@ -13,6 +16,89 @@ import {
 import './ThreadConversationView.css'
 
 const DEFAULT_API = { fetchThreadByMessage }
+
+function ThreadExportPanel({ id, accountId, mailbox, uid, uidValidity, thread, onClose }) {
+    const { t } = useTranslation()
+    const group = useId()
+    const [model, setModel] = useState(null)
+    const [failed, setFailed] = useState(false)
+    const [format, setFormat] = useState('md')
+    const [consent, setConsent] = useState(false)
+    const [saving, setSaving] = useState(false)
+
+    useEffect(() => {
+        const controller = new AbortController()
+        const { signal } = controller
+        prepareThreadExport(accountId, thread, { mailbox, uid, uidValidity, signal })
+            .then(result => { if (!signal.aborted) setModel(result) })
+            .catch(() => { if (!signal.aborted) setFailed(true) })
+        return () => controller.abort()
+    }, [accountId, mailbox, uid, uidValidity, thread])
+
+    const file = useMemo(() => model && buildThreadFile(model, format), [model, format])
+    const included = file ? model.entries.slice(0, file.count) : []
+
+    const save = async () => {
+        if (!file || saving || (file.partial && !consent)) return
+        setSaving(true)
+        setFailed(false)
+        try {
+            const result = await saveBlobWithPicker(new Blob([file.text], { type: file.mime + ';charset=utf-8' }), {
+                suggestedName: file.filename,
+                types: [{ description: format === 'md' ? 'Markdown' : 'HTML', accept: { [file.mime]: ['.' + format] } }],
+            })
+            if (result !== 'cancelled') onClose()
+        } catch {
+            setFailed(true)
+        } finally {
+            setSaving(false)
+        }
+    }
+
+    return (
+        <section id={id} className="thread-view__export" aria-label={t('Export thread')}>
+            {!model && !failed && <span role="status">{t('Loading…')}</span>}
+            {failed && <span role="alert">{t('Could not export the conversation.')}</span>}
+            {model && <>
+                <div className="thread-view__actions">
+                    {['md', 'html'].map(value => (
+                        <label key={value}>
+                            <input type="radio" name={group} checked={format === value} disabled={saving}
+                                onChange={() => { setFormat(value); setConsent(false) }} />
+                            {value === 'md' ? t('Markdown') : t('Printable HTML')}
+                        </label>
+                    ))}
+                </div>
+                {file ? <>
+                    <details>
+                        <summary>{t('{{ready}} of {{total}} message bodies ready', {
+                            ready: included.filter(entry => entry.text).length,
+                            total: model.entries.length,
+                        })}</summary>
+                        <ol>
+                            {included.map((entry, index) => (
+                                <li key={index} dir="auto">{entry.subject || t('(No subject)')}
+                                    {!entry.text && <> · {t('Body unavailable')}</>}
+                                </li>
+                            ))}
+                        </ol>
+                    </details>
+                    {file.partial && (
+                        <label>
+                            <input type="checkbox" checked={consent} disabled={saving}
+                                onChange={event => setConsent(event.target.checked)} />
+                            {t('Save a partial export with missing messages or bodies')}
+                        </label>
+                    )}
+                    <button className="thread-view__tool" type="button" onClick={save}
+                        disabled={saving || (file.partial && !consent)}>
+                        {saving ? t('Saving…') : t('Save')}
+                    </button>
+                </> : <span role="alert">{t('The first message exceeds the 256 KiB export limit.')}</span>}
+            </>}
+        </section>
+    )
+}
 
 // Dates follow the interface language rather than the system locale, like
 // the message list and the calendar.
@@ -37,6 +123,7 @@ export default function ThreadConversationView({
     accountId,
     mailbox,
     uid,
+    uidValidity,
     thread: providedThread = null,
     mailboxRoles = {},
     api = DEFAULT_API,
@@ -50,6 +137,7 @@ export default function ThreadConversationView({
     const baseId = useId()
     const [loaded, setLoaded] = useState(null)
     const [retry, setRetry] = useState(0)
+    const [exportTarget, setExportTarget] = useState(null)
     const [expandedState, setExpandedState] = useState({ key: '', keys: new Set() })
 
     const request = useMemo(() => (
@@ -86,6 +174,10 @@ export default function ThreadConversationView({
     const error = current?.error
     const loading = request && !current
     const messages = useMemo(() => thread?.messages ?? [], [thread])
+    const exportRequest = useMemo(() => ({
+        accountId, thread, mailbox: mailbox || thread?.anchor.mailbox,
+        uid: uid ?? (thread?.anchor.uid || undefined), uidValidity,
+    }), [accountId, thread, mailbox, uid, uidValidity])
 
     // Includes each message's UIDVALIDITY: a resynced mailbox reuses UIDs, and
     // the open/closed state must not carry over to the messages they now name.
@@ -106,6 +198,27 @@ export default function ThreadConversationView({
             return next
         })
     }, [setExpanded])
+
+    const [selection, setSelection] = useState(null)
+    const timelineMessages = useMemo(() => messages.map(message => ({
+        ...message,
+        id: threadMessageKey(message),
+    })), [messages])
+    const activeId = selection?.threadKey === threadKey
+        ? selection.id
+        : timelineMessages.find(message => message.isAnchor)?.id
+
+    function selectTimelineMessage(id) {
+        const index = timelineMessages.findIndex(message => message.id === id)
+        if (index < 0) return
+        setSelection({ threadKey, id })
+        setExpanded(current => new Set(current).add(id))
+        requestAnimationFrame(() => {
+            const button = document.getElementById(`${baseId}-toggle-${index}`)
+            button?.focus({ preventScroll: true })
+            button?.scrollIntoView?.({ block: 'center' })
+        })
+    }
 
     const allExpanded = messages.length > 0 && messages.every((m) => expanded.has(threadMessageKey(m)))
     const expandAll = () => setExpanded(() => new Set(messages.map(threadMessageKey)))
@@ -145,6 +258,7 @@ export default function ThreadConversationView({
 
     const headingId = `${baseId}-heading`
     const count = messages.length
+    const exporting = exportTarget === exportRequest
 
     return (
         <section className="thread-view" aria-labelledby={headingId}>
@@ -174,12 +288,31 @@ export default function ThreadConversationView({
                     >
                         {t('Expand unread only')}
                     </button>
+                    {Boolean(accountId) && (
+                        <button className="thread-view__tool" type="button" aria-expanded={exporting}
+                            aria-controls={exporting ? `${baseId}-export` : undefined}
+                            onClick={() => setExportTarget(exporting ? null : exportRequest)}>
+                            {t('Export thread')}
+                        </button>
+                    )}
                 </div>
             </header>
+            {exporting && (
+                <ThreadExportPanel {...exportRequest} id={`${baseId}-export`}
+                    onClose={() => setExportTarget(target => target === exportRequest ? null : target)} />
+            )}
             {thread.truncated && (
                 <p className="thread-view__status" role="note">
                     {t('Only part of this long conversation is shown.')}
                 </p>
+            )}
+            {count >= 2 && (
+                <ThreadTimelineBar
+                    messages={timelineMessages}
+                    activeMessageId={activeId}
+                    onSelectMessage={selectTimelineMessage}
+                    showQuotedRatio={false}
+                />
             )}
             <ol className="thread-view__list">
                 {messages.map((message, index) => {

@@ -34,9 +34,11 @@ export function composeCommands(snippets, banks, t, calendarEnabled) {
         if (kind === 'template') commands.push({ ...item, kind: 'snippet' })
         commands.push(item)
     }
-    for (const entry of snippets) add(entry, 'account', ['template', 'signature'].includes(entry.kind) ? entry.kind : 'snippet')
+    for (const entry of snippets) if (!entry.studio) add(entry, 'account', ['template', 'signature'].includes(entry.kind) ? entry.kind : 'snippet')
     for (const entry of banks.templates) add(entry, 'local', 'template')
     for (const entry of banks.signatures) add(entry, 'local', 'signature')
+    // Studio snippets live on this device. Starters must not displace saved phrases.
+    for (const entry of snippets) if (entry.studio) add(entry, 'local', 'snippet')
     if (calendarEnabled) commands.push({ kind: 'slots', id: 'slots', label: t('Insert free slots') })
     return commands
 }

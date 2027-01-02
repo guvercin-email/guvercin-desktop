@@ -8,10 +8,12 @@ import {
     isAllowedAttachmentImagePath, openExternalUrl, sanitizeMailHtml, stripTrackingParams,
 } from '../../utils/externalLinks.js'
 import { adaptInlineEmailColors, buildDarkEmailStyleSheet, hasDarkEmailStyles } from '../../utils/darkMailTheme.js'
+import { rescueDarkModeStyles, restoreOriginalStyles } from '../../utils/darkModeRescue.js'
 import { sanitizeLink } from '../../utils/linkSanitizer.js'
 import { getMailSanitizeOptions } from '../../utils/mailRenderOptions.js'
 import { foldQuotesInDocument } from '../../utils/quoteDetect.js'
 import { blockMailTrackers } from '../../utils/trackerBlocker.js'
+import { DEFAULT_READER_TYPOGRAPHY, readerTypographyStyle } from '../../components/ReaderTypographyPopover.jsx'
 import { resizeIframeToContent } from './dashboardShared.jsx'
 
 export { PgpMessageBanner }
@@ -122,12 +124,21 @@ function prepareMail(html, options) {
     }
 }
 
+// Zero specificity: only text the sender left unstyled follows the reader.
+function typographyRules(typography) {
+    const { fontSize, lineHeight } = readerTypographyStyle(typography)
+    const rules = []
+    if (fontSize && typography.fontSize !== DEFAULT_READER_TYPOGRAPHY.fontSize) rules.push(`font-size: ${fontSize};`)
+    if (typography.lineSpacing !== DEFAULT_READER_TYPOGRAPHY.lineSpacing) rules.push(`line-height: ${lineHeight};`)
+    return rules.length ? `\n:where(body) { ${rules.join(' ')} }` : ''
+}
+
 // Own this iframe so the color toggle updates the live document, including
 // any remote images the user has already loaded and any expanded quotes.
 export function ReadingHtmlMail({
     html, title, accountId, mailbox, uid, uidValidity, attachments,
     onLinkClick, dark, foldQuotes = false, suppressPgpBanner = false,
-    toggleHost = null,
+    toggleHost = null, typography = DEFAULT_READER_TYPOGRAPHY,
 }) {
     const { t } = useTranslation()
     const [showOriginal, setShowOriginal] = useState(false)
@@ -159,20 +170,28 @@ export function ReadingHtmlMail({
         }
     }, [mail])
 
-    const applyColors = useCallback((frame) => {
+    const typographyCss = typographyRules(typography)
+    const rescue = scheme === 'dark' && typography.darkModeRescue
+    const applyReaderStyles = useCallback((frame) => {
         const { iframe, style } = frame
         const doc = style.ownerDocument
         const dark = scheme === 'dark'
+        // Undo in reverse order: the rescue was applied on top of the inline colors.
+        restoreOriginalStyles(doc)
         frame.restoreInlineColors?.()
-        frame.restoreInlineColors = dark && !hasDarkEmailStyles(doc) ? adaptInlineEmailColors(doc) : null
-        style.textContent = buildDarkEmailStyleSheet(doc, { dark })
+        const senderDark = hasDarkEmailStyles(doc)
+        frame.restoreInlineColors = dark && !senderDark ? adaptInlineEmailColors(doc) : null
+        style.textContent = buildDarkEmailStyleSheet(doc, { dark }) + typographyCss
+        // Mail without dark styles is already recolored by the stylesheet. Mail
+        // that brings its own can still leave inline dark text or white panels.
+        if (rescue && senderDark) rescueDarkModeStyles(doc)
         resizeIframeToContent(iframe)
-    }, [scheme])
+    }, [rescue, scheme, typographyCss])
 
     useLayoutEffect(() => {
         const current = readerStyle.current
-        if (current) applyColors(current)
-    }, [applyColors])
+        if (current) applyReaderStyles(current)
+    }, [applyReaderStyles])
 
     const loadRemoteImages = () => {
         const frame = readerStyle.current
@@ -214,7 +233,7 @@ export function ReadingHtmlMail({
                 hideSignatureLabel: t('Hide signature'),
             })
         }
-        applyColors(readerStyle.current)
+        applyReaderStyles(readerStyle.current)
 
         const resize = () => resizeIframeToContent(iframe)
         doc.addEventListener('toggle', resize, true)

@@ -171,3 +171,35 @@ test('failed Google consent link copy keeps the dialog open and reports the erro
         else delete navigator.clipboard
     }
 })
+
+test('notification settings save the grouping window and the VIP quiet-hours exception', async () => {
+    const option = (label) => [...document.querySelectorAll('.sp-section label')]
+        .find((node) => node.textContent.trim() === label)?.querySelector('input')
+    await render(<MemoryRouter><SettingsPage onClose={() => {}} /></MemoryRouter>)
+    await click('Email')
+    const panel = [...document.querySelectorAll('.sp-tree__child')]
+        .find((node) => node.textContent.trim() === 'Notifications')
+    await act(async () => panel.click())
+
+    const select = document.getElementById('sp-digest-window')
+    expect(select.value).toBe('60')
+    expect([...select.options].map((node) => node.value)).toEqual(['0', '60', '300', '900'])
+    await act(async () => {
+        select.value = '300'
+        select.dispatchEvent(new Event('change', { bubbles: true }))
+    })
+
+    const allowVip = 'Allow VIP senders during quiet hours'
+    expect(option(allowVip).disabled).toBe(true)
+    await act(async () => option('Silence notifications during quiet hours').click())
+    expect(document.querySelector('input[placeholder="name@example.com"]')).toBeNull()
+    await act(async () => option(allowVip).click())
+    // The VIP list must be reachable even when every sender notifies.
+    expect(document.querySelector('input[placeholder="name@example.com"]')).not.toBeNull()
+
+    await click('Save')
+    const key = Object.keys(localStorage).find((name) => name.startsWith('notification_settings_'))
+    expect(JSON.parse(localStorage.getItem(key))).toMatchObject({
+        digestSeconds: 300, dndEnabled: true, vipBypassQuietHours: true, senderMode: 'all',
+    })
+})

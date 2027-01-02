@@ -22,9 +22,16 @@ export const NOTIFICATION_SETTINGS_DEFAULTS = {
   senderMode: 'all',
   // Lowercased VIP sender addresses (used when senderMode === 'vip').
   vipSenders: [],
+  // Let VIP senders through quiet hours. A temporary mute still silences them.
+  vipBypassQuietHours: false,
+  // Bundle messages arriving within this many seconds into one notification.
+  // 0 notifies for every message.
+  digestSeconds: 60,
   // OS dock/launcher badge: 'unread' count, 'total' count, or 'off'.
   badgeMode: 'unread',
 }
+
+const DIGEST_SECONDS = [0, 60, 300, 900]
 
 function storageKey(accountId) {
   return `notification_settings_${accountId ?? 'default'}`
@@ -86,6 +93,10 @@ function coerceSettings(raw) {
     quietEnd: coerceTime(base.quietEnd, NOTIFICATION_SETTINGS_DEFAULTS.quietEnd),
     senderMode: base.senderMode === 'vip' ? 'vip' : 'all',
     vipSenders: coerceSenderList(base.vipSenders),
+    vipBypassQuietHours: base.vipBypassQuietHours === true,
+    digestSeconds: DIGEST_SECONDS.includes(base.digestSeconds)
+      ? base.digestSeconds
+      : NOTIFICATION_SETTINGS_DEFAULTS.digestSeconds,
     badgeMode: ['unread', 'total', 'off'].includes(base.badgeMode) ? base.badgeMode : 'unread',
   }
 }
@@ -137,14 +148,24 @@ function mailSenderAddress(mail) {
     .trim()
 }
 
+/**
+ * The one decision every new-mail notification goes through, on arrival and
+ * again when a digest is delivered. Returns 'allow' or the reason for silence.
+ *
+ * Order: temporary mute (beats VIP), master switch, quiet hours (which VIP
+ * senders may pass when the user opted in), then the sender filter.
+ */
+export function notificationDecision(prefs, mail, date = new Date(), accountId = null) {
+  if (getMailMuteUntil(accountId, date.getTime())) return 'muted'
+  if (!prefs?.enabled) return 'disabled'
+  const address = mailSenderAddress(mail)
+  const vip = Boolean(address) && Boolean(prefs.vipSenders?.includes(address))
+  if (isWithinQuietHours(prefs, date) && !(prefs.vipBypassQuietHours && vip)) return 'quiet-hours'
+  if (prefs.senderMode === 'vip' && !vip) return 'sender'
+  return 'allow'
+}
+
 /** Whether a native notification should fire for this mail given the prefs. */
 export function shouldNotifyForMail(prefs, mail, date = new Date(), accountId = null) {
-  if (!prefs?.enabled) return false
-  if (getMailMuteUntil(accountId, date.getTime())) return false
-  if (isWithinQuietHours(prefs, date)) return false
-  if (prefs.senderMode === 'vip') {
-    const addr = mailSenderAddress(mail)
-    if (!addr || !prefs.vipSenders.includes(addr)) return false
-  }
-  return true
+  return notificationDecision(prefs, mail, date, accountId) === 'allow'
 }

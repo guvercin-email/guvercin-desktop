@@ -17,6 +17,7 @@ import {
     rememberDraftMessageContext,
 } from '../utils/compose.js'
 import { bulkSendConfirmMessage, newComposeSubmissionId, queueComposeSend } from '../utils/composeSend.js'
+import { prepareComposeAttachments } from '../utils/composeAttachments.js'
 import { clearComposeRecovery, loadComposeRecovery, saveComposeRecovery } from '../utils/composeRecovery.js'
 import { ComposeExitDialog } from './dashboard/MailDialogs.jsx'
 import { getComposeSettings } from '../utils/composeSettings.js'
@@ -71,6 +72,7 @@ export default function DetachedComposeWindow({ initialLabel = '' } = {}) {
     const [pendingSend, setPendingSend] = useState(null)
     const [noticeNow, setNoticeNow] = useState(() => Date.now())
     const [recoveryStorageNotice, setRecoveryStorageNotice] = useState('')
+    const [skippedFiles, setSkippedFiles] = useState([])
     const [exitPromptOpen, setExitPromptOpen] = useState(false)
     const [actionBusy, setActionBusy] = useState(false)
     const sendTimeoutRef = useRef(null)
@@ -219,7 +221,20 @@ export default function DetachedComposeWindow({ initialLabel = '' } = {}) {
             }
 
             if (active && composeData) {
-                setData(bindDetachedComposeAccount(composeData, getSavedAccount()))
+                // Only top-level files are new system attachments. A draft moved
+                // here from another composer already reflects the user's choice.
+                const { attachments, ...payload } = composeData
+                const hasSystemFiles = Array.isArray(attachments) && attachments.length > 0
+                const next = normalizeComposeDraft(payload.draft)
+                if (hasSystemFiles) {
+                    const incoming = normalizeComposeDraft({ attachments }).attachments
+                    const prepared = prepareComposeAttachments(incoming)
+                    next.attachments.push(...prepared.attachments)
+                    setSkippedFiles(prepared.skipped)
+                }
+                setBaselineDraft(normalizeComposeDraft(payload.baselineDraft ?? payload.draft))
+                setDraft(next)
+                setData(bindDetachedComposeAccount({ ...payload, hasSystemFiles }, getSavedAccount()))
                 if (fromPayload) {
                     // Tell the opener the payload arrived, so it may let go of
                     // its own copy of the draft.
@@ -234,22 +249,6 @@ export default function DetachedComposeWindow({ initialLabel = '' } = {}) {
         load()
         return () => { active = false }
     }, [windowLabel])
-
-    useEffect(() => {
-        // Merge any top-level `attachments` (the context-menu attach flow puts the
-        // file there rather than inside a draft) into the draft so it shows up and
-        // gets sent. In-app compose passes a full `draft` and no top-level list.
-        const draftSource = data?.draft ? { ...data.draft } : {}
-        if (Array.isArray(data?.attachments) && data.attachments.length > 0) {
-            draftSource.attachments = [
-                ...(Array.isArray(draftSource.attachments) ? draftSource.attachments : []),
-                ...data.attachments,
-            ]
-        }
-        const nextBaseline = normalizeComposeDraft(data?.baselineDraft ?? data?.draft)
-        setBaselineDraft(nextBaseline)
-        setDraft(normalizeComposeDraft(draftSource))
-    }, [data])
 
     // Keep a sanitized recovery copy (no attachment bytes or Bcc) in the
     // encrypted store before the server draft queue runs (utils/composeRecovery.js).
@@ -285,8 +284,7 @@ export default function DetachedComposeWindow({ initialLabel = '' } = {}) {
             if (!active || !stored?.draft) return
             // Files handed over by the file manager arrive as top-level
             // attachments; such a window is never blank and must keep them.
-            const payloadHasContent = isComposeDraftDirty(data.draft)
-                || (Array.isArray(data.attachments) && data.attachments.length > 0)
+            const payloadHasContent = isComposeDraftDirty(data.draft) || data.hasSystemFiles
             if (!payloadHasContent && isComposeDraftDirty(stored.draft)) {
                 hasRecoveryRef.current = true
                 setDraft(normalizeComposeDraft(stored.draft))
@@ -572,13 +570,18 @@ export default function DetachedComposeWindow({ initialLabel = '' } = {}) {
                     />
                 )}
             </div>
-            {recoveryStorageNotice && (
+            {(skippedFiles.length > 0 || recoveryStorageNotice) && (
                 <div className="db-action-notices" aria-live="polite" role="status">
                     <div className="db-action-notice db-action-notice--warning">
                         <div className="db-action-notice__body">
-                            <span className="db-action-notice__text">{recoveryStorageNotice}</span>
+                            <span className="db-action-notice__text">
+                                {skippedFiles.length
+                                    ? t('Skipped {{names}} because JPEG metadata could not be removed.', { names: skippedFiles.join(', ') })
+                                    : recoveryStorageNotice}
+                            </span>
                             <div className="db-action-notice__actions">
-                                <button type="button" className="db-action-notice__undo" onClick={() => setRecoveryStorageNotice('')}>
+                                <button type="button" className="db-action-notice__undo"
+                                    onClick={() => skippedFiles.length ? setSkippedFiles([]) : setRecoveryStorageNotice('')}>
                                     {t('Dismiss')}
                                 </button>
                             </div>

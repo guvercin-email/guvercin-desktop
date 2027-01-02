@@ -623,7 +623,8 @@ body.resizing * {
   border: 1px solid var(--shell-panel-border, var(--c-border-1));
   color: var(--c-text-1);
   z-index: 5400;
-  overflow: hidden;
+  max-block-size: calc(100vh - 88px);
+  overflow: hidden auto;
   backdrop-filter: blur(20px) saturate(160%);
 }
 
@@ -735,6 +736,17 @@ body.resizing * {
 
 .account-popover__action-item:not(:last-child) {
   border-bottom: 1px solid color-mix(in srgb, var(--c-border-1) 50%, transparent);
+}
+
+.account-popover__group {
+  border-bottom: 1px solid color-mix(in srgb, var(--c-border-1) 50%, transparent);
+}
+
+.account-popover__group-title {
+  padding: 10px 18px 2px;
+  color: var(--c-text-2);
+  font-size: 11.5px;
+  font-weight: 600;
 }
 
 .account-popover__action-item:hover {
@@ -3410,7 +3422,11 @@ body.resizing * {
 .db-mail-body-html {
   zoom: var(--mail-reading-zoom, 1);
   width: 100%;
-  max-width: 820px;
+  max-width: var(--mail-reading-width, 820px);
+}
+
+.db-mail-body-html {
+  max-width: var(--mail-reading-html-width, 820px);
 }
 
 .db-mail-reading-controls {
@@ -3478,7 +3494,7 @@ body.resizing * {
 .db-mail-body {
   font-size: var(--mail-reading-font-size, 15px);
   color: var(--c-text-1);
-  line-height: 1.65;
+  line-height: var(--mail-reading-line-height, 1.65);
   white-space: pre-wrap;
   word-break: break-word;
   flex: 1;
@@ -5649,4 +5665,35 @@ summary.db-attachments__link:focus-visible {
 
 .dashboard-page .smart-tabs button {
   padding-inline: 7px;
+}
+
+.db-favorites {
+  padding-block-end: 6px;
+  margin-block-end: 6px;
+  border-block-end: 1px solid var(--c-border-1);
+}
+
+.db-favorites .db-folder-section__header,
+.db-folder-item--reading .db-folder-count,
+.db-favorites .db-folder-count {
+  color: var(--c-text-1);
+}
+
+.db-folder-item-content .db-folder-menu-btn {
+  width: 26px;
+  height: 26px;
+}
+
+.db-folder-item-main[role="button"] {
+  height: 100%;
+}
+
+.db-folder-item-main[role="button"]:focus-visible,
+.db-folder-item--reading .db-folder-item-content:focus-visible,
+.db-folder-menu-btn:focus-visible,
+.db-folder-menu button:focus-visible,
+.db-read-later:focus-visible,
+.db-mail-item-menu button:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: -2px;
 }

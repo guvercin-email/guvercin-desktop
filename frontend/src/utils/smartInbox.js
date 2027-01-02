@@ -85,8 +85,9 @@ export function classifyMail(mail) {
 
 /**
  * Groups an array of mails into buckets keyed by Smart Inbox category.
+ * `classify` may add the user's own choices on top of `classifyMail`.
  */
-export function groupMailsByCategory(mails = []) {
+export function groupMailsByCategory(mails = [], classify = classifyMail) {
     const groups = {
         primary: [],
         newsletters: [],
@@ -94,7 +95,7 @@ export function groupMailsByCategory(mails = []) {
         receipts: [],
     }
     for (const mail of Array.isArray(mails) ? mails : []) {
-        const category = classifyMail(mail)
+        const category = classify(mail)
         groups[category].push(mail)
     }
     return groups

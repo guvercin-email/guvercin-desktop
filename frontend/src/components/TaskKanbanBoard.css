@@ -1,0 +1,199 @@
+.task-kanban {
+  container-type: inline-size;
+  inline-size: 100%;
+  min-inline-size: 0;
+  padding: 0.75rem;
+  color: var(--c-text-1);
+  background: var(--c-bg);
+  overflow-wrap: anywhere;
+}
+
+.task-kanban-sr {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.task-kanban-sort,
+.task-kanban-title,
+.task-kanban-details,
+.task-kanban-actions,
+.task-kanban-actions button,
+.task-kanban-column h3 {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.task-kanban-sort,
+.task-kanban-details,
+.task-kanban-actions {
+  flex-wrap: wrap;
+}
+
+.task-kanban-sort {
+  justify-content: flex-end;
+  margin-block-end: 0.75rem;
+}
+
+.task-kanban-sort select,
+.task-kanban button {
+  min-block-size: 2rem;
+  max-inline-size: 100%;
+  border: 1px solid var(--c-border-strong);
+  border-radius: 0.5rem;
+  padding: 0.25rem 0.5rem;
+  background: var(--c-surface-2);
+  color: var(--c-text-1);
+  cursor: pointer;
+}
+
+.task-kanban-columns {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.75rem;
+}
+
+/* Respond to the available pane width, including beside an open editor. */
+@container (max-width: 46rem) {
+  .task-kanban-columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.task-kanban-column {
+  min-block-size: 9rem;
+  padding: 0.75rem;
+  border: 1px solid var(--c-border-2);
+  border-radius: 0.875rem;
+  background: var(--c-surface-1);
+}
+
+.task-kanban-column[data-drag-over="true"] {
+  outline: 2px dashed var(--c-text-1);
+  outline-offset: -4px;
+  background: var(--c-surface-3);
+}
+
+.task-kanban-column h3 {
+  font-size: 1rem;
+  justify-content: space-between;
+}
+
+.task-kanban-column h3 span,
+.task-kanban-badge {
+  border-radius: 1rem;
+  padding: 0.15rem 0.5rem;
+  color: var(--c-text-1);
+  background: var(--c-surface-3);
+  font-weight: 600;
+  font-size: 0.8125rem;
+}
+
+.task-kanban-column[data-column="in_progress"] h3 span {
+  color: var(--c-primary-contrast);
+  background: var(--c-primary);
+}
+
+.task-kanban-column[data-column="done"] h3 span,
+.task-kanban-badge[data-priority="low"] {
+  color: var(--c-success-text);
+  background: var(--c-success-bg);
+}
+
+.task-kanban-warning,
+.task-kanban-badge[data-priority="medium"] {
+  color: var(--c-warning-text);
+  background: var(--c-warning-bg);
+}
+
+.task-kanban-badge[data-priority="high"] {
+  color: var(--c-danger-text);
+  background: var(--c-danger-bg);
+}
+
+.task-kanban-warning,
+.task-kanban-empty {
+  margin-block-start: 0.75rem;
+  padding: 0.5rem;
+  border-radius: 0.5rem;
+  font-size: 0.875rem;
+}
+
+.task-kanban-empty {
+  text-align: center;
+  color: var(--c-text-2);
+}
+
+.task-kanban-column ul {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+.task-kanban-card {
+  margin-block-start: 0.75rem;
+  padding: 0.75rem;
+  border: 1px solid var(--c-border-2);
+  border-radius: 0.75rem;
+  background: var(--c-surface-2);
+}
+
+.task-kanban-card[draggable="true"] {
+  cursor: grab;
+}
+
+.task-kanban-title input {
+  flex: none;
+  inline-size: 1.5rem;
+  block-size: 1.5rem;
+  accent-color: var(--c-accent-text);
+}
+
+.task-kanban-title button {
+  flex: 1;
+  min-inline-size: 0;
+  text-align: start;
+  border: 0;
+  padding-inline: 0.25rem;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.task-kanban-title input:checked + button {
+  text-decoration: line-through;
+}
+
+.task-kanban-details,
+.task-kanban-actions {
+  margin-block-start: 0.625rem;
+  color: var(--c-text-2);
+  font-size: 0.875rem;
+}
+
+.task-kanban-actions {
+  justify-content: space-between;
+}
+
+.task-kanban-column[data-column="todo"] .task-kanban-actions {
+  justify-content: flex-end;
+}
+
+.task-kanban button:enabled:hover {
+  background: var(--c-surface-3);
+  text-decoration: underline;
+}
+
+.task-kanban button:disabled {
+  background: var(--c-disabled-bg);
+  color: var(--c-disabled-text);
+  cursor: default;
+}
+
+.task-kanban :is(button, input, select):focus-visible {
+  outline: 2px solid var(--c-text-1);
+  outline-offset: 2px;
+}

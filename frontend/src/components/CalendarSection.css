@@ -545,6 +545,7 @@
 .cal-summary label { display: inline-flex; align-items: center; gap: 6px; min-height: 24px; }
 .cal-summary input:focus-visible { outline: 2px solid var(--c-focus-ring); outline-offset: 2px; }
 .cal-summary .cal-btn { height: auto; min-height: 34px; white-space: normal; }
+.cal-detail-body .meeting-notes { margin-block-start: 10px; }
 .cal-detail-desc { white-space: pre-wrap; color: var(--c-text-2); line-height: 1.55; }
 .cal-detail-attendees { display: flex; flex-wrap: wrap; gap: 6px; }
 .cal-detail-att { background: var(--overlay-hover-1); border: 1px solid var(--c-border-1); border-radius: 999px; padding: 2px 10px; font-size: 12px; }

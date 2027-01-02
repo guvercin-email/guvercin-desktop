@@ -191,3 +191,20 @@
     margin-block-start: 1px;
     font-size: 12px;
 }
+
+/* Names the smart view that narrows the message list, with a way out. */
+.db-smart-view-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 6px 12px;
+    border-block-end: 1px solid var(--c-border-1);
+    color: var(--c-text-2);
+    font-size: 12.5px;
+}
+
+.db-smart-view-bar span {
+    min-inline-size: 0;
+    overflow-wrap: anywhere;
+}

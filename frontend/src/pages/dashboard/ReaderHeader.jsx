@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import Avatar from '../../components/Avatar.jsx'
 import { parseComposeRecipients } from '../../utils/compose.js'
@@ -137,6 +137,8 @@ export function ReaderNotices({ trust = null, resetKey = null, children }) {
 /**
  * Subject on its own line, then sender, recipients, time and the actions.
  * `children` (the notice line) sit directly under the header.
+ * `renderSenderDetails(address, name)` fills the folded "Sender details" panel
+ * and is only called while the panel is open.
  */
 export default function ReaderHeader({
     accountId,
@@ -153,10 +155,13 @@ export default function ReaderHeader({
     menuGroups = [],
     toggleSlotRef = null,
     focusMode = null,
+    renderSenderDetails = null,
     children = null,
 }) {
     const { t } = useTranslation()
     const [detailsOpen, setDetailsOpen] = useState(false)
+    const [senderOpen, setSenderOpen] = useState(false)
+    const senderPanelId = useId()
     const address = `${content?.from_address || mail?.address || ''}`.trim()
     const name = `${content?.from_name || mail?.name || ''}`.trim() || address || t('Unknown')
     const copyAddress = copyableSenderAddress(address)
@@ -167,6 +172,9 @@ export default function ReaderHeader({
     const recipients = parseComposeRecipients(to)
     const onlyMe = !cc && recipients.length === 1
         && normalizeSenderAddress(recipients[0]) === normalizeSenderAddress(accountEmail)
+    // There is nothing to learn about your own address.
+    const canShowSender = !!renderSenderDetails && !!copyAddress
+        && normalizeSenderAddress(copyAddress) !== normalizeSenderAddress(accountEmail)
 
     return (
         <>
@@ -195,16 +203,30 @@ export default function ReaderHeader({
                                 : <span className="db-reader-sender__address">{address}</span>)}
                             <time className="db-reader-sender__time" title={dateLabel}>{shortDate || dateLabel}</time>
                         </div>
-                        <button
-                            type="button"
-                            className="db-reader-recipients"
-                            aria-expanded={detailsOpen}
-                            title={t('Details')}
-                            onClick={() => setDetailsOpen((open) => !open)}
-                        >
-                            <span>{onlyMe ? t('To me') : (to ? `${t('To:')} ${to}` : t('Details'))}</span>
-                            <img alt="" src="/img/icons/arrow-no-tail.svg" className="svg-icon-inline" />
-                        </button>
+                        <div className="db-reader-sender__toggles">
+                            <button
+                                type="button"
+                                className="db-reader-recipients"
+                                aria-expanded={detailsOpen}
+                                title={t('Details')}
+                                onClick={() => setDetailsOpen((open) => !open)}
+                            >
+                                <span>{onlyMe ? t('To me') : (to ? `${t('To:')} ${to}` : t('Details'))}</span>
+                                <img alt="" src="/img/icons/arrow-no-tail.svg" className="svg-icon-inline" />
+                            </button>
+                            {canShowSender && (
+                                <button
+                                    type="button"
+                                    className="db-reader-recipients db-reader-sender-toggle"
+                                    aria-expanded={senderOpen}
+                                    aria-controls={senderOpen ? senderPanelId : undefined}
+                                    onClick={() => setSenderOpen((open) => !open)}
+                                >
+                                    <span>{t('Sender details')}</span>
+                                    <img alt="" src="/img/icons/arrow-no-tail.svg" className="svg-icon-inline" />
+                                </button>
+                            )}
+                        </div>
                     </div>
                     <div className="db-mail-content-actions">
                         {onReply && (
@@ -248,6 +270,11 @@ export default function ReaderHeader({
                         {!!cc && <div className="db-mail-meta"><strong>{t('CC:')}</strong> {cc}</div>}
                         {!!bcc && <div className="db-mail-meta"><strong>{t('BCC:')}</strong> {bcc}</div>}
                         <div className="db-mail-meta"><strong>{t('Date:')}</strong> {dateLabel}</div>
+                    </div>
+                )}
+                {canShowSender && senderOpen && (
+                    <div id={senderPanelId} className="db-reader-sender-panel">
+                        {renderSenderDetails(copyAddress, name)}
                     </div>
                 )}
             </header>

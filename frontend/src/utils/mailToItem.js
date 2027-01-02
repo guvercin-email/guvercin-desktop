@@ -1,4 +1,4 @@
-import { emptyEvent, formatIsoLocalDateTime } from './calendarApi.js'
+import { emptyEvent, formatIsoLocalDateTime, parseIsoLocal } from './calendarApi.js'
 import { emptyTask } from './todoApi.js'
 
 const text = (value) => typeof value === 'string' ? value.trim() : ''
@@ -49,4 +49,30 @@ export function mailToEvent(email, { now = new Date(), t = identity } = {}) {
     end: formatIsoLocalDateTime(end),
     timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC',
   }
+}
+
+// Local AI suggestions keep the mail's own wording. A hint such as "by Friday"
+// goes into the notes and is never turned into a date.
+export function suggestionToTask(email, task, { t = identity } = {}) {
+  const body = [
+    task.assignee_hint && `${t('Assignee')}: ${task.assignee_hint}`,
+    task.due_hint && `${t('Due date')}: ${task.due_hint}`,
+    task.quote_snippet,
+  ].filter(Boolean).join('\n')
+  return mailToTask({ ...email, subject: task.title, body }, { t })
+}
+
+// The start is the editor's usual placeholder, so the result needs a review.
+export function suggestionToEvent(email, event, { now = new Date(), t = identity } = {}) {
+  const body = [
+    event.date_hint || t('Time not specified'),
+    event.participants.length > 0 && `${t('Attendees')}: ${event.participants.join(', ')}`,
+  ].filter(Boolean).join('\n')
+  const card = mailToEvent({ ...email, subject: event.title, body }, { now, t })
+  if (event.duration_minutes) {
+    const end = parseIsoLocal(card.start)
+    end.setMinutes(end.getMinutes() + event.duration_minutes)
+    card.end = formatIsoLocalDateTime(end)
+  }
+  return card
 }

@@ -1,0 +1,133 @@
+.meeting-notes {
+  --notes-surface: var(--c-surface-1);
+  --notes-ink: var(--c-text-1);
+  --notes-focus: var(--c-focus-ring);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.875rem;
+  padding: 1rem;
+  border: 1px solid var(--c-border-2);
+  border-radius: var(--radius-lg);
+  background: var(--notes-surface);
+  color: var(--notes-ink);
+  font: 0.875rem/1.5 var(--font-sans);
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+
+.meeting-notes :is(header, footer, li, .meeting-notes-add) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.meeting-notes header {
+  justify-content: space-between;
+}
+
+.meeting-notes h4 {
+  font: 600 1rem/1.4 var(--font-display);
+}
+
+.meeting-notes small {
+  padding: 0.125rem 0.625rem;
+  border: 1px solid var(--c-border-strong);
+  border-radius: var(--radius-pill);
+  font-size: 0.8125rem;
+}
+
+.meeting-notes > label,
+.meeting-notes h5 {
+  font: inherit;
+  font-weight: 600;
+}
+
+.meeting-notes :is(textarea, input[type="text"], button) {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  min-block-size: var(--ctrl-h-md);
+  padding: 0.375rem 0.625rem;
+  border: 1px solid currentColor;
+  border-radius: var(--radius-sm);
+  background: var(--notes-surface);
+  color: var(--notes-ink);
+  font: 400 0.875rem/1.5 var(--font-sans);
+}
+
+.meeting-notes textarea {
+  display: block;
+  margin-block-start: 0.25rem;
+  inline-size: 100%;
+  resize: vertical;
+}
+
+.meeting-notes ul {
+  list-style: none;
+}
+
+.meeting-notes li {
+  padding-block: 0.5rem;
+  border-block-end: 1px solid var(--c-border-2);
+}
+
+.meeting-notes li label,
+.meeting-notes-add input {
+  flex: 1 1 10rem;
+  min-inline-size: 0;
+}
+
+.meeting-notes li label {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  cursor: pointer;
+}
+
+.meeting-notes input[type="checkbox"] {
+  inline-size: 1.5rem;
+  block-size: 1.5rem;
+  flex: none;
+  accent-color: var(--notes-ink);
+}
+
+.meeting-notes input:checked + bdi {
+  text-decoration: line-through;
+}
+
+.meeting-notes-add {
+  margin-block-start: 0.5rem;
+}
+
+.meeting-notes button {
+  cursor: pointer;
+}
+
+.meeting-notes button:is(:disabled, [aria-disabled="true"]) {
+  cursor: default;
+  border-color: var(--c-border-strong);
+}
+
+.meeting-notes button:hover:not(:disabled, [aria-disabled="true"]) {
+  background: var(--notes-ink);
+  color: var(--notes-surface);
+}
+
+.meeting-notes :is(input, button, textarea):focus-visible {
+  outline: 2px solid var(--notes-focus);
+  outline-offset: 2px;
+}
+
+/* Older WebViews use the paired high-contrast tokens for imported palettes. */
+:root[data-theme]:not([data-theme="light"], [data-theme="dark"]) .meeting-notes {
+  --notes-surface: var(--c-button-inverse-bg);
+  --notes-ink: var(--c-button-inverse-text);
+  --notes-focus: var(--notes-ink);
+}
+
+@supports (color: contrast-color(currentColor)) {
+  :root[data-theme]:not([data-theme="light"], [data-theme="dark"]) .meeting-notes {
+    --notes-surface: var(--c-surface-1);
+    --notes-ink: contrast-color(var(--notes-surface));
+  }
+}

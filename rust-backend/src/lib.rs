@@ -1,12 +1,26 @@
+pub mod alias_routes;
+pub mod attachment_hub_routes;
 mod attachments_routes;
+pub mod autoconfig;
 mod avatar;
 mod avatar_routes;
 mod backup;
+// Its crate-private API has no caller until the backup routes store extras.
+#[allow(dead_code)]
+pub mod backup_extras;
 mod backup_routes;
+pub mod backup_verify_routes;
+pub mod cache_budget_routes;
+pub mod caldav_slots_routes;
 mod caldav_sync;
 mod caldav_tasks;
 mod calendar_routes;
 mod carddav_sync;
+pub mod chord_shortcuts_routes;
+pub mod cold_vault;
+pub mod cold_vault_routes;
+pub mod cold_vault_store;
+pub mod contact_dedupe_routes;
 mod contacts_routes;
 mod crypto;
 mod dav;
@@ -15,24 +29,40 @@ pub mod error;
 mod folders_routes;
 mod followup_routes;
 mod google_sync;
+pub mod header_forensics_routes;
 mod http_headers;
 pub mod i18n;
+pub mod ics_invite_routes;
 mod identity_routes;
 mod imap_client;
+pub mod imap_condstore;
 mod imap_idle;
 mod imap_session;
 mod imap_utf7;
+pub mod impersonation_guard;
 mod import_routes;
+pub mod inbox_health_routes;
+pub mod jmap_client;
+pub mod jmap_routes;
+pub mod jwz_threading;
 mod keystore;
 mod list_routes;
 mod list_unsubscribe;
+pub mod list_unsubscribe_v2;
 mod local_ai_routes;
+pub mod local_ai_v2;
 pub mod mail_auth;
+pub mod mail_export_v2;
 mod mail_models;
+pub mod mail_print_routes;
 mod mail_routes;
 pub mod mbox;
 mod mbox_routes;
+pub mod migration_planner_routes;
+pub mod mime_headers_v2;
 mod models;
+pub mod ms_graph_client;
+pub mod ms_graph_routes;
 mod oauth;
 mod oauth_routes;
 mod offline_drafts;
@@ -43,24 +73,48 @@ mod offline_send;
 mod offline_send_helpers;
 mod offline_submissions;
 mod pgp;
+pub mod pgp_health_routes;
 mod pgp_routes;
+pub mod privacy_report_routes;
+pub mod private_note_routes;
+pub mod protocol_sync_adapter;
+pub mod reading_queue_routes;
 mod routes;
+pub mod rss_routes;
+pub mod rule_engine_v2_routes;
 mod rules_engine;
 pub mod safe_fetch;
 mod saved_search_routes;
+pub mod scheduled_send_routes;
+pub mod search_analyze;
+pub mod search_analyze_routes;
 mod search_expression;
+pub mod search_query_v2;
 mod security_routes;
+pub mod sender_trust;
+pub mod signature_studio_routes;
+pub mod smart_views_routes;
 pub mod smime;
 pub mod smtp_send;
+pub mod snippet_expander_routes;
 mod snooze_routes;
 mod spam_filter;
 mod storage_routes;
 mod subscriptions_routes;
+pub mod sync_engine_routes;
 mod sync_reconcile;
+pub mod theme_studio_routes;
+pub mod thread_intel;
 mod thread_routes;
+pub mod thread_timeline_routes;
 mod todo_routes;
+pub mod travel_routes;
+pub mod triage_routes;
 mod unified_routes;
 mod waiting_routes;
+pub mod workspace_focus_routes;
+pub mod workspace_links;
+pub mod workspace_routes;
 
 use axum::{
     extract::{DefaultBodyLimit, Request, State},
@@ -200,6 +254,23 @@ pub async fn run(
     );
 
     Ok(port)
+}
+
+/// Build the mounted Axum API router without binding a TCP listener or
+/// spawning background workers. Intended for in-process integration tests
+/// using `tower::ServiceExt::oneshot`.
+pub async fn build_api_router(
+    db_dir: Option<PathBuf>,
+    token: String,
+) -> Result<Router, crate::error::AppError> {
+    let db_state = Arc::new(AppState::initialize(db_dir).await?);
+    let imap_state = Arc::new(ImapState::new());
+    let mail_state = Arc::new(MailAppState {
+        _db: db_state.clone(),
+        imap: imap_state,
+        sync_locks: Default::default(),
+    });
+    Ok(api_router(db_state, mail_state, token.into()))
 }
 
 fn api_router(db_state: Arc<AppState>, mail_state: Arc<MailAppState>, token: Arc<str>) -> Router {
@@ -483,6 +554,10 @@ fn api_router(db_state: Arc<AppState>, mail_state: Arc<MailAppState>, token: Arc
         .merge(waiting_routes::routes())
         .merge(pgp_routes::routes())
         .merge(local_ai_routes::routes())
+        .merge(workspace_routes::routes())
+        .merge(workspace_focus_routes::routes())
+        .merge(theme_studio_routes::routes())
+        .merge(caldav_slots_routes::routes())
         .with_state(db_state);
 
     let mail_router = Router::new()
@@ -648,6 +723,35 @@ fn api_router(db_state: Arc<AppState>, mail_state: Arc<MailAppState>, token: Arc
         .merge(list_routes::routes())
         .merge(thread_routes::routes())
         .merge(subscriptions_routes::routes())
+        .merge(cold_vault_routes::routes())
+        .merge(search_analyze_routes::routes())
+        .merge(rss_routes::routes())
+        .merge(alias_routes::routes())
+        .merge(private_note_routes::routes())
+        .merge(reading_queue_routes::routes())
+        .merge(travel_routes::routes())
+        .merge(triage_routes::routes())
+        .merge(smart_views_routes::routes())
+        .merge(cache_budget_routes::routes())
+        .merge(inbox_health_routes::routes())
+        .merge(jmap_routes::routes())
+        .merge(ms_graph_routes::routes())
+        .merge(contact_dedupe_routes::routes())
+        .merge(rule_engine_v2_routes::routes())
+        .merge(attachment_hub_routes::routes())
+        .merge(backup_verify_routes::routes())
+        .merge(chord_shortcuts_routes::routes())
+        .merge(header_forensics_routes::routes())
+        .merge(ics_invite_routes::routes())
+        .merge(mail_print_routes::routes())
+        .merge(migration_planner_routes::routes())
+        .merge(pgp_health_routes::routes())
+        .merge(privacy_report_routes::routes())
+        .merge(scheduled_send_routes::routes())
+        .merge(signature_studio_routes::routes())
+        .merge(snippet_expander_routes::routes())
+        .merge(thread_timeline_routes::routes())
+        .merge(sync_engine_routes::routes())
         .with_state(mail_state);
 
     auth_router
@@ -1132,6 +1236,29 @@ mod api_access_tests {
             (Method::GET, "/api/security/diagnostics"),
             (Method::GET, "/api/offline/invalid/threads/by-message"),
             (Method::GET, "/api/offline/invalid/attachments"),
+            (Method::POST, "/api/jmap/validate-url"),
+            (Method::POST, "/api/ms-graph/validate"),
+            (Method::POST, "/api/calendar/slots/find"),
+            (Method::POST, "/api/contacts/dedupe/scan"),
+            (Method::POST, "/api/rules/v2/validate"),
+            (Method::POST, "/api/attachments/index/summarize"),
+            (Method::POST, "/api/backup/verify-manifest"),
+            (Method::POST, "/api/shortcuts/validate"),
+            (Method::POST, "/api/security/headers/analyze"),
+            (Method::POST, "/api/calendar/ics/parse"),
+            (Method::POST, "/api/calendar/ics/reply"),
+            (Method::POST, "/api/mail/print/build"),
+            (Method::POST, "/api/import/migration/plan"),
+            (Method::POST, "/api/pgp/health/evaluate"),
+            (Method::POST, "/api/pgp/health/keyring-summary"),
+            (Method::POST, "/api/privacy/report/summarize"),
+            (Method::POST, "/api/compose/schedule/validate"),
+            (Method::POST, "/api/compose/schedule/group"),
+            (Method::POST, "/api/signatures/render"),
+            (Method::POST, "/api/signatures/select"),
+            (Method::POST, "/api/snippets/expand"),
+            (Method::POST, "/api/snippets/match"),
+            (Method::POST, "/api/mail/thread/timeline"),
             (Method::GET, "/api/waiting/invalid"),
             (Method::POST, "/api/waiting/invalid"),
             (Method::PATCH, "/api/waiting/invalid/1"),

@@ -20,6 +20,7 @@ import { googleReconnect } from '../utils/calendarApi.js'
 import { formatNaturalDatePreview, parseNaturalDate, toIsoLocal } from '../utils/naturalDateParser.js'
 import { DavAccountModal, SyncChoiceModal, syncLabel } from './SyncSetup.jsx'
 import EmptyState from './common/EmptyState.jsx'
+import TaskKanbanBoard from './TaskKanbanBoard.jsx'
 import './TodoSection.css'
 
 const LIST_COLORS = [
@@ -484,6 +485,7 @@ export default function TodoSection({ accountId, toolbarStyle = 'icon_text_small
     const saved = readStorage('task_order')
     return saved === 'manual' || Object.hasOwn(TASK_SORTERS, saved) ? saved : 'due'
   })
+  const [layout, setLayout] = useState(() => (readStorage('task_layout') === 'board' ? 'board' : 'list'))
   const draggedTask = useRef(null)
   const canReorder = sortOrder === 'manual' && view.kind === 'list' && !search
   const effectiveSort = sortOrder === 'manual' ? 'due' : sortOrder
@@ -803,11 +805,23 @@ export default function TodoSection({ accountId, toolbarStyle = 'icon_text_small
                 ))}
               </div>
             )}
+            <div className="td-focus-tabs" role="group" aria-label={t('View')}>
+              {[['list', t('List')], ['board', t('Board')]].map(([key, label]) => (
+                <button key={key} type="button" className={`td-focus-tab${layout === key ? ' active' : ''}`}
+                  aria-pressed={layout === key} onClick={() => {
+                    setLayout(key)
+                    writeStorage('task_layout', key)
+                  }}>
+                  {label}
+                </button>
+              ))}
+            </div>
             {search && (
               <button type="button" className="td-btn td-btn--icon" aria-label={t('Clear search')} title={t('Clear search')}
                 onClick={() => setSearchState({ query: searchQuery, cleared: true })}><Glyph name="close" size={14} /></button>
             )}
-            <select className="td-select td-sort-select" aria-label={t('Sort tasks')}
+            {/* The board brings its own sort order. */}
+            {layout === 'list' && <select className="td-select td-sort-select" aria-label={t('Sort tasks')}
               value={canReorder ? 'manual' : effectiveSort}
               onChange={(event) => {
                 setSortOrder(event.target.value)
@@ -817,7 +831,7 @@ export default function TodoSection({ accountId, toolbarStyle = 'icon_text_small
               <option value="priority">{t('Priority')}</option>
               <option value="created">{t('Created')}</option>
               {view.kind === 'list' && !search && <option value="manual">{t('Manual order')}</option>}
-            </select>
+            </select>}
           </div>
 
           <div className="td-scroll">
@@ -846,13 +860,17 @@ export default function TodoSection({ accountId, toolbarStyle = 'icon_text_small
               </span>
             </div>
 
-            {!loading && active.length === 0 && completed.length === 0 && (
+            {layout === 'board' && (
+              <TaskKanbanBoard accountId={accountId} tasks={filtered} onSelectTask={openEditor} onToggleComplete={toggleComplete} />
+            )}
+
+            {layout === 'list' && !loading && active.length === 0 && completed.length === 0 && (
               <EmptyState icon={<Glyph name="checkCircle" size={28} />} title={search || view.kind === 'today' || view.kind === 'important' || activeFocus !== 'all'
                 ? t('No matching tasks.')
                 : t('Nothing here yet. Use “New task” to add one.')} />
             )}
 
-            {buckets.map((b) => (
+            {layout === 'list' && buckets.map((b) => (
               <div key={b.key} className="td-bucket">
                 <div className={`td-bucket-head ${b.key}`}>{bucketTitle(b.key)} <span className="td-bucket-count">{b.items.length}</span></div>
                 {b.items.map((rec, index) => (
@@ -884,7 +902,7 @@ export default function TodoSection({ accountId, toolbarStyle = 'icon_text_small
               </div>
             ))}
 
-            {completed.length > 0 && (
+            {layout === 'list' && completed.length > 0 && (
               <div className="td-bucket td-completed">
                 <div className="td-bucket-head">
                   <button type="button" className="td-completed-head" aria-expanded={showCompleted} onClick={() => setShowCompleted((s) => !s)}>

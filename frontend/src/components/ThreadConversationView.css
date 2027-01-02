@@ -317,3 +317,39 @@
         transition: none;
     }
 }
+
+.thread-view__export {
+    display: grid;
+    justify-items: start;
+    gap: 12px;
+    padding: 14px;
+    background: var(--c-surface-2);
+    color: var(--c-text-1);
+    border: 1px solid var(--c-border-1);
+    border-radius: 10px;
+    overflow-wrap: anywhere;
+}
+
+.thread-view__export label {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 32px;
+}
+
+.thread-view__export summary,
+.thread-view__export label {
+    cursor: pointer;
+}
+
+.thread-view__export :is(input, summary):focus-visible {
+    outline: 2px solid var(--c-focus-ring);
+    outline-offset: 2px;
+}
+
+.thread-view__export ol {
+    margin-block: 8px 0;
+    padding-inline-start: 24px;
+    max-height: 12em;
+    overflow-y: auto;
+}

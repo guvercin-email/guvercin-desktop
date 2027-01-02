@@ -1,0 +1,503 @@
+/* Settings -> Security -> Local OpenPGP Key Health Dashboard. Theme tokens only. */
+
+.pgp-health {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin-top: 24px;
+  padding: 18px 20px;
+  border: 1px solid var(--c-border-1);
+  border-radius: var(--radius-xl);
+  background: var(--c-surface-1);
+  color: var(--c-text-1);
+  font-size: 13.5px;
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
+}
+
+.pgp-health__header {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.pgp-health__heading-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.pgp-health__title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  color: var(--c-text-1);
+}
+
+.pgp-health__local-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 9px;
+  border-radius: var(--radius-pill);
+  font-size: 11.5px;
+  font-weight: 600;
+  background: var(--c-success-bg);
+  color: var(--c-success-text);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c-success) 28%, transparent);
+}
+
+.pgp-health__desc {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--c-text-3);
+}
+
+.pgp-health__summary {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(96px, 1fr));
+  gap: 8px;
+  margin: 0;
+}
+
+.pgp-health__stat {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 12px;
+  border: 1px solid var(--c-border-1);
+  border-radius: var(--radius-lg);
+  background: var(--c-surface-2);
+}
+
+.pgp-health__stat dt {
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--c-text-3);
+}
+
+.pgp-health__stat dd {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 700;
+  line-height: 1.25;
+  color: var(--c-text-1);
+}
+
+.pgp-health__stat--strong dd {
+  color: var(--c-success-text);
+}
+
+.pgp-health__stat--attention dd {
+  color: var(--c-warning-text);
+}
+
+.pgp-health__stat--critical dd {
+  color: var(--c-danger-text);
+}
+
+.pgp-health__filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.pgp-health__filter-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: var(--ctrl-h-sm);
+  padding: 4px 11px;
+  border: 1px solid var(--c-border-2);
+  border-radius: var(--radius-pill);
+  background: var(--c-surface-2);
+  color: var(--c-text-2);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+}
+
+.pgp-health__filter-pill:hover {
+  border-color: var(--c-border-strong);
+  background: var(--overlay-hover-1);
+  color: var(--c-text-1);
+}
+
+.pgp-health__filter-pill--active {
+  border-color: var(--c-accent-2);
+  background: var(--c-primary-soft);
+  color: var(--c-text-1);
+}
+
+.pgp-health__filter-pill:focus-visible,
+.pgp-health__copy-btn:focus-visible,
+.pgp-health__toggle-btn:focus-visible,
+.pgp-health__btn:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px var(--c-surface-1), 0 0 0 4px var(--c-focus-ring);
+}
+
+.pgp-health__filter-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  padding: 0 5px;
+  border-radius: var(--radius-pill);
+  background: var(--overlay-hover-2);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--c-text-2);
+}
+
+.pgp-health__filter-pill--active .pgp-health__filter-count {
+  background: var(--c-primary);
+  color: var(--c-primary-contrast);
+}
+
+.pgp-health__empty,
+.pgp-health__empty-filter {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 16px;
+  border: 1px dashed var(--c-border-2);
+  border-radius: var(--radius-lg);
+  color: var(--c-text-3);
+  font-size: 12.5px;
+  text-align: center;
+}
+
+.pgp-health__empty-text {
+  margin: 0;
+}
+
+.pgp-health__list {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--c-border-1);
+  border-radius: var(--radius-lg);
+  background: var(--c-surface-2);
+  overflow: hidden;
+}
+
+.pgp-health__item {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 16px;
+  border-inline-start: 3px solid transparent;
+}
+
+.pgp-health__item + .pgp-health__item {
+  border-top: 1px solid var(--c-border-1);
+}
+
+.pgp-health__item--strong {
+  border-inline-start-color: var(--c-success);
+}
+
+.pgp-health__item--attention {
+  border-inline-start-color: var(--c-status-warning);
+}
+
+.pgp-health__item--critical {
+  border-inline-start-color: var(--c-danger);
+}
+
+.pgp-health__item-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px 12px;
+}
+
+.pgp-health__identity {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.pgp-health__name {
+  font-weight: 600;
+  color: var(--c-text-1);
+  overflow-wrap: anywhere;
+}
+
+.pgp-health__email {
+  font-size: 12.5px;
+  color: var(--c-text-3);
+  overflow-wrap: anywhere;
+}
+
+.pgp-health__status-badges,
+.pgp-health__meta-badges {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.pgp-health__badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 9px;
+  border-radius: var(--radius-pill);
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1.6;
+}
+
+.pgp-health__badge--strong {
+  background: var(--c-success-bg);
+  color: var(--c-success-text);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c-success) 28%, transparent);
+}
+
+.pgp-health__badge--attention {
+  background: var(--c-warning-bg);
+  color: var(--c-warning-text);
+  box-shadow: inset 0 0 0 1px var(--c-warm-border-3);
+}
+
+.pgp-health__badge--critical {
+  background: var(--c-danger-bg);
+  color: var(--c-danger-text);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c-danger) 35%, transparent);
+}
+
+.pgp-health__badge--neutral {
+  background: var(--overlay-hover-1);
+  color: var(--c-text-2);
+  box-shadow: inset 0 0 0 1px var(--c-border-1);
+}
+
+.pgp-health__chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: var(--radius-sm);
+  font-size: 11.5px;
+  font-weight: 600;
+  background: var(--c-surface-3);
+  color: var(--c-text-2);
+  box-shadow: inset 0 0 0 1px var(--c-border-1);
+}
+
+.pgp-health__chip--algo-strong {
+  background: var(--c-success-bg);
+  color: var(--c-success-text);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c-success) 24%, transparent);
+}
+
+.pgp-health__chip--algo-acceptable,
+.pgp-health__chip--algo-unknown {
+  background: var(--c-warning-bg);
+  color: var(--c-warning-text);
+  box-shadow: inset 0 0 0 1px var(--c-warm-border-3);
+}
+
+.pgp-health__chip--algo-weak,
+.pgp-health__chip--danger {
+  background: var(--c-danger-bg);
+  color: var(--c-danger-text);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c-danger) 35%, transparent);
+}
+
+.pgp-health__chip--cap {
+  background: var(--c-surface-1);
+  color: var(--c-text-2);
+}
+
+.pgp-health__fpr-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--c-border-1);
+  border-radius: var(--radius-md);
+  background: var(--c-surface-1);
+}
+
+.pgp-health__fingerprint {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  letter-spacing: 0.03em;
+  color: var(--c-text-1);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+
+.pgp-health__copy-btn,
+.pgp-health__toggle-btn,
+.pgp-health__btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  min-height: var(--ctrl-h-sm);
+  padding: 4px 10px;
+  border: 1px solid var(--c-border-2);
+  border-radius: var(--radius-md);
+  background: var(--c-surface-2);
+  color: var(--c-text-1);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 0.12s ease, border-color 0.12s ease;
+}
+
+.pgp-health__copy-btn:hover,
+.pgp-health__toggle-btn:hover,
+.pgp-health__btn:hover {
+  border-color: var(--c-border-strong);
+  background: var(--overlay-hover-1);
+}
+
+.pgp-health__recommendations {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.pgp-health__rec {
+  padding: 6px 10px;
+  border-radius: var(--radius-sm);
+  font-size: 12.5px;
+}
+
+.pgp-health__rec--critical {
+  background: var(--c-danger-bg);
+  color: var(--c-danger-text);
+}
+
+.pgp-health__rec--attention {
+  background: var(--c-warning-bg);
+  color: var(--c-warning-text);
+}
+
+.pgp-health__footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.pgp-health__checklist {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--c-border-1);
+  border-radius: var(--radius-md);
+  background: var(--c-surface-1);
+}
+
+.pgp-health__checklist-summary {
+  margin: 0;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--c-text-2);
+}
+
+.pgp-health__checklist-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0;
+  padding-inline-start: 18px;
+}
+
+.pgp-health__step {
+  padding-inline-start: 2px;
+}
+
+.pgp-health__step-label {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  min-block-size: 24px;
+  cursor: pointer;
+}
+
+.pgp-health__step-check {
+  inline-size: 16px;
+  block-size: 16px;
+  margin-top: 3px;
+  flex-shrink: 0;
+  accent-color: var(--c-accent-2);
+}
+
+.pgp-health__step-body {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.pgp-health__step-title {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--c-text-1);
+}
+
+.pgp-health__step-optional {
+  padding: 0 6px;
+  border-radius: var(--radius-pill);
+  background: var(--overlay-hover-1);
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--c-text-2);
+}
+
+.pgp-health__step-detail {
+  font-size: 12.5px;
+  color: var(--c-text-2);
+}
+
+.pgp-health__step-cmd {
+  display: inline-block;
+  margin-top: 2px;
+  padding: 4px 8px;
+  border: 1px solid var(--c-border-1);
+  border-radius: var(--radius-xs);
+  background: var(--c-surface-2);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  color: var(--c-text-2);
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+
+.pgp-health__visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}

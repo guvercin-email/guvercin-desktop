@@ -28,7 +28,7 @@ export function createNotificationEngine() {
     forget(accountId) {
       watermarks.delete(String(accountId))
     },
-    observe(accountId, mailbox, mails, { ready = true, silent = false } = {}) {
+    observe(accountId, mailbox, mails, { ready = true } = {}) {
       if (!ready) return []
       const id = String(accountId)
       const folder = mailboxIdentity(mailbox)
@@ -57,7 +57,7 @@ export function createNotificationEngine() {
 
       folders.set(folder, { generation, uid: highUid })
       const wasEmpty = previous?.generation == null && previous?.uid === 0
-      return !silent && (sameGeneration || wasEmpty) ? [...arrivals.values()] : []
+      return sameGeneration || wasEmpty ? [...arrivals.values()] : []
     },
   }
 }
@@ -97,6 +97,25 @@ export function aggregateUnreadCounts(mailboxCountsByAccount) {
   return { unreadCountsByAccount, totalUnreadCount }
 }
 
+/**
+ * The number on the app icon: INBOX messages across all connected accounts.
+ * `mode` is the badgeMode setting ('unread', 'total' or 'off').
+ */
+export function inboxBadgeCount(mailboxCountsByAccount, mode = 'unread') {
+  if (mode === 'off') return 0
+  const field = mode === 'total' ? 'total' : 'unread'
+  return Object.values(mailboxCountsByAccount).reduce((sum, counts) => {
+    const inbox = Object.keys(counts ?? {}).find((name) => mailboxIdentity(name) === 'INBOX')
+    return sum + (inbox ? count(counts[inbox]?.[field]) : 0)
+  }, 0)
+}
+
+/**
+ * Updates the OS unread badge and the tray tooltip. The badge is whatever the
+ * platform offers: the dock badge on macOS, the launcher badge on Linux, and a
+ * taskbar overlay icon on Windows (see `platform::shared::badge_rgba`).
+ * OfflineSyncContext is the only caller.
+ */
 export async function updateUnreadBadge(unread, target = globalThis.window) {
   if (!target?.__TAURI_INTERNALS__) return
   try {

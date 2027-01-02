@@ -10,11 +10,13 @@ tokio = { version = "1.37", features = ["full"] }
 futures-util = { version = "0.3", default-features = false }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
+regex = "1"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "stream", "json"] }
 tower-http = { version = "0.6", features = ["trace", "cors"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["fmt", "env-filter", "chrono"] }
 sqlx = { version = "0.8.1", default-features = false, features = ["runtime-tokio", "sqlite", "macros"] }
+rusqlite = "0.32.1"
 thiserror = "2.0"
 dotenvy = "0.15"
 native-tls = "0.2"
@@ -22,6 +24,9 @@ anyhow = "1.0"
 imap = "=3.0.0-alpha.15"
 imap-proto = "0.16.1"
 url = "2"
+idna = "1"
+psl = "2"
+unicode-script = "0.5"
 percent-encoding = "2"
 mailparse = "0.19"
 tiny_msg = "0.2.0"

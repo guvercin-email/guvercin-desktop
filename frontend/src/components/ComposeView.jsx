@@ -10,6 +10,10 @@ import { fetchContacts, displayNameOf } from '../utils/contactsApi.js'
 import { apiFetch } from '../utils/api.js'
 import { buildNewMailFields, getComposeSettings } from '../utils/composeSettings.js'
 import { formatFreeSlots } from '../utils/freeSlotsFormat.js'
+import { extractTemplateVariables, STARTER_TEMPLATES } from '../utils/templateVariables.js'
+import { applySnippetExpansion, detectSlashTrigger, expandSnippetBody, loadSnippets, matchSnippets } from '../utils/snippetExpander.js'
+import { loadLocalSignatures, renderSignatureTemplate, selectSignatureForCompose } from '../utils/signatureStudio.js'
+import TemplateFillModal from './TemplateFillModal.jsx'
 import { expandSnippetVariables, listIdentities, listSnippets } from '../utils/identitiesApi.js'
 import {
     checkEmptySubject,
@@ -27,17 +31,54 @@ import {
     dragHasFiles,
     formatAttachmentSize,
     isComposeSendShortcut,
+    prepareComposeAttachments,
+    wasJpegCleaned,
 } from '../utils/composeAttachments.js'
 import './ComposeView.css'
 import '../pages/dashboard/ComposeWorkspace.css'
 
 // The rich editor pulls in ProseMirror; loading it on first compose keeps it
 // off the startup path.
+const SnippetStudioModal = lazy(() => import('./SnippetStudioModal.jsx'))
 const ComposeEditor = lazy(() => import('./ComposeEditor.jsx'))
 // Load Monaco only when the source view renders.
 const ComposeSourceEditor = lazy(() => import('./ComposeSourceEditor.jsx'))
 
 const PREVIEW_IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/avif'])
+
+function currentSlashToken(editor) {
+    const selection = editor?.ownerDocument.getSelection()
+    if (!selection?.isCollapsed || !editor.contains(selection.anchorNode)) return null
+    const prefix = selection.anchorNode.nodeValue?.slice(0, selection.anchorOffset) || ''
+    return detectSlashTrigger(prefix, prefix.length)
+}
+
+// ProseMirror finishes a command with the selection at the end of the insert.
+// Studio snippets use a single paragraph with hard breaks, each worth one offset.
+function positionSnippetCaret(editor, trailingLength) {
+    const selection = editor?.ownerDocument.getSelection()
+    if (!selection?.isCollapsed || !editor.contains(selection.anchorNode)) return
+    let node = selection.anchorNode
+    let offset = selection.anchorOffset
+    if (node.nodeType !== Node.TEXT_NODE) {
+        node = node.childNodes[offset - 1]
+        offset = node?.length || 0
+    }
+    while (node) {
+        if (node.nodeType === Node.TEXT_NODE) {
+            if (trailingLength <= offset) {
+                selection.collapse(node, offset - trailingLength)
+                return
+            }
+            trailingLength -= offset
+        } else if (node.nodeName === 'BR') {
+            if (!trailingLength) return
+            trailingLength--
+        } else return
+        node = node.previousSibling
+        offset = node?.length || 0
+    }
+}
 
 function expandSnippet(snippet, variables) {
     const html = expandSnippetVariables(snippet.html, variables, { html: true }).trim()
@@ -47,6 +88,18 @@ function expandSnippet(snippet, variables) {
         plainBody,
         htmlBody: html || (plainBody ? seedHtmlFromPlainText(plainBody) : ''),
     }
+}
+
+// Saved templates with {{fields}} join the starters. The form fills plain text,
+// and only the HTML body of a saved template is sure to be current.
+function variableTemplates(saved) {
+    const own = saved.map((entry) => ({
+        id: `saved:${entry.name}`,
+        name: entry.name,
+        subject: entry.subject,
+        body: entry.htmlBody ? htmlToPlainText(entry.htmlBody) : entry.plainBody,
+    }))
+    return [...own.filter((entry) => extractTemplateVariables(entry).length), ...STARTER_TEMPLATES]
 }
 
 function stripSignature(body, signature) {
@@ -364,6 +417,9 @@ function ComposeAttachmentList({ attachments, totalBytes, onRemove }) {
                             <div className="cv-attachments__name">{attachment.name}</div>
                             <div className="cv-attachments__details">
                                 {attachment.mimeType} · {formatAttachmentSize(attachment.size, i18n.language)}
+                                {wasJpegCleaned(attachment) && (
+                                    <span className="cv-attachments__privacy">{t('Metadata removed')}</span>
+                                )}
                             </div>
                         </div>
                         {canPreviewAttachment(attachment) && (
@@ -385,6 +441,11 @@ function ComposeAttachmentList({ attachments, totalBytes, onRemove }) {
                         )}
                     </div>
                 ))}
+                {attachments.some(wasJpegCleaned) && (
+                    <span className="cv-attachments__details" role="status">
+                        {t('Removing EXIF can change photo orientation. Check the preview before sending.')}
+                    </span>
+                )}
             </div>
         </div>
     )
@@ -580,31 +641,18 @@ export default function ComposeView({ draft, onDraftChange, onSend, onDiscard, a
     }, [accountId, updatedBanks])
     const draftKey = draft?.syncId || draft?.[editorDraftKey] || draft?.draftId
     const [selectedIdentity, setSelectedIdentity] = useState(null)
-    const defaultAppliedRef = useRef(null)
-    // Gives an untouched new message the default identity and its signature.
-    const applyDefaultIdentity = useEffectEvent((identities, snippets) => {
-        const identity = identities.find((item) => item.is_default)
-        if (!identity || linkedEditor || defaultAppliedRef.current === accountId) return
-        defaultAppliedRef.current = accountId
-        const blank = buildNewMailFields(getComposeSettings(accountId))
-        const unwritten = (value, initial) => !`${value || ''}`.trim() || value.trim() === initial.trim()
-        if ((draft?.source && draft.source !== 'new') || draft?.draftId || draft?.subject?.trim()
-            || draft?.toRecipients?.length || draft?.ccRecipients?.length || draft?.bccRecipients?.length
-            || draft?.forwardTargets?.length || draft?.bulkReplyTargets?.length || draft?.attachments?.length
-            || (draft?.from && draft.from !== accountEmail)
-            || !unwritten(draft?.plainBody, blank.plainBody) || !unwritten(draft?.htmlBody, blank.htmlBody)) return
-        const signature = expandSignature(identity, snippets)
-        setSelectedIdentity({ accountId, draftKey, id: identity.id, address: identity.address, signature })
-        const filled = {
-            from: identity.address,
-            ...(signature?.htmlBody && {
-                plainBody: `\n\n${signature.plainBody}`,
-                htmlBody: `<p></p>${signature.htmlBody}`,
-                format: 'html',
-            }),
-        }
-        patchDraft({ ...filled, autoIdentity: filled })
-    })
+    const [studioOpen, setStudioOpen] = useState(false)
+    const [studioBank, setStudioBank] = useState(null)
+    const [slashQuery, setSlashQuery] = useState('')
+    const studioCommands = useMemo(() => {
+        const local = studioBank && studioBank.accountId === accountId ? studioBank.items : loadSnippets(accountId)
+        const matches = matchSnippets(local, slashQuery)
+        // Keep all entries available for the editor's /snippet category alias.
+        const ranked = matches.length ? matches : matchSnippets(local)
+        return ranked.map((item) => ({
+            id: `studio-${item.id}`, name: item.title, shortcut: item.shortcut, studio: item,
+        }))
+    }, [accountId, studioBank, slashQuery])
     useEffect(() => {
         if (!accountId) return
         let live = true
@@ -615,9 +663,6 @@ export default function ComposeView({ draft, onDraftChange, onSend, onDiscard, a
                 identities: identities.status === 'fulfilled' ? identities.value : [],
                 snippets: snippets.status === 'fulfilled' ? snippets.value : [],
             })
-            if (identities.status === 'fulfilled') {
-                applyDefaultIdentity(identities.value, snippets.status === 'fulfilled' ? snippets.value : [])
-            }
             if (identities.status === 'rejected' || snippets.status === 'rejected') {
                 setError(t('Could not load sender identities or snippets.'))
             }
@@ -663,7 +708,20 @@ export default function ComposeView({ draft, onDraftChange, onSend, onDiscard, a
     const recipientCount = recipients.length
     const manualAttachments = (draft?.attachments || []).filter((attachment) => attachment.disposition !== 'inline')
     const totalAttachmentBytes = attachmentBytes(draft?.attachments)
-    const [attachmentReservations] = useState(createAttachmentReservations)
+    const attachmentSession = useRef(null)
+    const [readingAttachments, setReadingAttachments] = useState(false)
+    const [stripMetadata, setStripMetadata] = useState(true)
+    const [fillingTemplate, setFillingTemplate] = useState(false)
+    useLayoutEffect(() => {
+        // A pending read or an opt-out belongs only to the current draft.
+        attachmentSession.current = createAttachmentReservations()
+        setReadingAttachments(false)
+        setStripMetadata(true)
+        setFillingTemplate(false)
+        setStudioOpen(false)
+        setSlashQuery('')
+        return () => { attachmentSession.current = null }
+    }, [accountId, draftKey])
     const fileInputRef = useRef(null)
     const inlineImageInputRef = useRef(null)
     const monacoRef = useRef(null)
@@ -699,6 +757,62 @@ export default function ComposeView({ draft, onDraftChange, onSend, onDiscard, a
         }) : null
     }
 
+    // Re-evaluate domain rules while the generated body is still untouched.
+    const applyDefaultIdentity = useEffectEvent(() => {
+        if (!accountId || accountResources.accountId !== accountId || linkedEditor || sending
+            || !draft || draft.draftId || isForwardMode || isBulkReplyMode) return
+        const isReply = draft.source === 'reply'
+        if (!isReply && draft.source && draft.source !== 'new') return
+        const prefs = getComposeSettings(accountId)
+        const blank = buildNewMailFields(prefs)
+        const previous = draft.autoIdentity
+        const plain = draft.plainBody || ''
+        const html = draft.htmlBody || ''
+        const identity = identities.find((item) => item.is_default)
+        const untouched = !isReply && !draft.subject?.trim() && !recipientCount && !draft.attachments?.length
+            && (!draft.from || draft.from === accountEmail)
+        if (previous) {
+            if (isReply || previous.from !== draft.from || plain !== (previous.plainBody || '')
+                || html !== (previous.htmlBody || '')) return
+        } else if (isReply) {
+            if (html || prefs.signature.trim() || (plain && !(prefs.replyQuotePosition === 'bottom'
+                ? plain.endsWith('\n\n') : plain.startsWith('\n\n')))) return
+        } else if ((plain.trim() && plain.trim() !== blank.plainBody.trim())
+            || (html.trim() && html.trim() !== blank.htmlBody.trim())) return
+
+        const sender = untouched && !previous && identity ? identity.address : from
+        const chosen = identities.find((item) => item.address === sender)
+        let signature = chosen && expandSignature(chosen, snippets)
+        if (!signature && !prefs.signature.trim()) {
+            const local = selectSignatureForCompose(loadLocalSignatures(), { accountId, recipientDomains: recipients, isReply })
+            if (local) {
+                const rendered = renderSignatureTemplate(local, { name: chosen?.display_name, email: sender })
+                signature = { local: true, plainBody: rendered.text, htmlBody: rendered.html || seedHtmlFromPlainText(rendered.text) }
+            }
+        }
+        if (!signature && previous?.htmlBody && activeIdentity?.signature?.local) {
+            setSelectedIdentity({ ...activeIdentity, signature: null })
+            patchDraft({ ...blank, autoIdentity: { from: sender, ...blank } })
+            return
+        }
+        if (!signature && (!untouched || !identity || previous)) return
+        const filled = { from: sender }
+        if (signature?.htmlBody) {
+            const bottom = isReply && prefs.replyQuotePosition === 'bottom'
+            const quote = isReply && plain.trim() ? seedHtmlFromPlainText(plain) : ''
+            filled.plainBody = bottom ? plain + '\n' + signature.plainBody : '\n\n' + signature.plainBody + (isReply ? plain : '')
+            filled.htmlBody = (bottom ? quote : '') + '<p></p>' + signature.htmlBody + (bottom ? '' : quote)
+            filled.format = 'html'
+        }
+        if (previous && previous.htmlBody === filled.htmlBody && previous.plainBody === filled.plainBody) return
+        setSelectedIdentity({ accountId, draftKey, id: chosen?.id, address: sender, signature })
+        patchDraft({ ...filled, autoIdentity: filled })
+    })
+    const recipientKey = recipients.join(',')
+    useEffect(() => {
+        applyDefaultIdentity()
+    }, [accountResources, accountId, draftKey, recipientKey])
+
     const changeSender = (from, identity) => {
         const signature = identity ? expandSignature(identity, snippets) : null
         const previous = activeIdentity?.signature
@@ -717,18 +831,25 @@ export default function ComposeView({ draft, onDraftChange, onSend, onDiscard, a
         })
     }
 
+    const firstRecipient = draft?.toRecipients?.[0]
+    const contact = firstRecipient && addressSuggestions.find((item) => item.email.toLowerCase() === firstRecipient.toLowerCase())
+    const templateContext = {
+        recipient: contact || firstRecipient,
+        sender: { name: identities.find((item) => item.id === activeIdentity?.id)?.display_name, email: from },
+    }
+
+    const snippetContext = { ...templateContext, subject: draft?.subject || '' }
+    const slashSnippets = useMemo(() => [...snippets, ...studioCommands], [snippets, studioCommands])
+
     const expandForRecipient = (snippet) => {
-        const email = draft?.toRecipients?.[0]
-        const contact = email && addressSuggestions.find((item) => item.email.toLowerCase() === email.toLowerCase())
         return expandSnippet(snippet, {
             name: contact?.name || undefined,
-            email,
+            email: firstRecipient,
             date: new Date().toLocaleDateString(i18n.language),
         })
     }
 
-    const insertSnippet = (snippet) => {
-        const entry = expandForRecipient(snippet)
+    const insertEntry = (entry) => {
         const signature = activeIdentity?.signature
         patchDraft((current) => {
             const html = current.htmlBody || (current.plainBody ? seedHtmlFromPlainText(current.plainBody) : '')
@@ -859,6 +980,9 @@ export default function ComposeView({ draft, onDraftChange, onSend, onDiscard, a
                 })
             }
         }
+        if (command?.kind === 'snippet' && command.entry.trailingLength > 0) {
+            positionSnippetCaret(editorWrapRef.current, command.entry.trailingLength)
+        }
         // Rich edits promote the draft to HTML so formatting survives sending.
         patchDraft({
             htmlBody: html, format: 'html', htmlMode: 'rich',
@@ -880,6 +1004,19 @@ export default function ComposeView({ draft, onDraftChange, onSend, onDiscard, a
     const resolveCommand = async ({ kind, entry, source }, signal) => {
         if (kind === 'slots') return { plainBody: await loadFreeSlots(signal) }
         if (kind === 'template' && !await confirmDialog(t('Replace the subject and message body?'))) return null
+        if (entry?.studio) {
+            // The editor owns range replacement and undo. Expand only its slash token.
+            const trigger = currentSlashToken(editorWrapRef.current)
+            const expanded = expandSnippetBody(entry.studio.body, snippetContext)
+            if (!trigger) return { plainBody: expanded.text }
+            const { raw } = trigger
+            const { nextText, nextCursorPos } = applySnippetExpansion(raw, raw.length, { start: 0, end: raw.length }, expanded)
+            return {
+                plainBody: nextText,
+                htmlBody: `<p>${escapeHtml(nextText).replace(/\r?\n/g, '<br>')}</p>`,
+                trailingLength: nextText.length - nextCursorPos,
+            }
+        }
         if (source === 'local') return entry
         if (kind !== 'signature') return expandForRecipient(entry)
         const identity = identities.find((item) => item.id === activeIdentity?.id)
@@ -969,17 +1106,19 @@ export default function ComposeView({ draft, onDraftChange, onSend, onDiscard, a
 
     const handleFilesSelected = useCallback(async (fileList, disposition) => {
         const files = Array.from(fileList || [])
-        if (files.length === 0) return
+        const session = attachmentSession.current
+        if (!session || sending || files.length === 0) return
 
         const incoming = files.reduce((total, file) => total + (file.size || 0), 0)
-        const release = attachmentReservations.reserve(totalAttachmentBytes, incoming)
+        const release = session.reserve(totalAttachmentBytes, incoming)
         if (!release) {
             setError(t('Attachments may total up to 20 MiB.'))
             notifyWarning(t('Attachments may total up to 20 MiB.'))
             return
         }
         setError('')
-        const prepared = await Promise.all(files.map(async (file) => {
+        setReadingAttachments(true)
+        const read = await Promise.all(files.map(async (file) => {
             const base64 = await readFileAsBase64(file)
             const contentId = disposition === 'inline' ? createClientId('cid') : undefined
             return {
@@ -992,11 +1131,18 @@ export default function ComposeView({ draft, onDraftChange, onSend, onDiscard, a
                 contentId,
                 source: disposition === 'inline' ? 'html-inline' : 'manual',
             }
-        })).catch(() => {
+        })).catch(() => null).finally(release)
+        if (session !== attachmentSession.current) return
+        setReadingAttachments(session.pendingBytes > 0)
+        if (!read) {
             setError(t('Could not read the selected attachments.'))
-            return null
-        }).finally(release)
-        if (!prepared) return
+            return
+        }
+        const { attachments: prepared, skipped } = prepareComposeAttachments(read, stripMetadata)
+        if (skipped.length) {
+            setError(t('Skipped {{names}} because JPEG metadata could not be removed.', { names: skipped.join(', ') }))
+        }
+        if (!prepared.length) return
 
         if (disposition !== 'inline') {
             patchDraft((currentDraft) => ({
@@ -1031,7 +1177,7 @@ export default function ComposeView({ draft, onDraftChange, onSend, onDiscard, a
                 ? nextHtmlBody
                 : `${currentDraft?.htmlBody || ''}${currentDraft?.htmlBody ? '\n' : ''}${snippets}`,
         }))
-    }, [attachmentReservations, patchDraft, t, totalAttachmentBytes])
+    }, [patchDraft, sending, stripMetadata, t, totalAttachmentBytes])
 
     const handleAttachmentInput = useCallback(async (event, disposition) => {
         const input = event.target
@@ -1092,7 +1238,7 @@ export default function ComposeView({ draft, onDraftChange, onSend, onDiscard, a
         }
     }, [dragActive, resetDrag])
 
-    const sendDisabled = linkedEditor || sending || (!isBulkReplyMode && recipientCount === 0)
+    const sendDisabled = linkedEditor || sending || readingAttachments || (!isBulkReplyMode && recipientCount === 0)
     // The mail ribbon lives outside this component and normally queues
     // directly. Catch its Send activation (including keyboard clicks) before
     // the ribbon's React handler, so it uses the same draft and confirmations.
@@ -1123,7 +1269,31 @@ export default function ComposeView({ draft, onDraftChange, onSend, onDiscard, a
         void handleSend()
     }, [handleSend, sendDisabled])
 
-    return (
+    return (<>
+        {/* Outside the composer, so its send shortcut cannot fire from the form. */}
+        {studioOpen && (
+            <Suspense fallback={null}>
+                <SnippetStudioModal accountId={accountId} sampleContext={snippetContext}
+                    onSnippetsChange={(items) => setStudioBank({ accountId, items })}
+                    onClose={() => setStudioOpen(false)}
+                    onInsertSnippet={({ body }) => {
+                        const { text } = expandSnippetBody(body, snippetContext)
+                        insertEntry({ subject: '', plainBody: text, htmlBody: seedHtmlFromPlainText(text) })
+                        setStudioOpen(false)
+                    }}
+                />
+            </Suspense>
+        )}
+        {fillingTemplate && (
+            <TemplateFillModal
+                templates={variableTemplates(banks.templates)}
+                context={templateContext}
+                onInsert={({ subject, body }) => insertEntry({
+                    subject, plainBody: body, htmlBody: seedHtmlFromPlainText(body),
+                })}
+                onClose={() => setFillingTemplate(false)}
+            />
+        )}
         <div className={`compose-view${dragActive ? ' compose-view--dragging' : ''}`}
             onKeyDownCapture={handleComposeKeyDown}
             onDragEnter={handleDragEnter}
@@ -1329,7 +1499,8 @@ export default function ComposeView({ draft, onDraftChange, onSend, onDiscard, a
                 )}
             </div>
 
-            <div className="cv-editor-wrap" ref={editorWrapRef}>
+            <div className="cv-editor-wrap" ref={editorWrapRef}
+                onInput={bodyView === 'rich' ? (event) => setSlashQuery(currentSlashToken(event.currentTarget)?.query || '') : undefined}>
                 {bodyView === 'rich' ? (
                     <Suspense fallback={<div className="cv-editor-loading" role="status" aria-label={t('Loading...')} />}>
                         <ComposeEditor
@@ -1337,7 +1508,7 @@ export default function ComposeView({ draft, onDraftChange, onSend, onDiscard, a
                             ref={richEditorRef}
                             accountId={accountId}
                             draftId={draft?.draftId || draftKey}
-                            slash={sending ? null : { snippets, banks, resolveCommand, signature: activeIdentity?.signature }}
+                            slash={sending ? null : { snippets: slashSnippets, banks, resolveCommand, signature: activeIdentity?.signature }}
                             initialContent={richInitialContent}
                             onChange={handleRichChange}
                             toolbarVisible={false}
@@ -1394,6 +1565,11 @@ export default function ComposeView({ draft, onDraftChange, onSend, onDiscard, a
                     <ComposeIcon name="attachment" />
                     {t('Add attachment')}
                 </button>
+                <label className="cv-privacy-toggle" title={t('Applies to new JPEG attachments only.')}>
+                    <input type="checkbox" checked={stripMetadata}
+                        onChange={(event) => setStripMetadata(event.target.checked)} />
+                    {t('Strip photo metadata (EXIF/GPS)')}
+                </label>
                 {accountId && (
                     <button
                         type="button"
@@ -1405,6 +1581,15 @@ export default function ComposeView({ draft, onDraftChange, onSend, onDiscard, a
                         {t('Insert free slots')}
                     </button>
                 )}
+                <button
+                    type="button"
+                    className="cv-toolbar-btn"
+                    aria-haspopup="dialog"
+                    disabled={sending}
+                    onClick={() => setFillingTemplate(true)}
+                >
+                    {t('Variable templates')}
+                </button>
                 {bodyView === 'html' && isSourceView && (
                     <button
                         type="button"
@@ -1458,11 +1643,16 @@ export default function ComposeView({ draft, onDraftChange, onSend, onDiscard, a
                                 {t('Request delivery receipt')}
                             </label>
                         )}
+                        <div className="cv-snippets">
+                            <button type="button" disabled={sending} onClick={() => setStudioOpen(true)}>
+                                {t('Snippets')}
+                            </button>
+                        </div>
                         {!!snippets.length && (
                             <div className="cv-snippets">
                                 <select value="" aria-label={t('Insert snippet')} onChange={(event) => {
                                     const snippet = snippets.find((item) => String(item.id) === event.target.value)
-                                    if (snippet) insertSnippet(snippet)
+                                    if (snippet) insertEntry(expandForRecipient(snippet))
                                 }}>
                                     <option value="" disabled>{t('Insert snippet')}</option>
                                     {snippets.map((snippet) => <option key={snippet.id} value={snippet.id}>{snippet.name}</option>)}
@@ -1519,5 +1709,5 @@ export default function ComposeView({ draft, onDraftChange, onSend, onDiscard, a
                 <span className="cv-free-slots-status" role="status">{slotsStatus && t(slotsStatus)}</span>
             </div>
         </div>
-    )
+    </>)
 }

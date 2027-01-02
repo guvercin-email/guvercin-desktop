@@ -609,6 +609,7 @@
 .cv-attachments {
     border-top: 1px solid var(--c-border-1);
     background: var(--c-surface-1);
+    overflow-y: auto;
 }
 
 .cv-attachments__header {
@@ -706,6 +707,17 @@
     line-height: 1.45;
     color: var(--c-text-2);
     word-break: break-word;
+}
+
+.cv-attachments__privacy {
+    display: inline-block;
+    margin-inline-start: 8px;
+    padding: 2px 7px;
+    border-radius: 999px;
+    background: var(--c-surface-3);
+    color: var(--c-text-1);
+    font-size: 11.5px;
+    font-weight: 600;
 }
 
 .cv-attachments__remove {
@@ -939,6 +951,12 @@
 .cv-actions input[type="checkbox"] {
     margin: 0;
     accent-color: var(--c-primary);
+}
+
+.cv-actions .cv-privacy-toggle {
+    min-height: 34px;
+    white-space: normal;
+    cursor: pointer;
 }
 
 .cv-actions .cv-send-btn {

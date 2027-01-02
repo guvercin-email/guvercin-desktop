@@ -126,7 +126,7 @@ jobs:
       - run: rustup default stable
       - run: cargo install cargo-audit --locked --version 0.22.1
       # zbus 5.x/6.x are upgraded to patched releases; only transitive
-      # secret-service -> zbus 4.4.0 (Linux D-Bus keyring) has no 4.x upstream fix.
-      - run: cargo audit --ignore RUSTSEC-2026-0724 --file rust-backend/Cargo.lock
+      # secret-service -> zbus 4.4.0 + zvariant 4.2.0 (Linux D-Bus keyring) has no 4.x upstream fix.
+      - run: cargo audit --ignore RUSTSEC-2026-0724 --ignore RUSTSEC-2026-0740 --ignore RUSTSEC-2026-0741 --ignore RUSTSEC-2026-0752 --file rust-backend/Cargo.lock
       - if: success() || failure()
-        run: cargo audit --ignore RUSTSEC-2026-0724 --file frontend/src-tauri/Cargo.lock
+        run: cargo audit --ignore RUSTSEC-2026-0724 --ignore RUSTSEC-2026-0740 --ignore RUSTSEC-2026-0741 --ignore RUSTSEC-2026-0752 --file frontend/src-tauri/Cargo.lock

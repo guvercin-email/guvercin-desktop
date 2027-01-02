@@ -135,7 +135,8 @@ test('keyboard navigation preserves editor focus, distinguishes banks and insert
     await key('ArrowDown')
     expect(document.activeElement).toBe(view.dom)
     await type('metin')
-    expect(menu().querySelectorAll('[role=option]')).toHaveLength(2)
+    // The two saved phrases come first, then the three Snippet Studio starters.
+    expect(menu().querySelectorAll('[role=option]')).toHaveLength(5)
     await key('ArrowDown')
     expect(selected().textContent).toContain('Local')
     await key('Enter')

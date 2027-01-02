@@ -9,8 +9,16 @@ import React, {
 import { useLocation, useNavigate } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import RulesEditor from '../components/RulesEditor.jsx'
+import RulePacksModal from '../components/RulePacksModal.jsx'
+import { importPack, loadPackRecords } from '../utils/rulePacksApi.js'
 import UpdateCard from '../components/UpdateCard.jsx'
 import StorageCleanupCard from '../components/StorageCleanupCard.jsx'
+import PgpKeyHealthCard from '../components/PgpKeyHealthCard.jsx'
+import PrivacyShieldReportCard from '../components/PrivacyShieldReportCard.jsx'
+import BackupRecoveryCard from '../components/BackupRecoveryCard.jsx'
+import SignatureStudioCard from '../components/SignatureStudioCard.jsx'
+import MigrationPlannerCard from '../components/MigrationPlannerCard.jsx'
+import MailImportModal from '../components/MailImportModal.jsx'
 import { MicrosoftReconnect } from '../components/MicrosoftOAuth.jsx'
 import { getAccountProvider, isOAuthAccount } from '../components/accountProvider.js'
 import EmptyState from '../components/common/EmptyState.jsx'
@@ -18,6 +26,8 @@ import IdentitiesSnippetsEditor from '../components/IdentitiesSnippetsEditor.jsx
 import MailReadingControls, { useMailReadingSettings } from '../components/MailReadingControls.jsx'
 import { useTheme } from '../context/ThemeContext.jsx'
 import { apiFetch } from '../utils/api'
+import { listPgpKeys } from '../utils/pgpApi.js'
+import { getCurrentVersion } from '../utils/updaterApi.js'
 import { createFocusTrap } from '../utils/focusTrap.js'
 import { hydrateAccountSession, clearAccountData, clearAccountSession } from '../utils/accountStorage.js'
 import {
@@ -27,6 +37,8 @@ import {
     compareMailboxesDefaultOrder,
 } from '../utils/mailboxes'
 import { importThemeFromFile } from '../theme/importThemeFile.js'
+import ThemeStudioModal from '../components/ThemeStudioModal.jsx'
+import { exportThemeJson } from '../utils/themeStudio.js'
 import {
     applyThemePreference,
     getStoredThemePreference,
@@ -170,7 +182,7 @@ const PANEL_SEARCH_INDEX = {
     sync: 'sync synchronize interval auto automatic refresh mail periodic background',
     keyboard_shortcuts: 'keyboard shortcut shortcuts hotkey hotkeys custom keybinding keybindings key binding chord input cmd ctrl alt shift send enter kısayol',
     updates: 'update updates updater upgrade new version release check install restart automatic about güncelleme sürüm',
-    theme: 'theme themes light dark system import imported theme file json custom appearance colors colours mode manual choose tema',
+    theme: 'theme themes light dark system import imported theme file json custom appearance colors colours mode manual choose studio editor contrast wcag tema',
     font: 'font typeface typography family inter sans serif system appearance text readability',
     layout: 'layout drag drop sidebar toolbar tabs top bottom left right',
     toolbar: 'toolbar ribbon submenu icon text button style compact large vertical appearance',
@@ -180,7 +192,7 @@ const PANEL_SEARCH_INDEX = {
     thread_view: 'conversation thread view grouped messages discussion mail conversation grouped',
     compose: 'compose send signature signatures html font size plain rich text format undo send delay autosave draft interval reply quote top bottom position cc myself self writing attachment attachments',
     identities_snippets: 'sender identity identities alias aliases from address snippets templates canned responses signature signatures reply-to default address imza',
-    rules: 'rule rules filter filters inbox condition conditions action actions preview dry run dry-run apply existing activity log automation automatic labels move kural',
+    rules: 'rule rules filter filters inbox condition conditions action actions preview dry run dry-run apply existing activity log automation automatic labels move pack packs snippets starter import export share json kural paket',
     notifications: 'notifications notify native desktop alert sound mute silent preview show hide privacy do not disturb dnd quiet hours vip senders badge count unread total dock tray',
     remote_images: 'remote images load block auto prompt privacy safety external tracking',
     read_behavior: 'mark read delay auto open email messages read unread',
@@ -234,9 +246,12 @@ function textMatchesSearch(text, query) {
 // Headings inside a panel. They are matched in the interface language as well
 // as English, so a search in any language finds the card it can see.
 const PANEL_SEARCH_HEADINGS = {
-    encryption: ['Encryption', 'Encrypted Profile Backup (.guvercin-backup)', 'Automatic backups', 'Backup folder', 'Import MBOX / EML', 'Local Diagnostics', 'Sync & Health Doctor'],
+    encryption: ['Encryption', 'Encrypted Profile Backup (.guvercin-backup)', 'Automatic backups', 'Backup folder', 'Import MBOX / EML', 'Local Diagnostics', 'Sync & Health Doctor', 'Offline travel readiness', 'Local cache budget', 'Cold Vault', 'OpenPGP Key Health', 'Privacy & tracker shield', 'Backup integrity & recovery kit'],
+    identities_snippets: ['Signature studio', 'Local email migration planner'],
+    rules: ['Visual rule builder'],
     local_ai: ['Local AI (Ollama — Offline Only)', 'Enable Local AI'],
     keyboard_shortcuts: ['Keyboard Shortcuts'],
+    notifications: ['Group new mail notifications', 'Allow VIP senders during quiet hours'],
 }
 
 function panelMatchesSearch(panelId, query, label = '', t = (value) => value) {
@@ -806,6 +821,7 @@ function ThemeSettings({
     const themeImportInputRef = useRef(null)
     const [importThemeBusy, setImportThemeBusy] = useState(false)
     const [importThemeMessage, setImportThemeMessage] = useState(null)
+    const [themeStudioOpen, setThemeStudioOpen] = useState(false)
     const [saving, setSaving] = useState(false)
 
     const persistThemeToBackend = useCallback(async (themeValue) => {
@@ -857,6 +873,19 @@ function ThemeSettings({
         } finally {
             setImportThemeBusy(false)
         }
+    }
+
+    // The studio keeps its draft open when this rejects.
+    const applyStudioTheme = async (theme) => {
+        const file = new File([exportThemeJson(theme)], `${theme.name}.json`, { type: 'application/json' })
+        const result = await importThemeFromFile(file, { skipTempKeys: true })
+        if (!result.ok) throw new Error('theme_save_failed')
+        await refreshThemes()
+        await applyPreview({ mode: 'manual', name: result.themeName })
+        // Editing the theme already in use leaves nothing for Save to do.
+        const saved = themeBaselineRef.current
+        setImportThemeMessage(saved?.mode === 'manual' && saved.name === result.themeName
+            ? null : { type: 'success', text: 'Theme applied — click Save to keep it.' })
     }
 
     const persistTheme = useCallback(async () => {
@@ -994,10 +1023,26 @@ function ThemeSettings({
                     </svg>
                     <HighlightMatch text={t('Import Theme')} query={searchQuery} />
                 </button>
+                <button
+                    type="button"
+                    className="sp-ghost-btn"
+                    aria-haspopup="dialog"
+                    disabled={importThemeBusy}
+                    onClick={() => {
+                        setImportThemeMessage(null)
+                        setThemeStudioOpen(true)
+                    }}
+                >
+                    <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                        <path d="M12 3s6 6.5 6 11a6 6 0 0 1-12 0c0-4.5 6-11 6-11z" /><path d="M12 17a3 3 0 0 0 3-3" />
+                    </svg>
+                    <HighlightMatch text={t('Open Theme Studio')} query={searchQuery} />
+                </button>
             </div>
+            <ThemeStudioModal open={themeStudioOpen} onApply={applyStudioTheme} onClose={() => setThemeStudioOpen(false)} />
             {importThemeMessage && (
                 <div className={`sp-form-message sp-form-message--${importThemeMessage.type}`} style={{ marginTop: 14 }}>
-                    {importThemeMessage.text}
+                    {t(importThemeMessage.text)}
                 </div>
             )}
 
@@ -2569,6 +2614,25 @@ function NotificationSettings({ accountId, searchQuery = '' }) {
                 <input type="checkbox" disabled={disabled} checked={settings.showPreview} onChange={(e) => update({ showPreview: e.target.checked })} />
                 <HighlightMatch text={t('Show sender and subject in the notification')} query={searchQuery} />
             </label>
+            <div className="sp-form-field" style={{ marginTop: 12, opacity: disabled ? 0.5 : 1 }}>
+                <label htmlFor="sp-digest-window"><HighlightMatch text={t('Group new mail notifications')} query={searchQuery} /></label>
+                <select
+                    id="sp-digest-window"
+                    className="sp-font-select"
+                    aria-describedby="sp-digest-window-hint"
+                    disabled={disabled}
+                    value={settings.digestSeconds}
+                    onChange={(e) => update({ digestSeconds: Number(e.target.value) })}
+                >
+                    <option value={0}>{t('Off')}</option>
+                    <option value={60}>{t('1 minute')}</option>
+                    <option value={300}>{t('5 minutes')}</option>
+                    <option value={900}>{t('15 minutes')}</option>
+                </select>
+                <p id="sp-digest-window-hint" className="sp-section__hint">
+                    <HighlightMatch text={t('After a notification, mail that arrives within this time is announced together.')} query={searchQuery} />
+                </p>
+            </div>
 
             {/* Do Not Disturb */}
             <h4 className="sp-section__title" style={{ fontSize: '1rem', marginTop: 20, opacity: disabled ? 0.5 : 1 }}>
@@ -2588,6 +2652,10 @@ function NotificationSettings({ accountId, searchQuery = '' }) {
                     <input type="time" className="sp-font-select" disabled={disabled || !settings.dndEnabled} value={settings.quietEnd} onChange={(e) => update({ quietEnd: e.target.value })} />
                 </label>
             </div>
+            <label className="sp-radio-label" style={{ marginTop: 12, opacity: (disabled || !settings.dndEnabled) ? 0.5 : 1 }}>
+                <input type="checkbox" disabled={disabled || !settings.dndEnabled} checked={settings.vipBypassQuietHours} onChange={(e) => update({ vipBypassQuietHours: e.target.checked })} />
+                <HighlightMatch text={t('Allow VIP senders during quiet hours')} query={searchQuery} />
+            </label>
 
             {/* Sender filter */}
             <h4 className="sp-section__title" style={{ fontSize: '1rem', marginTop: 20, opacity: disabled ? 0.5 : 1 }}>
@@ -2603,7 +2671,7 @@ function NotificationSettings({ accountId, searchQuery = '' }) {
                     <HighlightMatch text={t('Only from VIP senders')} query={searchQuery} />
                 </label>
             </div>
-            {settings.senderMode === 'vip' && !disabled && (
+            {(settings.senderMode === 'vip' || (settings.dndEnabled && settings.vipBypassQuietHours)) && !disabled && (
                 <div style={{ marginTop: 12 }}>
                     <div style={{ display: 'flex', gap: 8 }}>
                         <input
@@ -4126,17 +4194,178 @@ function SettingsPanel({ id, registerDraft, unregisterDraft, children }) {
     return <SettingsDraftContext.Provider value={context}>{children}</SettingsDraftContext.Provider>
 }
 
+function AccountRulesSettings({ accountId }) {
+    const { t } = useTranslation()
+    const [records, setRecords] = useState(null)
+    const [loading, setLoading] = useState(false)
+    const [error, setError] = useState('')
+    const [revision, setRevision] = useState(0)
+
+    // The dialog checks names against these records and exports them, so it
+    // only opens once they are loaded.
+    const openPacks = async () => {
+        if (loading) return
+        setLoading(true)
+        setError('')
+        try {
+            setRecords(await loadPackRecords(accountId))
+        } catch (failure) {
+            setError(failure.message)
+        } finally {
+            setLoading(false)
+        }
+    }
+
+    const installPack = async (pack) => {
+        try {
+            await importPack(accountId, pack)
+        } finally {
+            setRevision((value) => value + 1)
+            // The import itself is settled; stale records only affect this dialog,
+            // which stays closed if it was closed in the meantime.
+            await loadPackRecords(accountId).then((fresh) => setRecords((open) => open && fresh))
+                .catch((failure) => console.warn('Could not reload rules and snippets:', failure))
+        }
+    }
+
+    return (
+        <>
+            <button type="button" className="sp-ghost-btn sp-rule-packs-btn" aria-haspopup="dialog"
+                aria-busy={loading} onClick={() => void openPacks()}>
+                {t('Rule & snippet packs')}
+            </button>
+            {error && <div className="sp-form-message sp-form-message--error" role="alert">{error}</div>}
+            <RulesEditor accountId={accountId} revision={revision} />
+            <RulePacksModal open={!!records} accountId={accountId} rules={records?.rules} snippets={records?.snippets}
+                onImport={installPack} onClose={() => setRecords(null)} />
+        </>
+    )
+}
+
 function RulesSettings({ accountId }) {
     const { t } = useTranslation()
     return (
         <section className="sp-section">
-            {accountId ? <RulesEditor accountId={accountId} /> : (
+            {accountId ? <AccountRulesSettings key={accountId} accountId={accountId} /> : (
                 <>
                     <h2 className="sp-section__title">{t('Rules')}</h2>
                     <p>{t('Select an account to manage its rules.')}</p>
                 </>
             )}
         </section>
+    )
+}
+
+// A closed row that mounts its tool when it is first opened. Closing only hides
+// the tool, so unfinished input in it survives.
+function ToolDisclosure({ title, searchQuery, children }) {
+    const { t } = useTranslation()
+    const [open, setOpen] = useState(false)
+    const [used, setUsed] = useState(false)
+    return (
+        <details open={open} style={{ marginTop: 16, paddingTop: 16, borderTop: '1px solid var(--c-border-1)' }}
+            onToggle={(event) => {
+                setOpen(event.currentTarget.open)
+                if (event.currentTarget.open) setUsed(true)
+            }}>
+            <summary className="sp-off-section__title" style={{ cursor: 'pointer' }}>
+                <HighlightMatch text={t(title)} query={searchQuery} />
+            </summary>
+            {used && children(open)}
+        </details>
+    )
+}
+
+// Keys are read again each time the row is opened, because the key manager on
+// the same page can change them.
+function PgpKeyHealth({ accountId, open, searchQuery }) {
+    const { t } = useTranslation()
+    const [keys, setKeys] = useState(null)
+    const [failed, setFailed] = useState(false)
+
+    useEffect(() => {
+        if (!open) return undefined
+        const controller = new AbortController()
+        listPgpKeys(accountId, { signal: controller.signal }).then((loaded) => {
+            if (controller.signal.aborted) return
+            setKeys(loaded)
+            setFailed(false)
+        }).catch(() => { if (!controller.signal.aborted) setFailed(true) })
+        return () => controller.abort()
+    }, [accountId, open])
+
+    if (failed) return <p className="sp-section__desc" role="alert">{t('Could not load the OpenPGP keys.')}</p>
+    if (!keys) return <p className="sp-section__desc" role="status">{t('Loading…')}</p>
+    return (
+        <>
+            {/* Without these fields the card would call an expired key merely undated. */}
+            {keys.some((key) => key.expires_at === undefined) && (
+                <p className="sp-section__desc">
+                    {t('guvercin does not store expiry dates or revocations of imported keys yet. Only the algorithm is checked here; check the rest in GnuPG.')}
+                </p>
+            )}
+            <PgpKeyHealthCard keys={keys} highlight={(text) => <HighlightMatch text={text} query={searchQuery} />} />
+        </>
+    )
+}
+
+function BackupRecovery() {
+    const [version, setVersion] = useState('')
+    useEffect(() => {
+        let active = true
+        getCurrentVersion().then((current) => { if (active) setVersion(current) })
+        return () => { active = false }
+    }, [])
+    // Outside the desktop app there is no version, and the card uses its own.
+    return <BackupRecoveryCard currentAppVersion={version || undefined} />
+}
+
+function SecurityTools({ accountId, searchQuery }) {
+    const { t } = useTranslation()
+    return (
+        <div className="sp-section">
+            {accountId && (
+                <ToolDisclosure title="OpenPGP Key Health" searchQuery={searchQuery}>
+                    {(open) => <PgpKeyHealth accountId={accountId} open={open} searchQuery={searchQuery} />}
+                </ToolDisclosure>
+            )}
+            <ToolDisclosure title="Privacy & tracker shield" searchQuery={searchQuery}>
+                {() => (
+                    <>
+                        <p className="sp-section__desc">
+                            {t('guvercin does not keep a history of blocked trackers yet, so this report has no events to count.')}
+                        </p>
+                        <PrivacyShieldReportCard />
+                    </>
+                )}
+            </ToolDisclosure>
+            <ToolDisclosure title="Backup integrity & recovery kit" searchQuery={searchQuery}>
+                {() => <BackupRecovery />}
+            </ToolDisclosure>
+        </div>
+    )
+}
+
+function MailTools({ accountId, searchQuery }) {
+    const { t } = useTranslation()
+    const [importing, setImporting] = useState(false)
+    return (
+        <div className="sp-section">
+            <ToolDisclosure title="Signature studio" searchQuery={searchQuery}>
+                {() => (
+                    <>
+                        <p className="sp-section__desc">
+                            {t('Signatures saved here are not added to messages yet. The signature for new messages is set under “Compose & Send”.')}
+                        </p>
+                        <SignatureStudioCard accountId={accountId} />
+                    </>
+                )}
+            </ToolDisclosure>
+            <ToolDisclosure title="Local email migration planner" searchQuery={searchQuery}>
+                {() => <MigrationPlannerCard onStartLocalImport={accountId ? () => setImporting(true) : undefined} />}
+            </ToolDisclosure>
+            <MailImportModal open={importing} accountId={accountId} onClose={() => setImporting(false)} />
+        </div>
     )
 }
 
@@ -4215,7 +4444,12 @@ function renderSinglePanel(id, accountId, onClose, onRefreshAccount, searchQuery
         case 'smtp': return <ServerSettings accountId={accountId} type="smtp" key={`smtp-${accountId}`} searchQuery={q} />
         case 'compose': return <ComposeSettings accountId={accountId} key={`compose-${accountId}`} searchQuery={q} />
         case 'rules': return <RulesSettings accountId={accountId} />
-        case 'identities_snippets': return <IdentitiesSnippetsEditor accountId={accountId} />
+        case 'identities_snippets': return (
+            <>
+                <IdentitiesSnippetsEditor accountId={accountId} />
+                <MailTools key={`mail-tools-${accountId}`} accountId={accountId} searchQuery={q} />
+            </>
+        )
         case 'notifications': return <NotificationSettings accountId={accountId} key={`notifications-${accountId}`} searchQuery={q} />
         case 'remote_images': return <RemoteImagesSettings accountId={accountId} key={`remote-images-${accountId}`} searchQuery={q} />
         case 'read_behavior': return <ReadBehaviorSettings accountId={accountId} key={`read-behavior-${accountId}`} searchQuery={q} />
@@ -4224,7 +4458,12 @@ function renderSinglePanel(id, accountId, onClose, onRefreshAccount, searchQuery
         case 'links': return <LinksSettings key="links" searchQuery={q} />
         case 'blocked': return <BlockedSendersSettings accountId={accountId} key={`blocked-${accountId}`} searchQuery={q} />
         case 'spam_filter': return <SpamFilterSettings accountId={accountId} key={`spam-filter-${accountId}`} searchQuery={q} />
-        case 'encryption': return <EncryptionSettings accountId={accountId} searchQuery={q} />
+        case 'encryption': return (
+            <>
+                <EncryptionSettings accountId={accountId} searchQuery={q} />
+                <SecurityTools key={`security-tools-${accountId}`} accountId={accountId} searchQuery={q} />
+            </>
+        )
         case 'storage': return <StorageSettings accountId={accountId} key={`storage-${accountId}`} searchQuery={q} />
         case 'uninstall': return <UninstallSettings key="uninstall" searchQuery={q} />
         case 'accounts_manage': return <AccountsSettings accountId={accountId} onClose={onClose} searchQuery={q} />
