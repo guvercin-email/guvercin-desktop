@@ -13,6 +13,12 @@ import RulePacksModal from '../components/RulePacksModal.jsx'
 import { importPack, loadPackRecords } from '../utils/rulePacksApi.js'
 import UpdateCard from '../components/UpdateCard.jsx'
 import StorageCleanupCard from '../components/StorageCleanupCard.jsx'
+import PgpKeyHealthCard from '../components/PgpKeyHealthCard.jsx'
+import PrivacyShieldReportCard from '../components/PrivacyShieldReportCard.jsx'
+import BackupRecoveryCard from '../components/BackupRecoveryCard.jsx'
+import SignatureStudioCard from '../components/SignatureStudioCard.jsx'
+import MigrationPlannerCard from '../components/MigrationPlannerCard.jsx'
+import MailImportModal from '../components/MailImportModal.jsx'
 import { MicrosoftReconnect } from '../components/MicrosoftOAuth.jsx'
 import { getAccountProvider, isOAuthAccount } from '../components/accountProvider.js'
 import EmptyState from '../components/common/EmptyState.jsx'
@@ -20,6 +26,8 @@ import IdentitiesSnippetsEditor from '../components/IdentitiesSnippetsEditor.jsx
 import MailReadingControls, { useMailReadingSettings } from '../components/MailReadingControls.jsx'
 import { useTheme } from '../context/ThemeContext.jsx'
 import { apiFetch } from '../utils/api'
+import { listPgpKeys } from '../utils/pgpApi.js'
+import { getCurrentVersion } from '../utils/updaterApi.js'
 import { createFocusTrap } from '../utils/focusTrap.js'
 import { hydrateAccountSession, clearAccountData, clearAccountSession } from '../utils/accountStorage.js'
 import {
@@ -238,7 +246,9 @@ function textMatchesSearch(text, query) {
 // Headings inside a panel. They are matched in the interface language as well
 // as English, so a search in any language finds the card it can see.
 const PANEL_SEARCH_HEADINGS = {
-    encryption: ['Encryption', 'Encrypted Profile Backup (.guvercin-backup)', 'Automatic backups', 'Backup folder', 'Import MBOX / EML', 'Local Diagnostics', 'Sync & Health Doctor', 'Offline travel readiness', 'Local cache budget', 'Cold Vault'],
+    encryption: ['Encryption', 'Encrypted Profile Backup (.guvercin-backup)', 'Automatic backups', 'Backup folder', 'Import MBOX / EML', 'Local Diagnostics', 'Sync & Health Doctor', 'Offline travel readiness', 'Local cache budget', 'Cold Vault', 'OpenPGP Key Health', 'Privacy & tracker shield', 'Backup integrity & recovery kit'],
+    identities_snippets: ['Signature studio', 'Local email migration planner'],
+    rules: ['Visual rule builder'],
     local_ai: ['Local AI (Ollama — Offline Only)', 'Enable Local AI'],
     keyboard_shortcuts: ['Keyboard Shortcuts'],
     notifications: ['Group new mail notifications', 'Allow VIP senders during quiet hours'],
@@ -4246,6 +4256,119 @@ function RulesSettings({ accountId }) {
     )
 }
 
+// A closed row that mounts its tool when it is first opened. Closing only hides
+// the tool, so unfinished input in it survives.
+function ToolDisclosure({ title, searchQuery, children }) {
+    const { t } = useTranslation()
+    const [open, setOpen] = useState(false)
+    const [used, setUsed] = useState(false)
+    return (
+        <details open={open} style={{ marginTop: 16, paddingTop: 16, borderTop: '1px solid var(--c-border-1)' }}
+            onToggle={(event) => {
+                setOpen(event.currentTarget.open)
+                if (event.currentTarget.open) setUsed(true)
+            }}>
+            <summary className="sp-off-section__title" style={{ cursor: 'pointer' }}>
+                <HighlightMatch text={t(title)} query={searchQuery} />
+            </summary>
+            {used && children(open)}
+        </details>
+    )
+}
+
+// Keys are read again each time the row is opened, because the key manager on
+// the same page can change them.
+function PgpKeyHealth({ accountId, open, searchQuery }) {
+    const { t } = useTranslation()
+    const [keys, setKeys] = useState(null)
+    const [failed, setFailed] = useState(false)
+
+    useEffect(() => {
+        if (!open) return undefined
+        const controller = new AbortController()
+        listPgpKeys(accountId, { signal: controller.signal }).then((loaded) => {
+            if (controller.signal.aborted) return
+            setKeys(loaded)
+            setFailed(false)
+        }).catch(() => { if (!controller.signal.aborted) setFailed(true) })
+        return () => controller.abort()
+    }, [accountId, open])
+
+    if (failed) return <p className="sp-section__desc" role="alert">{t('Could not load the OpenPGP keys.')}</p>
+    if (!keys) return <p className="sp-section__desc" role="status">{t('Loading…')}</p>
+    return (
+        <>
+            {/* Without these fields the card would call an expired key merely undated. */}
+            {keys.some((key) => key.expires_at === undefined) && (
+                <p className="sp-section__desc">
+                    {t('guvercin does not store expiry dates or revocations of imported keys yet. Only the algorithm is checked here; check the rest in GnuPG.')}
+                </p>
+            )}
+            <PgpKeyHealthCard keys={keys} highlight={(text) => <HighlightMatch text={text} query={searchQuery} />} />
+        </>
+    )
+}
+
+function BackupRecovery() {
+    const [version, setVersion] = useState('')
+    useEffect(() => {
+        let active = true
+        getCurrentVersion().then((current) => { if (active) setVersion(current) })
+        return () => { active = false }
+    }, [])
+    // Outside the desktop app there is no version, and the card uses its own.
+    return <BackupRecoveryCard currentAppVersion={version || undefined} />
+}
+
+function SecurityTools({ accountId, searchQuery }) {
+    const { t } = useTranslation()
+    return (
+        <div className="sp-section">
+            {accountId && (
+                <ToolDisclosure title="OpenPGP Key Health" searchQuery={searchQuery}>
+                    {(open) => <PgpKeyHealth accountId={accountId} open={open} searchQuery={searchQuery} />}
+                </ToolDisclosure>
+            )}
+            <ToolDisclosure title="Privacy & tracker shield" searchQuery={searchQuery}>
+                {() => (
+                    <>
+                        <p className="sp-section__desc">
+                            {t('guvercin does not keep a history of blocked trackers yet, so this report has no events to count.')}
+                        </p>
+                        <PrivacyShieldReportCard />
+                    </>
+                )}
+            </ToolDisclosure>
+            <ToolDisclosure title="Backup integrity & recovery kit" searchQuery={searchQuery}>
+                {() => <BackupRecovery />}
+            </ToolDisclosure>
+        </div>
+    )
+}
+
+function MailTools({ accountId, searchQuery }) {
+    const { t } = useTranslation()
+    const [importing, setImporting] = useState(false)
+    return (
+        <div className="sp-section">
+            <ToolDisclosure title="Signature studio" searchQuery={searchQuery}>
+                {() => (
+                    <>
+                        <p className="sp-section__desc">
+                            {t('Signatures saved here are not added to messages yet. The signature for new messages is set under “Compose & Send”.')}
+                        </p>
+                        <SignatureStudioCard accountId={accountId} />
+                    </>
+                )}
+            </ToolDisclosure>
+            <ToolDisclosure title="Local email migration planner" searchQuery={searchQuery}>
+                {() => <MigrationPlannerCard onStartLocalImport={accountId ? () => setImporting(true) : undefined} />}
+            </ToolDisclosure>
+            <MailImportModal open={importing} accountId={accountId} onClose={() => setImporting(false)} />
+        </div>
+    )
+}
+
 function renderSinglePanel(id, accountId, onClose, onRefreshAccount, searchQuery = '', appearance) {
     const q = searchQuery.trim().toLowerCase()
     const {
@@ -4321,7 +4444,12 @@ function renderSinglePanel(id, accountId, onClose, onRefreshAccount, searchQuery
         case 'smtp': return <ServerSettings accountId={accountId} type="smtp" key={`smtp-${accountId}`} searchQuery={q} />
         case 'compose': return <ComposeSettings accountId={accountId} key={`compose-${accountId}`} searchQuery={q} />
         case 'rules': return <RulesSettings accountId={accountId} />
-        case 'identities_snippets': return <IdentitiesSnippetsEditor accountId={accountId} />
+        case 'identities_snippets': return (
+            <>
+                <IdentitiesSnippetsEditor accountId={accountId} />
+                <MailTools key={`mail-tools-${accountId}`} accountId={accountId} searchQuery={q} />
+            </>
+        )
         case 'notifications': return <NotificationSettings accountId={accountId} key={`notifications-${accountId}`} searchQuery={q} />
         case 'remote_images': return <RemoteImagesSettings accountId={accountId} key={`remote-images-${accountId}`} searchQuery={q} />
         case 'read_behavior': return <ReadBehaviorSettings accountId={accountId} key={`read-behavior-${accountId}`} searchQuery={q} />
@@ -4330,7 +4458,12 @@ function renderSinglePanel(id, accountId, onClose, onRefreshAccount, searchQuery
         case 'links': return <LinksSettings key="links" searchQuery={q} />
         case 'blocked': return <BlockedSendersSettings accountId={accountId} key={`blocked-${accountId}`} searchQuery={q} />
         case 'spam_filter': return <SpamFilterSettings accountId={accountId} key={`spam-filter-${accountId}`} searchQuery={q} />
-        case 'encryption': return <EncryptionSettings accountId={accountId} searchQuery={q} />
+        case 'encryption': return (
+            <>
+                <EncryptionSettings accountId={accountId} searchQuery={q} />
+                <SecurityTools key={`security-tools-${accountId}`} accountId={accountId} searchQuery={q} />
+            </>
+        )
         case 'storage': return <StorageSettings accountId={accountId} key={`storage-${accountId}`} searchQuery={q} />
         case 'uninstall': return <UninstallSettings key="uninstall" searchQuery={q} />
         case 'accounts_manage': return <AccountsSettings accountId={accountId} onClose={onClose} searchQuery={q} />
