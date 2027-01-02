@@ -89,6 +89,7 @@ pub enum MailChanges {
     MicrosoftGraph(Vec<GraphChange<GraphMessageSummary>>),
 }
 
+#[allow(clippy::large_enum_variant)]
 pub enum DeltaSyncResult {
     FullResync,
     Apply {
