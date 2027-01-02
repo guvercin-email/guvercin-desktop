@@ -2,6 +2,26 @@
 
 All notable changes to guvercin are documented in this file.
 
+## [0.10.0] - 2027-01-02
+
+### New Features
+- **Command Palette v2 & Navigation Chord HUD (`CommandPaletteV2`, `ShortcutChordHud`):** Unified cross-module search (`Ctrl/⌘+K`) across commands, mail, contacts, calendar events, and tasks, paired with a live two-key navigation chord HUD and backend shortcut profile validator.
+- **Delivery & Header Forensics (`HeaderForensicsModal`):** Local multi-hop SMTP/TLS delivery waterfall with per-hop latency, TLS protocol versions, clock-skew detection, SPF/DKIM/DMARC/ARC verdict chain analysis, and plaintext-hop or domain-alignment anomaly warnings.
+- **Live ICS Invite Inspector & iTIP Replies (`IcsInviteCard`):** Inline calendar invitation cards parsing `.ics` attachments with local calendar conflict checks and Accept / Tentative / Decline iTIP reply builders.
+- **Lossless Contact Duplicate Merge Wizard (`ContactMergeModal`):** Detects duplicate contact groups by email, phone, or folded name (including Turkish diacritics) with side-by-side comparison and lossless merged previews.
+- **Attachment Hub Drawer & Local Previews (`AttachmentHubDrawer`, `AttachmentPreviewModal`):** Account-wide local attachment index with category filters, sorting, SHA-256 duplicate grouping, storage breakdown, bounded local file previews (including CSV tables), and local outgoing JPEG EXIF metadata stripping.
+- **Encrypted Cold Vault & SHA-256 Archive Proofs (`ColdVaultModal`, `ArchiveProofModal`):** Standalone SQLCipher Cold Vault archive with retention planning, offline FTS5 search, SHA-256 integrity verification, deterministic message archive proofs, and verified conversation exports.
+- **Calm Triage, Smart Views & Visual Rules v2 (`ScreenerQueueModal`, `SenderDossierCard`, `SmartViewsModal`, `InboxHealthModal`, `RuleBuilderModal`, `RulePacksModal`, `ReceiptRadarModal`):** First-sender review queue with quiet bundles, expandable local sender relationship dossiers, account-scoped smart views, inbox health cleanup advisor, visual rule builder with dry-run preview, sanitized rule/snippet packs (imported rules start paused), and offline receipt/renewal/trial radar.
+- **Compose, Signatures, Snippets & Scheduling (`ScheduledSendDrawer`, `SnippetStudioModal`, `TemplateFillModal`, `SignatureStudioCard`, `AliasManagerModal`):** Dedicated scheduled-send queue drawer, slash-command snippet expander and studio, interactive variable templates with six starter templates, multi-identity signature studio v2 with auto-selection, and local plus/catch-all alias directory.
+- **Reader, Print & Workspace Ergonomics (`ThreadTimelineBar`, `SearchQueryBar`, `ReaderTypographyPopover`, `MailPrintPreviewModal`, `ReadingQueueModal`, `PrivateNoteCard`, `WorkspaceSwitcherModal`, `ThemeStudioModal`):** Thread timeline scrubber, structured search query chips with safe reader highlights, reversible dark-mode contrast rescue and typography controls, privacy-safe print/PDF preview, pinned favorite folders, device-local reading list and encrypted private notes, focus workspace switcher with notification digests and VIP quiet hours, and WCAG-AA-checked Theme Studio.
+- **Security, Privacy & Recovery Dashboards (`PrivacyShieldReportCard`, `PgpKeyHealthCard`, `BackupRecoveryCard`, `SenderTrustAlert`, `TravelReadinessCard`):** Local privacy and tracker shield audit, OpenPGP keyring algorithm/expiry health dashboard, `.guvercin-backup` manifest verifier with recovery fingerprint and versioned workspace extras, offline sender impersonation checks with restricted BIMI SVG Tiny PS validation, isolated external link previews, and offline travel readiness audit.
+- **Organizer, RSS & Migration (`TaskKanbanBoard`, `MeetingNotesPanel`, `RssReaderModal`, `MigrationPlannerCard`, `WorkflowTourModal`):** Accessible three-column Task Kanban board, local-only calendar meeting notes with one-click action-item tasks and free-busy slot search, SSRF-hardened local RSS/Atom reader with OPML support, provider migration planner with folder-mapping previews, TLS-only Mozilla ISPDB autoconfig support, and interactive 60-second workflow tour.
+- **Local AI v2 & Protocol Sync Foundations:** Opt-in localhost-only Ollama v2 actions (structured action items, meeting-time suggestions, cited summaries, and reply tone polishing), bounded IMAP `CONDSTORE`/`QRESYNC` delta reconciliation, standalone read-only JMAP and Microsoft Graph v1.0 clients/routes, and unified protocol sync engine adapter.
+
+### Accessibility, Localization & Demo Quality
+- **64-Locale Parity & WCAG 2.2 AA:** Completed 100% key parity across all 64 locales (2,858 keys each), fixed Settings notification checkbox target-size compliance for WCAG 2.2 AA, and expanded Playwright + `axe-core` accessibility and zero-egress test suites.
+- **Enriched Browser Demo:** Updated demo store fixtures with multi-hop TLS/auth raw headers, a live `.ics` meeting invite attachment, SHA-256/`sizeBytes` attachment metadata, and a duplicate contact candidate so v0.10.0 features work out of the box in demo mode.
+
 ## [0.8.0] - 2026-12-22
 
 ### New Features
