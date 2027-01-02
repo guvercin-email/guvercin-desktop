@@ -1,4 +1,6 @@
-import { useId, useMemo, useState } from 'react'
+import { useEffect, useId, useMemo, useState } from 'react'
+import { summarizeAttachments } from '../utils/v010Api.js'
+import { isDesktopRuntime as isDesktopBackendAvailable } from '../utils/runtime.js'
 import { useTranslation } from 'react-i18next'
 import {
   ATTACHMENT_CATEGORIES,
@@ -48,6 +50,7 @@ function formatShortDate(value, language) {
 }
 
 export default function AttachmentHubDrawer({
+  useBackendApi = isDesktopBackendAvailable(),
   open = true,
   messages = [],
   attachments,
@@ -71,10 +74,38 @@ export default function AttachmentHubDrawer({
     [attachments, messages],
   )
 
-  const summary = useMemo(
+  const local = useMemo(
     () => summarizeAttachmentStorage(indexedItems),
     [indexedItems],
   )
+
+  const [remote, setRemote] = useState(null)
+  useEffect(() => {
+    if (!useBackendApi || !open || !indexedItems.length) return
+    const controller = new AbortController()
+    const { signal } = controller
+    async function sync() {
+      const attachments = indexedItems.map(({ filename, mimeType, sizeBytes }) => ({
+        filename, mimeType, sizeBytes,
+      }))
+      const result = await summarizeAttachments({ attachments }, { signal })
+      if (!result.ok) return
+      const { totalCount, totalBytes, categories } = result.data
+      if (totalCount !== indexedItems.length || !Number.isFinite(totalBytes)) return
+      // Keep category counts aligned with the local filter predicates.
+      const breakdown = local.breakdown.map(entry => {
+        const bucket = categories[entry.category]
+        if (bucket?.count !== entry.count || !Number.isFinite(bucket.byteSharePercent)) return entry
+        return { ...entry, bytes: bucket.bytes, sharePct: Math.round(bucket.byteSharePercent * 10) / 10 }
+      })
+      const value = { ...local, totalCount, totalBytes, breakdown }
+      if (!signal.aborted) setRemote({ source: local, value })
+    }
+    // The synchronous report remains available on cancellation or backend errors.
+    sync().catch(() => {})
+    return () => controller.abort()
+  }, [useBackendApi, local, indexedItems, open])
+  const summary = useBackendApi && remote?.source === local ? remote.value : local
 
   const duplicates = useMemo(
     () => detectDuplicateAttachments(indexedItems),
