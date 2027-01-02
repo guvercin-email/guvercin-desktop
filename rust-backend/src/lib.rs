@@ -249,6 +249,23 @@ pub async fn run(
     Ok(port)
 }
 
+/// Build the mounted Axum API router without binding a TCP listener or
+/// spawning background workers. Intended for in-process integration tests
+/// using `tower::ServiceExt::oneshot`.
+pub async fn build_api_router(
+    db_dir: Option<PathBuf>,
+    token: String,
+) -> Result<Router, crate::error::AppError> {
+    let db_state = Arc::new(AppState::initialize(db_dir).await?);
+    let imap_state = Arc::new(ImapState::new());
+    let mail_state = Arc::new(MailAppState {
+        _db: db_state.clone(),
+        imap: imap_state,
+        sync_locks: Default::default(),
+    });
+    Ok(api_router(db_state, mail_state, token.into()))
+}
+
 fn api_router(db_state: Arc<AppState>, mail_state: Arc<MailAppState>, token: Arc<str>) -> Router {
     let cors = api_cors();
 

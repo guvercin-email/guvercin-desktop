@@ -48,6 +48,7 @@ struct AliasPatch {
 }
 
 async fn init_aliases(pool: &SqlitePool) -> Result<(), AppError> {
+    let mut tx = pool.begin().await?;
     sqlx::query(
         "CREATE TABLE IF NOT EXISTS masked_aliases (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -59,15 +60,16 @@ async fn init_aliases(pool: &SqlitePool) -> Result<(), AppError> {
             last_used_at TEXT
         )",
     )
-    .execute(pool)
+    .execute(&mut *tx)
     .await?;
     // Addresses are ASCII, so SQLite's lower() covers the entire address.
     sqlx::query(
         "CREATE UNIQUE INDEX IF NOT EXISTS idx_masked_aliases_address
          ON masked_aliases(lower(address))",
     )
-    .execute(pool)
+    .execute(&mut *tx)
     .await?;
+    tx.commit().await?;
     Ok(())
 }
 
