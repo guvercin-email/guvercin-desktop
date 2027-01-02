@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useId, useMemo, useState } from 'react'
+import ThreadTimelineBar from './ThreadTimelineBar.jsx'
 import { useTranslation } from 'react-i18next'
 import { buildThreadFile, prepareThreadExport } from '../utils/threadExport.js'
 import { saveBlobWithPicker } from '../utils/mailExport.js'
@@ -198,6 +199,27 @@ export default function ThreadConversationView({
         })
     }, [setExpanded])
 
+    const [selection, setSelection] = useState(null)
+    const timelineMessages = useMemo(() => messages.map(message => ({
+        ...message,
+        id: threadMessageKey(message),
+    })), [messages])
+    const activeId = selection?.threadKey === threadKey
+        ? selection.id
+        : timelineMessages.find(message => message.isAnchor)?.id
+
+    function selectTimelineMessage(id) {
+        const index = timelineMessages.findIndex(message => message.id === id)
+        if (index < 0) return
+        setSelection({ threadKey, id })
+        setExpanded(current => new Set(current).add(id))
+        requestAnimationFrame(() => {
+            const button = document.getElementById(`${baseId}-toggle-${index}`)
+            button?.focus({ preventScroll: true })
+            button?.scrollIntoView?.({ block: 'center' })
+        })
+    }
+
     const allExpanded = messages.length > 0 && messages.every((m) => expanded.has(threadMessageKey(m)))
     const expandAll = () => setExpanded(() => new Set(messages.map(threadMessageKey)))
     const collapseAll = () => setExpanded(() => new Set())
@@ -283,6 +305,14 @@ export default function ThreadConversationView({
                 <p className="thread-view__status" role="note">
                     {t('Only part of this long conversation is shown.')}
                 </p>
+            )}
+            {count >= 2 && (
+                <ThreadTimelineBar
+                    messages={timelineMessages}
+                    activeMessageId={activeId}
+                    onSelectMessage={selectTimelineMessage}
+                    showQuotedRatio={false}
+                />
             )}
             <ol className="thread-view__list">
                 {messages.map((message, index) => {

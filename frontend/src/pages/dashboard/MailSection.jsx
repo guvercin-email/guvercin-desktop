@@ -26,7 +26,7 @@ import { changeFavoriteFolder, favoriteFolders, folderIsInside, mailboxDisplayKe
 import { mailboxIdentity, mailKey, mailQuery, queueMailActions, sameMail } from '../../utils/mailIdentity.js'
 import { MAX_SPAM_EXAMPLES, buildSpamModel, isLikelySpam, spamFeatures } from '../../utils/spamModel.js'
 import { apiFetch } from '../../utils/api'
-import { intersectVisibleSelection } from '../../utils/mailSafety.js'
+import { attachmentPath, intersectVisibleSelection } from '../../utils/mailSafety.js'
 import { buildThreads } from '../../utils/threading.js'
 import { MAIL_LIST_ESTIMATED_ROW_HEIGHT, computeMailListWindow, nextMailRowHeight, scrollTopForMailIndex, panelResizeDirection, resizedPanelWidth, shouldWindowMailList } from '../../utils/mailListWindow.js'
 import { applyDraftMessageContext, createComposeWindowLabel, getComposeTitle, listenForComposeWindowAck, isComposeDraftDirty, isComposeDraftModified, normalizeComposeDraft, parseComposeBody, parseComposeRecipients, recallDraftMessageContext } from '../../utils/compose.js'
@@ -37,7 +37,7 @@ import { invoke } from '@tauri-apps/api/core'
 import { requestNewCompose, subscribeMailto } from '../../utils/mailtoInbox.js'
 import { autoCcRecipients, buildNewMailFields, buildReplyPlainBody, getComposeSettings } from '../../utils/composeSettings.js'
 import { hasShownDefaultPrompt, isDefaultMailClient, markDefaultPromptShown, setAsDefaultMailClient } from '../../utils/defaultMailClient.js'
-import { buildHeaderFallback, buildHeadersFileName, fullMessageFromRawBytes, mailHeadersKey } from '../../utils/mailHeaders.js'
+import { extractRfc822Headers, headersFromRawBytes, buildHeaderFallback, buildHeadersFileName, fullMessageFromRawBytes, mailHeadersKey } from '../../utils/mailHeaders.js'
 import { copyTextToClipboard } from '../../utils/externalLinks.js'
 import MailHeadersPanel from '../../components/MailHeadersPanel.jsx'
 import { subscribeEml } from '../../utils/emlInbox.js'
@@ -61,7 +61,7 @@ import CalendarInvitation from '../../components/CalendarInvitation.jsx'
 import Avatar from '../../components/Avatar.jsx'
 import { ComposeEditorProvider } from '../../context/ComposeEditorContext.jsx'
 import { CollapsedTab, buildAdvancedSearchPayload, EMPTY_OBJECT, LABEL_NAMESPACE_ROOTS, LayoutFrame, MAIL_FILTER_OPTIONS, MAIL_IDS_DRAG_MIME, MAIL_SORT_OPTIONS, MailDynamicLayout, MarkOpenThreadMessageRead, ROLE_SIDEBAR_PRIORITY, ResizableHtmlIframe, SubmenuBar, applyMailboxNamespace, attachmentUrl, createComposeSessionId, downloadMailAttachment, fetchMessageContent, folderDisplayName, folderInfo, getMailCategory, getMailLabels, getMailType, getMailboxNamespacePrefix, getSortDirectionLabel, isCurrentLabelMailbox, isLabelMailbox, loadArchiveProofMessage, isMailboxSectionRoot, isMoveTargetMailbox, isValidImapLabelKeyword, mailHasAttachments, mailboxPathLabel, normalizeMailText, normalizeToolbarStyle, parseDraggedMailIds, requestWindowClose, ribbonPopoverPosition, stripLabelMailboxNamespace, systemHour12Preference, toggleMailLabelState } from './dashboardShared.jsx'
-import { buildExportBaseName, buildFallbackEmlContent, buildMailHtmlDocument, buildMailPlainText, buildSimplePdfBytes, buildVisualPdfBytesFromHtml, htmlToPlainText, printMailHtml, saveBlobWithPicker } from '../../utils/mailExport.js'
+import { buildExportBaseName, buildFallbackEmlContent, buildMailHtmlDocument, buildMailPlainText, buildSimplePdfBytes, buildVisualPdfBytesFromHtml, htmlToPlainText, saveBlobWithPicker } from '../../utils/mailExport.js'
 import { uiLocale } from '../../utils/uiLocale.js'
 import { mailListEmptyKind } from '../../utils/mailListEmptyState.js'
 import { confirmDialog, promptDialog } from '../../utils/dialog.js'
@@ -79,6 +79,9 @@ import { getSenderDecision, normalizeSenderAddress, readScreenerState, setSender
 import { fetchContacts } from '../../utils/contactsApi.js'
 import QuoteFold from '../../components/reader/QuoteFold.jsx'
 import ComposeInline from '../../components/ComposeInline.jsx'
+import IcsInviteCard from '../../components/IcsInviteCard.jsx'
+import MailPrintPreviewModal from '../../components/MailPrintPreviewModal.jsx'
+import HeaderForensicsModal from '../../components/HeaderForensicsModal.jsx'
 import ThreadConversationView from '../../components/ThreadConversationView.jsx'
 import { trackWaiting } from '../../utils/waitingApi.js'
 import { folderKind } from '../../utils/threadApi.js'
@@ -136,6 +139,49 @@ function ReaderSenderTrust({ name, address, knownDomains }) {
         [address, knownDomains, name],
     )
     return <SenderTrustAlert analysis={analysis} />
+}
+
+function InlineInvite({ accountId, mail, content, mailbox, online, attendeeEmail }) {
+    const [loaded, setLoaded] = useState(null)
+    const inline = content?.ics_text || content?.icsText || content?.ics || content?.ics_payload || content?.icsPayload
+        || content?.calendar_body || mail?.ics_text || mail?.ics
+        || content?.plain_body?.match(/BEGIN:VCALENDAR[\s\S]*?END:VCALENDAR/i)?.[0]
+    const file = content?.attachments?.find(item =>
+        /\.ics$/i.test(item.filename || item.name) || /^text\/calendar\b/i.test(item.content_type || item.mime_type || item.contentType || item.type))
+    const payload = inline || file?.ics_text || file?.icsText || file?.text || file?.content
+    const encoded = file?.data_base64
+    const path = !payload && !encoded && file?.id != null && !mail?.isImported
+        ? attachmentPath(accountId, content.id ?? mail.id, file.id, mailbox, online, mail.uid_validity)
+        : null
+
+    useEffect(() => {
+        if (payload || (!encoded && !path)) return
+        const controller = new AbortController()
+        async function readInvite() {
+            if (encoded) {
+                return new TextDecoder().decode(Uint8Array.from(atob(encoded), char => char.charCodeAt(0)))
+            }
+            const response = await apiFetch(path, { signal: controller.signal })
+            return response.ok ? response.text() : ''
+        }
+        readInvite().then(text => {
+            if (!controller.signal.aborted) setLoaded({ path, encoded, text })
+        }).catch(() => {
+            // Keep the original attachment available if the preview cannot load.
+        })
+        return () => controller.abort()
+    }, [payload, encoded, path])
+
+    const text = payload || (loaded && loaded.path === path && loaded.encoded === encoded && loaded.text)
+    return typeof text === 'string' && text ? <IcsInviteCard icsText={text} attendeeEmail={attendeeEmail} /> : null
+}
+
+// Only pass visible fields to the preview and its downloadable document.
+function printableMessage(mail, content) {
+    const { subject, from_name, from_address, name, address, to, recipient_to, cc, date,
+        plain_body, html_body, attachments } = { ...mail, ...content }
+    return { subject, from_name, from_address, name, address, to, recipient_to, cc, date,
+        plain_body, html_body, attachments: attachments?.map(({ filename }) => ({ filename })) }
 }
 
 const AttachmentTypeBadge = ({ filename }) => {
@@ -1563,12 +1609,36 @@ export function MailSection({
         })
     }, [accountId, formatMailDateLong, runFileAction])
 
-    const handlePrintMail = useCallback(() => {
+    const [printMessages, setPrintMessages] = useState(null)
+    const [forensics, setForensics] = useState(null)
+
+    async function openForensics(mail, content, mailbox) {
+        const raw = content?.raw_headers || content?.rawHeaders || mail.raw_headers || mail.rawHeaders
+            || content?.headers || mail.headers
+        const rawHeaders = typeof raw === 'string' && raw.trim()
+            ? extractRfc822Headers(raw)
+            : mail.isImported ? '' : headersFromRawBytes(await fetchMailRawBytes({ ...mail, mailbox }))
+        setForensics({ rawHeaders, subject: content?.subject || mail.subject })
+    }
+
+    function handlePrintMail() {
+        if (activeTabId) {
+            if (activeTabMail && activeTabContent) setPrintMessages([printableMessage(activeTabMail, activeTabContent)])
+            return
+        }
         runFileAction('print', async (mail, content) => {
-            const html = buildMailHtmlDocument(mail, content, formatMailDateLong)
-            await printMailHtml(html)
+            const messages = []
+            const items = showThreadReader ? selectedThread.mails.slice().reverse() : [mail]
+            for (const item of items) {
+                const body = sameMail(item, mail, selectedFolder) && content
+                    ? content
+                    : threadReaderContentByIdSafe?.[mailKey(item, selectedFolder)] || await loadMailContentForDraft(item)
+                if (!body) throw new Error(t('Failed to load message content.'))
+                messages.push(printableMessage(item, body))
+            }
+            setPrintMessages(messages)
         })
-    }, [formatMailDateLong, runFileAction])
+    }
 
     const triggerBrowserDownload = useCallback((fileName, mimeType, bytes) => {
         const blob = new Blob([bytes], { type: mimeType || 'application/octet-stream' })
@@ -3874,6 +3944,18 @@ export function MailSection({
     })
     const createItemActions = (mail, content, mailbox) => [
         {
+            key: 'print',
+            icon: 'print',
+            label: t('Print / Save as PDF'),
+            onSelect: handlePrintMail,
+        },
+        {
+            key: 'forensics',
+            icon: 'mail',
+            label: t('Delivery & header forensics'),
+            onSelect: () => { void openForensics(mail, content, mailbox) },
+        },
+        {
             key: 'task',
             icon: 'todo',
             label: t('Create Task'),
@@ -4663,7 +4745,7 @@ export function MailSection({
                 </div>
             ),
         },
-        !toolbarInTab && { key: 'print', icon: 'print', label: t('Print'), disabled: fileActionsDisabled, onClick: handlePrintMail },
+        !toolbarInTab && { key: 'print', icon: 'print', label: t('Print / Save as PDF'), disabled: fileActionsDisabled, onClick: handlePrintMail },
         (!toolbarInTab || activeTabMail) && sourceAction,
     ].filter(Boolean)
     // Only one pane fits in a narrow window: the open message, or the list.
@@ -4971,6 +5053,7 @@ export function MailSection({
                                 <PrivateNoteCard accountId={accountId} mailbox={activeTab.mailbox || activeTabMail?.mailbox}
                                     uid={activeTabMail?.id} uidValidity={activeTabMail?.uid_validity} keyringBlocked={keyringBlocked} />
                             )}
+                            <InlineInvite accountId={accountId} mail={activeTabMail} content={activeTabContent} mailbox={activeTab.mailbox || activeTabMail?.mailbox || 'INBOX'} online={canUseRemoteMail} attendeeEmail={accountEmail} />
                             {renderHeadersPanelFor(activeTabMail, activeTabContent, activeTab?.mailbox || activeTabMail?.mailbox || selectedFolder || 'INBOX')}
                             {activeTabContent && (
                                 <PgpMessageBanner
@@ -6094,6 +6177,7 @@ export function MailSection({
                                                     </div>
                                                 </section>
                                             )}
+	                                        {!showThreadReader && <InlineInvite accountId={accountId} mail={selectedMail} content={mailContent} mailbox={selectedMail?.mailbox || selectedFolder || 'INBOX'} online={canUseRemoteMail} attendeeEmail={accountEmail} />}
 	                                        {showThreadReader && selectedThread ? (
 	                                            <div className="db-thread-reader" aria-label={t('Conversation')}>
 	                                                {(selectedThread.mails || []).slice().reverse().map((m) => {
@@ -6137,6 +6221,7 @@ export function MailSection({
                                                                             markSeen={setMailsSeenState}
                                                                         />
                                                                     )}
+                                                                    <InlineInvite accountId={accountId} mail={m} content={content} mailbox={m.mailbox || selectedFolder || 'INBOX'} online={canUseRemoteMail} attendeeEmail={accountEmail} />
                                                                     {isLoading && !content ? (
                                                                         <div className="db-thread-reader-loading">{t('Loading...')}</div>
                                                                     ) : !content ? (
@@ -6315,6 +6400,8 @@ export function MailSection({
     return (
         <ComposeEditorProvider>
         <React.Fragment>
+            {printMessages && <MailPrintPreviewModal messages={printMessages} onClose={() => setPrintMessages(null)} />}
+            {forensics && <HeaderForensicsModal {...forensics} onClose={() => setForensics(null)} />}
             <LayoutFrame region={mainBarRegion} bar={injectedMainBar}>
                 <LayoutFrame region={appsBarRegion} bar={injectedAppsBar} hidden={readerFocusActive}>
                     <MailDynamicLayout
