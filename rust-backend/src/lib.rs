@@ -48,6 +48,8 @@ mod keystore;
 mod list_routes;
 mod list_unsubscribe;
 pub mod list_unsubscribe_v2;
+pub mod jwz_threading;
+pub mod mime_headers_v2;
 mod local_ai_routes;
 pub mod local_ai_v2;
 pub mod mail_auth;
