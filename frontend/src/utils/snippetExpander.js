@@ -14,8 +14,9 @@ export const MAX_IMPORT_BYTES = 256 * 1024
 export const SNIPPET_STORAGE_PREFIX = 'guvercin_snippets_'
 
 const SHORTCUT_PATTERN = /^[a-z0-9_-]+$/
+const RESERVED_SHORTCUTS = new Set(['__proto__', 'constructor', 'prototype'])
 const TRIGGER_QUERY_PATTERN = /^[a-zA-Z0-9_-]*$/
-const SAFE_VARIABLE_REGEX = /\{\{[ \t]*(recipientFirstName|recipientEmail|senderName|today|tomorrow|subject|cursor)[ \t]*\}\}/g
+const SAFE_VARIABLE_REGEX = /\{\{[ \t]{0,16}(recipientFirstName|recipientEmail|senderName|today|tomorrow|subject|cursor)[ \t]{0,16}\}\}/g
 
 export const SNIPPET_VARIABLES = Object.freeze([
   Object.freeze({
@@ -96,7 +97,7 @@ function stripLeadingSlashes(value) {
 function sanitizeInlineValue(value) {
   return String(value ?? '')
     .replace(/[\r\n\t]+/g, ' ')
-    .replace(/[\u0000-\u001f\u007f]/g, '')
+    .replace(/[\u0000-\u001f\u007f\u061c\u202a-\u202e\u2066-\u2069]/g, '')
     .trim()
 }
 
@@ -191,7 +192,7 @@ export function validateSnippetShortcut(shortcut, existingSnippets = [], exclude
     }
   }
 
-  if (!SHORTCUT_PATTERN.test(shortcut)) {
+  if (!SHORTCUT_PATTERN.test(shortcut) || RESERVED_SHORTCUTS.has(shortcut)) {
     return {
       valid: false,
       error: 'invalid_chars',
@@ -502,7 +503,7 @@ export function importSnippetsJson(rawJson, existingSnippets = [], { mode = 'mer
 
   const items = Array.isArray(parsed)
     ? parsed
-    : parsed && typeof parsed === 'object' && Array.isArray(parsed.snippets)
+    : parsed && typeof parsed === 'object' && Object.hasOwn(parsed, 'snippets') && Array.isArray(parsed.snippets)
       ? parsed.snippets
       : null
 
@@ -512,7 +513,11 @@ export function importSnippetsJson(rawJson, existingSnippets = [], { mode = 'mer
 
   const base = mode === 'replace'
     ? []
-    : (Array.isArray(existingSnippets) ? existingSnippets.map((item) => ({ ...item, tags: [...(item.tags ?? [])] })) : [])
+    : (Array.isArray(existingSnippets)
+      ? existingSnippets
+          .filter((item) => item && typeof item === 'object' && !Array.isArray(item))
+          .map((item) => ({ ...item, tags: Array.isArray(item.tags) ? [...item.tags] : [] }))
+      : [])
 
   let imported = 0
   let skipped = 0
@@ -527,23 +532,28 @@ export function importSnippetsJson(rawJson, existingSnippets = [], { mode = 'mer
       skipped += 1
       continue
     }
-    const shortcut = stripLeadingSlashes(item.shortcut).trim()
+    const rawShortcut = Object.hasOwn(item, 'shortcut') ? item.shortcut : ''
+    const shortcut = stripLeadingSlashes(rawShortcut).trim()
     const check = validateSnippetShortcut(shortcut, base)
-    const body = typeof item.body === 'string' ? item.body.slice(0, MAX_BODY_LENGTH) : ''
-    const title = sanitizeInlineValue(item.title ?? '').slice(0, MAX_TITLE_LENGTH) || shortcut
+    const rawBody = Object.hasOwn(item, 'body') && typeof item.body === 'string' ? item.body : ''
+    const body = rawBody.slice(0, MAX_BODY_LENGTH)
+    const rawTitle = Object.hasOwn(item, 'title') ? item.title : ''
+    const title = sanitizeInlineValue(rawTitle).slice(0, MAX_TITLE_LENGTH) || shortcut
     if (!check.valid || !body.trim()) {
       skipped += 1
       continue
     }
 
+    const rawTags = Object.hasOwn(item, 'tags') ? item.tags : []
+    const rawUsage = Object.hasOwn(item, 'usageCount') ? item.usageCount : 0
     base.push({
       id: generateSnippetId(),
       shortcut,
       title,
       body,
-      tags: normalizeSnippetTags(item.tags),
-      usageCount: Number.isFinite(Number(item.usageCount)) && Number(item.usageCount) >= 0
-        ? Math.floor(Number(item.usageCount))
+      tags: normalizeSnippetTags(rawTags),
+      usageCount: Number.isFinite(Number(rawUsage)) && Number(rawUsage) >= 0
+        ? Math.floor(Number(rawUsage))
         : 0,
       createdAt: now,
       updatedAt: now,

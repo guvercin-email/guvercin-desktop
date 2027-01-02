@@ -246,9 +246,18 @@ const MIME_EXACT_CATEGORY_MAP = Object.freeze({
   'text/x-diff': 'code',
 })
 
+const BIDI_AND_CTL_RE = /[\u0000-\u001f\u007f\u061c\u202a-\u202e\u2066-\u2069]/g
+
+function sanitizeDisplayText(value) {
+  if (typeof value !== 'string') return ''
+  // Truncate at NUL byte to defeat C-string extension smuggling (e.g. "malware.exe\0.pdf").
+  const nulIdx = value.indexOf('\u0000')
+  const preNul = nulIdx === -1 ? value : value.slice(0, nulIdx)
+  return preNul.replace(BIDI_AND_CTL_RE, '').trim()
+}
+
 function extractExtension(filename) {
-  if (typeof filename !== 'string') return ''
-  const trimmed = filename.trim()
+  const trimmed = sanitizeDisplayText(filename)
   if (!trimmed) return ''
   const base = trimmed.split(/[\\/]/).pop() || ''
   const lower = base.toLowerCase()
@@ -308,26 +317,25 @@ function normalizeSizeBytes(value) {
 
 function normalizeSha256(value) {
   if (typeof value !== 'string') return null
-  const clean = value.trim().toLowerCase()
+  const clean = sanitizeDisplayText(value).toLowerCase()
   return clean.length > 0 ? clean : null
 }
 
 function normalizeSender(message) {
   if (!message || typeof message !== 'object') return ''
   const direct = message.sender ?? message.from
-  if (typeof direct === 'string' && direct.trim()) return direct.trim()
+  if (typeof direct === 'string') {
+    const clean = sanitizeDisplayText(direct)
+    if (clean) return clean
+  }
   if (direct && typeof direct === 'object') {
-    const name = typeof direct.name === 'string' ? direct.name.trim() : ''
-    const address = typeof direct.address === 'string' ? direct.address.trim() : ''
+    const name = sanitizeDisplayText(direct.name)
+    const address = sanitizeDisplayText(direct.address)
     if (name && address) return `${name} <${address}>`
     if (address || name) return address || name
   }
-  const senderName = typeof (message.senderName ?? message.sender_name) === 'string'
-    ? (message.senderName ?? message.sender_name).trim()
-    : ''
-  const senderAddress = typeof (message.senderAddress ?? message.sender_address ?? message.address) === 'string'
-    ? (message.senderAddress ?? message.sender_address ?? message.address).trim()
-    : ''
+  const senderName = sanitizeDisplayText(message.senderName ?? message.sender_name)
+  const senderAddress = sanitizeDisplayText(message.senderAddress ?? message.sender_address ?? message.address)
   if (senderName && senderAddress) return `${senderName} <${senderAddress}>`
   return senderAddress || senderName
 }
@@ -394,7 +402,7 @@ export function buildAttachmentIndex(messages = []) {
     const messageId = (typeof rawMsgId === 'string' || typeof rawMsgId === 'number')
       ? String(rawMsgId)
       : ''
-    const subject = typeof message.subject === 'string' ? message.subject.trim() : ''
+    const subject = sanitizeDisplayText(message.subject)
     const sender = normalizeSender(message)
     const date = normalizeDateValue(message)
 
@@ -404,7 +412,7 @@ export function buildAttachmentIndex(messages = []) {
       if (isInlineAttachment(attachment)) continue
 
       const rawFilename = attachment.filename ?? attachment.fileName ?? attachment.name ?? ''
-      const trimmedFilename = typeof rawFilename === 'string' ? rawFilename.trim() : ''
+      const trimmedFilename = sanitizeDisplayText(rawFilename)
       const rawMime = attachment.mimeType ?? attachment.mime_type ?? attachment.contentType ?? attachment.content_type ?? ''
       const mimeType = normalizeMimeType(rawMime) || 'application/octet-stream'
       const category = classifyAttachmentType(trimmedFilename, mimeType)

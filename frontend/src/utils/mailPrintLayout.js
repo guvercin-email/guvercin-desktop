@@ -1,20 +1,70 @@
 import { parseFragment } from 'parse5'
 
 const tags = new Set('p div span br hr b strong em i u s small sub sup blockquote pre code ul ol li h1 h2 h3 h4 h5 h6 table caption thead tbody tfoot tr th td'.split(' '))
-const discard = new Set('script style iframe object embed form template noscript head title audio video'.split(' '))
+const discard = new Set('script style iframe object embed applet form template noscript noembed noframes xmp textarea head title audio video canvas link meta base picture source track button input select option'.split(' '))
+const BIDI_AND_CONTROL_RE = /[\u0000-\u001f\u007f\u061c\u202a-\u202e\u2066-\u2069]/g
+const TINY_DIMENSION_RE = /^\s*(?:0+(?:\.\d+)?|\.\d+|0*1(?:\.0+)?)\s*(?:px|pt|em|rem|ex|ch|%)?\s*$/i
+const ZERO_OPACITY_RE = /^0+(?:\.0+)?$/
+const CONTROL_CHARS_RE = /[\u0000-\u001f\u007f\u061c\u202a-\u202e\u2066-\u2069\ufffd]/
 const escape = value => String(value ?? '').replaceAll('&', '&amp;').replaceAll('<', '&lt;')
   .replaceAll('>', '&gt;').replaceAll('"', '&quot;').replaceAll("'", '&#39;')
+const cleanInline = value => String(value ?? '').replace(BIDI_AND_CONTROL_RE, '')
+
+function isTinyDimension(value) {
+  if (typeof value !== 'string') return false
+  const trimmed = value.trim()
+  if (!trimmed || trimmed.length > 32) return false
+  return TINY_DIMENSION_RE.test(trimmed)
+}
+
+function hasHiddenOrTinyStyle(style) {
+  if (typeof style !== 'string' || !style) return false
+  const stripped = style.replace(/\/\*[\s\S]*?\*\//g, '')
+  for (const decl of stripped.split(';')) {
+    const colon = decl.indexOf(':')
+    if (colon <= 0) continue
+    const prop = decl.slice(0, colon).trim().toLowerCase()
+    const rawVal = decl.slice(colon + 1).replace(/!important\s*$/i, '').trim()
+    const val = rawVal.toLowerCase()
+    if (prop === 'display' && val === 'none') return true
+    if (prop === 'visibility' && val === 'hidden') return true
+    if (prop === 'opacity' && ZERO_OPACITY_RE.test(val)) return true
+    if ((prop === 'width' || prop === 'height' || prop === 'max-width' || prop === 'max-height') && isTinyDimension(rawVal)) {
+      return true
+    }
+  }
+  return false
+}
 
 function imageMarkup(attrs, allowRemote) {
-  const { src = '', alt, width, height, style = '' } = Object.fromEntries(attrs.map(a => [a.name, a.value]))
-  const tiny = value => /^\s*0*[01](?:\.0+)?(?:px)?\s*$/i.test(value)
-  if (tiny(width) || tiny(height) || /(?:^|;)\s*(?:width|height)\s*:\s*0*[01](?:\.0+)?(?:px)?\s*(?:!important\s*)?(?:;|$)/i.test(style)) return ''
+  const attrMap = Object.create(null)
+  for (const attr of attrs) {
+    if (!(attr.name in attrMap)) attrMap[attr.name] = attr.value
+  }
+  if ('hidden' in attrMap) return ''
+  const src = attrMap.src ?? ''
+  const alt = attrMap.alt
+  const width = attrMap.width ?? ''
+  const height = attrMap.height ?? ''
+  const style = attrMap.style ?? ''
+  if (isTinyDimension(width) || isTinyDimension(height) || hasHiddenOrTinyStyle(style)) return ''
   const url = src.trim()
+  if (!url || CONTROL_CHARS_RE.test(url)) return ''
   const local = /^(?:cid:.+|data:image\/(?:png|gif|jpe?g|webp|avif|bmp)(?:;|,))/i.test(url)
   const remote = /^(?:https?:)?\/\//i.test(url)
-  if (remote && !allowRemote) return '<span>[Remote image blocked]</span>'
+  if (remote) {
+    try {
+      const parsed = new URL(url.startsWith('//') ? `https:${url}` : url)
+      if ((parsed.protocol !== 'https:' && parsed.protocol !== 'http:') || parsed.username || parsed.password) {
+        return ''
+      }
+    } catch {
+      return ''
+    }
+    if (!allowRemote) return '<span>[Remote image blocked]</span>'
+  }
   if (!local && !remote) return ''
-  return `<img src="${escape(url)}" alt="${escape(alt)}">`
+  return `<img src="${escape(url)}" alt="${escape(cleanInline(alt))}">`
 }
 
 // Rebuild only inert formatting. Parsing never attaches untrusted nodes to a browser document.
@@ -40,13 +90,22 @@ export function sanitizePrintHtml(html, { allowRemoteImages = false } = {}) {
   return output.join('')
 }
 
-function label(value) {
-  if (Array.isArray(value)) return value.map(label).join(', ')
+function label(value, depth = 0) {
+  if (depth > 16) return ''
+  if (Array.isArray(value)) return value.map(item => label(item, depth + 1)).join(', ')
   if (value && typeof value === 'object') {
     const address = value.address || value.email
     return value.name && address ? `${value.name} <${address}>` : address || value.name || value.text || ''
   }
   return value ?? ''
+}
+
+function formatDateSafely(date, locale) {
+  try {
+    return date.toLocaleString(locale)
+  } catch {
+    return date.toLocaleString('en')
+  }
 }
 
 function timestamp(message) {
@@ -61,20 +120,20 @@ function article(message, options) {
     ['From', message.from || { name: message.from_name || message.name, address: message.from_address || message.address }],
     ['To', message.to || message.recipient_to],
     ['Cc', message.cc],
-    ['Date', Number.isFinite(+date) ? date.toLocaleString(locale) : message.date],
+    ['Date', Number.isFinite(+date) ? formatDateSafely(date, locale) : message.date],
   ]
-  const headers = includeHeaders ? fields.map(([key, value]) => label(value)
-    ? `<div><strong>${key}:</strong> ${escape(label(value))}</div>` : '').join('') : ''
+  const headers = includeHeaders ? fields.map(([key, value]) => cleanInline(label(value))
+    ? `<div><strong>${key}:</strong> ${escape(cleanInline(label(value)))}</div>` : '').join('') : ''
   const html = message.html_body || message.html || message.bodyHtml || message.htmlBody
   const body = html ? sanitizePrintHtml(html, options)
-    : `<pre>${escape(message.plain_body ?? message.plainBody ?? message.text ?? message.body)}</pre>`
+    : `<pre>${escape(String(message.plain_body ?? message.plainBody ?? message.text ?? message.body ?? '').replace(/[\u061c\u202a-\u202e\u2066-\u2069]/g, ''))}</pre>`
   const files = includeAttachmentsList && Array.isArray(message.attachments)
-    ? message.attachments.map(file => `<li>${escape(file?.filename || label(file))}</li>`).join('') : ''
+    ? message.attachments.map(file => `<li>${escape(cleanInline(file?.filename || label(file)))}</li>`).join('') : ''
   const notes = options.includePrivateNotes === true && label(message.privateNotes ?? message.private_notes ?? message.privateNote ?? message.private_note)
-  return `<article><header><h2>${escape(message.subject || '(No subject)')}</h2>${headers}</header>
+  return `<article><header><h2>${escape(cleanInline(message.subject) || '(No subject)')}</h2>${headers}</header>
 <section>${body}</section>
 ${files ? `<aside>Attachments<ul>${files}</ul></aside>` : ''}
-${notes ? `<aside>Private notes<pre>${escape(notes)}</pre></aside>` : ''}</article>`
+${notes ? `<aside>Private notes<pre>${escape(String(notes).replace(/[\u061c\u202a-\u202e\u2066-\u2069]/g, ''))}</pre></aside>` : ''}</article>`
 }
 
 const styles = `
@@ -102,11 +161,15 @@ export function buildPrintDocument(messages, options = {}) {
   if (list.every(m => Number.isFinite(timestamp(m)))) {
     list.sort((a, b) => timestamp(a) - timestamp(b))
   }
-  return `<!doctype html><html lang="${escape(options.locale || 'en')}"><head>
+  const safeLocale = /^[A-Za-z]{2,8}(?:-[A-Za-z0-9]{1,8})*$/.test(String(options.locale || ''))
+    ? String(options.locale)
+    : 'en'
+  const normalizedOptions = { ...options, locale: safeLocale }
+  return `<!doctype html><html lang="${escape(safeLocale)}"><head>
 <meta charset="utf-8"><meta name="referrer" content="no-referrer">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data: cid:${options.allowRemoteImages === true ? ' https: http:' : ''}; base-uri 'none'; form-action 'none'">
-<title>${escape(options.pageTitle || list[0]?.subject || 'guvercin')}</title><style>${styles}</style></head>
-<body class="${options.compactMode ? 'compact' : ''}">${list.map(m => article(m, options)).join('\n')}
+<title>${escape(cleanInline(options.pageTitle || list[0]?.subject) || 'guvercin')}</title><style>${styles}</style></head>
+<body class="${options.compactMode ? 'compact' : ''}">${list.map(m => article(m, normalizedOptions)).join('\n')}
 <footer>guvercin</footer></body></html>`
 }
 
@@ -117,11 +180,13 @@ export function estimatePrintPageCount(messages, options = {}) {
 
 // Reuse the rendered preview so large threads only need sanitizing once per change.
 export function estimateDocumentPages(html, compactMode) {
-  const body = html.split('</head>')[1]
+  const source = typeof html === 'string' ? html : ''
+  const headIdx = source.indexOf('</head>')
+  const body = headIdx === -1 ? source : source.slice(headIdx + 7)
   const lines = body.replace(/<img [^>]*>/g, '\n'.repeat(12))
     .replace(/<br>|<\/(?:div|p|li|h2|tr|pre|article)>/g, '\n')
     .replace(/<[^>]*>/g, '').replace(/&\w+;/g, 'x').split('\n')
   const width = compactMode ? 95 : 80
   const count = lines.reduce((sum, line) => sum + Math.max(1, Math.ceil(line.length / width)), 0)
-  return Math.ceil(count / (compactMode ? 56 : 40))
+  return Math.max(1, Math.ceil(count / (compactMode ? 56 : 40)))
 }

@@ -21,6 +21,17 @@ export const ALLOWED_SIGNATURE_TAGS = Object.freeze([
 
 const ALLOWED_TAG_SET = new Set(ALLOWED_SIGNATURE_TAGS)
 const VOID_ALLOWED_TAGS = new Set(['br'])
+const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype'])
+const BIDI_OVERRIDE_RE = /[\u061c\u202a-\u202e\u2066-\u2069]/
+const BIDI_OVERRIDE_GLOBAL_RE = /[\u061c\u202a-\u202e\u2066-\u2069]/g
+
+function hasForbiddenOwnKey(obj) {
+  if (!obj || typeof obj !== 'object') return false
+  for (const key of FORBIDDEN_KEYS) {
+    if (Object.hasOwn(obj, key)) return true
+  }
+  return false
+}
 
 // Elements whose entire inner text/content must be discarded, not unwrapped.
 const DROP_CONTENT_TAGS = new Set([
@@ -135,16 +146,16 @@ function decodeHtmlEntities(input) {
 function sanitizeHref(rawHref) {
   if (typeof rawHref !== 'string') return null
   const decoded = decodeHtmlEntities(rawHref)
-  // Reject any ASCII control characters or newlines before/inside schemes
+  // Reject any ASCII control characters, newlines, or Unicode bidi overrides
   // (browsers ignore tabs/newlines inside schemes like "java\tscript:").
   const trimmed = decoded.trim()
-  if (!trimmed || /[\u0000-\u001f\u007f]/.test(trimmed)) return null
+  if (!trimmed || /[\u0000-\u001f\u007f]/.test(trimmed) || BIDI_OVERRIDE_RE.test(trimmed)) return null
 
   const lower = trimmed.toLowerCase()
   if (lower.startsWith('https://')) {
     try {
       const parsed = new URL(trimmed)
-      if (parsed.protocol !== 'https:' || !parsed.hostname) return null
+      if (parsed.protocol !== 'https:' || !parsed.hostname || parsed.username || parsed.password) return null
       return parsed.href
     } catch {
       return null
@@ -155,10 +166,19 @@ function sanitizeHref(rawHref) {
     const rest = trimmed.slice('mailto:'.length)
     if (!rest || /[\s<>"'`\\]/.test(rest)) return null
     if (/^\{\{\s*email\s*\}\}$/.test(rest)) return 'mailto:{{email}}'
-    const [addressPart] = rest.split('?')
+    const qIndex = rest.indexOf('?')
+    const addressPart = qIndex === -1 ? rest : rest.slice(0, qIndex)
+    const queryPart = qIndex === -1 ? '' : rest.slice(qIndex + 1)
+    if (queryPart) {
+      if (/%0[0ad]/i.test(queryPart) || /(?:^|&)\s*(?:bcc|cc|to|from|reply-to)\s*=/i.test(queryPart)) {
+        return null
+      }
+    }
     if (!addressPart || !addressPart.includes('@')) return null
     const [local, domain, ...extra] = addressPart.split('@')
     if (!local || !domain || extra.length > 0 || !domain.includes('.')) return null
+    const normalizedDomain = normalizeDomain(domain)
+    if (!normalizedDomain || normalizedDomain.startsWith('*.')) return null
     return `mailto:${rest}`
   }
 
@@ -244,6 +264,21 @@ export function sanitizeSignatureHtml(html) {
   let dropDepth = 0
   let dropTag = ''
   const openStack = []
+  const openCounts = Object.create(null)
+  let emittedAnchorCount = 0
+
+  const pushOpen = (tag, emit) => {
+    openStack.push({ tag, emit })
+    openCounts[tag] = (openCounts[tag] || 0) + 1
+    if (tag === 'a' && emit) emittedAnchorCount += 1
+  }
+
+  const popOpen = () => {
+    const popped = openStack.pop()
+    openCounts[popped.tag] -= 1
+    if (popped.tag === 'a' && popped.emit) emittedAnchorCount -= 1
+    return popped
+  }
 
   const appendText = (raw) => {
     if (!raw || dropDepth > 0) return
@@ -261,10 +296,25 @@ export function sanitizeSignatureHtml(html) {
       appendText(source.slice(i, lt))
     }
 
-    // Comments: <!-- ... -->
+    // Comments: <!-- ... -->, HTML5 abrupt-closing <!--> / <!--->, and --!>
     if (source.startsWith('<!--', lt)) {
-      const endComment = source.indexOf('-->', lt + 4)
-      i = endComment === -1 ? len : endComment + 3
+      if (source[lt + 4] === '>') {
+        i = lt + 5
+        continue
+      }
+      if (source[lt + 4] === '-' && source[lt + 5] === '>') {
+        i = lt + 6
+        continue
+      }
+      const endStd = source.indexOf('-->', lt + 4)
+      const endBang = source.indexOf('--!>', lt + 4)
+      if (endStd === -1 && endBang === -1) {
+        i = len
+      } else if (endBang !== -1 && (endStd === -1 || endBang < endStd)) {
+        i = endBang + 4
+      } else {
+        i = endStd + 3
+      }
       continue
     }
 
@@ -343,12 +393,13 @@ export function sanitizeSignatureHtml(html) {
     }
 
     if (isClosing) {
-      // Find matching open tag in stack
+      // Skip unmatched closing tags in O(1) to prevent quadratic stack scans.
+      if (!openCounts[tagName]) continue
       for (let s = openStack.length - 1; s >= 0; s -= 1) {
         const entry = openStack[s]
         if (entry.tag === tagName) {
           while (openStack.length > s) {
-            const popped = openStack.pop()
+            const popped = popOpen()
             if (popped.emit) out += `</${popped.tag}>`
           }
           break
@@ -359,7 +410,7 @@ export function sanitizeSignatureHtml(html) {
 
     // Opening allowed tag
     if (tagName === 'a') {
-      const hasOpenAnchor = openStack.some((entry) => entry.tag === 'a' && entry.emit)
+      const hasOpenAnchor = emittedAnchorCount > 0
       const attrs = parseAttributes(rawAttrs)
       const safeHref = !hasOpenAnchor ? sanitizeHref(attrs.href) : null
       if (safeHref) {
@@ -367,11 +418,11 @@ export function sanitizeSignatureHtml(html) {
         if (selfClosing) {
           out += '</a>'
         } else {
-          openStack.push({ tag: 'a', emit: true })
+          pushOpen('a', true)
         }
       } else if (!selfClosing) {
         // Track un-emitted anchor so its matching </a> is consumed cleanly.
-        openStack.push({ tag: 'a', emit: false })
+        pushOpen('a', false)
       }
       continue
     }
@@ -380,13 +431,13 @@ export function sanitizeSignatureHtml(html) {
     if (selfClosing) {
       out += `</${tagName}>`
     } else {
-      openStack.push({ tag: tagName, emit: true })
+      pushOpen(tagName, true)
     }
   }
 
   // Close any unclosed allowed tags in LIFO order.
   while (openStack.length > 0) {
-    const entry = openStack.pop()
+    const entry = popOpen()
     if (entry.emit) out += `</${entry.tag}>`
   }
 
@@ -398,7 +449,9 @@ function readSafeContext(context) {
   if (!context || typeof context !== 'object') return safe
   for (const key of SAFE_VARIABLE_KEYS) {
     if (Object.hasOwn(context, key) && context[key] != null) {
-      safe[key] = String(context[key]).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '')
+      safe[key] = String(context[key])
+        .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '')
+        .replace(BIDI_OVERRIDE_GLOBAL_RE, '')
     } else {
       safe[key] = ''
     }
@@ -510,8 +563,13 @@ export function normalizeDomain(value) {
     domain = domain.slice(2)
   }
 
-  domain = domain.replace(/^\.+|\.+$/g, '')
-  if (!domain || !/^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$/.test(domain)) {
+  // Linear dot trim (avoids polynomial regex backtracking on repeated dots)
+  let start = 0
+  let end = domain.length
+  while (start < end && domain[start] === '.') start += 1
+  while (end > start && domain[end - 1] === '.') end -= 1
+  domain = domain.slice(start, end)
+  if (!domain || domain.length > 253 || !/^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$/.test(domain)) {
     return ''
   }
 
@@ -668,18 +726,21 @@ function slugId(name, index) {
   return base ? `sig-${base}-${index + 1}` : `sig-${index + 1}`
 }
 
-function normalizeSignatureRecord(entry, index, seenIds) {
+function normalizeSignatureRecord(entry, index, seenIds, { rejectForbiddenKeys = false } = {}) {
   if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
     throw new TypeError(`Invalid signature entry at index ${index}`)
   }
+  if (rejectForbiddenKeys && hasForbiddenOwnKey(entry)) {
+    throw new TypeError(`Forbidden prototype key in signature entry at index ${index}`)
+  }
 
   const rawName = typeof entry.name === 'string' ? entry.name.trim() : ''
-  if (!rawName || rawName.length > 100 || /[\u0000-\u001f\u007f]/.test(rawName)) {
+  if (!rawName || rawName.length > 100 || /[\u0000-\u001f\u007f]/.test(rawName) || BIDI_OVERRIDE_RE.test(rawName)) {
     throw new TypeError(`Invalid signature name at index ${index}`)
   }
 
   let id = typeof entry.id === 'string' ? entry.id.trim() : ''
-  if (!id || id.length > 80 || !/^[A-Za-z0-9._-]+$/.test(id) || seenIds.has(id)) {
+  if (!id || id.length > 80 || !/^[A-Za-z0-9._-]+$/.test(id) || FORBIDDEN_KEYS.has(id) || seenIds.has(id)) {
     let candidate = slugId(rawName, index)
     let suffix = 2
     while (seenIds.has(candidate)) {
@@ -691,11 +752,15 @@ function normalizeSignatureRecord(entry, index, seenIds) {
   seenIds.add(id)
 
   const html = sanitizeSignatureHtml(typeof entry.html === 'string' ? entry.html : '')
-  const text = typeof entry.text === 'string'
-    ? entry.text.replace(/\r\n?/g, '\n')
+  const rawText = typeof entry.text === 'string'
+    ? entry.text
     : typeof entry.plainText === 'string'
-      ? entry.plainText.replace(/\r\n?/g, '\n')
+      ? entry.plainText
       : ''
+  const text = rawText
+    .replace(/\r\n?/g, '\n')
+    .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '')
+    .replace(BIDI_OVERRIDE_GLOBAL_RE, '')
 
   const accountId = normalizeAccountId(entry.accountId)
   const recipientDomains = parseDomainList(entry.recipientDomains ?? entry.domains ?? [])
@@ -703,7 +768,7 @@ function normalizeSignatureRecord(entry, index, seenIds) {
   const isGlobalDefault = Boolean(entry.isGlobalDefault)
   const skipOnReply = Boolean(entry.skipOnReply)
   const rawReplyId = typeof entry.replySignatureId === 'string' ? entry.replySignatureId.trim() : ''
-  const replySignatureId = rawReplyId && rawReplyId !== id ? rawReplyId : null
+  const replySignatureId = rawReplyId && rawReplyId !== id && !FORBIDDEN_KEYS.has(rawReplyId) ? rawReplyId : null
 
   return {
     id,
@@ -769,6 +834,10 @@ export function parseSignatureImportPack(json) {
     !parsed
     || typeof parsed !== 'object'
     || Array.isArray(parsed)
+    || hasForbiddenOwnKey(parsed)
+    || !Object.hasOwn(parsed, 'format')
+    || !Object.hasOwn(parsed, 'version')
+    || !Object.hasOwn(parsed, 'signatures')
     || parsed.format !== SIGNATURE_PACK_FORMAT
     || parsed.version !== SIGNATURE_PACK_VERSION
     || !Array.isArray(parsed.signatures)
@@ -779,7 +848,7 @@ export function parseSignatureImportPack(json) {
 
   const seenIds = new Set()
   const signatures = parsed.signatures.map((entry, index) =>
-    normalizeSignatureRecord(entry, index, seenIds),
+    normalizeSignatureRecord(entry, index, seenIds, { rejectForbiddenKeys: true }),
   )
 
   return {

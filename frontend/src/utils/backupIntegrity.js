@@ -40,9 +40,18 @@ const FORBIDDEN_SECRET_FIELDS = new Set([
 ])
 
 const SHA256_HEX_RE = /^[0-9a-fA-F]{64}$/
+const CONTROL_OR_BIDI_RE = /[\u0000-\u001f\u007f\u061c\u202a-\u202e\u2066-\u2069]/
 const SEMVER_RE = /^(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?(?:\+([0-9A-Za-z.-]+))?$/
 const ISO_TIMESTAMP_RE =
   /^\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d{1,9})?)?(?:Z|[+-]\d{2}:?\d{2})?)?$/
+
+function hasForbiddenOwnKey(obj) {
+  if (!obj || typeof obj !== 'object') return false
+  for (const key of FORBIDDEN_KEYS) {
+    if (Object.hasOwn(obj, key)) return true
+  }
+  return false
+}
 
 function isPlainObject(value) {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) return false
@@ -60,8 +69,9 @@ function isSafeRelativePath(filePath) {
   if (typeof filePath !== 'string') return false
   const trimmed = filePath.trim()
   if (!trimmed || trimmed !== filePath) return false
-  if (trimmed.includes('\0') || trimmed.startsWith('/') || trimmed.startsWith('\\')) return false
-  if (/^[A-Za-z]:[\\/]/.test(trimmed)) return false
+  if (CONTROL_OR_BIDI_RE.test(trimmed)) return false
+  if (trimmed.startsWith('/') || trimmed.startsWith('\\')) return false
+  if (/^[A-Za-z]:/.test(trimmed)) return false
   const segments = trimmed.split(/[\\/]/)
   return segments.every((segment) => segment.length > 0 && segment !== '.' && segment !== '..')
 }
@@ -241,6 +251,10 @@ function normalizeSectionEntry(name, value, errors) {
     errors.push(`Section "${name}" must be a boolean, integer count, or section object.`)
     return { included: false, count: 0, bytes: null }
   }
+  if (hasForbiddenOwnKey(value)) {
+    errors.push(`Section "${name}" contains a forbidden prototype key.`)
+    return { included: false, count: 0, bytes: null }
+  }
 
   const rawCount = value.count ?? value.itemCount
   let count = null
@@ -324,6 +338,10 @@ export function parseBackupManifest(input) {
     }
   }
 
+  if (hasForbiddenOwnKey(raw)) {
+    errors.push('Manifest root contains a forbidden prototype key.')
+  }
+
   const strippedSecretFields = Object.keys(raw)
     .filter((key) => FORBIDDEN_SECRET_FIELDS.has(key))
     .sort(compareCodeUnits)
@@ -377,7 +395,10 @@ export function parseBackupManifest(input) {
     errors.push('sections must be an object.')
   } else {
     for (const key of Object.keys(raw.sections)) {
-      if (FORBIDDEN_KEYS.has(key)) continue
+      if (FORBIDDEN_KEYS.has(key)) {
+        errors.push(`Invalid section key "${key}" in sections.`)
+        continue
+      }
       if (!KNOWN_SECTION_SET.has(key)) {
         unknownSections.push(key)
       }
@@ -406,7 +427,7 @@ export function parseBackupManifest(input) {
         continue
       }
       const digest = raw.fileChecksums[filePath]
-      if (typeof digest !== 'string' || !SHA256_HEX_RE.test(digest.trim())) {
+      if (typeof digest !== 'string' || CONTROL_OR_BIDI_RE.test(digest) || !SHA256_HEX_RE.test(digest.trim())) {
         errors.push(`Checksum for "${filePath}" must be a 64-character SHA-256 hex string.`)
         continue
       }
@@ -568,21 +589,28 @@ export function checkBackupCompatibility(manifest, currentAppVersion = CURRENT_A
 
 function toChecksumMap(source) {
   const map = new Map()
+  const forbiddenFound = []
   if (source instanceof Map) {
     for (const [key, value] of source.entries()) {
-      if (typeof key === 'string' && !FORBIDDEN_KEYS.has(key)) {
-        map.set(key, value)
+      if (typeof key === 'string') {
+        if (FORBIDDEN_KEYS.has(key)) {
+          forbiddenFound.push(key)
+        } else {
+          map.set(key, value)
+        }
       }
     }
-    return map
+    return { map, forbiddenFound }
   }
   if (isPlainObject(source)) {
     for (const key of Object.keys(source)) {
-      if (!FORBIDDEN_KEYS.has(key)) {
+      if (FORBIDDEN_KEYS.has(key)) {
+        forbiddenFound.push(key)
+      } else {
         map.set(key, source[key])
       }
     }
-    return map
+    return { map, forbiddenFound }
   }
   return null
 }
@@ -596,16 +624,18 @@ export function verifyManifestChecksums(manifest, actualChecksums) {
     throw new TypeError('Expected a manifest object with a fileChecksums map.')
   }
 
-  const expectedMap = toChecksumMap(manifest.fileChecksums)
-  const actualMap = toChecksumMap(actualChecksums)
-  if (!actualMap) {
+  const expectedResult = toChecksumMap(manifest.fileChecksums)
+  const actualResult = toChecksumMap(actualChecksums)
+  if (!actualResult) {
     throw new TypeError('actualChecksums must be a plain object or Map.')
   }
+  const expectedMap = expectedResult.map
+  const actualMap = actualResult.map
 
   let verifiedCount = 0
   const missingFiles = []
-  const mismatchedFiles = []
-  const extraFiles = []
+  const mismatchedFiles = [...expectedResult.forbiddenFound.sort(compareCodeUnits)]
+  const extraFiles = [...actualResult.forbiddenFound.sort(compareCodeUnits)]
 
   const expectedPaths = [...expectedMap.keys()].sort(compareCodeUnits)
   for (const filePath of expectedPaths) {
@@ -619,6 +649,8 @@ export function verifyManifestChecksums(manifest, actualChecksums) {
     if (
       typeof expectedRaw !== 'string' ||
       typeof actualRaw !== 'string' ||
+      CONTROL_OR_BIDI_RE.test(expectedRaw) ||
+      CONTROL_OR_BIDI_RE.test(actualRaw) ||
       !SHA256_HEX_RE.test(expectedRaw.trim()) ||
       !SHA256_HEX_RE.test(actualRaw.trim())
     ) {
@@ -667,8 +699,8 @@ export function formatRecoveryFingerprint(hexOrBytes) {
   if (typeof hexOrBytes === 'string') {
     const trimmed = hexOrBytes.trim()
     // Allow optional separators between hex characters (hyphens, colons, spaces)
-    // but strictly reject non-hex characters or anything other than 64 hex chars.
-    if (/^[0-9a-fA-F:\-\s]+$/.test(trimmed)) {
+    // but strictly reject non-hex characters, huge strings, or anything other than 64 hex chars.
+    if (trimmed.length >= 64 && trimmed.length <= 256 && /^[0-9a-fA-F:\-\s]+$/.test(trimmed)) {
       const compact = trimmed.replace(/[:\-\s]/g, '')
       if (SHA256_HEX_RE.test(compact)) {
         hex = compact.toUpperCase()
