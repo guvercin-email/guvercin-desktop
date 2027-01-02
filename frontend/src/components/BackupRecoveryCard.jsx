@@ -1,4 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
+import { verifyManifest } from '../utils/v010Api.js'
+import { isDesktopRuntime as isDesktopBackendAvailable } from '../utils/runtime.js'
 import { useTranslation } from 'react-i18next'
 import {
   BACKUP_SECTIONS,
@@ -47,6 +49,7 @@ function serializeInitialManifest(manifest) {
 }
 
 export default function BackupRecoveryCard({
+  useBackendApi = isDesktopBackendAvailable(),
   manifest: manifestProp = null,
   actualChecksums = null,
   recoveryFingerprint: fingerprintProp = null,
@@ -90,7 +93,7 @@ export default function BackupRecoveryCard({
     return checkBackupCompatibility(parsed.manifest, currentAppVersion)
   }, [parsed, currentAppVersion])
 
-  const checksumResult = useMemo(() => {
+  const local = useMemo(() => {
     if (!parsed?.ok || !actualChecksums) return null
     try {
       return verifyManifestChecksums(parsed.manifest, actualChecksums)
@@ -98,6 +101,30 @@ export default function BackupRecoveryCard({
       return null
     }
   }, [parsed, actualChecksums])
+
+  const [remote, setRemote] = useState(null)
+  useEffect(() => {
+    if (!useBackendApi || !local) return
+    const controller = new AbortController()
+    const { signal } = controller
+    async function sync() {
+      const result = await verifyManifest({
+        manifest: parsed.manifest,
+        actualChecksums: actualChecksums instanceof Map ? Object.fromEntries(actualChecksums) : actualChecksums,
+      }, { signal })
+      if (!result.ok) return
+      const value = result.data.checksums
+      if (typeof value?.ok !== 'boolean' || !Number.isInteger(value.verifiedCount)
+        || ![value.missingFiles, value.mismatchedFiles, value.extraFiles].every(
+          files => Array.isArray(files) && files.every(file => typeof file === 'string'),
+        )) return
+      if (!signal.aborted) setRemote({ source: local, value })
+    }
+    // The synchronous report remains available on cancellation or backend errors.
+    sync().catch(() => {})
+    return () => controller.abort()
+  }, [useBackendApi, local, parsed, actualChecksums])
+  const checksumResult = useBackendApi && remote?.source === local ? remote.value : local
 
   const fingerprintInfo = useMemo(() => {
     if (fingerprintProp != null) {

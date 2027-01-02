@@ -1,4 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
+import { summarizeKeyring } from '../utils/v010Api.js'
+import { isDesktopRuntime as isDesktopBackendAvailable } from '../utils/runtime.js'
 import { useTranslation } from 'react-i18next'
 import {
   buildRotationChecklist,
@@ -56,11 +58,24 @@ async function copyTextToClipboard(text) {
   return false
 }
 
-/**
- * 100% local Security-settings dashboard card for OpenPGP key trust, algorithm,
- * capability, and expiry health in guvercin.
- */
+// Only send assessment metadata, never armored keys or user identities.
+function keyMetadata(key) {
+  return {
+    algorithm: key.algorithm ?? key.algo,
+    bits: key.bits ?? key.keyBits ?? key.key_bits ?? key.keySize ?? key.key_size,
+    selfSigHash: key.selfSigHash ?? key.self_sig_hash ?? key.selfSignatureHash
+      ?? key.hashAlgorithm ?? key.hash_algorithm ?? key.digestAlgorithm ?? key.digest_algorithm,
+    expiresAt: key.expiresAt ?? key.expires_at ?? key.expiration ?? key.expiry,
+    revoked: key.revoked ?? key.isRevoked ?? key.is_revoked,
+    revokedAt: key.revokedAt ?? key.revoked_at,
+    status: key.status,
+    trust: key.trust ?? key.trustLevel ?? key.trust_level,
+    capabilities: key.capabilities ?? key.usage,
+  }
+}
+
 export default function PgpKeyHealthCard({
+  useBackendApi = isDesktopBackendAvailable(),
   keys = [],
   nowMs,
   highlight = (text) => text,
@@ -79,7 +94,41 @@ export default function PgpKeyHealthCard({
     if (copyTimerRef.current) clearTimeout(copyTimerRef.current)
   }, [])
 
-  const summary = useMemo(() => summarizeKeyringHealth(keys, nowMs), [keys, nowMs])
+  const local = useMemo(() => summarizeKeyringHealth(keys, nowMs), [keys, nowMs])
+
+  const [remote, setRemote] = useState(null)
+  useEffect(() => {
+    if (!useBackendApi || !local.total) return
+    const controller = new AbortController()
+    const { signal } = controller
+    async function sync() {
+      const keys = local.keys.map(item => ({
+        ...keyMetadata(item.rawKey),
+        fingerprint: item.fingerprint,
+        keyId: item.keyId,
+        subkeys: Array.isArray(item.rawKey.subkeys) ? item.rawKey.subkeys.filter(Boolean).map(keyMetadata) : [],
+      }))
+      const result = await summarizeKeyring({ keys, nowMs }, { signal })
+      if (!result.ok) return
+      const { counts, keys: assessed } = result.data
+      if (counts?.total !== local.total || assessed.length !== local.total) return
+      // Rust sorts independently. Preserve the original key for clipboard callbacks.
+      const originals = new Map(local.keys.map(item => [item.fingerprint || item.keyId, item]))
+      if (originals.size !== local.total) return
+      const rows = assessed.map(item => {
+        const original = originals.get(item.fingerprint || item.keyId)
+        if (!original || !item.algorithm || !Array.isArray(item.issues) || !Array.isArray(item.capabilities)) return null
+        return { ...original, ...item, displayName: original.displayName, email: original.email }
+      })
+      if (rows.includes(null)) return
+      const value = { ...local, ...counts, keys: rows }
+      if (!signal.aborted) setRemote({ source: local, value })
+    }
+    // The synchronous report remains available on cancellation or backend errors.
+    sync().catch(() => {})
+    return () => controller.abort()
+  }, [useBackendApi, local, nowMs])
+  const summary = useBackendApi && remote?.source === local ? remote.value : local
 
   const keyedEntries = useMemo(() => {
     const seen = new Map()

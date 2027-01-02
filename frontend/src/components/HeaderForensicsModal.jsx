@@ -1,4 +1,6 @@
-import { useEffectEvent, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { analyzeHeaders } from '../utils/v010Api.js'
+import { isDesktopRuntime as isDesktopBackendAvailable } from '../utils/runtime.js'
 import { useTranslation } from 'react-i18next'
 import { createFocusTrap } from '../utils/focusTrap.js'
 import {
@@ -65,6 +67,7 @@ function formatHopTimestamp(isoString, language) {
 }
 
 export default function HeaderForensicsModal({
+    useBackendApi = isDesktopBackendAvailable(),
     open = true,
     rawHeaders,
     message,
@@ -79,6 +82,7 @@ export default function HeaderForensicsModal({
     const resolvedSubject = subject || message?.subject || ''
     return (
         <HeaderForensicsDialog
+            useBackendApi={useBackendApi}
             rawHeaders={resolvedRawHeaders}
             subject={resolvedSubject}
             onClose={onClose}
@@ -87,7 +91,7 @@ export default function HeaderForensicsModal({
     )
 }
 
-function HeaderForensicsDialog({ rawHeaders, subject, onClose, returnFocusRef }) {
+function HeaderForensicsDialog({ useBackendApi, rawHeaders, subject, onClose, returnFocusRef }) {
     const { t, i18n } = useTranslation()
     const baseId = useId()
     const dialogRef = useRef(null)
@@ -95,7 +99,45 @@ function HeaderForensicsDialog({ rawHeaders, subject, onClose, returnFocusRef })
     const [copyStatus, setCopyStatus] = useState('')
     const closeOnEscape = useEffectEvent(() => onClose?.())
 
-    const report = useMemo(() => buildForensicsReport(rawHeaders), [rawHeaders])
+    const local = useMemo(() => buildForensicsReport(rawHeaders), [rawHeaders])
+
+    const [remote, setRemote] = useState(null)
+    useEffect(() => {
+        if (!useBackendApi || !local.headerCount || typeof rawHeaders !== 'string') return
+        const controller = new AbortController()
+        const { signal } = controller
+        async function sync() {
+            const result = await analyzeHeaders({ rawHeaders }, { signal })
+            if (!result.ok) return
+            const anomalyDetails = [...local.anomalyDetails]
+            function warn(code, message) {
+                if (result.data[code] === true && !anomalyDetails.some(item => item.code === code)) {
+                    anomalyDetails.push({ code, message, severity: 'warning' })
+                }
+            }
+            warn('reply_to_mismatch', 'Reply-To domain differs from From domain')
+            warn('return_path_mismatch', 'Return-Path domain differs from From domain')
+            const { alignment } = local.authVerdicts
+            const value = {
+                ...local,
+                authVerdicts: {
+                    ...local.authVerdicts,
+                    alignment: {
+                        ...alignment,
+                        replyToMismatch: alignment.replyToMismatch || result.data.reply_to_mismatch === true,
+                        returnPathMismatch: alignment.returnPathMismatch || result.data.return_path_mismatch === true,
+                    },
+                },
+                anomalyDetails,
+                anomalies: anomalyDetails.map(item => item.message),
+            }
+            if (!signal.aborted) setRemote({ source: local, value })
+        }
+        // The synchronous report remains available on cancellation or backend errors.
+        sync().catch(() => {})
+        return () => controller.abort()
+    }, [useBackendApi, local, rawHeaders])
+    const report = useBackendApi && remote?.source === local ? remote.value : local
     const displaySubject = subject || report.metadata.subject || ''
 
     useLayoutEffect(() => {

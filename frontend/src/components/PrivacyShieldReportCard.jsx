@@ -1,4 +1,6 @@
-import { useId, useMemo, useState } from 'react'
+import { useEffect, useId, useMemo, useState } from 'react'
+import { summarizePrivacyReport } from '../utils/v010Api.js'
+import { isDesktopRuntime as isDesktopBackendAvailable } from '../utils/runtime.js'
 import { useTranslation } from 'react-i18next'
 import {
   computePrivacyShieldSummary,
@@ -35,11 +37,12 @@ function scoreLevelLabel(level, t) {
   }
 }
 
-/**
- * Local-only Security & Privacy Shield audit card for guvercin settings.
- * Aggregates local protection events purely in-memory with zero telemetry.
- */
+function protectedCounts(count) {
+  return { detected: count, protected: count }
+}
+
 export default function PrivacyShieldReportCard({
+  useBackendApi = isDesktopBackendAvailable(),
   events = [],
   initialWindowDays = DEFAULT_WINDOW_DAYS,
   nowMs,
@@ -55,10 +58,59 @@ export default function PrivacyShieldReportCard({
   const effectiveNowMs = typeof nowMs === 'number' && Number.isFinite(nowMs) ? nowMs : defaultNowMs
   const locale = i18n?.resolvedLanguage || i18n?.language || undefined
 
-  const summary = useMemo(
+  const local = useMemo(
     () => computePrivacyShieldSummary(events, windowDays, effectiveNowMs),
     [events, windowDays, effectiveNowMs],
   )
+
+  const [remote, setRemote] = useState(null)
+  useEffect(() => {
+    if (!useBackendApi || !local.totalEvents) return
+    const controller = new AbortController()
+    const { signal } = controller
+    async function sync() {
+      // Send only protection counters and timestamps, never message fields or URLs.
+      const samples = []
+      for (const event of events) {
+        const timestamp_ms = event?.timestampMs ?? event?.timestamp_ms
+        if (!Number.isSafeInteger(timestamp_ms)) return
+        if (timestamp_ms < local.windowStartMs || timestamp_ms > local.windowEndMs) continue
+        const row = computePrivacyShieldSummary([event], windowDays, effectiveNowMs)
+        if (!row.totalEvents || row.totalDeliveries) continue
+        samples.push({
+          timestamp_ms,
+          trackers: protectedCounts(row.trackersBlocked),
+          remote_images: protectedCounts(row.remoteImagesBlocked),
+          exif: protectedCounts(row.exifStrippedCount),
+          impersonation: protectedCounts(row.impersonationWarnings),
+        })
+      }
+      if (!samples.length) return
+      const result = await summarizePrivacyReport({ samples }, { signal })
+      if (!result.ok) return
+      // Rust uses the system clock. Keep historical reports on their original window.
+      const now = Date.now()
+      if (samples.some(({ timestamp_ms }) =>
+        timestamp_ms > now || now - timestamp_ms >= windowDays * 86_400_000)) return
+      const window = result.data.windows.find(entry => entry.days === windowDays)
+      if (!window) return
+      // Keep the local score which also accounts for encrypted deliveries.
+      const value = {
+        ...local,
+        trackersBlocked: window.trackers.protected,
+        remoteImagesBlocked: window.remote_images.protected,
+        exifStrippedCount: window.exif.protected,
+        impersonationWarnings: window.impersonation.protected,
+      }
+      if (![value.trackersBlocked, value.remoteImagesBlocked, value.exifStrippedCount,
+        value.impersonationWarnings].every(Number.isSafeInteger)) return
+      if (!signal.aborted) setRemote({ source: local, value })
+    }
+    // The synchronous report remains available on cancellation or backend errors.
+    sync().catch(() => {})
+    return () => controller.abort()
+  }, [useBackendApi, local, events, windowDays, effectiveNowMs])
+  const summary = useBackendApi && remote?.source === local ? remote.value : local
 
   const level = scoreLevel(summary)
   const levelLabel = scoreLevelLabel(level, t)
